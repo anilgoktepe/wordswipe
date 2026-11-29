@@ -207,6 +207,13 @@ export interface DetailedAnalysisResult {
    * Always null in mock mode.
    */
   exampleSentences: string[] | null;
+  /**
+   * True only for a real model evaluation (backend: local → LanguageTool → AI
+   * → strict merge).  False for the backend fallback, the client-side
+   * LanguageTool + mock fallback and the local pre-validation result.  Only a
+   * verified result can award XP or advance SRS (see utils/sentenceReward).
+   */
+  verified: boolean;
 }
 
 // ─── Typed error ───────────────────────────────────────────────────────────────
@@ -479,6 +486,9 @@ export function normalizeDetailedAnalysisResult(raw: unknown): DetailedAnalysisR
     correctedSentence, naturalAlternative,
     issues, tags,
     verdict, correctionType, exampleSentences,
+    // Strict: a response that does not say it is verified (including one from
+    // an older backend) is treated as unverified.
+    verified: r.verified === true && !tags.includes('fallback-response'),
   };
 }
 
@@ -675,6 +685,7 @@ export function mockDetailedAnalysis(
     verdict,
     correctionType,
     exampleSentences: null,     // real AI backend only
+    verified: false,            // no model involved
   };
 }
 
@@ -787,6 +798,7 @@ function _preValidateToResult(
     verdict:           preResult.verdict,
     correctionType:    null,
     exampleSentences:  null,
+    verified:          false,
   };
 }
 

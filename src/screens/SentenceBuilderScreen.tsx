@@ -18,6 +18,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
 import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary, validateCorrectedSentence } from '../services/sentenceAnalysisService';
+import { decideSentenceReward } from '../utils/sentenceReward';
 import {
   analyzeSentenceDetailed,
   DetailedAnalysisResult,
@@ -143,23 +144,29 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   //   partial → amber  ( 5 XP) — word used, verdict ACCEPTABLE (surface issues only: typo/punctuation)
   //           → red    ( 0 XP) — word used, verdict FLAWED (structural grammar/preposition error)
   //   fail    → red    ( 0 XP) — word missing / local grammar rule fired
+  // Only a verified evaluation (real model response) may change the outcome;
+  // a fallback result (backend fallback / client mock) is a quick check only.
+  const verifiedDetail = detailedResult?.verified ? detailedResult : null;
+  // XP / SRS decision — the same function awards XP in handleNext.
+  const reward = result ? decideSentenceReward(result, detailedResult) : null;
+
   const effectiveStatus: 'perfect' | 'partial' | 'fail' = (() => {
     if (!result) return 'fail'; // result card not shown yet — value unused
-    if (!detailedResult) return result.status;
+    if (!verifiedDetail) return result.status;
 
     // If local didn't detect the target word at all, trust the AI's verdict —
     // it may use better lemmatisation / word-family matching.
-    if (!result.usedTargetWord) return detailedResult.status;
+    if (!result.usedTargetWord) return verifiedDetail.status;
 
     // Local 'partial' (spelling-only or an unconfirmed structural suspicion) is
     // not a local verdict: it deferred to the detailed analysis, which decides.
-    if (result.status === 'partial') return detailedResult.status;
+    if (result.status === 'partial') return verifiedDetail.status;
 
     // Word was found locally: take the WORSE of the two statuses.
     // This prevents the AI from silencing an error the local engine caught.
     const rank = (s: 'perfect' | 'partial' | 'fail') =>
       s === 'perfect' ? 2 : s === 'partial' ? 1 : 0;
-    const worse = Math.min(rank(result.status), rank(detailedResult.status));
+    const worse = Math.min(rank(result.status), rank(verifiedDetail.status));
     return (['fail', 'partial', 'perfect'] as const)[worse];
   })();
 
@@ -186,10 +193,12 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // provides clear additional value (full explanation, score, multi-issue list).
   const localVerdictText: string = (() => {
     if (!result) return '';
-    if (effectiveStatus === 'perfect') return result.feedbackTr; // success — full msg ok
+    // Local 'perfect' is a quick check, not a verification: no success wording
+    // until a verified evaluation confirms it.
+    if (effectiveStatus === 'perfect') return verifiedDetail ? result.feedbackTr : 'Hızlı kontrolde belirgin bir hata bulunmadı.';
     // Local partial with no detailed result yet: say exactly what local found
     // (a typo, or that the structure could not be confirmed).
-    if (effectiveStatus === 'partial' && !detailedResult && result.status === 'partial') return result.feedbackTr;
+    if (effectiveStatus === 'partial' && !verifiedDetail && result.status === 'partial') return result.feedbackTr;
     if (effectiveStatus === 'partial') return 'Kelimeyi kullandın ama düzeltilmesi gereken bir nokta var.';
     // fail — short category summary, no full rule explanation
     if (!result.usedTargetWord) {
@@ -204,29 +213,29 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // When a detailed verdict is available, it is used as the primary signal
   // (FLAWED → red even if local status was partial/amber).
   // Falls back to effectiveStatus while AI is still loading or didn't run.
-  const _verdict = detailedResult?.verdict ?? null;
+  const _verdict = verifiedDetail?.verdict ?? null;
   const statusColor = _verdict === 'PERFECT'    ? theme.correct
                     : _verdict === 'ACCEPTABLE' ? '#B45309'
                     : _verdict !== null         ? theme.incorrect      // FLAWED or REJECTED
-                    : effectiveStatus === 'perfect' ? theme.correct
+                    : effectiveStatus === 'perfect' ? theme.primary        // unverified: neutral, not success green
                     : effectiveStatus === 'partial'  ? '#B45309'
                     :                                  theme.incorrect;
   const statusBg    = _verdict === 'PERFECT'    ? theme.correctLight
                     : _verdict === 'ACCEPTABLE' ? '#FEF3C7'
                     : _verdict !== null         ? theme.incorrectLight
-                    : effectiveStatus === 'perfect' ? theme.correctLight
+                    : effectiveStatus === 'perfect' ? theme.primaryLight
                     : effectiveStatus === 'partial'  ? '#FEF3C7'
                     :                                  theme.incorrectLight;
   const statusBorder = _verdict === 'PERFECT'    ? theme.correct
                      : _verdict === 'ACCEPTABLE' ? '#F59E0B'
                      : _verdict !== null         ? theme.incorrect
-                     : effectiveStatus === 'perfect' ? theme.correct
+                     : effectiveStatus === 'perfect' ? theme.primary
                      : effectiveStatus === 'partial'  ? '#F59E0B'
                      :                                  theme.incorrect;
   const statusIcon   = _verdict === 'PERFECT'    ? 'checkmark-circle'
                      : _verdict === 'ACCEPTABLE' ? 'warning'
                      : _verdict !== null         ? 'close-circle'
-                     : effectiveStatus === 'perfect' ? 'checkmark-circle'
+                     : effectiveStatus === 'perfect' ? 'information-circle'
                      : effectiveStatus === 'partial'  ? 'warning'
                      :                                  'close-circle';
 
@@ -253,7 +262,10 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // ── Actions ─────────────────────────────────────────────────────────────────
 
   // Core AI runner — called by both auto-trigger (handleSubmit) and manual tap.
-  const _runDetailedAnalysis = useCallback(async (localResult: LocalAnalysisResult) => {
+  // `countsTowardQuota`: a free user's daily analysis is used up only when a
+  // verified evaluation actually came back — a failed or fallback attempt
+  // costs nothing.
+  const _runDetailedAnalysis = useCallback(async (localResult: LocalAnalysisResult, countsTowardQuota = false) => {
     if (isDetailedAnalyzing || !currentWord) return;
     setAiError(false);
     setIsDetailedAnalyzing(true);
@@ -268,12 +280,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
         localAnalysis,
       });
       setDetailedResult(analysis);
+      if (countsTowardQuota && analysis.verified) dispatch({ type: 'RECORD_AI_ANALYSIS_USED' });
     } catch {
       setAiError(true);
     } finally {
       setIsDetailedAnalyzing(false);
     }
-  }, [currentWord, sentence, isDetailedAnalyzing]);
+  }, [currentWord, sentence, isDetailedAnalyzing, dispatch]);
 
   const handleSubmit = useCallback(() => {
     if (!sentence.trim() || isAnalyzing || !currentWord) return;
@@ -288,8 +301,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
     const canAutoAnalyze = isPremium || !aiLimitReached || DEBUG_BYPASS_AI_ANALYSIS_GATE;
     if (shouldAutoAnalyze(analysis, sentence) && canAutoAnalyze) {
-      if (!isPremium) dispatch({ type: 'RECORD_AI_ANALYSIS_USED' });
-      _runDetailedAnalysis(analysis);
+      _runDetailedAnalysis(analysis, !isPremium);
     }
   }, [sentence, currentWord, isAnalyzing, isPremium, aiLimitReached, dispatch, _runDetailedAnalysis]);
 
@@ -341,80 +353,28 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   }, [dispatch, handleDetailedAnalysis]);
 
   const handleNext = useCallback(() => {
-    // ── Award XP based on the FINAL evaluated verdict ────────────────────────
-    // This is the single XP award point for a word attempt.  Deferring to here
-    // means detailed analysis always has a chance to run before XP is committed.
-    //
-    //   PERFECT    → 10 XP, SRS advances   (no errors at all)
-    //   ACCEPTABLE →  5 XP, SRS advances   (surface issues only: typo/punctuation)
-    //   FLAWED     →  0 XP, SRS blocked    (ANY structural grammar/preposition error)
-    //   REJECTED   →  0 XP, SRS blocked    (target word missing)
-    //   no verdict →  local fallback only: perfect→10, partial/fail→0
+    // ── Award XP from the VERIFIED evaluation only ───────────────────────────
+    // Single award point for a word attempt (deferred so the detailed analysis
+    // can finish first).  utils/sentenceReward decides: only a real model
+    // evaluation earns XP and advances SRS; a local quick check, the backend
+    // fallback, the client fallback and an exhausted free quota earn nothing.
     if (result) {
-      let xpEarned = 0;
-      let countAsCompleted = false;
-
-      // XP uses the same "worse-of-two" merge as the render-time effectiveStatus.
-      const _rank = (s: 'perfect' | 'partial' | 'fail') =>
-        s === 'perfect' ? 2 : s === 'partial' ? 1 : 0;
-      const _finalStatus: 'perfect' | 'partial' | 'fail' = (() => {
-        if (!detailedResult) return result.status;
-        if (!result.usedTargetWord) return detailedResult.status;
-        if (result.status === 'partial') return detailedResult.status;
-        const worse = Math.min(_rank(result.status), _rank(detailedResult.status));
-        return (['fail', 'partial', 'perfect'] as const)[worse];
-      })();
-
-      // ── Verdict-based XP and SRS gating ──────────────────────────────────
-      //
-      //   The 4-way EvaluationVerdict (from the backend normalizer) is the
-      //   single authority for XP and SRS decisions.  The 3-way _finalStatus
-      //   is only used as a fallback when no detailed analysis has run yet.
-      //
-      //   PERFECT    → 10 XP  • SRS advances   (structurally correct, natural)
-      //   ACCEPTABLE →  5 XP  • SRS advances   (surface issues only: typo/punctuation)
-      //   FLAWED     →  0 XP  • SRS blocked    (structural grammar/preposition error —
-      //                                          ANY structural error, no score threshold)
-      //   REJECTED   →  0 XP  • SRS blocked    (target word missing / incoherent)
-      //   no verdict →  local 3-way fallback   (no detailed analysis ran)
-      //
-      const _detailedVerdict = detailedResult?.verdict ?? null;
-
-      if (_detailedVerdict !== null) {
-        // Detailed analysis ran — verdict is authoritative.
-        if (_detailedVerdict === 'PERFECT' || _detailedVerdict === 'ACCEPTABLE') {
-          xpEarned         = _detailedVerdict === 'PERFECT' ? 10 : 5;
-          countAsCompleted = true;  // advances SRS
-        }
-        // FLAWED and REJECTED: xpEarned stays 0, countAsCompleted stays false.
-        // No score threshold — ANY FLAWED verdict is 0 XP.
-      } else {
-        // No detailed analysis — fall back to local 3-way status.
-        if (_finalStatus === 'perfect') {
-          xpEarned         = 10;
-          countAsCompleted = true;
-        }
-        // partial / fail without detailed: 0 XP (conservative — we don't know
-        // whether the partial is structural or surface-level).
+      const outcome = decideSentenceReward(result, detailedResult);
+      if (outcome.xp > 0) {
+        dispatch({ type: 'ADD_XP', amount: outcome.xp });
+        setTotalXp(prev => prev + outcome.xp);
       }
-      // fail → 0 XP, countAsCompleted stays false
-
-      if (xpEarned > 0) {
-        dispatch({ type: 'ADD_XP', amount: xpEarned });
-        setTotalXp(prev => prev + xpEarned);
-      }
-      if (countAsCompleted) {
+      if (outcome.srs === 'advance') {
         setCompleted(prev => prev + 1);
         dispatch({ type: 'UPDATE_STREAK' });
         // Advance SRS for the word: updates nextReviewAt, correctCount,
         // isDifficult auto-clear, and dailyProgress.
-        if (currentWord) {
-          dispatch({ type: 'MARK_WORD_LEARNED', wordId: currentWord.id });
-        }
-      } else if (currentWord) {
-        // FLAWED or REJECTED: pull the next review forward by 1 day so the
-        // word surfaces again soon.  Does NOT touch wrongCount, isDifficult,
+        if (currentWord) dispatch({ type: 'MARK_WORD_LEARNED', wordId: currentWord.id });
+      } else if (outcome.srs === 'review' && currentWord) {
+        // FLAWED / REJECTED / deterministic local fail: pull the next review
+        // forward by 1 day.  Does NOT touch wrongCount, isDifficult,
         // isLearned, or consecutiveCorrect — lighter signal than a quiz fail.
+        // An unverified attempt leaves SRS untouched (it may well be correct).
         dispatch({ type: 'SCHEDULE_WORD_REVIEW', wordId: currentWord.id });
       }
     }
@@ -661,41 +621,26 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     {localVerdictText}
                   </Text>
 
-                  {/* XP preview — shown once a result is available.
-                      PERFECT     → +10 XP green badge
-                      ACCEPTABLE  → +5 XP  amber badge  (surface issues only)
-                      FLAWED      → no badge (structural grammar error → 0 XP)
-                      REJECTED    → no badge (0 XP)
-                      no verdict  → mirrors effectiveStatus (local only, no detailed) */}
-                  {(effectiveStatus === 'perfect' &&
-                    detailedResult?.verdict !== 'FLAWED' &&
-                    detailedResult?.verdict !== 'REJECTED') && (
-                    <View style={[styles.xpEarned, { backgroundColor: theme.correct + '20' }]}>
-                      <Ionicons name="star" size={14} color={theme.correct} style={{ marginRight: 4 }} />
-                      <Text style={[styles.xpEarnedText, { color: theme.correct }]}>+10 puan kazandın!</Text>
-                    </View>
-                  )}
-                  {/* +5 XP only when verdict is explicitly ACCEPTABLE (surface issue, no structural error) */}
-                  {detailedResult?.verdict === 'ACCEPTABLE' && (
-                    <View style={[styles.xpEarned, { backgroundColor: '#FEF3C7' }]}>
-                      <Ionicons name="star-outline" size={14} color="#B45309" style={{ marginRight: 4 }} />
-                      <Text style={[styles.xpEarnedText, { color: '#B45309' }]}>+5 puan (düzelt → +10 puan)</Text>
-                    </View>
-                  )}
-                  {/* Explicit 0-puan badge for FLAWED and REJECTED so the user
-                      never has to infer "no badge = no points". */}
-                  {detailedResult?.verdict === 'FLAWED' && (
-                    <View style={[styles.xpEarned, { backgroundColor: theme.incorrect + '20' }]}>
-                      <Ionicons name="close-circle-outline" size={14} color={theme.incorrect} style={{ marginRight: 4 }} />
-                      <Text style={[styles.xpEarnedText, { color: theme.incorrect }]}>0 puan — yapısal hata düzeltilmeli</Text>
-                    </View>
-                  )}
-                  {detailedResult?.verdict === 'REJECTED' && (
-                    <View style={[styles.xpEarned, { backgroundColor: theme.incorrect + '20' }]}>
-                      <Ionicons name="close-circle-outline" size={14} color={theme.incorrect} style={{ marginRight: 4 }} />
-                      <Text style={[styles.xpEarnedText, { color: theme.incorrect }]}>0 puan — hedef kelime kullanılmadı</Text>
-                    </View>
-                  )}
+                  {/* XP preview — mirrors decideSentenceReward, the function
+                      that awards XP in handleNext.  Only a verified AI
+                      evaluation earns points; nothing is shown while loading. */}
+                  {reward && !isDetailedAnalyzing && (() => {
+                    const bad = { icon: 'close-circle-outline', fg: theme.incorrect, bg: theme.incorrect + '20' };
+                    const badge =
+                      reward.kind === 'verified-perfect'    ? { icon: 'star', fg: theme.correct, bg: theme.correct + '20', text: '+10 puan kazandın!' } :
+                      reward.kind === 'verified-acceptable' ? { icon: 'star-outline', fg: '#B45309', bg: '#FEF3C7', text: '+5 puan (düzelt → +10 puan)' } :
+                      reward.kind === 'verified-flawed'     ? { ...bad, text: '0 puan — yapısal hata düzeltilmeli' } :
+                      reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
+                                                            ? { ...bad, text: '0 puan — hedef kelime kullanılmadı' } :
+                      reward.kind === 'local-fail'          ? { ...bad, text: '0 puan — dilbilgisi hatası düzeltilmeli' } :
+                      { icon: 'information-circle-outline', fg: theme.textSecondary, bg: theme.textSecondary + '15', text: 'Puan yok — cümle AI ile doğrulanamadı' };
+                    return (
+                      <View style={[styles.xpEarned, { backgroundColor: badge.bg }]}>
+                        <Ionicons name={badge.icon as any} size={14} color={badge.fg} style={{ marginRight: 4 }} />
+                        <Text style={[styles.xpEarnedText, { color: badge.fg }]}>{badge.text}</Text>
+                      </View>
+                    );
+                  })()}
 
                   {/* User's sentence */}
                   <View style={[styles.sentenceDisplay, { backgroundColor: theme.surface + 'CC' }]}>
@@ -759,7 +704,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     <View style={styles.aiInfoRow}>
                       <Ionicons name="warning-outline" size={14} color="#B45309" />
                       <Text style={[styles.aiInfoText, { color: '#B45309' }]}>
-                        Detaylı analiz alınamadı. Temel sonuca göre devam edebilirsin.
+                        Detaylı analiz alınamadı. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Devam edebilirsin.
                       </Text>
                     </View>
                   )}
@@ -769,13 +714,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     <View style={styles.aiInfoRow}>
                       <Ionicons name="information-circle-outline" size={14} color={theme.textSecondary} />
                       <Text style={[styles.aiInfoText, { color: theme.textSecondary }]}>
-                        Bugünkü detaylı analiz hakkın doldu. Temel sonuca göre devam edebilirsin.
+                        Bugünkü detaylı analiz hakkın doldu. Bu sonuç sınırlı bir hızlı kontrol; doğrulanmadığı için puan verilmez. Pratik yapmaya devam edebilirsin.
                       </Text>
                     </View>
                   )}
 
                   {/* ── Premium AI analysis panel ── */}
-                  {!detailedResult && !isDetailedAnalyzing && (
+                  {!verifiedDetail && !isDetailedAnalyzing && (
                     <TouchableOpacity
                       onPress={handleAiAnalysisTap}
                       style={[
@@ -788,8 +733,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     >
                       <Ionicons
                         name={
-                          aiLimitReached ? 'lock-closed-outline' :
-                          aiError        ? 'refresh'             : 'sparkles'
+                          aiLimitReached              ? 'lock-closed-outline' :
+                          aiError || detailedResult   ? 'refresh'             : 'sparkles'
                         }
                         size={15}
                         color={aiLimitReached ? '#9CA3AF' : '#7C3AED'}
@@ -800,7 +745,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                       ]}>
                         {aiLimitReached
                           ? 'AI Analizi — Günlük limit doldu'
-                          : aiError
+                          : aiError || detailedResult
                           ? 'AI Analizini Tekrar Dene'
                           : 'Detaylı AI Analizi Al'}
                       </Text>
@@ -821,10 +766,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                       {/* Panel header + score */}
                       <View style={styles.premiumHeader}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Ionicons name="sparkles" size={15} color="#7C3AED" />
-                          <Text style={[styles.premiumHeaderTitle, { color: '#7C3AED' }]}>AI Analizi</Text>
+                          <Ionicons name={detailedResult.verified ? 'sparkles' : 'flash-outline'} size={15} color={detailedResult.verified ? '#7C3AED' : theme.textSecondary} />
+                          <Text style={[styles.premiumHeaderTitle, { color: detailedResult.verified ? '#7C3AED' : theme.textSecondary }]}>
+                            {detailedResult.verified ? 'AI Analizi' : 'Hızlı kontrol — AI değerlendirmesi alınamadı'}
+                          </Text>
                         </View>
-                        <View style={[
+                        {/* A score is shown only for a verified evaluation. */}
+                        {detailedResult.verified && <View style={[
                           styles.scoreBadge,
                           {
                             backgroundColor:
@@ -842,13 +790,16 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                           ]}>
                             Kalite: {detailedResult.score}/100
                           </Text>
-                        </View>
+                        </View>}
                       </View>
 
                       {/* Turkish feedback — with false-praise guard:
                           never show positive message when the verdict is bad. */}
                       <Text style={[styles.premiumFeedback, { color: theme.text }]}>
                         {(() => {
+                          if (!detailedResult.verified) {
+                            return 'Cümlen şu an AI ile değerlendirilemedi. Aşağıdakiler yalnızca otomatik kontrollerin bulguları; cümle doğrulanmadığı için puan verilmez.';
+                          }
                           const fb = detailedResult.shortFeedbackTr;
                           const isDowngraded = effectiveStatus === 'partial' || effectiveStatus === 'fail';
                           if (isDowngraded && /great|perfect|excellent|awesome|well done|harika|mükemmel/i.test(fb)) {

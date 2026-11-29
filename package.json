@@ -11,7 +11,7 @@
     "dev:api": "tsx server.ts",
     "test:srs": "tsx scripts/srs-test.ts",
     "test:grammar": "tsx scripts/grammar-stress-test.ts",
-    "test:corpus": "tsx scripts/grammar-corpus-test.ts",
+    "test:corpus": "tsx --require ./scripts/support/react-native-shim.cjs scripts/grammar-corpus-test.ts",
     "test:quiz": "tsx scripts/quiz-test.ts",
     "validate:vocab": "tsx scripts/validate-vocabulary.ts",
     "vocab:export": "tsx scripts/export-vocabulary.ts",

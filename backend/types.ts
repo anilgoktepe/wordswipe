@@ -132,4 +132,11 @@ export interface DetailedAnalysisResult {
    * Computed server-side from status + issue analysis + LT findings.
    */
   verdict: EvaluationVerdict;
+  /**
+   * True only when the verdict comes from a real model response that passed
+   * the strict merge.  False for every fallback (model error, timeout,
+   * unparseable output): such a result may report what the deterministic
+   * layers found, but it is not an evaluation and earns no XP.
+   */
+  verified: boolean;
 }

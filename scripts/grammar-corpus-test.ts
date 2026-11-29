@@ -39,6 +39,17 @@
  *   Plus REVIEW_PROBES: sentences from the independent code review that
  *   reproduced these defects before they were fixed.
  *
+ * Section D — no XP without a real AI evaluation (every sentence of A and B)
+ *   D1  free AI quota used up (no detailed result)            → 0 XP, no SRS advance
+ *   D2  backend fallback (model error), as the app receives it → unverified, 0 XP
+ *   D3  client fallback: backend AND LanguageTool unreachable  → unverified, 0 XP
+ *       (the real analyzeSentenceDetailed chain runs; fetch is replaced by one
+ *       that always fails, so this suite never touches the network)
+ *   D4  the verified path still works: a real-shaped model response normalized
+ *       by the backend is verified and earns XP; a response without the
+ *       `verified` flag (older backend) does not.
+ *   Needs scripts/support/react-native-shim.cjs (see package.json).
+ *
  * Exit code 1 on any violation.
  */
 
@@ -50,7 +61,15 @@ import {
   validateCorrectedSentence,
   LocalAnalysisResult,
 } from '../src/services/sentenceAnalysisService';
-import { buildFallbackResult } from '../backend/ai/normalizeDetailedAnalysisResult';
+import {
+  buildFallbackResult,
+  normalizeDetailedAnalysisResult as backendNormalize,
+} from '../backend/ai/normalizeDetailedAnalysisResult';
+import {
+  analyzeSentenceDetailed,
+  normalizeDetailedAnalysisResult as clientNormalize,
+} from '../src/services/detailedAnalysisService';
+import { decideSentenceReward } from '../src/utils/sentenceReward';
 import { vocabulary } from '../src/data/vocabulary';
 
 const MAX_CORPUS_PARTIAL_RATE = 0.03;
@@ -192,13 +211,84 @@ const cCount = violations.filter(v => v.startsWith('C')).length;
 console.log(`\n${BOLD}C. End-to-end safety (fallback verdict, wire form, corrections)${RESET}`);
 console.log(`   ${cCount === 0 ? GREEN + 'no violations' : RED + cCount + ' violation(s)'}${RESET}`);
 
+// ─── Section D — no XP without a real AI evaluation ───────────────────────────
+
+async function sectionD(): Promise<void> {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError('offline (test): this suite never touches the network');
+  }) as typeof fetch;
+
+  const sentences = [
+    ...vocabulary.map(w => ({ targetWord: w.word, sentence: w.example })),
+    ...items.map(i => ({ targetWord: i.targetWord, sentence: i.sentence })),
+  ];
+  const before = violations.length;
+  try {
+    for (const { targetWord, sentence } of sentences) {
+      const local   = analyzeSentenceLocal({ targetWord, sentence });
+      const summary = toLocalAnalysisSummary(local);
+
+      const served = buildFallbackResult(summary as Parameters<typeof buildFallbackResult>[0], targetWord, 'corpus-test', null);
+      // The backend is the source of truth: its own flag must say unverified,
+      // not only the client's reading of the 'fallback-response' tag.
+      if (served.verified !== false) violations.push(`D2 backend fallback served verified=${served.verified}: "${sentence}"`);
+      const backendFallback = clientNormalize(JSON.parse(JSON.stringify(served)));
+      const clientFallback  = await analyzeSentenceDetailed({ targetWord, sentence, localAnalysis: summary });
+
+      const paths: Array<[string, { verified: boolean; verdict: string } | null]> = [
+        ['D1 quota used up',     null],
+        ['D2 backend fallback',  backendFallback],
+        ['D3 client fallback',   clientFallback],
+      ];
+      for (const [name, detailed] of paths) {
+        const reward = decideSentenceReward(local, detailed as Parameters<typeof decideSentenceReward>[1]);
+        if (reward.xp !== 0 || reward.srs === 'advance') {
+          violations.push(`${name}: ${reward.xp} XP / ${reward.srs} (local ${local.status}, verdict ${detailed?.verdict ?? '—'}): "${sentence}"`);
+        }
+        if (detailed?.verified) violations.push(`${name}: result marked verified: "${sentence}"`);
+      }
+    }
+
+    // D4 — the verified path must still be able to award XP.
+    const target = 'library', sentence = 'I borrowed two books from the library yesterday.';
+    const local  = analyzeSentenceLocal({ targetWord: target, sentence });
+    const modelOutput = JSON.stringify({
+      status: 'perfect', usedTargetWord: true, targetWordMode: 'exact',
+      score: 96, grammarScore: 98, clarityScore: 95, naturalnessScore: 94, confidence: 'high',
+      shortFeedbackTr: 'Doğru ve doğal bir cümle.', correctedSentence: null, naturalAlternative: null,
+      issues: [], tags: [],
+    });
+    const served = JSON.parse(JSON.stringify(backendNormalize(modelOutput, toLocalAnalysisSummary(local) as Parameters<typeof backendNormalize>[1], target, null)));
+    const verified = clientNormalize(served);
+    const verifiedReward = decideSentenceReward(local, verified);
+    if (!verified.verified || verified.verdict !== 'PERFECT' || verifiedReward.xp !== 10 || verifiedReward.srs !== 'advance') {
+      violations.push(`D4 verified model response did not earn XP (verified=${verified.verified}, verdict=${verified.verdict}, xp=${verifiedReward.xp})`);
+    }
+    const { verified: _dropped, ...stale } = served;
+    const staleReward = decideSentenceReward(local, clientNormalize(stale));
+    if (staleReward.xp !== 0) violations.push('D4 response without `verified` (older backend) earned XP');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  const dCount = violations.length - before;
+  console.log(`\n${BOLD}D. XP without a real AI evaluation (${sentences.length} sentences × quota / backend fallback / client fallback)${RESET}`);
+  console.log(`   ${dCount === 0 ? GREEN + 'no XP on any unverified path; verified path awards XP' : RED + dCount + ' violation(s)'}${RESET}`);
+}
+
 // ─── Verdict ──────────────────────────────────────────────────────────────────
 
-console.log('');
-if (violations.length > 0) {
-  console.log(`${RED}${BOLD}FAIL — ${violations.length} violation(s):${RESET}`);
-  for (const v of violations.slice(0, 40)) console.log(`  ${RED}✗ ${v}${RESET}`);
-  if (violations.length > 40) console.log(`  ${DIM}… and ${violations.length - 40} more${RESET}`);
+sectionD().then(() => {
+  console.log('');
+  if (violations.length > 0) {
+    console.log(`${RED}${BOLD}FAIL — ${violations.length} violation(s):${RESET}`);
+    for (const v of violations.slice(0, 40)) console.log(`  ${RED}✗ ${v}${RESET}`);
+    if (violations.length > 40) console.log(`  ${DIM}… and ${violations.length - 40} more${RESET}`);
+    process.exit(1);
+  }
+  console.log(`${GREEN}${BOLD}PASS${RESET}\n`);
+}).catch(err => {
+  console.error(err);
   process.exit(1);
-}
-console.log(`${GREEN}${BOLD}PASS${RESET}\n`);
+});

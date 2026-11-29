@@ -518,6 +518,7 @@ export function normalizeDetailedAnalysisResult(
     issues,
     tags,
     verdict,
+    verified: true,
   };
 }
 
@@ -914,6 +915,7 @@ export function buildFallbackResult(
     issues,
     tags,
     verdict,
+    verified: false,
   };
 }
 
