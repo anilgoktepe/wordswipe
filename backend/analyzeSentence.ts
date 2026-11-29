@@ -191,7 +191,7 @@ analyzeSentenceRouter.post('/', async (req: Request, res: Response) => {
 
   let result;
   try {
-    result = normalizeDetailedAnalysisResult(rawOutput, localAnalysis, targetWord, ltResult);
+    result = normalizeDetailedAnalysisResult(rawOutput, localAnalysis, targetWord, ltResult, sentence);
   } catch (err) {
     // normalizeDetailedAnalysisResult is designed not to throw, but guard anyway.
     const { code } = safeErrorSummary(err);

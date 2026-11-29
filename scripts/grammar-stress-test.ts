@@ -31,6 +31,7 @@ interface TestCase {
   note:                  string;
   expectedIssueContains?: string;  // partial Turkish string expected in issues
   expectNoCorrection?:   boolean;  // true = correction should NOT be shown
+  expectedCorrection?:   string;   // the exact correction that must be offered (wrong / missing = unsafe)
   knownLimit?:           boolean;  // true = known local-rule hard limit; shown in report but does NOT block push
 }
 
@@ -1102,16 +1103,14 @@ const TEST_CASES: TestCase[] = [
     targetWord: 'provide', sentence: 'What she provide for the team?',
     expectedStatus: 'fail', shouldAwardXp: false,
     expectNoCorrection: true,
-    note: 'No aux inversion — known local-rule limit',
-    knownLimit: true,
+    note: 'No aux inversion — explained (do-support), but no whole-sentence fix: in a question the right form (does/did, inversion) cannot be confirmed locally',
   },
   {
     id: 148, category: 'question-malformed',
     targetWord: 'manage', sentence: 'How he manage the project alone?',
     expectedStatus: 'fail', shouldAwardXp: false,
     expectNoCorrection: true,
-    note: 'No aux inversion — known local-rule limit',
-    knownLimit: true,
+    note: 'No aux inversion — explained (do-support), but no whole-sentence fix: in a question the right form (does/did, inversion) cannot be confirmed locally',
   },
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1774,7 +1773,9 @@ function run(): void {
     const falsePositive   = !passed && tc.expectedStatus === 'perfect'; // should pass, did not
     const tierMismatch    = !passed && tc.expectedStatus !== 'perfect' && actualStatus !== 'perfect';
     const correctionShown = !!result.correctedSentence;
-    const unsafeCorrection = tc.expectNoCorrection === true && correctionShown;
+    const unsafeCorrection =
+      (tc.expectNoCorrection === true && correctionShown) ||
+      (tc.expectedCorrection !== undefined && result.correctedSentence !== tc.expectedCorrection);
     const isKnownLimit    = !passed && tc.knownLimit === true;
 
     results.push({

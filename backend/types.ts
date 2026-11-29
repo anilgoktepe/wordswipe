@@ -139,4 +139,10 @@ export interface DetailedAnalysisResult {
    * layers found, but it is not an evaluation and earns no XP.
    */
   verified: boolean;
+  /**
+   * Who produced `correctedSentence`: the AI or LanguageTool's mechanical
+   * substitution (null when there is none).  The client applies stricter
+   * checks to a LanguageTool correction (minimal edit, single error).
+   */
+  correctionSource: 'ai' | 'languagetool' | null;
 }

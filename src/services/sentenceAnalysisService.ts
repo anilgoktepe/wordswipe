@@ -429,8 +429,6 @@ function edToBase(verb: string): string {
 //   'error'      → confident agreement error: blocks success, may be corrected
 //   'suspicion'  → plausible but ambiguous: defers to the detailed analysis
 //   null         → a known valid construction: ignored
-// The broad match itself is kept (`_hasBroadThirdPersonMatch`) for the
-// correction gate, where a false alarm only hides a correction.
 
 /** Verbs whose simple past is identical to the base form ("She put…", "The fire spread…"). */
 const _PAST_EQUALS_BASE = new Set([
@@ -513,10 +511,9 @@ interface _Rule3Candidate {
  * Enumerates every Rule 3 candidate (broad match) and classifies it.
  * Candidates that are known valid constructions are not returned.
  */
-function _thirdPersonCandidates(sentence: string): { candidates: _Rule3Candidate[]; broadMatch: boolean } {
+function _thirdPersonCandidates(sentence: string): { candidates: _Rule3Candidate[] } {
   const verbAlt = [...new Set(THIRD_PERSON_VERBS)].join('|');
   const candidates: _Rule3Candidate[] = [];
-  let broadMatch = false;
 
   const inflectAt = (verbStart: number, verb: string): string => {
     const fixed = sentence.slice(0, verbStart) + toThirdPersonSingular(verb) + sentence.slice(verbStart + verb.length);
@@ -539,7 +536,6 @@ function _thirdPersonCandidates(sentence: string): { candidates: _Rule3Candidate
     const before = prefix.trim().split(/\s+/).pop()?.toLowerCase() ?? '';
     const isInvertedQ = /^(did|do|does|can|could|will|would|shall|should|may|might|must|has|have|had)$/.test(before);
     if (isInvertedQ) continue;
-    broadMatch = true;
     // A wh-word directly before the pronoun ("What she provide…?", "How he
     // manage…?") is NOT an inversion: the do-support is missing, so the base
     // form is wrong either way and the candidate is classified below.
@@ -548,8 +544,23 @@ function _thirdPersonCandidates(sentence: string): { candidates: _Rule3Candidate
     if (_MANDATIVE_THAT_RE.test(prefix)) continue;                                   // subjunctive
     if (subj.toLowerCase() === 'it' && _BARE_INFINITIVE_OBJECT_VERB_RE.test(prefix)) continue; // "made it happen"
     const verbStart = mA.index + mA[0].length - verb.length;
+    const cls: _Rule3Class = _PAST_EQUALS_BASE.has(verb.toLowerCase()) ? 'suspicion' : 'error';
+    // Direct question without do-support: "What she provide…?" → the fix is
+    // "What does she provide…?", NOT "provides" (which would still be wrong).
+    // Only a sentence-initial wh-word: "Do you know what he want?" is an
+    // embedded question — no inversion, the fix there is "wants".
+    const whMatch = /^\s*(what|where|when|why|how|which)\s*$/i.exec(prefix);
+    if (whMatch && /\?\s*$/.test(sentence)) {
+      const fixed = sentence.slice(0, mA.index) + `does ${subj} ${verb}` + sentence.slice(mA.index + mA[0].length);
+      candidates.push({
+        cls,
+        feedback:  `"${whMatch[1]} ${subj} ${verb}" hatalı — soru cümlesinde özneden önce yardımcı fiil gelir. Doğrusu: "${whMatch[1]} does ${subj} ${verb}".`,
+        corrected: cosmeticFix(fixed) ?? fixed,
+      });
+      continue;
+    }
     candidates.push({
-      cls:       _PAST_EQUALS_BASE.has(verb.toLowerCase()) ? 'suspicion' : 'error',
+      cls,
       feedback:  `"${subj} … ${verb}" hatalı — "${subj}" öznesinden sonra fiil 3. tekil şahıs eki almalı. Doğrusu: "${toThirdPersonSingular(verb)}".`,
       corrected: inflectAt(verbStart, verb),
     });
@@ -591,7 +602,6 @@ function _thirdPersonCandidates(sentence: string): { candidates: _Rule3Candidate
     // be a misleading correction; suppress Pattern B for this case.
     const afterMatch = sentence.slice(mB.index + mB[0].length).trimStart();
     if (/^of\b/i.test(afterMatch)) continue;
-    broadMatch = true;
 
     const subjectPhrase = mB[1];
     const verb = mB[2];
@@ -616,6 +626,16 @@ function _thirdPersonCandidates(sentence: string): { candidates: _Rule3Candidate
     const ingHead = /ing$/.test(head);
     if (_FINITE_AFTER_NOUN_RE.test(nextWord)) continue;                      // "The bus stop is"
     if (!singularOf && !_isClauseInitial(prefix)) continue;                  // object NP: "for a long walk"
+    // "My sister and her husband run…": "and" joining two noun phrases forms a
+    // plural subject, unless a finite verb precedes it in the same clause.
+    // ("…or…" is excluded: the verb agrees with the nearest subject, so "My
+    // boss or his assistant want" is still an error; "I came home and my
+    // brother help me" keeps its error because "came" precedes the "and".)
+    const coord = /^(.*?)\band\s*$/i.exec(prefix);
+    if (coord) {
+      const leftClause = coord[1].split(/[,;:]|\b(?:because|when|while|if|although|though|since|after|before|until|unless|that|who|which)\b/i).pop() ?? '';
+      if (leftClause.trim() !== '' && !_localHasFiniteVerb(leftClause) && !_hasFiniteVerbLexicon(leftClause)) continue;
+    }
 
     const ambiguous = ingHead || _PAST_EQUALS_BASE.has(verb.toLowerCase()) || _SING_NOUN_EXCEPTIONS.has(head);
     const verbStart = mB.index + mB[0].length - verb.length;
@@ -626,7 +646,7 @@ function _thirdPersonCandidates(sentence: string): { candidates: _Rule3Candidate
     });
   }
 
-  return { candidates, broadMatch };
+  return { candidates };
 }
 
 /**
@@ -644,10 +664,6 @@ function _checkThirdPersonSingular(
   return hit ? { feedback: hit.feedback, corrected: hit.corrected } : null;
 }
 
-/** True when the broad (pre-classification) Rule 3 pattern matches — correction gate only. */
-function _hasBroadThirdPersonMatch(sentence: string): boolean {
-  return _thirdPersonCandidates(sentence).broadMatch;
-}
 
 // ─── Rule 3 support — noun-slot detection for verb-pattern rules ────────────
 //
@@ -1587,9 +1603,8 @@ const _GERUND_COMPLETION_PATTERN: RegExp = (() => {
  *   "I suggest the plan"     → unchanged                 ✓  (not a verb)
  *   "I suggest going there"  → unchanged                 ✓  (already gerund)
  *
- * Words not in GERUND_CHECK_VERBS are left untouched.  The correction-validity
- * gate (validateCorrectedSentence) will then suppress display of anything
- * still broken.
+ * Words not in GERUND_CHECK_VERBS are left untouched.  The correction gate
+ * (assessCorrection) then suppresses the broken result ("avoided answer").
  */
 function _completeBareVerbToGerund(sentence: string): string {
   _GERUND_COMPLETION_PATTERN.lastIndex = 0;
@@ -2135,6 +2150,9 @@ function _checkStatativeProgressive(
  *   "evidences"   — valid 3rd-person verb ("this evidences the claim")
  *   "experiences" — countable in certain uses ("many experiences")
  */
+/** Uncountable nouns (the correct forms of the plural table below). */
+const _UNCOUNTABLE_NOUNS = new Set<string>();
+
 const _UNCOUNTABLE_WRONG_PLURALS: ReadonlyArray<{
   wrong:      string;
   correct:    string;
@@ -2196,6 +2214,7 @@ const _UNCOUNTABLE_WRONG_PLURALS: ReadonlyArray<{
     feedbackTr: '"musics" hatalı — "music" sayılamaz isim, çoğul almaz. Doğrusu: "music".',
   },
 ];
+for (const { correct } of _UNCOUNTABLE_WRONG_PLURALS) _UNCOUNTABLE_NOUNS.add(correct.toLowerCase());
 
 /**
  * Scans for uncountable nouns that have been incorrectly pluralized.
@@ -2388,139 +2407,7 @@ function _applyAllCorrections(sentence: string): string | undefined {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-// ─── Structural pattern guards (used by validateCorrectedSentence) ────────────
-
-/**
- * Returns true when the sentence contains a `be-verb + bare verb` pattern that
- * indicates structurally broken grammar.
- *
- * Catches cases where local rules did not fire (no be-agreement error) but the
- * sentence itself is wrong — e.g. "I am increase the price" — so the cosmetic
- * correction would otherwise pass the 17-rule gate and be shown to the user.
- *
- * Safe endings that are NOT bare verbs:
- *   -ing  → progressive / gerund  (I am increasing ✓)
- *   -ed   → past participle       (I am required ✓)
- *   -en   → past participle       (I am given ✓)
- *
- * Common adjectives / adverbs / determiners after be-verbs are whitelisted so
- * "I am happy", "she is ready", "they are not sure" pass correctly.
- */
-function _localHasBeBareverb(sentence: string): boolean {
-  const SAFE_AFTER_BE = new Set([
-    // determiners / pronouns
-    'a', 'an', 'the', 'my', 'your', 'his', 'her', 'its', 'our', 'their',
-    // negation / adverbs
-    'not', 'also', 'just', 'still', 'very', 'too', 'so', 'yet', 'even', 'now',
-    'here', 'there', 'always', 'never', 'only', 'already', 'almost',
-    // degree modifiers that precede adjectives after be ("a little tired", "quite happy")
-    'little', 'bit', 'quite', 'rather', 'pretty', 'fairly', 'somewhat',
-    'extremely', 'incredibly', 'deeply', 'truly', 'really', 'slightly',
-    // common adjectives safe after be
-    'happy', 'sad', 'glad', 'mad', 'sure', 'fine', 'good', 'bad', 'great',
-    'right', 'wrong', 'clear', 'true', 'false', 'hard', 'easy', 'free',
-    'full', 'new', 'old', 'big', 'small', 'fast', 'slow', 'hot', 'cold',
-    'warm', 'ready', 'safe', 'able', 'aware', 'proud', 'sick', 'well',
-    'born', 'done', 'gone', 'late', 'early', 'real', 'long', 'short',
-    'high', 'low', 'open', 'close', 'last', 'first', 'next',
-    // common linking complements
-    'like', 'about', 'worth', 'similar', 'equal', 'such',
-    // irregular comparatives / superlatives safe after be
-    'better', 'worse', 'best', 'worst', 'more', 'most', 'less', 'least',
-    'further', 'farther', 'furthest', 'farthest',
-    // common adjectives without standard suffix patterns (not caught by -ful/-ous/-ive etc.)
-    'upset', 'fit', 'thin', 'flat', 'raw', 'calm', 'keen', 'pure', 'lean',
-    'bright', 'sharp', 'tough', 'rough', 'harsh', 'plain', 'wild', 'firm',
-    'alive', 'awake', 'alone', 'afraid', 'asleep', 'ashamed', 'alike', 'apart',
-    'aloof', 'intact', 'exact', 'faint', 'fond', 'brave', 'fair', 'pale',
-    'dull', 'loud', 'weak', 'vast', 'slim', 'tense', 'keen', 'calm',
-    // irregular past-participle adjectives that don't end in -ed/-en/-ing visually
-    'hurt', 'lost', 'stuck', 'set', 'cut', 'hit', 'shut', 'split', 'spread',
-    // common predicate nouns that are valid after be-verb
-    'way',
-  ]);
-
-  // Words that signal the end of a be-verb complement — stop scanning, not an error.
-  // "to" = infinitive marker: "It is hard TO provide" — the complement is "hard".
-  // Conjunctions: "since", "when", etc. introduce a new clause after the complement.
-  const CLAUSE_BOUNDARY = new Set([
-    'to',
-    'since', 'when', 'if', 'because', 'that', 'which', 'who', 'where', 'as',
-  ]);
-
-  // Split sentence into tokens and walk through looking for be-verb + bare-verb chains.
-  // Using token-based scan instead of a simple regex so modifiers (articles, degree
-  // adverbs) between the be-verb and the bare verb are correctly skipped.
-  const tokens = sentence.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
-  const BE_VERBS = new Set(['am', 'is', 'are', 'was', 'were']);
-
-  for (let i = 0; i < tokens.length; i++) {
-    if (!BE_VERBS.has(tokens[i])) continue;
-
-    // Scan forward past safe words to find the eventual complement word.
-    // -ly words are adverb modifiers (completely, deeply) → continue scanning.
-    // Other adjective suffixes (-ful, -ous, -ive, etc.) are end of complement → break.
-    // CLAUSE_BOUNDARY words ("to", "since", "when", ...) end the complement → break clean.
-    for (let j = i + 1; j < tokens.length && j <= i + 6; j++) {
-      const word = tokens[j];
-      if (SAFE_AFTER_BE.has(word)) continue;                   // safe modifier — keep scanning
-      if (word.endsWith('ly')) continue;                        // adverb modifier — keep scanning
-      if (CLAUSE_BOUNDARY.has(word)) break;                    // complement ended; not an error
-      if (word.endsWith('ing') || word.endsWith('ed') || word.endsWith('en')) break;
-      if (/(?:ful|less|tion|sion|ness|ment|ity|ive|al|ous|ant|ent|ible|able|ish|ic|ary|ory)$/.test(word)) break;
-      if (word.length >= 5 && (word.endsWith('er') || word.endsWith('est'))) {
-        if (!(_KNOWN_VERB_BASES as ReadonlySet<string>).has(word)) break;
-      }
-      // Reached a word that looks like a bare verb — flag it
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Returns true when the sentence contains a `have/has/had + bare base verb`
- * pattern — wrong perfect tense form.
- *
- * Perfect tense requires a past participle (-ed / -en / irregular).
- * A bare base form after have/has/had is always wrong:
- *   "I have increase the price"  → true  (bare verb — wrong)
- *   "I have increased the price" → false (past participle — correct)
- *   "he has go there"            → true  (bare verb — wrong)
- *   "she had already left"       → false (-ed — correct)
- *
- * Common past participles that don't end in -ed or -en are whitelisted
- * (irregular forms: been, gone, done, seen, come, run, won, put, cut, let…).
- */
-function _localHasHaveBareverb(sentence: string): boolean {
-  // Irregular past participles that look like base forms — must not be flagged.
-  const IRREGULAR_PAST_PARTICIPLES = new Set([
-    'been', 'gone', 'done', 'seen', 'come', 'run', 'won', 'put', 'cut',
-    'let', 'set', 'hit', 'hurt', 'read', 'shut', 'split', 'spread',
-    'burst', 'cast', 'cost', 'bid', 'rid', 'bet', 'led', 'fed', 'bled',
-    'met', 'sat', 'stood', 'left', 'kept', 'slept', 'felt', 'meant',
-    'sent', 'lent', 'spent', 'built', 'burnt', 'learnt', 'dreamt',
-    'made', 'paid', 'said', 'sold', 'told', 'held', 'heard', 'lost',
-    'found', 'bought', 'brought', 'thought', 'caught', 'taught', 'fought',
-    'sought', 'known', 'shown', 'grown', 'blown', 'thrown', 'drawn',
-    'worn', 'torn', 'sworn', 'written', 'ridden', 'risen', 'fallen',
-    'taken', 'given', 'spoken', 'broken', 'chosen', 'frozen', 'stolen',
-    'driven', 'hidden', 'forgiven', 'forgotten',
-    // common adverbs safe after have
-    'not', 'also', 'just', 'already', 'never', 'always', 'still', 'yet',
-    'ever', 'recently', 'finally', 'nearly', 'hardly', 'barely',
-  ]);
-
-  const re = /\b(?:have|has|had)\s+([a-z]+)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(sentence)) !== null) {
-    const word = m[1].toLowerCase();
-    if (IRREGULAR_PAST_PARTICIPLES.has(word)) continue;
-    if (word.endsWith('ed') || word.endsWith('en')) continue;
-    return true;
-  }
-  return false;
-}
+// ─── Structural pattern guards ────────────────────────────────────────────────
 
 /**
  * Returns true when the sentence contains `do/does/did + regular past (-ed)`
@@ -2622,63 +2509,6 @@ const _NON_AUX_VERB_BASES: ReadonlySet<string> = new Set(
 const _FINITE_SECOND_RE =
   /^(?:am|is|are|was|were|has|had|does|did|can|could|will|would|shall|should|may|might|must)$/i;
 
-/**
- * Returns true when the sentence contains a directly adjacent pair
- *   [non-aux verb base form]  +  [finite auxiliary / modal / be-verb]
- * with no intervening token.
- *
- * This pattern is structurally impossible in grammatical English.
- * The only valid multi-verb sequences either have a subject between the two
- * finite forms ("I think he will come"), or the second verb is a bare
- * infinitive in a catenative construction ("she helps build", "let it go").
- *
- * Examples that fire (always broken):
- *   "provide is"   — "Can you provide is benefit."
- *   "expect will"  — "The expect will be you."
- *   "achieve can"  — "She achieve can do it."
- *   "manage was"   — "She manage was difficult."
- *   "support will" — "I support will help."
- *
- * Examples that do NOT fire (valid or handled elsewhere):
- *   "did go"     — irregular-past-after-aux rule (Rule 10)
- *   "will have"  — valid perfect modal ("she will have finished")
- *   "helps be"   — "be" excluded from _FINITE_SECOND_RE (catenative safe)
- *   "let go"     — "go" is base infinitive, not a finite form
- *   "think will" — "think" IS in the set, but "think will" is only wrong
- *                  when there is no subject between them; a false positive
- *                  risk exists for "I think will suffice" (archaic but valid).
- *                  Accepted trade-off: the curated set excludes "think",
- *                  "say", "know", "feel", "seem" — common reporting verbs that
- *                  appear in complement clauses with modals.
- *
- * Reporting / complement verbs excluded from _NON_AUX_VERB_BASES check
- * (see filter above): the broader THIRD_PERSON_VERBS list is used as the base,
- * minus auxiliaries.  Verbs like "think", "say", "know" are included in
- * THIRD_PERSON_VERBS — their adjacency to a modal is almost always a clause
- * boundary ("I think he will…"), not a collision.  However, the adjacency
- * check requires NO intervening token, so "I think will" only fires when
- * the two tokens are consecutive — a genuine error in all realistic cases.
- */
-function _localHasAdjacentVerbAuxCollision(sentence: string): boolean {
-  const tokens = sentence
-    .toLowerCase()
-    .replace(/[^a-z\s]/g, '')
-    .split(/\s+/)
-    .filter(Boolean);
-
-  for (let i = 0; i < tokens.length - 1; i++) {
-    const t1 = tokens[i];
-    const t2 = tokens[i + 1];
-    if (_NON_AUX_VERB_BASES.has(t1) && _FINITE_SECOND_RE.test(t2)) {
-      // Skip sentence-initial position: the first token is frequently a noun
-      // subject ("Support is important", "Help was given") — not a verb-aux
-      // collision.  True collisions ("She achieve can") always have i > 0.
-      if (i === 0) continue;
-      return true;
-    }
-  }
-  return false;
-}
 
 // ─── Finite verb presence guard ──────────────────────────────────────────────
 //
@@ -2850,10 +2680,6 @@ function _localHasFiniteVerb(sentence: string): boolean {
 //   'error'      — the pattern is unambiguous → the sentence fails locally
 //   'suspicion'  — plausible but ambiguous → defer to the detailed analysis
 //   null         — not this error
-//
-// The original `_localHas…` functions are kept unchanged and still guard the
-// correction display (`validateCorrectedSentence`), where a false alarm only
-// hides a correction — the safe direction.
 
 const _VOCAB_BY_POS = (pos: string): string[] =>
   getLocalWords().filter(w => w.partOfSpeech === pos).map(w => w.word.toLowerCase());
@@ -3519,8 +3345,8 @@ function _hasPluralSubjectSingularVerb(sentence: string): boolean {
 // ─── High-precision structural checks (Step 2b) ───────────────────────────────
 //
 // One list, used by the verdict (`_localAnalyze`) and by the correction gate
-// (`validateCorrectedSentence`), so a correction can never pass a check that
-// would fail the same sentence typed by the learner.
+// (`assessCorrection`), so a correction can never pass a check that would fail
+// the same sentence typed by the learner.
 
 const _PRECISE_STRUCTURAL_CHECKS: ReadonlyArray<{
   test: (s: string) => boolean; messageTr: string; score: number; confidence: number;
@@ -3639,48 +3465,304 @@ function _collectAllGrammarIssues(sentence: string): LocalAnalysisIssue[] {
   return issues;
 }
 
-// ─── Public validation gate ────────────────────────────────────────────────────
+// ─── Correction safety ────────────────────────────────────────────────────────
+//
+// One gate for every correction the learner can see, whatever produced it:
+// the local rules, LanguageTool (client fallback) or the AI.  A wrong
+// correction is worse than none (CLAUDE.md), so a correction is shown only
+// when all of these hold:
+//   1. it still uses the target word;
+//   2. it is clean for the local engine — no rule, no high-precision
+//      structural check and no suspicion fires on it;
+//   3. it carries none of the artifacts a mechanical corrector leaves behind
+//      (inflecting the wrong verb: "to buys", "make it works", "doesn't
+//      knowing", "can goes", a present verb next to "yesterday");
+//   4. (local / LanguageTool only) it is a minimal edit of what the learner
+//      wrote: few changed words, each an inflection, spelling fix or function
+//      word, and the sentence fixed had a single detected structural error —
+//      a partial fix of a multi-error sentence is never shown;
+//   5. it keeps most of the learner's content words (meaning preserved).
+
+export type CorrectionSource = 'local' | 'languagetool' | 'ai';
+
+export interface CorrectionAssessment {
+  safe:   boolean;
+  /** Why it was rejected (null when safe) — for tests and logs. */
+  reason: string | null;
+}
+
+const _CORRECTION_FUNCTION_WORDS = new Set([
+  'a', 'an', 'the', 'to', 'of', 'in', 'on', 'at', 'for', 'with', 'from', 'by',
+  'about', 'into', 'that', 'not', 'and', 'is', 'am', 'are', 'was', 'were', 'be',
+  'been', 'being', 'do', 'does', 'did', "don't", "doesn't", "didn't", 'have',
+  'has', 'had', 'will', 'would', 'can', 'could', 'should', 'must', 'may', 'might',
+  'it', 'there', 'more', 'most', 'some', 'any', 'how',
+]);
+
+const _AUX_FAMILIES: ReadonlyArray<ReadonlySet<string>> = [
+  new Set(['is', 'am', 'are', 'was', 'were', 'be', 'been', 'being', "isn't", "aren't", "wasn't", "weren't"]),
+  new Set(['do', 'does', 'did', "don't", "doesn't", "didn't"]),
+  new Set(['have', 'has', 'had', "haven't", "hasn't", "hadn't"]),
+];
+
+function _correctionTokens(s: string): string[] {
+  return s.toLowerCase().replace(/[‘’]/g, "'").replace(/[^a-z'\s]/g, ' ').split(/\s+/).filter(Boolean);
+}
+
+function _stemForm(w: string): string {
+  const base = IRREGULAR_PAST_TO_BASE[w];
+  if (base) return base;
+  return w.replace(/(?:ies|ied)$/, 'y').replace(/(?:es|ed|ing|er|est|s|d)$/, '').replace(/(.)\1$/, '$1').replace(/e$/, '');
+}
+
+/** Same lexeme (inflection / irregular form), same auxiliary family, or a spelling fix. */
+function _relatedWords(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (_AUX_FAMILIES.some(f => f.has(a) && f.has(b))) return true;
+  if (_stemForm(a) === _stemForm(b) && _stemForm(a).length >= 2) return true;
+  return Math.min(a.length, b.length) >= 4 && levenshtein(a, b) <= 2;
+}
+
+/** Tokens of `a` not matched by a longest-common-subsequence alignment with `b`. */
+function _unmatchedTokens(a: string[], b: string[]): { removed: string[]; added: string[] } {
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const removed: string[] = [], added: string[] = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) removed.push(a[i++]);
+    else added.push(b[j++]);
+  }
+  while (i < a.length) removed.push(a[i++]);
+  while (j < b.length) added.push(b[j++]);
+  return { removed, added };
+}
+
+const _PAST_TIME_MARKER_RE =
+  /\b(?:yesterday|last\s+(?:night|week|weekend|month|year|summer|winter|spring|autumn|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|few|many)\s+(?:minutes?|hours?|days?|weeks?|months?|years?)\s+ago)\b/i;
+
+/** Gerund-only verbs (Rule 15 B) — a bare verb right after one is a broken fix ("avoided answer"). */
+const _GERUND_ONLY_STEMS: ReadonlySet<string> = new Set(GERUND_ONLY_VERBS.map(v => v.stem));
+
+const _PAST_CONTEXT_RE =
+  /\b(?:yesterday|ago|last\s+[a-z]+|this\s+(?:morning|afternoon)|that\s+(?:night|day|morning|afternoon|evening|week|year|summer|time)|on\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in\s+(?:19|20)\d\d|when\s+(?:i|he|she|we|they|you|it)\s+(?:was|were)|used\s+to)\b/i;
 
 /**
- * Validates that a proposed corrected sentence is itself free of detectable
- * grammar errors.
- *
- * A correction produced by local rules can sometimes be incomplete — for
- * example, removing "to" from a gerund-verb construction may leave a bare
- * verb if the following word is not in the recognised set.  Call this before
- * displaying a corrected sentence so the UI never shows a still-broken result.
- *
- * Three-tier check:
- *   1. 17 local grammar rules (_checkGrammar)
- *   2. be + bare verb pattern (_localHasBeBareverb)
- *   3. have/has/had + bare verb pattern (_localHasHaveBareverb)
- *
- *   validateCorrectedSentence("I suggest going there.") → true  (safe to show)
- *   validateCorrectedSentence("I suggest go there.")   → false (still broken)
- *   validateCorrectedSentence("I am increase it.")     → false (be + bare verb)
- *   validateCorrectedSentence("I have require it.")    → false (have + bare verb)
- *   validateCorrectedSentence("I am increasing it.")   → true  (gerund — safe)
- *   validateCorrectedSentence("I have required it.")   → true  (past part. — safe)
- *
- * Returns true  — no grammar errors detected; safe to display.
- * Returns false — errors remain; suppress the correction and fall back to an
- *                 example sentence from the word data instead.
+ * True when an agreement fix cannot be trusted: the sentence is a question
+ * (do-support / inversion, not an -s, is the fix) or its time frame is or may
+ * be past ("Yesterday she go…" → "went", not "goes").  Detected from time
+ * markers and from any past verb form elsewhere in the sentence.
  */
-export function validateCorrectedSentence(corrected: string): boolean {
-  if (!corrected || !corrected.trim()) return false;
-  if (_checkGrammar(corrected) !== null)    return false;
-  if (_hasBroadThirdPersonMatch(corrected)) return false;
-  if (_localHasBeBareverb(corrected))       return false;
-  if (_localHasHaveBareverb(corrected))     return false;
-  if (_localHasDoDidPastForm(corrected))    return false;
-  if (_localHasDoubleAuxiliary(corrected))          return false;
-  if (_localHasAdjacentVerbAuxCollision(corrected)) return false;
-  // The newer high-precision checks and every suspicion also block a
-  // correction: a fragment or an unconfirmed structure is never "fixed".
-  if (_firstPreciseStructuralError(corrected) !== null) return false;
-  if (_collectSuspicions(corrected).length > 0)        return false;
-  return true;
+function _hasPastOrQuestionContext(sentence: string): boolean {
+  if (/\?\s*$/.test(sentence)) return true;
+  if (_PAST_CONTEXT_RE.test(sentence)) return true;
+  const t = _correctionTokens(sentence);
+  return t.some((w, i) => {
+    const prev = t[i - 1] ?? '';
+    if (/^(?:am|is|are|be|been|being|get|gets|got|feel|feels|seem|seems|look|looks|have|has|had|was|were)$/.test(prev)) return false; // passive / perfect / adjective
+    if (_EXTRA_IRREGULAR_PAST.has(w) || (_IRREGULAR_PAST_FORMS.has(w) && !/^(?:was|were|had|did)$/.test(w))) return true;
+    return w.length >= 5 && _knownBaseOf(w, 'ed') !== null;
+  });
 }
+
+/** Present-tense agreement change of the same verb: go↔goes, don't↔doesn't, is↔are, has↔have. */
+function _isAgreementChange(a: string, b: string): boolean {
+  if (_knownBaseOf(a, 's') === b || _knownBaseOf(b, 's') === a) return true;
+  return [['do', 'does'], ["don't", "doesn't"], ['is', 'are', 'am'], ["isn't", "aren't"], ['has', 'have'], ["hasn't", "haven't"]]
+    .some(f => f.includes(a) && f.includes(b));
+}
+
+const _NEGATION_RE = /^(?:not|never|no|nobody|nothing|none|nowhere|[a-z]+n't)$/;
+
+/**
+ * Artifacts a mechanical corrector leaves when it inflects the wrong word.
+ * Correction gate only — never a verdict rule, so a false alarm merely hides
+ * a correction (the safe direction).
+ */
+function _correctionArtifact(sentence: string): string | null {
+  const t = _correctionTokens(sentence);
+  for (let i = 0; i + 1 < t.length; i++) {
+    const [a, b] = [t[i], t[i + 1]];
+    if (a === 'to' && _knownBaseOf(b, 's') !== null) return 'inflected-infinitive';                 // "to buys"
+    if (/^(?:make|makes|made|making|let|lets|letting|help|helps|helped|helping|have|has|had|see|sees|saw|watch|watches|watched|hear|hears|heard|feel|feels|felt)$/.test(a) &&
+        /^(?:me|you|him|her|it|us|them)$/.test(b) && t[i + 2] && _knownBaseOf(t[i + 2], 's') !== null) {
+      return 'inflected-bare-infinitive';                                                            // "make it works"
+    }
+    if (/^(?:don't|doesn't|didn't)$/.test(a) && (_knownBaseOf(b, 'ing') !== null || _knownBaseOf(b, 's') !== null ||
+        _IRREGULAR_PAST_FORMS.has(b) || _knownBaseOf(b, 'ed') !== null)) return 'non-base-after-do';   // "doesn't knowing"
+    if (/^(?:do|does|did)$/.test(a) && _SUBJECT_PRONOUN_RE.test(b) && t[i + 2] &&
+        (_knownBaseOf(t[i + 2], 'ing') !== null || _knownBaseOf(t[i + 2], 's') !== null)) return 'non-base-after-do';
+    // "Does your sister works…": do + determiner + noun + inflected verb.
+    if (/^(?:do|does|did)$/.test(a) && _NOUN_SLOT_DETERMINERS.has(b) && t[i + 3] &&
+        (_knownBaseOf(t[i + 3], 's') !== null || _knownBaseOf(t[i + 3], 'ing') !== null)) return 'non-base-after-do';
+    // "She avoided answer…": a gerund-only verb followed by a bare verb.
+    const gs = _stemForm(a);
+    if (_GERUND_ONLY_STEMS.has(a) || _GERUND_ONLY_STEMS.has(gs) || _GERUND_ONLY_STEMS.has(gs + 'e')) {
+      if (_ALL_VERB_BASES.has(b) && !_isNounHomograph(b) && !/^(?:to|the|a|an|my|your|his|her|our|their|it|this|that)$/.test(b)) return 'bare-verb-after-gerund-verb';
+    }
+    // "many homework": an uncountable noun after a plural quantifier.
+    if (/^(?:many|several|few|two|three|four|five|six|seven|eight|nine|ten|these|those|both)$/.test(a) && _UNCOUNTABLE_NOUNS.has(b)) {
+      return 'quantifier-with-uncountable';
+    }
+    // "She is married a doctor": a passive / adjectival participle directly
+    // followed by an object ("was given a book" — ditransitive — is fine).
+    if (/^(?:am|is|are|was|were|be|been|being|get|gets|got)$/.test(a) && t[i + 2] && _NOUN_SLOT_DETERMINERS.has(t[i + 2]) &&
+        (_knownBaseOf(b, 'ed') !== null || /^(?:married|born|known|made|taken|written|built|done|seen)$/.test(b)) &&
+        !/^(?:given|told|offered|sent|shown|asked|taught|paid|awarded|granted|promised|lent|called|named|elected|considered)$/.test(b)) {
+      return 'passive-with-object';
+    }
+    // "…had a big affect small businesses": a pure verb in a noun slot.
+    if (_NOUN_SLOT_DETERMINERS.has(a)) {
+      const v = (_VOCAB_ADJECTIVES.has(b) || _ADJECTIVE_SUFFIX_RE.test(b)) ? t[i + 2] : b;
+      if (v && _ALL_VERB_BASES.has(v) && !_isNounHomograph(v) && !_VOCAB_ADJECTIVES.has(v) && !_BE_COMPLEMENT_HOMOGRAPHS.has(v)) return 'verb-in-noun-slot';
+    }
+    if (/^(?:can|could|will|would|shall|should|may|might|must)$/.test(a) && b !== 'be' &&
+        (_knownBaseOf(b, 's') !== null || _knownBaseOf(b, 'ing') !== null || (_IRREGULAR_PAST_FORMS.has(b) && !_PAST_EQUALS_BASE.has(b)))) {
+      return 'non-base-after-modal';                                                                 // "can goes"
+    }
+  }
+  // Adjective used as a manner adverb at the end of a clause with no linking
+  // verb: "She can speak English very good."  ("The food tastes good" has one.)
+  if (/\b(?:very\s+|really\s+|so\s+|too\s+)?(?:good|bad|quick|slow|careful|easy|quiet|loud|fluent|clear|perfect|serious|nice)\s*[.!?]?\s*$/i.test(sentence) &&
+      !t.some(w => /^(?:is|are|am|was|were|be|been|being|feel|feels|felt|look|looks|looked|seem|seems|seemed|sound|sounds|sounded|taste|tastes|tasted|smell|smells|smelled|become|becomes|became|get|gets|got|stay|stays|stayed|remain|remains|remained|find|finds|found|keep|keeps|kept|make|makes|made)$/.test(w))) {
+    return 'adjective-as-adverb';
+  }
+  // Direct wh-question with no inversion: "What she provides…?"
+  if (/\?\s*$/.test(sentence) && /^(?:what|where|when|why|how|which)$/.test(t[0] ?? '')) {
+    // "What she likes?", "What kind of music she likes?", "How much money he wants?"
+    const subj = t.findIndex((w, i) => i > 0 && /^(?:i|you|he|she|it|we|they)$/.test(w));
+    if (subj > 0 && !t.slice(1, subj).some(w => _FINITE_AFTER_NOUN_RE.test(w) || /n't$/.test(w))) return 'uninverted-question';
+  }
+  if (_PAST_TIME_MARKER_RE.test(sentence) &&
+      !/\b(?:than|since)\s+(?:yesterday|last)\b/i.test(sentence) &&
+      t.some((w, i) => /^(?:is|are|am|don't|doesn't|has|have)$/.test(w) || (i > 0 && _knownBaseOf(w, 's') !== null && !_NOUN_SLOT_DETERMINERS.has(t[i - 1])))) {
+    return 'present-with-past-marker';                                                               // "Yesterday … buys"
+  }
+  return null;
+}
+
+/** Grammar problem the local engine can see in a sentence offered as correct, or null. */
+function _correctionGrammarProblem(sentence: string): string | null {
+  if (!sentence || !sentence.trim()) return 'empty';
+  if (_checkGrammar(sentence) !== null) return 'grammar-rule';           // includes spelling
+  if (_firstPreciseStructuralError(sentence) !== null) return 'structural-check';
+  if (_collectSuspicions(sentence).length > 0) return 'unconfirmed-structure';
+  return _correctionArtifact(sentence);
+}
+
+const _CLAUSE_CONJUNCTIONS = new Set([
+  'and', 'but', 'or', 'so', 'because', 'when', 'while', 'if', 'although',
+  'though', 'since', 'after', 'before', 'until', 'unless', 'where',
+]);
+
+/**
+ * More than one clause or sentence: a relative pronoun, a second sentence, or
+ * a conjunction / comma that introduces a new subject.  "after six in the
+ * evening" or "so happy" are not clauses; "and she love it" is.
+ */
+function _isMultiClause(sentence: string): boolean {
+  if (/[.!?]\s+\S/.test(sentence.trim())) return true;
+  const t = sentence.toLowerCase().replace(/[‘’]/g, "'").replace(/([,;:])/g, ' $1 ').replace(/[^a-z',;:\s]/g, ' ').split(/\s+/).filter(Boolean);
+  return t.some((w, i) => {
+    if (i === 0) return false;
+    if (/^(?:who|which|whose|whom)$/.test(w)) return true;
+    if (!_CLAUSE_CONJUNCTIONS.has(w) && !/^[,;:]$/.test(w)) return false;
+    const next = t[i + 1] ?? '';
+    return _SUBJECT_PRONOUN_RE.test(next) || _NOUN_SLOT_DETERMINERS.has(next) || /^(?:there|it)$/.test(next) ||
+      // "…and develop", "…and decided": a second predicate in any verb form.
+      (/^(?:and|but|or)$/.test(w) && (_ALL_VERB_BASES.has(next) || _IRREGULAR_PAST_FORMS.has(next) ||
+        _knownBaseOf(next, 'ed') !== null || _knownBaseOf(next, 's') !== null));
+  });
+}
+
+/** The suggested-fix clause at the end of a rule message ("… Doğrusu: \"wants\"."). */
+const _FIX_HINT_RE = /\s*Doğrusu:.*$/s;
+
+/** Content-word retention: share of the learner's content words still present. */
+function _contentRetention(original: string[], corrected: string[]): number {
+  const content = original.filter(w => !_CORRECTION_FUNCTION_WORDS.has(w));
+  if (content.length === 0) return 1;
+  const kept = content.filter(w => corrected.some(c => _relatedWords(w, c)));
+  return kept.length / content.length;
+}
+
+/**
+ * Decides whether `corrected` may be shown to the learner as the corrected
+ * form of `original`.  See the section comment for the rules.
+ */
+export function assessCorrection(
+  original:   string,
+  corrected:  string | null | undefined,
+  targetWord: string,
+  source:     CorrectionSource,
+): CorrectionAssessment {
+  const no = (reason: string): CorrectionAssessment => ({ safe: false, reason });
+  const c = (corrected ?? '').trim();
+  if (!c) return no('empty');
+  if (c === original.trim()) return no('unchanged');
+  if (!_detectTargetWord(c, targetWord).usedTargetWord) return no('target-word-lost');
+
+  const grammar = _correctionGrammarProblem(c);
+  if (grammar) return no(grammar);
+
+  const a = _correctionTokens(original), b = _correctionTokens(c);
+  if (_contentRetention(a, b) < 0.7) return no('meaning-changed');
+  // A correction never flips the polarity of the sentence.
+  if (a.filter(w => _NEGATION_RE.test(w)).length !== b.filter(w => _NEGATION_RE.test(w)).length) return no('negation-changed');
+
+  if (source !== 'ai') {
+    // Rules can fix the error they see but cannot confirm the rest of the
+    // sentence: in a sentence with several clauses an undetected error is
+    // likely to survive (measured: 12 of 14 partial fixes shown were
+    // multi-clause).  Whole-sentence corrections from rules are therefore
+    // limited to single-clause sentences; the rule's own message still
+    // names the fix for the error it found.
+    if (_isMultiClause(original)) return no('multi-clause');
+    const structural = _collectAllGrammarIssues(_collectSpellingIssues(original).fixed);
+    if (structural.length >= 2) return no('multiple-errors');
+    const { removed, added } = _unmatchedTokens(a, b);
+    if (removed.length + added.length > 6) return no('too-many-edits');
+    // In a question the fix (inversion / do-support / tense) cannot be
+    // confirmed locally: only a pure spelling fix may be offered.
+    const spellingPair = (r: string, x: string) =>
+      Math.min(r.length, x.length) >= 4 && levenshtein(r, x) <= 2 && !_isAgreementChange(r, x) && _stemForm(r) !== _stemForm(x);
+    if (/\?\s*$/.test(original) &&
+        !(removed.length === added.length && removed.every((r, k) => spellingPair(r, added[k])))) return no('question');
+    // "She avoided to answer" → "She avoided answer": the "to" was removed but
+    // the verb after it was not turned into a gerund.
+    for (const m of original.toLowerCase().matchAll(/\b([a-z]+)\s+to\s+([a-z]+)/g)) {
+      const st = _stemForm(m[1]);
+      if ((_GERUND_ONLY_STEMS.has(m[1]) || _GERUND_ONLY_STEMS.has(st) || _GERUND_ONLY_STEMS.has(st + 'e')) &&
+          new RegExp(`\\b${m[1]}\\s+${m[2]}\\b`, 'i').test(c)) return no('bare-verb-after-gerund-verb');
+    }
+    // Agreement fixes are trusted only in a plain present-tense statement.
+    if (_hasPastOrQuestionContext(original) &&
+        removed.some(r => added.some(x => _isAgreementChange(r, x)))) return no('agreement-in-past-or-question');
+    // Rules and LanguageTool never guess a past tense ("want" → "wanted").
+    if (removed.some(r => added.some(x => x !== r && _relatedWords(r, x) &&
+        (_knownBaseOf(x, 'ed') !== null || _IRREGULAR_PAST_FORMS.has(x)) &&
+        !(_knownBaseOf(r, 'ed') !== null || _IRREGULAR_PAST_FORMS.has(r))))) return no('tense-changed');
+    const explained = (w: string, others: string[]) => _CORRECTION_FUNCTION_WORDS.has(w) || others.some(o => _relatedWords(w, o));
+    if (!removed.every(w => explained(w, added)) || !added.every(w => explained(w, removed))) return no('word-replaced');
+  }
+  return { safe: true, reason: null };
+}
+
+/**
+ * A sentence shown as an example of correct usage (AI example sentences):
+ * it must use the target word and be clean for the same grammar gate.
+ */
+export function isSafeExampleSentence(sentence: string, targetWord: string): boolean {
+  return !!sentence && _detectTargetWord(sentence, targetWord).usedTargetWord && _correctionGrammarProblem(sentence) === null;
+}
+
+// ─── Public validation gate ────────────────────────────────────────────────────
+
 
 /**
  * Wire form of a local result for the detailed-analysis request
@@ -3857,29 +3939,17 @@ export function analyzeSentenceLocal(input: LocalAnalysisInput): LocalAnalysisRe
   }
 }
 
-function _localAnalyze({ targetWord, sentence }: LocalAnalysisInput): LocalAnalysisResult {
-  // Normalize typographic/smart apostrophes (U+2018 ' and U+2019 ') to the
-  // plain ASCII apostrophe (U+0027) so all downstream regex patterns that use
-  // don'?t / doesn'?t / ... work regardless of the keyboard/input source.
-  const trimmed = sentence.trim().replace(/[‘’]/g, "'");
-
-  // ── Guard: empty input ────────────────────────────────────────────────────
-  if (!trimmed) {
-    return {
-      status:         'fail',
-      usedTargetWord: false,
-      targetWordMode: 'missing',
-      score:          0,
-      feedbackTr:     'Bir cümle yazmalısın.',
-      issues:         [{ messageTr: 'Cümle boş.', severity: 'error' }],
-      confidence:     1,
-      suspicions:     [],
-    };
-  }
-
-  // ── Step 1: target-word detection ────────────────────────────────────────
+/**
+ * Detects the target word (or a regular / tabled inflection of it) in a
+ * sentence.  Shared by the verdict (`_localAnalyze`) and by the correction
+ * safety check (`assessCorrection`): a correction must still use the word.
+ */
+function _detectTargetWord(
+  sentence: string,
+  targetWord: string,
+): { usedTargetWord: boolean; targetWordMode: LocalAnalysisResult['targetWordMode'] } {
   const targetLower = targetWord.toLowerCase().trim();
-  const tokens = trimmed
+  const tokens = sentence
     .toLowerCase()
     .replace(/[^a-z\s]/g, '')
     .split(/\s+/)
@@ -3947,6 +4017,32 @@ function _localAnalyze({ targetWord, sentence }: LocalAnalysisInput): LocalAnaly
     // else stays 'missing'
   }
 
+  return { usedTargetWord, targetWordMode };
+}
+
+function _localAnalyze({ targetWord, sentence }: LocalAnalysisInput): LocalAnalysisResult {
+  // Normalize typographic/smart apostrophes (U+2018 ' and U+2019 ') to the
+  // plain ASCII apostrophe (U+0027) so all downstream regex patterns that use
+  // don'?t / doesn'?t / ... work regardless of the keyboard/input source.
+  const trimmed = sentence.trim().replace(/[‘’]/g, "'");
+
+  // ── Guard: empty input ────────────────────────────────────────────────────
+  if (!trimmed) {
+    return {
+      status:         'fail',
+      usedTargetWord: false,
+      targetWordMode: 'missing',
+      score:          0,
+      feedbackTr:     'Bir cümle yazmalısın.',
+      issues:         [{ messageTr: 'Cümle boş.', severity: 'error' }],
+      confidence:     1,
+      suspicions:     [],
+    };
+  }
+
+  // ── Step 1: target-word detection ────────────────────────────────────────
+  const { usedTargetWord, targetWordMode } = _detectTargetWord(trimmed, targetWord);
+
   if (!usedTargetWord) {
     const messageTr = targetWordMode === 'typo_suspected'
       ? `Bunu mu demek istedin: "${targetWord}"? Hedef kelimeyi doğru yazdığından emin ol.`
@@ -3987,30 +4083,27 @@ function _localAnalyze({ targetWord, sentence }: LocalAnalysisInput): LocalAnaly
     //                           → (Rule 3) → "affects everyone"  ← final
     const fullyCorrected = _applyAllCorrections(trimmed);
     const allIssues      = _collectAllGrammarIssues(checked);
-    // Suppress correction when the original sentence ALSO has a Step 2b
-    // structural issue (adjacent verb-aux collision, no finite verb, etc.).
-    // In these cases _checkGrammar fires on a partially broken clause and
-    // produces an incomplete fix — showing that correction misleads the user.
-    // The broad (low-precision) guards are used on purpose: here a false alarm
-    // only hides a correction.
-    const hasStep2bIssue =
-      _localHasBeBareverb(checked) ||
-      _localHasHaveBareverb(checked) ||
-      _localHasDoDidPastForm(checked) ||
-      _localHasDoubleAuxiliary(checked) ||
-      _localHasAdjacentVerbAuxCollision(checked) ||
-      !_localHasFiniteVerb(checked);
-    const safeCorrected = hasStep2bIssue ? undefined : (fullyCorrected ?? grammarError.corrected);
+    // A correction is offered only when assessCorrection accepts it: clean for
+    // every local check, free of mechanical-correction artifacts, a minimal
+    // edit, the target word kept, and a single detected structural error.
+    // Otherwise none is shown — the screen offers a labelled example instead.
+    const candidate     = fullyCorrected ?? grammarError.corrected;
+    const safeCorrected = assessCorrection(trimmed, candidate, targetWord, 'local').safe ? candidate : undefined;
+    // In a question or a (possibly) past-tense sentence the rule's suggested
+    // fix ("Doğrusu: \"goes\"") may itself be wrong ("went", "does … go"):
+    // keep the explanation, drop the suggested form.
+    const hintsUnsafe = _hasPastOrQuestionContext(trimmed);
+    const explain = (m: string) => (hintsUnsafe ? m.replace(_FIX_HINT_RE, '').trim() : m);
     return {
       status:            'fail',
       usedTargetWord:    true,
       targetWordMode,
       score:             35,
-      feedbackTr:        grammarError.feedback,
+      feedbackTr:        explain(grammarError.feedback),
       issues:            [
                            ...(allIssues.length > 0
-                             ? allIssues
-                             : [{ messageTr: grammarError.feedback, severity: 'error' as const }]),
+                             ? allIssues.map(i => ({ ...i, messageTr: explain(i.messageTr) }))
+                             : [{ messageTr: explain(grammarError.feedback), severity: 'error' as const }]),
                            ...spelling.issues,
                          ],
       ...(safeCorrected !== undefined ? { correctedSentence: safeCorrected } : {}),
@@ -4069,8 +4162,11 @@ function _localAnalyze({ targetWord, sentence }: LocalAnalysisInput): LocalAnaly
     // Only the spelling is corrected — the grammar rules are not re-run on the
     // misspelled text (they can misread it: "The poeple want" → "wants").
     // With a suspicion present no correction is offered at all.
-    const spellingCorrected = spelling.issues.length > 0 && suspicions.length === 0
+    const spellingCandidate = spelling.issues.length > 0 && suspicions.length === 0
       ? (cosmeticFix(checked) ?? checked)
+      : undefined;
+    const spellingCorrected = assessCorrection(trimmed, spellingCandidate, targetWord, 'local').safe
+      ? spellingCandidate
       : undefined;
     return {
       status:         'partial',

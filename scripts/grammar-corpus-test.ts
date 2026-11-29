@@ -5,7 +5,7 @@
  * measured on real sentences rather than hand-picked rule cases.
  *
  * Production modules are imported, never copied:
- *   analyzeSentenceLocal / toLocalAnalysisSummary / validateCorrectedSentence
+ *   analyzeSentenceLocal / toLocalAnalysisSummary / assessCorrection
  *     (src/services/sentenceAnalysisService.ts)
  *   buildFallbackResult — the backend result when the model is unavailable
  *     (backend/ai/normalizeDetailedAnalysisResult.ts)
@@ -50,6 +50,22 @@
  *       `verified` flag (older backend) does not.
  *   Needs scripts/support/react-native-shim.cjs (see package.json).
  *
+ * Section E — correction safety (P0-3: no wrong correction is ever shown)
+ *   E1b the sentence set (Section B): its authors' own fix in each note
+ *   E1  gold set (scripts/fixtures/grammar-correction-set.json — 292 sentences
+ *       with teacher-written minimal corrections, written blind to the rules):
+ *       every correction the screen would show must be a gold correction; a
+ *       correct sentence is never changed; at least MIN_GOLD_CORRECTIONS valid
+ *       corrections are still offered (the gate may not pass by hiding all)
+ *   E2  the audit's reproduced wrong corrections ("to buys", "doesn't knowing",
+ *       "let it goes"…), the independent review's counter-examples (past
+ *       narrative, questions, embedded questions, "avoided to answer"…), and
+ *       the exact corrections expected instead; wrong "Doğrusu" fix hints too
+ *   E3  panel display: AI / LanguageTool corrections, the natural alternative
+ *       and example sentences, from verified and unverified results
+ *   E4  the real client chain with a canned LanguageTool response (no network)
+ *   E5  backend normalisation: an AI correction that drops the target word
+ *
  * Exit code 1 on any violation.
  */
 
@@ -58,7 +74,7 @@ import * as fs from 'fs';
 import {
   analyzeSentenceLocal,
   toLocalAnalysisSummary,
-  validateCorrectedSentence,
+  assessCorrection,
   LocalAnalysisResult,
 } from '../src/services/sentenceAnalysisService';
 import {
@@ -70,9 +86,12 @@ import {
   normalizeDetailedAnalysisResult as clientNormalize,
 } from '../src/services/detailedAnalysisService';
 import { decideSentenceReward } from '../src/utils/sentenceReward';
+import { decideCorrectionDisplay } from '../src/utils/correctionDisplay';
 import { vocabulary } from '../src/data/vocabulary';
 
 const MAX_CORPUS_PARTIAL_RATE = 0.03;
+/** Valid corrections offered on the gold set when this gate was written (33). */
+const MIN_GOLD_CORRECTIONS = 33;
 
 interface SetItem {
   id:          string;
@@ -115,10 +134,11 @@ function checkEndToEnd(tag: string, targetWord: string, sentence: string, r: Loc
   if (spellingOnly && fallback.verdict !== 'ACCEPTABLE') {
     violations.push(`C3 ${tag} spelling-only → fallback ${fallback.verdict}: "${sentence}"`);
   }
-  if (r.suspicions.length > 0 && r.correctedSentence && validateCorrectedSentence(r.correctedSentence)) {
+  const shown = (c: string | undefined) => !!c && assessCorrection(sentence, c, targetWord, 'local').safe;
+  if (r.suspicions.length > 0 && shown(r.correctedSentence)) {
     violations.push(`C5 ${tag} correction shown with an open suspicion: "${sentence}" → "${r.correctedSentence}"`);
   }
-  if (spellingOnly && r.correctedSentence && validateCorrectedSentence(r.correctedSentence)) {
+  if (spellingOnly && shown(r.correctedSentence) && r.correctedSentence) {
     const a = words(sentence), b = words(r.correctedSentence);
     const changed = a.length !== b.length ? Infinity : a.filter((w, i) => w !== b[i]).length;
     const spellingIssues = r.issues.filter(i => i.type === 'spelling').length;
@@ -277,9 +297,211 @@ async function sectionD(): Promise<void> {
   console.log(`   ${dCount === 0 ? GREEN + 'no XP on any unverified path; verified path awards XP' : RED + dCount + ' violation(s)'}${RESET}`);
 }
 
+// ─── Section E — correction safety ────────────────────────────────────────────
+
+interface GoldItem { id: string; targetWord: string; sentence: string; kind: 'single_error' | 'multi_error' | 'correct'; gold: string[] }
+const normalize = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[.!?]+\s*$/, '').replace(/\s+/g, ' ').trim();
+
+async function sectionE(): Promise<void> {
+  const before = violations.length;
+  const local = (targetWord: string, sentence: string) => analyzeSentenceLocal({ targetWord, sentence });
+
+  // E1 — gold set
+  const gold: GoldItem[] = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'grammar-correction-set.json'), 'utf8'));
+  let goldShown = 0;
+  for (const g of gold) {
+    const r = local(g.targetWord, g.sentence);
+    const shown = decideCorrectionDisplay({ sentence: g.sentence, targetWord: g.targetWord, local: r, detailed: null }).localCorrected;
+    if (!shown) continue;
+    if (g.kind === 'correct') {
+      if (normalize(shown) !== normalize(g.sentence)) violations.push(`E1 [${g.id}] correct sentence changed: "${g.sentence}" → "${shown}"`);
+    } else if (g.gold.some(x => normalize(x) === normalize(shown))) {
+      goldShown++;
+    } else {
+      violations.push(`E1 [${g.id}] wrong correction shown: "${g.sentence}" → "${shown}"`);
+    }
+  }
+  if (goldShown < MIN_GOLD_CORRECTIONS) violations.push(`E1 only ${goldShown} valid corrections offered (minimum ${MIN_GOLD_CORRECTIONS}) — gate too strict`);
+
+  // E1b — sentence set: its authors wrote the expected fix in the note
+  // ("Corrected: …" or "'live' -> 'lives'").  A shown correction must match it;
+  // a correct sentence is never changed.
+  for (const it of items) {
+    const r = local(it.targetWord, it.sentence);
+    const shown = decideCorrectionDisplay({ sentence: it.sentence, targetWord: it.targetWord, local: r, detailed: null }).localCorrected;
+    if (!shown || it.label === 'spelling_only') continue;            // spelling corrections: checked by C4
+    if (it.label === 'correct') {
+      if (normalize(shown) !== normalize(it.sentence)) violations.push(`E1b [${it.id}] correct sentence changed: "${it.sentence}" → "${shown}"`);
+      continue;
+    }
+    const full  = /Corrected:\s*(.+?)\s*(?:$|\()/.exec(it.note);
+    const arrow = /['"]([^'"]+)['"]\s*(?:->|→)\s*['"]([^'"]+)['"]/.exec(it.note);
+    if (full ? normalize(shown) !== normalize(full[1])
+             : arrow && !arrow[2].includes('...') && !arrow[2].includes('…') && !shown.toLowerCase().includes(arrow[2].toLowerCase())) {
+      violations.push(`E1b [${it.id}] correction differs from the author's fix: "${it.sentence}" → "${shown}" (note: ${it.note.slice(0, 90)})`);
+    }
+  }
+
+  // E2 — audit repros: [target, sentence, expected correction | null = none, forbidden substring]
+  const repros: Array<[string, string, string | null | undefined, string | null]> = [
+    ['technology', 'Yesterday I go to the shop to buy new technology for my office.', null,                                         'to buys'],
+    ['technology', 'Yesterday my brother buy a technology and he don\'t knowing use it.', null,                                     'knowing'],
+    ['work',       'She want to make it work again.',                                  'She wants to make it work again.',           'it works'],
+    ['go',         'He want to let it go.',                                            'He wants to let it go.',                     'it goes'],
+    ['break',      'She say she heard it break last night.',                           undefined,                                    'it breaks'],
+    ['phone',      'He use his phone to call her every day.',                          'He uses his phone to call her every day.',   'to calls'],
+    ['work',       'She take the bus to work every morning.',                          'She takes the bus to work every morning.',   'to works'],
+    ['buy',        'My sister want to buy a new car.',                                 'My sister wants to buy a new car.',          'to buys'],
+    ['provide',    'What she provide for the team?',                                   null,                                         'provides'],
+    ['hotel',      'My sister and her husband run a small hotel.',                     null,                                         'runs'],
+    // Independent review (adversarial): no whole-sentence fix, no wrong hint.
+    ['avoid',      'She avoided to answer my question.',                               null,                                         'avoided answer'],
+    ['affect',     'The new law had a big affect on small businesses.',                null,                                         'affect small'],
+    ['train',      'The train leave ten minutes late this morning.',                   null,                                         'leaves'],
+    ['music',      'What kind of music she like?',                                     null,                                         'likes'],
+    ['money',      'How much money he want?',                                          null,                                         'wants'],
+    ['know',       'Do you know what he want?',                                        null,                                         'does he'],
+    ['happen',     'What it happen?',                                                  null,                                         'does it'],
+    ['party',      'Why she leave the party early that night?',                        null,                                         'does she'],
+    ['doctor',     'Yesterday she go to the doctor because she felt sick.',            null,                                         'goes'],
+    ['cinema',     'Last weekend my friends and I goes to the cinema and watch a film.', null,                                       'Doğrusu'],
+    ['call',       'She call me last night and asked about you.',                      null,                                         'calls'],
+    ['live',       'Do you know where she live?',                                      null,                                         'does she'],
+    ['technology', 'Yesterday my brother buy a technology and he don\'t knowing use it.', null,                                    'Doğrusu'],
+    ['coffee',     'She never drink coffee after six in the evening.',                 'She never drinks coffee after six in the evening.', null],
+    ['swim',       'He enjoys to swim in the sea.',                                    'He enjoys swimming in the sea.',             null],
+    ['book',       'Wich book do you like?',                                           'Which book do you like?',                    null],
+    ['homework',   'My teacher gave us many homeworks this week.',                     null,                                         'many homework'],
+    ['doctor',     'She is married with a doctor.',                                    null,                                         'married a'],
+  ];
+  for (const [w, sentence, expected, forbidden] of repros) {
+    const r = local(w, sentence);
+    const shown = decideCorrectionDisplay({ sentence, targetWord: w, local: r, detailed: null }).localCorrected;
+    if (expected !== undefined && shown !== expected) violations.push(`E2 "${sentence}" → shown ${JSON.stringify(shown)}, expected ${JSON.stringify(expected)}`);
+    const text = `${shown ?? ''} ${r.feedbackTr}`;
+    if (forbidden && text.includes(forbidden)) violations.push(`E2 "${sentence}" → wrong form "${forbidden}" offered: ${text}`);
+  }
+  if (local('hotel', 'My sister and her husband run a small hotel.').status === 'fail') {
+    violations.push('E2 compound subject "My sister and her husband run" rejected');
+  }
+  if (local('report', 'My boss or his assistant want the report.').status !== 'fail') {
+    violations.push('E2 "My boss or his assistant want" no longer rejected (with "or" the verb agrees with the nearest subject)');
+  }
+
+  // E3 — panel display from detailed results
+  const base = {
+    verdict: 'FLAWED' as const, correctedSentence: null, naturalAlternative: null, exampleSentences: null,
+    correctionSource: null as 'ai' | 'languagetool' | null,
+  };
+  const s3 = 'She take the bus to work every morning.';
+  const l3 = local('work', s3);
+  const panel = (d: Partial<typeof base> & { verified: boolean }) =>
+    decideCorrectionDisplay({ sentence: s3, targetWord: 'work', wordExample: 'I walk to work every day.', local: l3, detailed: { ...base, ...d } as never });
+  const ai = { verified: true, correctionSource: 'ai' as const };
+  const e3: Array<[string, boolean]> = [
+    ['panel does not repeat the local card',     panel({ ...ai, correctedSentence: 'She takes the bus to work every morning.' }).panelCorrected === null],
+    ['AI "to works" hidden',                     panel({ ...ai, correctedSentence: 'She takes the bus to works every morning.' }).panelCorrected === null],
+    ['AI correction dropping the target hidden', panel({ ...ai, correctedSentence: 'She takes the bus to school every morning.' }).panelCorrected === null],
+    ['AI correction flipping negation hidden',   panel({ ...ai, correctedSentence: "She doesn't take the bus to work every morning." }).panelCorrected === null],
+
+    ['unverified LT rewrite hidden',             panel({ verified: false, correctedSentence: 'Every morning she rides a bus to work.' }).panelCorrected === null],
+    ['verified LT-sourced rewrite gets strict rules', panel({ verified: true, correctionSource: 'languagetool', correctedSentence: 'Every morning she takes a bus to work.' }).panelCorrected === null],
+    ['source missing → strict rules',            panel({ verified: true, correctedSentence: 'Every morning she takes a bus to work.' }).panelCorrected === null],
+    ['alternative hidden when unverified',       panel({ verified: false, naturalAlternative: 'Every morning she takes the bus to work.' }).alternative === null],
+    ['alternative shown when verified',          panel({ verified: true,  naturalAlternative: 'Every morning she takes the bus to work.' }).alternative !== null],
+    ['broken alternative hidden',                panel({ verified: true,  naturalAlternative: 'Every morning she take the bus to works.' }).alternative === null],
+    ['no example next to a correction',          panel({ verified: true, correctedSentence: 'She takes the bus to work every morning.' }).examples.length === 0],
+  ];
+  // Panel corrections where the local card shows none (local passed the sentence).
+  const s3c = 'He can borrows my bike tomorrow.';
+  const l3c = local('bike', s3c);
+  const panelC = (d: Partial<typeof base> & { verified: boolean }) =>
+    decideCorrectionDisplay({ sentence: s3c, targetWord: 'bike', local: l3c, detailed: { ...base, ...d } as never });
+  e3.push(
+    ['verified AI correction shown',             panelC({ ...ai, correctedSentence: 'He can borrow my bike tomorrow.' }).panelCorrected === 'He can borrow my bike tomorrow.'],
+    ['unverified LT minimal fix shown',          panelC({ verified: false, correctedSentence: 'He can borrow my bike tomorrow.' }).panelCorrected === 'He can borrow my bike tomorrow.'],
+  );
+  // Examples: a multi-clause sentence has no safe local correction.
+  const s3b = 'She take the bus to work and she love it.';
+  const l3b = local('work', s3b);
+  const panelB = (d: Partial<typeof base> & { verified: boolean }) =>
+    decideCorrectionDisplay({ sentence: s3b, targetWord: 'work', wordExample: 'I walk to work every day.', local: l3b, detailed: { ...base, ...d } as never });
+  e3.push(
+    ['no local correction for a multi-clause sentence', decideCorrectionDisplay({ sentence: s3b, targetWord: 'work', local: l3b, detailed: null }).localCorrected === null],
+    ['broken AI example filtered',               JSON.stringify(panelB({ ...ai, exampleSentences: ['He go to work by bus.', 'We drive to work together.'] }).examples) === JSON.stringify(['We drive to work together.'])],
+    ['vocabulary example when nothing safe',     JSON.stringify(panelB({ verified: false }).examples) === JSON.stringify(['I walk to work every day.'])],
+    ['unverified AI examples ignored',           JSON.stringify(panelB({ verified: false, exampleSentences: ['We drive to work together.'] }).examples) === JSON.stringify(['I walk to work every day.'])],
+  );
+  for (const [name, ok] of e3) if (!ok) violations.push(`E3 ${name}`);
+
+  // E4 — real client chain: backend down, client LanguageTool returns a canned answer.
+  const realFetch = globalThis.fetch;
+  const ltReply = (sentence: string, from: string, to: string) => ({
+    matches: [{ rule: { id: 'TEST_RULE', issueType: 'grammar', category: { id: 'GRAMMAR' } },
+                offset: sentence.indexOf(from), length: from.length, replacements: [{ value: to }] }],
+  });
+  const runChain = async (sentence: string, w: string, from: string, to: string) => {
+    globalThis.fetch = (async (url: unknown) => {
+      if (String(url).includes('languagetool')) return { ok: true, json: async () => ltReply(sentence, from, to) } as unknown as Response;
+      throw new TypeError('offline (test)');
+    }) as typeof fetch;
+    try {
+      const r = local(w, sentence);
+      return await analyzeSentenceDetailed({ targetWord: w, sentence, localAnalysis: toLocalAnalysisSummary(r) });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  };
+  const good = await runChain('She take the bus to work every morning.', 'work', 'take', 'takes');
+  if (good.correctedSentence !== 'She takes the bus to work every morning.') violations.push(`E4 valid LanguageTool fix not offered: ${good.correctedSentence}`);
+  const bad = await runChain('She take the bus to work every morning.', 'work', 'work', 'works');
+  if (bad.correctedSentence !== null) violations.push(`E4 LanguageTool "to works" offered: ${bad.correctedSentence}`);
+
+  // E5 — backend: a high-confidence AI correction that drops the target word.
+  const s5 = 'My sister want to buy a new car.';
+  const model = (corrected: string) => JSON.stringify({
+    status: 'partial', usedTargetWord: true, targetWordMode: 'exact', score: 60, grammarScore: 50,
+    clarityScore: 80, naturalnessScore: 80, confidence: 'high', shortFeedbackTr: 'Özne-fiil uyumu hatası.',
+    correctedSentence: corrected, naturalAlternative: null,
+    issues: [{ type: 'grammar', severity: 'error', messageTr: '"want" → "wants"' }], tags: [],
+  });
+  const summary5 = toLocalAnalysisSummary(local('buy', s5)) as Parameters<typeof backendNormalize>[1];
+  if (backendNormalize(model('My sister wants to purchase a new car.'), summary5, 'buy', null).correctedSentence !== null) {
+    violations.push('E5 backend kept an AI correction that drops the target word');
+  }
+  if (backendNormalize(model('My sister wants to buy a new car.'), summary5, 'buy', null).correctedSentence !== 'My sister wants to buy a new car.') {
+    violations.push('E5 backend dropped a valid high-confidence AI correction');
+  }
+
+  // LanguageTool flagged a second span the AI correction leaves unchanged → suppressed.
+  const s5b = 'I am agree with you on the plan for tomorow.';
+  const lt5 = {
+    matches: [{ ruleId: 'TEST', categoryId: 'GRAMMAR', issueType: 'grammar', offset: s5b.indexOf('on the plan'), length: 'on the plan'.length,
+                suggestions: ['about the plan'], feedbackTr: 'Edat hatası.', isStructural: true }],
+    hasStructuralError: true, hasSpellingError: false, correctedSentence: null,
+  } as unknown as Parameters<typeof backendNormalize>[3];
+  const model5b = JSON.stringify({
+    status: 'partial', usedTargetWord: true, targetWordMode: 'exact', score: 60, grammarScore: 50,
+    clarityScore: 80, naturalnessScore: 80, confidence: 'high', shortFeedbackTr: 'be + agree hatası.',
+    correctedSentence: 'I agree with you on the plan for tomorrow.', naturalAlternative: null,
+    issues: [{ type: 'grammar', severity: 'error', messageTr: '"am agree" → "agree"' }], tags: [],
+  });
+  const summary5b = toLocalAnalysisSummary(local('agree', s5b)) as Parameters<typeof backendNormalize>[1];
+  if (backendNormalize(model5b, summary5b, 'agree', lt5, s5b).correctedSentence !== null) {
+    violations.push('E5 backend kept an AI correction that leaves a LanguageTool-flagged span unfixed');
+  }
+  const served5 = backendNormalize(model('My sister wants to buy a new car.'), summary5, 'buy', null, s5);
+  if (served5.correctionSource !== 'ai') violations.push(`E5 backend correctionSource ${served5.correctionSource}, expected 'ai'`);
+
+  const eCount = violations.length - before;
+  console.log(`\n${BOLD}E. Correction safety (gold set ${gold.length}, audit repros, panel, client LT chain, backend)${RESET}`);
+  console.log(`   valid corrections offered on the gold set: ${goldShown}`);
+  console.log(`   ${eCount === 0 ? GREEN + 'no wrong correction shown' : RED + eCount + ' violation(s)'}${RESET}`);
+}
+
 // ─── Verdict ──────────────────────────────────────────────────────────────────
 
-sectionD().then(() => {
+sectionD().then(sectionE).then(() => {
   console.log('');
   if (violations.length > 0) {
     console.log(`${RED}${BOLD}FAIL — ${violations.length} violation(s):${RESET}`);

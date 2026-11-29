@@ -1,0 +1,2968 @@
+[
+ {
+  "id": "se-001",
+  "targetWord": "usually",
+  "sentence": "My sister usually go to the shop to buy fresh bread.",
+  "kind": "single_error",
+  "gold": [
+   "My sister usually goes to the shop to buy fresh bread."
+  ],
+  "note": "3sg agreement after adverb: go->goes. TRAP: 'to buy' is an infinitive of purpose after a noun and must stay."
+ },
+ {
+  "id": "se-002",
+  "targetWord": "always",
+  "sentence": "He always take the bus to work in the morning.",
+  "kind": "single_error",
+  "gold": [
+   "He always takes the bus to work in the morning."
+  ],
+  "note": "3sg agreement after adverb: take->takes. TRAP: 'the bus to work' is a noun + prepositional phrase, not 'to' + verb."
+ },
+ {
+  "id": "se-003",
+  "targetWord": "often",
+  "sentence": "My father often forget his keys at home.",
+  "kind": "single_error",
+  "gold": [
+   "My father often forgets his keys at home."
+  ],
+  "note": "3sg agreement after adverb: forget->forgets."
+ },
+ {
+  "id": "se-004",
+  "targetWord": "never",
+  "sentence": "She never drink coffee after six in the evening.",
+  "kind": "single_error",
+  "gold": [
+   "She never drinks coffee after six in the evening."
+  ],
+  "note": "3sg agreement after adverb: drink->drinks."
+ },
+ {
+  "id": "se-005",
+  "targetWord": "sometimes",
+  "sentence": "Our teacher sometimes give us extra exercises on Fridays.",
+  "kind": "single_error",
+  "gold": [
+   "Our teacher sometimes gives us extra exercises on Fridays."
+  ],
+  "note": "3sg agreement after adverb: give->gives."
+ },
+ {
+  "id": "se-006",
+  "targetWord": "arrive",
+  "sentence": "The train usually arrive at the station at nine.",
+  "kind": "single_error",
+  "gold": [
+   "The train usually arrives at the station at nine."
+  ],
+  "note": "3sg agreement after adverb: arrive->arrives."
+ },
+ {
+  "id": "se-007",
+  "targetWord": "still",
+  "sentence": "My grandmother still live in a small village near the river.",
+  "kind": "single_error",
+  "gold": [
+   "My grandmother still lives in a small village near the river."
+  ],
+  "note": "3sg agreement after adverb: live->lives."
+ },
+ {
+  "id": "se-008",
+  "targetWord": "almost",
+  "sentence": "She almost always win when we play chess together.",
+  "kind": "single_error",
+  "gold": [
+   "She almost always wins when we play chess together."
+  ],
+  "note": "3sg agreement after adverb phrase: win->wins. 'we play' is correct plural."
+ },
+ {
+  "id": "se-009",
+  "targetWord": "phone",
+  "sentence": "He use his phone to call his mother every evening.",
+  "kind": "single_error",
+  "gold": [
+   "He uses his phone to call his mother every evening."
+  ],
+  "note": "3sg agreement: use->uses. TRAP: 'his phone to call' is an infinitive of purpose; 'call' must stay bare."
+ },
+ {
+  "id": "se-010",
+  "targetWord": "feel",
+  "sentence": "My sister has a cold and she feel very bad today.",
+  "kind": "single_error",
+  "gold": [
+   "My sister has a cold and she feels very bad today.",
+   "My sister has a cold and she is feeling very bad today."
+  ],
+  "note": "3sg agreement in second clause: feel->feels. 'has' already correct."
+ },
+ {
+  "id": "se-011",
+  "targetWord": "class",
+  "sentence": "Everyone in my class like the new teacher.",
+  "kind": "single_error",
+  "gold": [
+   "Everyone in my class likes the new teacher."
+  ],
+  "note": "'Everyone' takes singular verb: like->likes. TRAP: 'class' next to verb is not the subject head."
+ },
+ {
+  "id": "se-012",
+  "targetWord": "student",
+  "sentence": "Each of the students have a dictionary on the desk.",
+  "kind": "single_error",
+  "gold": [
+   "Each of the students has a dictionary on the desk."
+  ],
+  "note": "'Each of' takes singular verb: have->has."
+ },
+ {
+  "id": "se-013",
+  "targetWord": "town",
+  "sentence": "People is very friendly in this town.",
+  "kind": "single_error",
+  "gold": [
+   "People are very friendly in this town."
+  ],
+  "note": "'People' is plural: is->are."
+ },
+ {
+  "id": "se-014",
+  "targetWord": "busy",
+  "sentence": "My parents is very busy this week.",
+  "kind": "single_error",
+  "gold": [
+   "My parents are very busy this week."
+  ],
+  "note": "Plural subject: is->are."
+ },
+ {
+  "id": "se-015",
+  "targetWord": "happy",
+  "sentence": "She are happy with her new job.",
+  "kind": "single_error",
+  "gold": [
+   "She is happy with her new job."
+  ],
+  "note": "Singular subject: are->is."
+ },
+ {
+  "id": "se-016",
+  "targetWord": "ready",
+  "sentence": "The children was ready to leave the house at seven.",
+  "kind": "single_error",
+  "gold": [
+   "The children were ready to leave the house at seven."
+  ],
+  "note": "Plural subject 'children': was->were. TRAP: 'ready to leave' infinitive must stay."
+ },
+ {
+  "id": "se-017",
+  "targetWord": "car",
+  "sentence": "My uncle have a red car and a big house.",
+  "kind": "single_error",
+  "gold": [
+   "My uncle has a red car and a big house."
+  ],
+  "note": "3sg have->has."
+ },
+ {
+  "id": "se-018",
+  "targetWord": "experience",
+  "sentence": "She have a lot of experience in teaching.",
+  "kind": "single_error",
+  "gold": [
+   "She has a lot of experience in teaching."
+  ],
+  "note": "3sg have->has."
+ },
+ {
+  "id": "se-019",
+  "targetWord": "party",
+  "sentence": "Everybody were happy at the party last night.",
+  "kind": "single_error",
+  "gold": [
+   "Everybody was happy at the party last night."
+  ],
+  "note": "'Everybody' takes singular verb: were->was."
+ },
+ {
+  "id": "se-020",
+  "targetWord": "station",
+  "sentence": "There is many people at the station today.",
+  "kind": "single_error",
+  "gold": [
+   "There are many people at the station today."
+  ],
+  "note": "Existential agreement with plural 'people': is->are."
+ },
+ {
+  "id": "se-021",
+  "targetWord": "problem",
+  "sentence": "There are a big problem with my computer.",
+  "kind": "single_error",
+  "gold": [
+   "There is a big problem with my computer."
+  ],
+  "note": "Existential agreement with singular 'a big problem': are->is."
+ },
+ {
+  "id": "se-022",
+  "targetWord": "go",
+  "sentence": "My brother and I am going to the cinema tonight.",
+  "kind": "single_error",
+  "gold": [
+   "My brother and I are going to the cinema tonight."
+  ],
+  "note": "Compound subject is plural: am->are."
+ },
+ {
+  "id": "se-023",
+  "targetWord": "friend",
+  "sentence": "My friends lives in different cities now.",
+  "kind": "single_error",
+  "gold": [
+   "My friends live in different cities now."
+  ],
+  "note": "Plural subject takes base verb: lives->live. TRAP for correctors that add -s everywhere."
+ },
+ {
+  "id": "se-024",
+  "targetWord": "child",
+  "sentence": "The children plays football after school every day.",
+  "kind": "single_error",
+  "gold": [
+   "The children play football after school every day."
+  ],
+  "note": "Plural subject: plays->play."
+ },
+ {
+  "id": "se-025",
+  "targetWord": "work",
+  "sentence": "My parents works on Saturdays too.",
+  "kind": "single_error",
+  "gold": [
+   "My parents work on Saturdays too."
+  ],
+  "note": "Plural subject: works->work."
+ },
+ {
+  "id": "se-026",
+  "targetWord": "bus",
+  "sentence": "The bus stop are very close to my house.",
+  "kind": "single_error",
+  "gold": [
+   "The bus stop is very close to my house."
+  ],
+  "note": "Head noun 'stop' is singular: are->is. TRAP: 'stop' is a noun here, not a verb."
+ },
+ {
+  "id": "se-027",
+  "targetWord": "train",
+  "sentence": "The train station were full of people this morning.",
+  "kind": "single_error",
+  "gold": [
+   "The train station was full of people this morning."
+  ],
+  "note": "Singular compound noun: were->was."
+ },
+ {
+  "id": "se-028",
+  "targetWord": "school",
+  "sentence": "The school bus leave at seven every morning.",
+  "kind": "single_error",
+  "gold": [
+   "The school bus leaves at seven every morning."
+  ],
+  "note": "3sg agreement with compound noun subject: leave->leaves."
+ },
+ {
+  "id": "se-029",
+  "targetWord": "price",
+  "sentence": "The price of these shoes are too high for me.",
+  "kind": "single_error",
+  "gold": [
+   "The price of these shoes is too high for me."
+  ],
+  "note": "Head noun 'price' is singular: are->is. TRAP: 'shoes' is not the subject."
+ },
+ {
+  "id": "se-030",
+  "targetWord": "doctor",
+  "sentence": "The man who live next door is a doctor.",
+  "kind": "single_error",
+  "gold": [
+   "The man who lives next door is a doctor."
+  ],
+  "note": "Relative clause verb agrees with 'man': live->lives."
+ },
+ {
+  "id": "se-031",
+  "targetWord": "friend",
+  "sentence": "I have a friend who speak four languages.",
+  "kind": "single_error",
+  "gold": [
+   "I have a friend who speaks four languages."
+  ],
+  "note": "Relative clause verb agrees with 'friend': speak->speaks."
+ },
+ {
+  "id": "se-032",
+  "targetWord": "student",
+  "sentence": "The students who passes the exam will get a certificate.",
+  "kind": "single_error",
+  "gold": [
+   "The students who pass the exam will get a certificate."
+  ],
+  "note": "Relative clause verb agrees with plural 'students': passes->pass."
+ },
+ {
+  "id": "se-033",
+  "targetWord": "wake",
+  "sentence": "Every morning he wakes up early and go to the gym.",
+  "kind": "single_error",
+  "gold": [
+   "Every morning he wakes up early and goes to the gym."
+  ],
+  "note": "Coordinated verb must also agree: go->goes."
+ },
+ {
+  "id": "se-034",
+  "targetWord": "currently",
+  "sentence": "She currently work at a big technology company.",
+  "kind": "single_error",
+  "gold": [
+   "She currently works at a big technology company.",
+   "She is currently working at a big technology company."
+  ],
+  "note": "3sg agreement: work->works; present progressive 'is currently working' also fits 'currently'."
+ },
+ {
+  "id": "se-035",
+  "targetWord": "like",
+  "sentence": "She don't like cold weather in the winter.",
+  "kind": "single_error",
+  "gold": [
+   "She doesn't like cold weather in the winter.",
+   "She does not like cold weather in the winter."
+  ],
+  "note": "3sg negative auxiliary: don't->doesn't."
+ },
+ {
+  "id": "se-036",
+  "targetWord": "understand",
+  "sentence": "Does your brother understands the question?",
+  "kind": "single_error",
+  "gold": [
+   "Does your brother understand the question?"
+  ],
+  "note": "After 'does' the verb is bare: understands->understand."
+ },
+ {
+  "id": "se-037",
+  "targetWord": "visit",
+  "sentence": "Did you visited your grandparents last weekend?",
+  "kind": "single_error",
+  "gold": [
+   "Did you visit your grandparents last weekend?"
+  ],
+  "note": "After 'did' the verb is bare: visited->visit."
+ },
+ {
+  "id": "se-038",
+  "targetWord": "go",
+  "sentence": "We didn't went to the park because it was raining.",
+  "kind": "single_error",
+  "gold": [
+   "We didn't go to the park because it was raining."
+  ],
+  "note": "After 'didn't' the verb is bare: went->go."
+ },
+ {
+  "id": "se-039",
+  "targetWord": "know",
+  "sentence": "He doesn't knows the answer to this question.",
+  "kind": "single_error",
+  "gold": [
+   "He doesn't know the answer to this question."
+  ],
+  "note": "After 'doesn't' the verb is bare: knows->know."
+ },
+ {
+  "id": "se-040",
+  "targetWord": "speak",
+  "sentence": "Do she speak English at work?",
+  "kind": "single_error",
+  "gold": [
+   "Does she speak English at work?"
+  ],
+  "note": "3sg question auxiliary: Do->Does."
+ },
+ {
+  "id": "se-041",
+  "targetWord": "watch",
+  "sentence": "I didn't watched the film because I was too tired.",
+  "kind": "single_error",
+  "gold": [
+   "I didn't watch the film because I was too tired."
+  ],
+  "note": "After 'didn't' the verb is bare: watched->watch."
+ },
+ {
+  "id": "se-042",
+  "targetWord": "buy",
+  "sentence": "Where did you bought that beautiful bag?",
+  "kind": "single_error",
+  "gold": [
+   "Where did you buy that beautiful bag?"
+  ],
+  "note": "After 'did' the verb is bare: bought->buy."
+ },
+ {
+  "id": "se-043",
+  "targetWord": "enjoy",
+  "sentence": "My parents doesn't enjoy loud music.",
+  "kind": "single_error",
+  "gold": [
+   "My parents don't enjoy loud music.",
+   "My parents do not enjoy loud music."
+  ],
+  "note": "Plural subject: doesn't->don't."
+ },
+ {
+  "id": "se-044",
+  "targetWord": "eat",
+  "sentence": "Why does he eats so quickly?",
+  "kind": "single_error",
+  "gold": [
+   "Why does he eat so quickly?"
+  ],
+  "note": "After 'does' the verb is bare: eats->eat."
+ },
+ {
+  "id": "se-045",
+  "targetWord": "car",
+  "sentence": "Does your father has a car?",
+  "kind": "single_error",
+  "gold": [
+   "Does your father have a car?"
+  ],
+  "note": "After 'does' use 'have': has->have."
+ },
+ {
+  "id": "se-046",
+  "targetWord": "school",
+  "sentence": "He didn't came to school yesterday.",
+  "kind": "single_error",
+  "gold": [
+   "He didn't come to school yesterday."
+  ],
+  "note": "After 'didn't' the verb is bare: came->come."
+ },
+ {
+  "id": "se-047",
+  "targetWord": "late",
+  "sentence": "Why you are late again for the lesson?",
+  "kind": "single_error",
+  "gold": [
+   "Why are you late again for the lesson?"
+  ],
+  "note": "Question word order: subject-auxiliary inversion."
+ },
+ {
+  "id": "se-048",
+  "targetWord": "live",
+  "sentence": "Where you live now with your family?",
+  "kind": "single_error",
+  "gold": [
+   "Where do you live now with your family?"
+  ],
+  "note": "Missing do-support in wh-question."
+ },
+ {
+  "id": "se-049",
+  "targetWord": "drive",
+  "sentence": "My brother can drives a car very well.",
+  "kind": "single_error",
+  "gold": [
+   "My brother can drive a car very well."
+  ],
+  "note": "Bare verb after modal: drives->drive."
+ },
+ {
+  "id": "se-050",
+  "targetWord": "project",
+  "sentence": "We must to complete the project before Friday.",
+  "kind": "single_error",
+  "gold": [
+   "We must complete the project before Friday."
+  ],
+  "note": "No 'to' after modal 'must'."
+ },
+ {
+  "id": "se-051",
+  "targetWord": "help",
+  "sentence": "You should to help your little sister with her homework.",
+  "kind": "single_error",
+  "gold": [
+   "You should help your little sister with her homework."
+  ],
+  "note": "No 'to' after modal 'should'."
+ },
+ {
+  "id": "se-052",
+  "targetWord": "come",
+  "sentence": "She can't came to the party tonight.",
+  "kind": "single_error",
+  "gold": [
+   "She can't come to the party tonight."
+  ],
+  "note": "Bare verb after modal: came->come."
+ },
+ {
+  "id": "se-053",
+  "targetWord": "improve",
+  "sentence": "You should improving your English every day.",
+  "kind": "single_error",
+  "gold": [
+   "You should improve your English every day."
+  ],
+  "note": "Bare verb after modal: improving->improve."
+ },
+ {
+  "id": "se-054",
+  "targetWord": "leave",
+  "sentence": "They might leaves the city and move to a smaller town next year.",
+  "kind": "single_error",
+  "gold": [
+   "They might leave the city and move to a smaller town next year."
+  ],
+  "note": "Bare verb after modal: leaves->leave. TRAP: coordinated 'move' is already correct and must stay bare."
+ },
+ {
+  "id": "se-055",
+  "targetWord": "explain",
+  "sentence": "Could you explains this rule to me again?",
+  "kind": "single_error",
+  "gold": [
+   "Could you explain this rule to me again?"
+  ],
+  "note": "Bare verb after modal: explains->explain."
+ },
+ {
+  "id": "se-056",
+  "targetWord": "arrive",
+  "sentence": "The guests will arrived at the hotel at eight.",
+  "kind": "single_error",
+  "gold": [
+   "The guests will arrive at the hotel at eight."
+  ],
+  "note": "Bare verb after 'will': arrived->arrive."
+ },
+ {
+  "id": "se-057",
+  "targetWord": "pay",
+  "sentence": "He would to pay for the tickets if he had enough money.",
+  "kind": "single_error",
+  "gold": [
+   "He would pay for the tickets if he had enough money."
+  ],
+  "note": "No 'to' after 'would'."
+ },
+ {
+  "id": "se-058",
+  "targetWord": "ask",
+  "sentence": "You can asked the teacher if you don't understand.",
+  "kind": "single_error",
+  "gold": [
+   "You can ask the teacher if you don't understand."
+  ],
+  "note": "Bare verb after modal: asked->ask."
+ },
+ {
+  "id": "se-059",
+  "targetWord": "hungry",
+  "sentence": "I hungry, so I want to eat something.",
+  "kind": "single_error",
+  "gold": [
+   "I am hungry, so I want to eat something.",
+   "I'm hungry, so I want to eat something."
+  ],
+  "note": "Missing copula 'am' (Turkish has no separate copula)."
+ },
+ {
+  "id": "se-060",
+  "targetWord": "cold",
+  "sentence": "Is very cold today, so wear a warm coat.",
+  "kind": "single_error",
+  "gold": [
+   "It is very cold today, so wear a warm coat.",
+   "It's very cold today, so wear a warm coat."
+  ],
+  "note": "Missing dummy subject 'it' (pro-drop transfer)."
+ },
+ {
+  "id": "se-061",
+  "targetWord": "old",
+  "sentence": "I have twenty years old and I am a student.",
+  "kind": "single_error",
+  "gold": [
+   "I am twenty years old and I am a student."
+  ],
+  "note": "Age uses 'be', not 'have'."
+ },
+ {
+  "id": "se-062",
+  "targetWord": "agree",
+  "sentence": "I am agree with you about this.",
+  "kind": "single_error",
+  "gold": [
+   "I agree with you about this."
+  ],
+  "note": "'agree' is a verb; remove 'am'."
+ },
+ {
+  "id": "se-063",
+  "targetWord": "already",
+  "sentence": "I have already finish my homework.",
+  "kind": "single_error",
+  "gold": [
+   "I have already finished my homework."
+  ],
+  "note": "Present perfect needs past participle: finish->finished."
+ },
+ {
+  "id": "se-064",
+  "targetWord": "visit",
+  "sentence": "Have you ever visit London with your family?",
+  "kind": "single_error",
+  "gold": [
+   "Have you ever visited London with your family?"
+  ],
+  "note": "Present perfect needs past participle: visit->visited."
+ },
+ {
+  "id": "se-065",
+  "targetWord": "film",
+  "sentence": "I have saw this film before.",
+  "kind": "single_error",
+  "gold": [
+   "I have seen this film before.",
+   "I saw this film before."
+  ],
+  "note": "Past participle of 'see' is 'seen'. Past simple 'I saw' also accepted."
+ },
+ {
+  "id": "se-066",
+  "targetWord": "yet",
+  "sentence": "She has not finish her homework yet.",
+  "kind": "single_error",
+  "gold": [
+   "She has not finished her homework yet."
+  ],
+  "note": "Present perfect needs past participle: finish->finished."
+ },
+ {
+  "id": "se-067",
+  "targetWord": "ago",
+  "sentence": "I have seen him two days ago.",
+  "kind": "single_error",
+  "gold": [
+   "I saw him two days ago."
+  ],
+  "note": "'ago' requires past simple, not present perfect."
+ },
+ {
+  "id": "se-068",
+  "targetWord": "yesterday",
+  "sentence": "I have met my old friend yesterday at the market.",
+  "kind": "single_error",
+  "gold": [
+   "I met my old friend yesterday at the market."
+  ],
+  "note": "'yesterday' requires past simple."
+ },
+ {
+  "id": "se-069",
+  "targetWord": "live",
+  "sentence": "I live in this city since 2015.",
+  "kind": "single_error",
+  "gold": [
+   "I have lived in this city since 2015.",
+   "I have been living in this city since 2015."
+  ],
+  "note": "'since 2015' requires present perfect (simple or progressive)."
+ },
+ {
+  "id": "se-070",
+  "targetWord": "last",
+  "sentence": "Last summer we travel to the coast by train.",
+  "kind": "single_error",
+  "gold": [
+   "Last summer we travelled to the coast by train.",
+   "Last summer we traveled to the coast by train."
+  ],
+  "note": "'Last summer' requires past simple; both British and American spellings accepted."
+ },
+ {
+  "id": "se-071",
+  "targetWord": "doctor",
+  "sentence": "Yesterday she go to the doctor because she felt sick.",
+  "kind": "single_error",
+  "gold": [
+   "Yesterday she went to the doctor because she felt sick."
+  ],
+  "note": "'Yesterday' requires past simple: go->went. 'felt' already correct."
+ },
+ {
+  "id": "se-072",
+  "targetWord": "baby",
+  "sentence": "Please be quiet because the baby sleeps now.",
+  "kind": "single_error",
+  "gold": [
+   "Please be quiet because the baby is sleeping now."
+  ],
+  "note": "'now' with an action in progress requires present progressive."
+ },
+ {
+  "id": "se-073",
+  "targetWord": "tomorrow",
+  "sentence": "Tomorrow I call you after the meeting.",
+  "kind": "single_error",
+  "gold": [
+   "Tomorrow I will call you after the meeting.",
+   "Tomorrow I'll call you after the meeting."
+  ],
+  "note": "Future promise/decision needs 'will'."
+ },
+ {
+  "id": "se-074",
+  "targetWord": "next",
+  "sentence": "Next week we visited our grandparents in the village.",
+  "kind": "single_error",
+  "gold": [
+   "Next week we will visit our grandparents in the village.",
+   "Next week we are visiting our grandparents in the village.",
+   "Next week we are going to visit our grandparents in the village."
+  ],
+  "note": "'Next week' is future; past 'visited' is wrong. Any future form fits."
+ },
+ {
+  "id": "se-075",
+  "targetWord": "child",
+  "sentence": "When I was a child, I live in a small village.",
+  "kind": "single_error",
+  "gold": [
+   "When I was a child, I lived in a small village.",
+   "When I was a child, I used to live in a small village."
+  ],
+  "note": "Past time clause requires past: live->lived ('used to live' also accepted)."
+ },
+ {
+  "id": "se-076",
+  "targetWord": "recently",
+  "sentence": "I recently move to a new apartment in the city.",
+  "kind": "single_error",
+  "gold": [
+   "I recently moved to a new apartment in the city.",
+   "I have recently moved to a new apartment in the city."
+  ],
+  "note": "'recently' with completed action: past simple or present perfect."
+ },
+ {
+  "id": "se-077",
+  "targetWord": "study",
+  "sentence": "I have been study English for three years.",
+  "kind": "single_error",
+  "gold": [
+   "I have been studying English for three years."
+  ],
+  "note": "Perfect progressive needs -ing: study->studying."
+ },
+ {
+  "id": "se-078",
+  "targetWord": "walk",
+  "sentence": "While I was walk home, it started to rain.",
+  "kind": "single_error",
+  "gold": [
+   "While I was walking home, it started to rain."
+  ],
+  "note": "Past progressive needs -ing: walk->walking."
+ },
+ {
+  "id": "se-079",
+  "targetWord": "station",
+  "sentence": "When I arrived at the station, the train already left.",
+  "kind": "single_error",
+  "gold": [
+   "When I arrived at the station, the train had already left."
+  ],
+  "note": "Earlier past event needs past perfect: 'had already left'."
+ },
+ {
+  "id": "se-080",
+  "targetWord": "film",
+  "sentence": "Last night I watched a film and then I go to bed.",
+  "kind": "single_error",
+  "gold": [
+   "Last night I watched a film and then I went to bed."
+  ],
+  "note": "Past narrative: go->went. TRAP: 'watched' already correct."
+ },
+ {
+  "id": "se-081",
+  "targetWord": "home",
+  "sentence": "She has went home because she was tired.",
+  "kind": "single_error",
+  "gold": [
+   "She has gone home because she was tired.",
+   "She went home because she was tired."
+  ],
+  "note": "Past participle of 'go' is 'gone'. Past simple 'went' (dropping 'has') also accepted."
+ },
+ {
+  "id": "se-082",
+  "targetWord": "shop",
+  "sentence": "Every Saturday my mother go to the shop to buy vegetables.",
+  "kind": "single_error",
+  "gold": [
+   "Every Saturday my mother goes to the shop to buy vegetables."
+  ],
+  "note": "3sg agreement: go->goes. TRAP: 'to buy' after 'shop' is a purpose infinitive and must stay bare."
+ },
+ {
+  "id": "se-083",
+  "targetWord": "bus",
+  "sentence": "My father take the bus to work every day.",
+  "kind": "single_error",
+  "gold": [
+   "My father takes the bus to work every day."
+  ],
+  "note": "3sg agreement: take->takes. TRAP: 'to work' here is a destination noun phrase."
+ },
+ {
+  "id": "se-084",
+  "targetWord": "phone",
+  "sentence": "She don't use her phone to call people very often.",
+  "kind": "single_error",
+  "gold": [
+   "She doesn't use her phone to call people very often.",
+   "She does not use her phone to call people very often."
+  ],
+  "note": "3sg negative: don't->doesn't. TRAP: 'phone to call' purpose infinitive stays."
+ },
+ {
+  "id": "se-085",
+  "targetWord": "ticket",
+  "sentence": "I need some money to buys a ticket.",
+  "kind": "single_error",
+  "gold": [
+   "I need some money to buy a ticket."
+  ],
+  "note": "Infinitive is bare after 'to': buys->buy."
+ },
+ {
+  "id": "se-086",
+  "targetWord": "market",
+  "sentence": "She went to the market to bought some fruit.",
+  "kind": "single_error",
+  "gold": [
+   "She went to the market to buy some fruit."
+  ],
+  "note": "Infinitive is bare after 'to': bought->buy (past is carried by 'went')."
+ },
+ {
+  "id": "se-087",
+  "targetWord": "ask",
+  "sentence": "He called me to asked about the homework.",
+  "kind": "single_error",
+  "gold": [
+   "He called me to ask about the homework."
+  ],
+  "note": "Infinitive is bare after 'to': asked->ask."
+ },
+ {
+  "id": "se-088",
+  "targetWord": "time",
+  "sentence": "We don't have enough time to finished the project.",
+  "kind": "single_error",
+  "gold": [
+   "We don't have enough time to finish the project."
+  ],
+  "note": "Infinitive is bare after 'to': finished->finish."
+ },
+ {
+  "id": "se-089",
+  "targetWord": "today",
+  "sentence": "I have a lot of work to doing today.",
+  "kind": "single_error",
+  "gold": [
+   "I have a lot of work to do today."
+  ],
+  "note": "Infinitive is bare after 'to': doing->do."
+ },
+ {
+  "id": "se-090",
+  "targetWord": "reason",
+  "sentence": "There is no reason to worrying about it.",
+  "kind": "single_error",
+  "gold": [
+   "There is no reason to worry about it."
+  ],
+  "note": "Infinitive is bare after 'to': worrying->worry."
+ },
+ {
+  "id": "se-091",
+  "targetWord": "work",
+  "sentence": "I tried to fix the machine, but I couldn't make it to work.",
+  "kind": "single_error",
+  "gold": [
+   "I tried to fix the machine, but I couldn't make it work."
+  ],
+  "note": "'make' + object + bare infinitive: remove 'to'."
+ },
+ {
+  "id": "se-092",
+  "targetWord": "let",
+  "sentence": "Don't worry about the past; you should let it to go.",
+  "kind": "single_error",
+  "gold": [
+   "Don't worry about the past; you should let it go."
+  ],
+  "note": "'let' + object + bare infinitive: remove 'to'."
+ },
+ {
+  "id": "se-093",
+  "targetWord": "hear",
+  "sentence": "We heard the glass to break in the kitchen.",
+  "kind": "single_error",
+  "gold": [
+   "We heard the glass break in the kitchen.",
+   "We heard the glass breaking in the kitchen."
+  ],
+  "note": "Perception verb + object + bare infinitive (or -ing): remove 'to'."
+ },
+ {
+  "id": "se-094",
+  "targetWord": "watch",
+  "sentence": "We watched the children to play in the garden.",
+  "kind": "single_error",
+  "gold": [
+   "We watched the children play in the garden.",
+   "We watched the children playing in the garden."
+  ],
+  "note": "Perception verb + object + bare infinitive (or -ing): remove 'to'."
+ },
+ {
+  "id": "se-095",
+  "targetWord": "help",
+  "sentence": "He helped me to carry the boxes, and it make the job much easier.",
+  "kind": "single_error",
+  "gold": [
+   "He helped me to carry the boxes, and it made the job much easier."
+  ],
+  "note": "Past narrative: make->made. TRAP: 'helped me to carry' is correct (help + to-inf is allowed)."
+ },
+ {
+  "id": "se-096",
+  "targetWord": "neighbor",
+  "sentence": "I saw my neighbor to leave the house early this morning.",
+  "kind": "single_error",
+  "gold": [
+   "I saw my neighbor leave the house early this morning.",
+   "I saw my neighbor leaving the house early this morning."
+  ],
+  "note": "Perception verb + object + bare infinitive (or -ing): remove 'to'."
+ },
+ {
+  "id": "se-097",
+  "targetWord": "let",
+  "sentence": "My parents let me to stay up late on Saturdays.",
+  "kind": "single_error",
+  "gold": [
+   "My parents let me stay up late on Saturdays."
+  ],
+  "note": "'let' + object + bare infinitive."
+ },
+ {
+  "id": "se-098",
+  "targetWord": "make",
+  "sentence": "The sad film made me to cry.",
+  "kind": "single_error",
+  "gold": [
+   "The sad film made me cry."
+  ],
+  "note": "'make' + object + bare infinitive."
+ },
+ {
+  "id": "se-099",
+  "targetWord": "help",
+  "sentence": "Can you help me carrying these heavy bags?",
+  "kind": "single_error",
+  "gold": [
+   "Can you help me carry these heavy bags?",
+   "Can you help me to carry these heavy bags?"
+  ],
+  "note": "'help' + object + bare or to-infinitive, not -ing."
+ },
+ {
+  "id": "se-100",
+  "targetWord": "allow",
+  "sentence": "The teacher allowed us leave early.",
+  "kind": "single_error",
+  "gold": [
+   "The teacher allowed us to leave early."
+  ],
+  "note": "'allow' + object + to-infinitive."
+ },
+ {
+  "id": "se-101",
+  "targetWord": "leave",
+  "sentence": "She wants to leave the city and moves to a quiet village.",
+  "kind": "single_error",
+  "gold": [
+   "She wants to leave the city and move to a quiet village."
+  ],
+  "note": "Coordinated infinitive 'to leave ... and move': moves->move."
+ },
+ {
+  "id": "se-102",
+  "targetWord": "visit",
+  "sentence": "Yesterday we visited the museum and eat lunch in a small cafe.",
+  "kind": "single_error",
+  "gold": [
+   "Yesterday we visited the museum and ate lunch in a small cafe."
+  ],
+  "note": "Coordinated past verb: eat->ate."
+ },
+ {
+  "id": "se-103",
+  "targetWord": "house",
+  "sentence": "Last year they sold their house and move to Izmir.",
+  "kind": "single_error",
+  "gold": [
+   "Last year they sold their house and moved to Izmir."
+  ],
+  "note": "Coordinated past verb: move->moved."
+ },
+ {
+  "id": "se-104",
+  "targetWord": "book",
+  "sentence": "The books that she give me last week were very interesting.",
+  "kind": "single_error",
+  "gold": [
+   "The books that she gave me last week were very interesting."
+  ],
+  "note": "'last week' requires past in relative clause: give->gave."
+ },
+ {
+  "id": "se-105",
+  "targetWord": "enjoy",
+  "sentence": "I enjoy to read books before I sleep.",
+  "kind": "single_error",
+  "gold": [
+   "I enjoy reading books before I sleep."
+  ],
+  "note": "'enjoy' + -ing."
+ },
+ {
+  "id": "se-106",
+  "targetWord": "decide",
+  "sentence": "She decided going abroad to study.",
+  "kind": "single_error",
+  "gold": [
+   "She decided to go abroad to study."
+  ],
+  "note": "'decide' + to-infinitive. TRAP: 'to study' (purpose) stays."
+ },
+ {
+  "id": "se-107",
+  "targetWord": "want",
+  "sentence": "I want that you help me with this.",
+  "kind": "single_error",
+  "gold": [
+   "I want you to help me with this."
+  ],
+  "note": "'want' + object + to-infinitive, not a that-clause."
+ },
+ {
+  "id": "se-108",
+  "targetWord": "avoid",
+  "sentence": "You should avoid to eat too much sugar.",
+  "kind": "single_error",
+  "gold": [
+   "You should avoid eating too much sugar."
+  ],
+  "note": "'avoid' + -ing."
+ },
+ {
+  "id": "se-109",
+  "targetWord": "remember",
+  "sentence": "Please remember locking the door when you leave.",
+  "kind": "single_error",
+  "gold": [
+   "Please remember to lock the door when you leave."
+  ],
+  "note": "Future obligation: 'remember' + to-infinitive."
+ },
+ {
+  "id": "se-110",
+  "targetWord": "manage",
+  "sentence": "She managed finishing the report before the deadline.",
+  "kind": "single_error",
+  "gold": [
+   "She managed to finish the report before the deadline."
+  ],
+  "note": "'manage' + to-infinitive."
+ },
+ {
+  "id": "se-111",
+  "targetWord": "consider",
+  "sentence": "He is considering to buy a new car.",
+  "kind": "single_error",
+  "gold": [
+   "He is considering buying a new car."
+  ],
+  "note": "'consider' + -ing."
+ },
+ {
+  "id": "se-112",
+  "targetWord": "meet",
+  "sentence": "I am looking forward to meet you next week.",
+  "kind": "single_error",
+  "gold": [
+   "I am looking forward to meeting you next week."
+  ],
+  "note": "'look forward to' + -ing ('to' is a preposition)."
+ },
+ {
+  "id": "se-113",
+  "targetWord": "explain",
+  "sentence": "Can you explain me this word?",
+  "kind": "single_error",
+  "gold": [
+   "Can you explain this word to me?",
+   "Can you explain this word for me?"
+  ],
+  "note": "'explain' takes no indirect object without 'to': explain X to me."
+ },
+ {
+  "id": "se-114",
+  "targetWord": "need",
+  "sentence": "I need to make my homework before dinner.",
+  "kind": "single_error",
+  "gold": [
+   "I need to do my homework before dinner."
+  ],
+  "note": "Collocation: 'do homework', not 'make'."
+ },
+ {
+  "id": "se-115",
+  "targetWord": "tired",
+  "sentence": "He said me that he was tired.",
+  "kind": "single_error",
+  "gold": [
+   "He told me that he was tired.",
+   "He said to me that he was tired."
+  ],
+  "note": "'say' takes no bare object pronoun: 'told me' or 'said to me'."
+ },
+ {
+  "id": "se-116",
+  "targetWord": "know",
+  "sentence": "I don't know nothing about this topic.",
+  "kind": "single_error",
+  "gold": [
+   "I don't know anything about this topic.",
+   "I know nothing about this topic."
+  ],
+  "note": "Double negative."
+ },
+ {
+  "id": "se-117",
+  "targetWord": "see",
+  "sentence": "If I will see him, I will tell him the news.",
+  "kind": "single_error",
+  "gold": [
+   "If I see him, I will tell him the news."
+  ],
+  "note": "First conditional: present tense in if-clause."
+ },
+ {
+  "id": "se-118",
+  "targetWord": "buy",
+  "sentence": "If I would have more money, I would buy a new car.",
+  "kind": "single_error",
+  "gold": [
+   "If I had more money, I would buy a new car."
+  ],
+  "note": "Second conditional: past simple in if-clause."
+ },
+ {
+  "id": "se-119",
+  "targetWord": "listen",
+  "sentence": "I like to listen music in the car.",
+  "kind": "single_error",
+  "gold": [
+   "I like to listen to music in the car."
+  ],
+  "note": "'listen' needs 'to' before its object."
+ },
+ {
+  "id": "se-120",
+  "targetWord": "arrive",
+  "sentence": "We arrived to the airport two hours early.",
+  "kind": "single_error",
+  "gold": [
+   "We arrived at the airport two hours early."
+  ],
+  "note": "'arrive at' a place."
+ },
+ {
+  "id": "se-121",
+  "targetWord": "interest",
+  "sentence": "I am interested about history and old cultures.",
+  "kind": "single_error",
+  "gold": [
+   "I am interested in history and old cultures."
+  ],
+  "note": "'interested in'."
+ },
+ {
+  "id": "se-122",
+  "targetWord": "wait",
+  "sentence": "I am waiting you at the bus stop.",
+  "kind": "single_error",
+  "gold": [
+   "I am waiting for you at the bus stop."
+  ],
+  "note": "'wait for' someone. TRAP: 'bus stop' is a noun compound."
+ },
+ {
+  "id": "se-123",
+  "targetWord": "worried",
+  "sentence": "My mother is always worried for my exams.",
+  "kind": "single_error",
+  "gold": [
+   "My mother is always worried about my exams."
+  ],
+  "note": "'worried about' a thing."
+ },
+ {
+  "id": "se-124",
+  "targetWord": "discuss",
+  "sentence": "We discussed about the problem for an hour.",
+  "kind": "single_error",
+  "gold": [
+   "We discussed the problem for an hour."
+  ],
+  "note": "'discuss' is transitive; remove 'about'."
+ },
+ {
+  "id": "se-125",
+  "targetWord": "morning",
+  "sentence": "I will see you in Monday morning.",
+  "kind": "single_error",
+  "gold": [
+   "I will see you on Monday morning."
+  ],
+  "note": "Days take 'on'."
+ },
+ {
+  "id": "se-126",
+  "targetWord": "responsible",
+  "sentence": "She is responsible from the whole project.",
+  "kind": "single_error",
+  "gold": [
+   "She is responsible for the whole project."
+  ],
+  "note": "'responsible for'."
+ },
+ {
+  "id": "se-127",
+  "targetWord": "angry",
+  "sentence": "He was angry to me because I was late.",
+  "kind": "single_error",
+  "gold": [
+   "He was angry with me because I was late.",
+   "He was angry at me because I was late."
+  ],
+  "note": "'angry with/at' a person."
+ },
+ {
+  "id": "se-128",
+  "targetWord": "agree",
+  "sentence": "I agree to you about this plan.",
+  "kind": "single_error",
+  "gold": [
+   "I agree with you about this plan."
+  ],
+  "note": "'agree with' a person."
+ },
+ {
+  "id": "se-129",
+  "targetWord": "reach",
+  "sentence": "We reached to the top of the hill before noon.",
+  "kind": "single_error",
+  "gold": [
+   "We reached the top of the hill before noon."
+  ],
+  "note": "'reach' is transitive; remove 'to'."
+ },
+ {
+  "id": "se-130",
+  "targetWord": "home",
+  "sentence": "I went to home early yesterday.",
+  "kind": "single_error",
+  "gold": [
+   "I went home early yesterday."
+  ],
+  "note": "'home' as adverb takes no 'to'."
+ },
+ {
+  "id": "se-131",
+  "targetWord": "doctor",
+  "sentence": "She married with a doctor last year.",
+  "kind": "single_error",
+  "gold": [
+   "She married a doctor last year.",
+   "She got married to a doctor last year."
+  ],
+  "note": "'marry' is transitive; remove 'with'."
+ },
+ {
+  "id": "se-132",
+  "targetWord": "information",
+  "sentence": "Can you give me some informations about the course?",
+  "kind": "single_error",
+  "gold": [
+   "Can you give me some information about the course?"
+  ],
+  "note": "'information' is uncountable."
+ },
+ {
+  "id": "se-133",
+  "targetWord": "useful",
+  "sentence": "My teacher gave me some useful advices.",
+  "kind": "single_error",
+  "gold": [
+   "My teacher gave me some useful advice."
+  ],
+  "note": "'advice' is uncountable."
+ },
+ {
+  "id": "se-134",
+  "targetWord": "teacher",
+  "sentence": "Our teacher gives us a lot of homeworks.",
+  "kind": "single_error",
+  "gold": [
+   "Our teacher gives us a lot of homework."
+  ],
+  "note": "'homework' is uncountable."
+ },
+ {
+  "id": "se-135",
+  "targetWord": "knowledge",
+  "sentence": "She shared her knowledges with the new students.",
+  "kind": "single_error",
+  "gold": [
+   "She shared her knowledge with the new students."
+  ],
+  "note": "'knowledge' is uncountable."
+ },
+ {
+  "id": "se-136",
+  "targetWord": "money",
+  "sentence": "How many money do you need for the trip?",
+  "kind": "single_error",
+  "gold": [
+   "How much money do you need for the trip?"
+  ],
+  "note": "'money' is uncountable: many->much."
+ },
+ {
+  "id": "se-137",
+  "targetWord": "surprise",
+  "sentence": "The news were surprising for everyone.",
+  "kind": "single_error",
+  "gold": [
+   "The news was surprising for everyone."
+  ],
+  "note": "'news' is singular uncountable: were->was."
+ },
+ {
+  "id": "se-138",
+  "targetWord": "research",
+  "sentence": "The research team bought new equipments for the lab.",
+  "kind": "single_error",
+  "gold": [
+   "The research team bought new equipment for the lab."
+  ],
+  "note": "'equipment' is uncountable."
+ },
+ {
+  "id": "se-139",
+  "targetWord": "child",
+  "sentence": "There are three childs in the park.",
+  "kind": "single_error",
+  "gold": [
+   "There are three children in the park."
+  ],
+  "note": "Irregular plural: childs->children."
+ },
+ {
+  "id": "se-140",
+  "targetWord": "people",
+  "sentence": "Many peoples came to the party last night.",
+  "kind": "single_error",
+  "gold": [
+   "Many people came to the party last night."
+  ],
+  "note": "'people' is already plural."
+ },
+ {
+  "id": "se-141",
+  "targetWord": "friend",
+  "sentence": "She is one of my best friend.",
+  "kind": "single_error",
+  "gold": [
+   "She is one of my best friends."
+  ],
+  "note": "'one of' + plural noun."
+ },
+ {
+  "id": "se-142",
+  "targetWord": "pencil",
+  "sentence": "Every students must bring a pencil to the exam.",
+  "kind": "single_error",
+  "gold": [
+   "Every student must bring a pencil to the exam."
+  ],
+  "note": "'every' + singular noun."
+ },
+ {
+  "id": "se-143",
+  "targetWord": "rain",
+  "sentence": "Take a umbrella because it might rain later.",
+  "kind": "single_error",
+  "gold": [
+   "Take an umbrella because it might rain later."
+  ],
+  "note": "'an' before vowel sound."
+ },
+ {
+  "id": "se-144",
+  "targetWord": "hour",
+  "sentence": "I waited for a hour at the station.",
+  "kind": "single_error",
+  "gold": [
+   "I waited for an hour at the station."
+  ],
+  "note": "'an' before silent h."
+ },
+ {
+  "id": "se-145",
+  "targetWord": "student",
+  "sentence": "She is an university student in Ankara.",
+  "kind": "single_error",
+  "gold": [
+   "She is a university student in Ankara."
+  ],
+  "note": "'a' before /ju:/ sound."
+ },
+ {
+  "id": "se-146",
+  "targetWord": "man",
+  "sentence": "He is a honest man and everyone trusts him.",
+  "kind": "single_error",
+  "gold": [
+   "He is an honest man and everyone trusts him."
+  ],
+  "note": "'an' before silent h."
+ },
+ {
+  "id": "se-147",
+  "targetWord": "doctor",
+  "sentence": "My sister is doctor at a big hospital.",
+  "kind": "single_error",
+  "gold": [
+   "My sister is a doctor at a big hospital."
+  ],
+  "note": "Singular countable job noun needs article."
+ },
+ {
+  "id": "se-148",
+  "targetWord": "teacher",
+  "sentence": "My father is a engineer and my mother is a teacher.",
+  "kind": "single_error",
+  "gold": [
+   "My father is an engineer and my mother is a teacher."
+  ],
+  "note": "'an' before vowel sound."
+ },
+ {
+  "id": "se-149",
+  "targetWord": "school",
+  "sentence": "Every student at our school wears an uniform.",
+  "kind": "single_error",
+  "gold": [
+   "Every student at our school wears a uniform."
+  ],
+  "note": "'a' before /ju:/ sound."
+ },
+ {
+  "id": "se-150",
+  "targetWord": "job",
+  "sentence": "He is looking for job in the city.",
+  "kind": "single_error",
+  "gold": [
+   "He is looking for a job in the city."
+  ],
+  "note": "Singular countable noun needs article."
+ },
+ {
+  "id": "se-151",
+  "targetWord": "fast",
+  "sentence": "This train is more faster than the bus.",
+  "kind": "single_error",
+  "gold": [
+   "This train is faster than the bus."
+  ],
+  "note": "Double comparative: remove 'more'."
+ },
+ {
+  "id": "se-152",
+  "targetWord": "easy",
+  "sentence": "This exercise is more easier than the last one.",
+  "kind": "single_error",
+  "gold": [
+   "This exercise is easier than the last one."
+  ],
+  "note": "Double comparative: remove 'more'."
+ },
+ {
+  "id": "se-153",
+  "targetWord": "beautiful",
+  "sentence": "This is the most beautifulest city I have ever seen.",
+  "kind": "single_error",
+  "gold": [
+   "This is the most beautiful city I have ever seen."
+  ],
+  "note": "Double superlative."
+ },
+ {
+  "id": "se-154",
+  "targetWord": "language",
+  "sentence": "Her language skills are more better than mine.",
+  "kind": "single_error",
+  "gold": [
+   "Her language skills are better than mine."
+  ],
+  "note": "Double comparative."
+ },
+ {
+  "id": "se-155",
+  "targetWord": "weather",
+  "sentence": "The weather today is worst than yesterday.",
+  "kind": "single_error",
+  "gold": [
+   "The weather today is worse than yesterday."
+  ],
+  "note": "Comparative 'worse' with 'than'."
+ },
+ {
+  "id": "se-156",
+  "targetWord": "hotel",
+  "sentence": "This is the most cheap hotel in our town.",
+  "kind": "single_error",
+  "gold": [
+   "This is the cheapest hotel in our town."
+  ],
+  "note": "One-syllable adjective superlative: 'cheapest'."
+ },
+ {
+  "id": "se-157",
+  "targetWord": "know",
+  "sentence": "I am knowing the answer to this question.",
+  "kind": "single_error",
+  "gold": [
+   "I know the answer to this question."
+  ],
+  "note": "Stative 'know' not progressive."
+ },
+ {
+  "id": "se-158",
+  "targetWord": "understand",
+  "sentence": "I am not understanding what you mean.",
+  "kind": "single_error",
+  "gold": [
+   "I don't understand what you mean.",
+   "I do not understand what you mean."
+  ],
+  "note": "Stative 'understand' not progressive."
+ },
+ {
+  "id": "se-159",
+  "targetWord": "believe",
+  "sentence": "She is believing everything he says.",
+  "kind": "single_error",
+  "gold": [
+   "She believes everything he says."
+  ],
+  "note": "Stative 'believe' not progressive."
+ },
+ {
+  "id": "se-160",
+  "targetWord": "need",
+  "sentence": "We are needing more time for this project.",
+  "kind": "single_error",
+  "gold": [
+   "We need more time for this project."
+  ],
+  "note": "Stative 'need' not progressive."
+ },
+ {
+  "id": "se-161",
+  "targetWord": "prefer",
+  "sentence": "I am preferring tea to coffee in the morning.",
+  "kind": "single_error",
+  "gold": [
+   "I prefer tea to coffee in the morning."
+  ],
+  "note": "Stative 'prefer' not progressive."
+ },
+ {
+  "id": "se-162",
+  "targetWord": "speak",
+  "sentence": "She speaks very well English and French.",
+  "kind": "single_error",
+  "gold": [
+   "She speaks English and French very well."
+  ],
+  "note": "Adverb cannot separate verb and object."
+ },
+ {
+  "id": "se-163",
+  "targetWord": "station",
+  "sentence": "Can you tell me where is the station?",
+  "kind": "single_error",
+  "gold": [
+   "Can you tell me where the station is?"
+  ],
+  "note": "Embedded question: statement word order."
+ },
+ {
+  "id": "me-001",
+  "targetWord": "phone",
+  "sentence": "Yesterday my brother buy a phone and he don't knowing use it.",
+  "kind": "multi_error",
+  "gold": [
+   "Yesterday my brother bought a phone and he didn't know how to use it.",
+   "Yesterday my brother bought a phone and he did not know how to use it."
+  ],
+  "note": "(1) 'yesterday' -> bought; (2) don't knowing -> didn't know; (3) missing 'how to' before 'use'."
+ },
+ {
+  "id": "me-002",
+  "targetWord": "coffee",
+  "sentence": "My sister don't likes coffee in the morning.",
+  "kind": "multi_error",
+  "gold": [
+   "My sister doesn't like coffee in the morning.",
+   "My sister does not like coffee in the morning."
+  ],
+  "note": "(1) don't->doesn't (3sg); (2) likes->like after auxiliary."
+ },
+ {
+  "id": "me-003",
+  "targetWord": "market",
+  "sentence": "Yesterday I go to the market and buy some apples.",
+  "kind": "multi_error",
+  "gold": [
+   "Yesterday I went to the market and bought some apples."
+  ],
+  "note": "(1) go->went; (2) coordinated buy->bought."
+ },
+ {
+  "id": "me-004",
+  "targetWord": "speak",
+  "sentence": "She can speaks English very good.",
+  "kind": "multi_error",
+  "gold": [
+   "She can speak English very well."
+  ],
+  "note": "(1) bare verb after modal; (2) adverb 'well', not adjective 'good'."
+ },
+ {
+  "id": "me-005",
+  "targetWord": "visit",
+  "sentence": "Last week we visit our grandmother and she cook a big dinner for us.",
+  "kind": "multi_error",
+  "gold": [
+   "Last week we visited our grandmother and she cooked a big dinner for us."
+  ],
+  "note": "(1) visit->visited; (2) cook->cooked (past narrative)."
+ },
+ {
+  "id": "me-006",
+  "targetWord": "always",
+  "sentence": "My father always drink tea and read the newspaper in the morning.",
+  "kind": "multi_error",
+  "gold": [
+   "My father always drinks tea and reads the newspaper in the morning."
+  ],
+  "note": "(1)(2) 3sg agreement on both coordinated verbs after adverb."
+ },
+ {
+  "id": "me-007",
+  "targetWord": "agree",
+  "sentence": "I am agree with you, but I am not knowing the answer.",
+  "kind": "multi_error",
+  "gold": [
+   "I agree with you, but I don't know the answer.",
+   "I agree with you, but I do not know the answer."
+  ],
+  "note": "(1) remove 'am' before 'agree'; (2) stative 'know' not progressive."
+ },
+ {
+  "id": "me-008",
+  "targetWord": "information",
+  "sentence": "There is many informations about this topic on internet.",
+  "kind": "multi_error",
+  "gold": [
+   "There is a lot of information about this topic on the internet.",
+   "There is much information about this topic on the internet."
+  ],
+  "note": "(1) many->a lot of/much with uncountable; (2) informations->information; (3) 'on the internet'."
+ },
+ {
+  "id": "me-009",
+  "targetWord": "sick",
+  "sentence": "He didn't went to school because he feel sick.",
+  "kind": "multi_error",
+  "gold": [
+   "He didn't go to school because he felt sick.",
+   "He didn't go to school because he was feeling sick."
+  ],
+  "note": "(1) bare verb after didn't; (2) past narrative feel->felt."
+ },
+ {
+  "id": "me-010",
+  "targetWord": "hospital",
+  "sentence": "Does your sister works in a hospital? She look very tired.",
+  "kind": "multi_error",
+  "gold": [
+   "Does your sister work in a hospital? She looks very tired."
+  ],
+  "note": "(1) works->work after 'does'; (2) look->looks (3sg)."
+ },
+ {
+  "id": "me-011",
+  "targetWord": "yesterday",
+  "sentence": "I have seen him yesterday and he say hello to me.",
+  "kind": "multi_error",
+  "gold": [
+   "I saw him yesterday and he said hello to me."
+  ],
+  "note": "(1) 'yesterday' requires past simple; (2) say->said."
+ },
+ {
+  "id": "me-012",
+  "targetWord": "friend",
+  "sentence": "My friends lives in London and they works in a bank.",
+  "kind": "multi_error",
+  "gold": [
+   "My friends live in London and they work in a bank."
+  ],
+  "note": "(1)(2) plural subjects take base verbs."
+ },
+ {
+  "id": "me-013",
+  "targetWord": "strong",
+  "sentence": "She is more taller than her brother and more stronger too.",
+  "kind": "multi_error",
+  "gold": [
+   "She is taller than her brother and stronger too."
+  ],
+  "note": "(1)(2) double comparatives."
+ },
+ {
+  "id": "me-014",
+  "targetWord": "village",
+  "sentence": "When I was child, I live in a small village.",
+  "kind": "multi_error",
+  "gold": [
+   "When I was a child, I lived in a small village.",
+   "When I was a child, I used to live in a small village."
+  ],
+  "note": "(1) missing article 'a child'; (2) past tense lived (or 'used to live')."
+ },
+ {
+  "id": "me-015",
+  "targetWord": "deadline",
+  "sentence": "He must to complete his homeworks before the deadline.",
+  "kind": "multi_error",
+  "gold": [
+   "He must complete his homework before the deadline."
+  ],
+  "note": "(1) no 'to' after must; (2) 'homework' uncountable."
+ },
+ {
+  "id": "me-016",
+  "targetWord": "enjoy",
+  "sentence": "I enjoy to swim and I am wanting to learn diving.",
+  "kind": "multi_error",
+  "gold": [
+   "I enjoy swimming and I want to learn diving."
+  ],
+  "note": "(1) enjoy + -ing; (2) stative 'want' not progressive."
+ },
+ {
+  "id": "me-017",
+  "targetWord": "ticket",
+  "sentence": "Can you tell me where is the station and how much costs the ticket?",
+  "kind": "multi_error",
+  "gold": [
+   "Can you tell me where the station is and how much the ticket costs?"
+  ],
+  "note": "(1)(2) embedded questions use statement word order."
+ },
+ {
+  "id": "me-018",
+  "targetWord": "clean",
+  "sentence": "My mother make me to clean my room every weekend.",
+  "kind": "multi_error",
+  "gold": [
+   "My mother makes me clean my room every weekend."
+  ],
+  "note": "(1) 3sg makes; (2) make + object + bare infinitive."
+ },
+ {
+  "id": "me-019",
+  "targetWord": "hotel",
+  "sentence": "We arrived to the hotel late and we was very tired.",
+  "kind": "multi_error",
+  "gold": [
+   "We arrived at the hotel late and we were very tired."
+  ],
+  "note": "(1) 'arrive at'; (2) we was->we were."
+ },
+ {
+  "id": "me-020",
+  "targetWord": "tomorrow",
+  "sentence": "If I will have time tomorrow, I visit you.",
+  "kind": "multi_error",
+  "gold": [
+   "If I have time tomorrow, I will visit you.",
+   "If I have time tomorrow, I'll visit you."
+  ],
+  "note": "(1) present in if-clause; (2) 'will' in main clause."
+ },
+ {
+  "id": "me-021",
+  "targetWord": "child",
+  "sentence": "She have two childs and they goes to the same school.",
+  "kind": "multi_error",
+  "gold": [
+   "She has two children and they go to the same school."
+  ],
+  "note": "(1) have->has; (2) childs->children; (3) goes->go."
+ },
+ {
+  "id": "me-022",
+  "targetWord": "dog",
+  "sentence": "The man who live next door have a very big dog.",
+  "kind": "multi_error",
+  "gold": [
+   "The man who lives next door has a very big dog."
+  ],
+  "note": "(1) relative clause lives; (2) main verb has."
+ },
+ {
+  "id": "me-023",
+  "targetWord": "know",
+  "sentence": "I didn't knew that she can speaks Japanese.",
+  "kind": "multi_error",
+  "gold": [
+   "I didn't know that she can speak Japanese.",
+   "I didn't know that she could speak Japanese."
+  ],
+  "note": "(1) knew->know after didn't; (2) speaks->speak after modal; 'can'/'could' both acceptable."
+ },
+ {
+  "id": "me-024",
+  "targetWord": "work",
+  "sentence": "He is working here since two years.",
+  "kind": "multi_error",
+  "gold": [
+   "He has been working here for two years.",
+   "He has worked here for two years."
+  ],
+  "note": "(1) present perfect with duration; (2) since->for with a period."
+ },
+ {
+  "id": "me-025",
+  "targetWord": "street",
+  "sentence": "There is many people in the street because there are a festival today.",
+  "kind": "multi_error",
+  "gold": [
+   "There are many people in the street because there is a festival today."
+  ],
+  "note": "(1) 'There are' with plural people; (2) 'there is' with singular 'a festival'."
+ },
+ {
+  "id": "me-026",
+  "targetWord": "class",
+  "sentence": "Every students in my class have a laptop.",
+  "kind": "multi_error",
+  "gold": [
+   "Every student in my class has a laptop."
+  ],
+  "note": "(1) every + singular noun; (2) singular verb has."
+ },
+ {
+  "id": "me-027",
+  "targetWord": "read",
+  "sentence": "I am very interesting in history and I reads a lot of books about it.",
+  "kind": "multi_error",
+  "gold": [
+   "I am very interested in history and I read a lot of books about it."
+  ],
+  "note": "(1) interested (feeling), with 'in'; (2) I reads->I read."
+ },
+ {
+  "id": "me-028",
+  "targetWord": "teacher",
+  "sentence": "Yesterday I have met my teacher and she give me some advices.",
+  "kind": "multi_error",
+  "gold": [
+   "Yesterday I met my teacher and she gave me some advice."
+  ],
+  "note": "(1) 'yesterday' -> met; (2) give->gave; (3) advice uncountable."
+ },
+ {
+  "id": "me-029",
+  "targetWord": "bus",
+  "sentence": "My brother don't have a car, so he take the bus to work.",
+  "kind": "multi_error",
+  "gold": [
+   "My brother doesn't have a car, so he takes the bus to work.",
+   "My brother does not have a car, so he takes the bus to work."
+  ],
+  "note": "(1) doesn't; (2) takes. TRAP: 'the bus to work' stays."
+ },
+ {
+  "id": "me-030",
+  "targetWord": "money",
+  "sentence": "We didn't had enough money to bought the tickets.",
+  "kind": "multi_error",
+  "gold": [
+   "We didn't have enough money to buy the tickets."
+  ],
+  "note": "(1) had->have after didn't; (2) bare infinitive after 'to'."
+ },
+ {
+  "id": "me-031",
+  "targetWord": "let",
+  "sentence": "She let me to use her phone to calling my mother.",
+  "kind": "multi_error",
+  "gold": [
+   "She let me use her phone to call my mother."
+  ],
+  "note": "(1) let + object + bare infinitive; (2) purpose infinitive 'to call'."
+ },
+ {
+  "id": "me-032",
+  "targetWord": "party",
+  "sentence": "Why you didn't came to the party last night?",
+  "kind": "multi_error",
+  "gold": [
+   "Why didn't you come to the party last night?"
+  ],
+  "note": "(1) question inversion; (2) came->come after didn't."
+ },
+ {
+  "id": "me-033",
+  "targetWord": "forget",
+  "sentence": "He always forget his keys and his wife get angry.",
+  "kind": "multi_error",
+  "gold": [
+   "He always forgets his keys and his wife gets angry."
+  ],
+  "note": "(1)(2) 3sg agreement in both clauses."
+ },
+ {
+  "id": "me-034",
+  "targetWord": "city",
+  "sentence": "I live in this city since 2010 and I am knowing many people here.",
+  "kind": "multi_error",
+  "gold": [
+   "I have lived in this city since 2010 and I know many people here.",
+   "I have been living in this city since 2010 and I know many people here."
+  ],
+  "note": "(1) present perfect with since; (2) stative 'know' not progressive."
+ },
+ {
+  "id": "me-035",
+  "targetWord": "rain",
+  "sentence": "The children was playing in the garden when it start to rain.",
+  "kind": "multi_error",
+  "gold": [
+   "The children were playing in the garden when it started to rain."
+  ],
+  "note": "(1) children were; (2) past narrative started."
+ },
+ {
+  "id": "me-036",
+  "targetWord": "hotel",
+  "sentence": "This is the most cheapest hotel and the rooms is very small.",
+  "kind": "multi_error",
+  "gold": [
+   "This is the cheapest hotel and the rooms are very small."
+  ],
+  "note": "(1) double superlative; (2) rooms are."
+ },
+ {
+  "id": "me-037",
+  "targetWord": "study",
+  "sentence": "My parents wants me to studying medicine.",
+  "kind": "multi_error",
+  "gold": [
+   "My parents want me to study medicine."
+  ],
+  "note": "(1) plural want; (2) bare infinitive after 'to'."
+ },
+ {
+  "id": "me-038",
+  "targetWord": "office",
+  "sentence": "I saw her to leave the office and she go home.",
+  "kind": "multi_error",
+  "gold": [
+   "I saw her leave the office and she went home.",
+   "I saw her leaving the office and she went home."
+  ],
+  "note": "(1) perception verb + bare inf/-ing; (2) past narrative went."
+ },
+ {
+  "id": "me-039",
+  "targetWord": "train",
+  "sentence": "We must leaving early because the train leave at six.",
+  "kind": "multi_error",
+  "gold": [
+   "We must leave early because the train leaves at six."
+  ],
+  "note": "(1) bare verb after must; (2) 3sg leaves (timetable present)."
+ },
+ {
+  "id": "me-040",
+  "targetWord": "know",
+  "sentence": "Do he know where does she live?",
+  "kind": "multi_error",
+  "gold": [
+   "Does he know where she lives?"
+  ],
+  "note": "(1) Does; (2) embedded question without do-support; (3) 3sg lives."
+ },
+ {
+  "id": "me-041",
+  "targetWord": "doctor",
+  "sentence": "My father is doctor and he work in a big hospital.",
+  "kind": "multi_error",
+  "gold": [
+   "My father is a doctor and he works in a big hospital."
+  ],
+  "note": "(1) article 'a doctor'; (2) 3sg works."
+ },
+ {
+  "id": "me-042",
+  "targetWord": "live",
+  "sentence": "I have three brother and they all lives in Ankara.",
+  "kind": "multi_error",
+  "gold": [
+   "I have three brothers and they all live in Ankara."
+  ],
+  "note": "(1) plural brothers; (2) plural subject live."
+ },
+ {
+  "id": "me-043",
+  "targetWord": "work",
+  "sentence": "He can't to come because he have a lot of work.",
+  "kind": "multi_error",
+  "gold": [
+   "He can't come because he has a lot of work."
+  ],
+  "note": "(1) no 'to' after can't; (2) has."
+ },
+ {
+  "id": "me-044",
+  "targetWord": "wait",
+  "sentence": "I am waiting you since one hour at the bus stop.",
+  "kind": "multi_error",
+  "gold": [
+   "I have been waiting for you for an hour at the bus stop.",
+   "I have been waiting for you for one hour at the bus stop."
+  ],
+  "note": "(1) present perfect progressive; (2) wait for; (3) since->for with duration. TRAP: 'bus stop' noun."
+ },
+ {
+  "id": "me-045",
+  "targetWord": "teacher",
+  "sentence": "Did you finished your homework? The teacher want it tomorrow.",
+  "kind": "multi_error",
+  "gold": [
+   "Did you finish your homework? The teacher wants it tomorrow."
+  ],
+  "note": "(1) bare after did; (2) 3sg wants."
+ },
+ {
+  "id": "me-046",
+  "targetWord": "beautiful",
+  "sentence": "She is the more beautiful girl in the class and she sing very well.",
+  "kind": "multi_error",
+  "gold": [
+   "She is the most beautiful girl in the class and she sings very well."
+  ],
+  "note": "(1) superlative 'most'; (2) 3sg sings."
+ },
+ {
+  "id": "me-047",
+  "targetWord": "decide",
+  "sentence": "We discussed about the plan and decided go to Antalya.",
+  "kind": "multi_error",
+  "gold": [
+   "We discussed the plan and decided to go to Antalya."
+  ],
+  "note": "(1) discuss is transitive; (2) decide + to-infinitive."
+ },
+ {
+  "id": "me-048",
+  "targetWord": "internet",
+  "sentence": "My grandmother don't use internet because she don't know how.",
+  "kind": "multi_error",
+  "gold": [
+   "My grandmother doesn't use the internet because she doesn't know how.",
+   "My grandmother does not use the internet because she does not know how."
+  ],
+  "note": "(1)(3) doesn't twice; (2) 'the internet'."
+ },
+ {
+  "id": "me-049",
+  "targetWord": "company",
+  "sentence": "The news are bad: the company lose a lot of money last year.",
+  "kind": "multi_error",
+  "gold": [
+   "The news is bad: the company lost a lot of money last year."
+  ],
+  "note": "(1) news is; (2) 'last year' -> lost."
+ },
+ {
+  "id": "me-050",
+  "targetWord": "question",
+  "sentence": "I didn't understood the question, so I ask the teacher.",
+  "kind": "multi_error",
+  "gold": [
+   "I didn't understand the question, so I asked the teacher."
+  ],
+  "note": "(1) bare after didn't; (2) past narrative asked."
+ },
+ {
+  "id": "me-051",
+  "targetWord": "visit",
+  "sentence": "He has visit London three times and he love it.",
+  "kind": "multi_error",
+  "gold": [
+   "He has visited London three times and he loves it."
+  ],
+  "note": "(1) past participle visited; (2) 3sg loves."
+ },
+ {
+  "id": "me-052",
+  "targetWord": "rain",
+  "sentence": "I need a umbrella because it rain now.",
+  "kind": "multi_error",
+  "gold": [
+   "I need an umbrella because it is raining now.",
+   "I need an umbrella because it's raining now."
+  ],
+  "note": "(1) 'an umbrella'; (2) 'now' -> present progressive."
+ },
+ {
+  "id": "me-053",
+  "targetWord": "carry",
+  "sentence": "Please help me carrying these bag to the car.",
+  "kind": "multi_error",
+  "gold": [
+   "Please help me carry these bags to the car.",
+   "Please help me to carry these bags to the car."
+  ],
+  "note": "(1) help + bare/to-inf; (2) these + plural bags."
+ },
+ {
+  "id": "me-054",
+  "targetWord": "student",
+  "sentence": "The students who doesn't study fails the exam.",
+  "kind": "multi_error",
+  "gold": [
+   "The students who don't study fail the exam."
+  ],
+  "note": "(1) relative clause don't (plural antecedent); (2) main verb fail."
+ },
+ {
+  "id": "me-055",
+  "targetWord": "project",
+  "sentence": "She want that I help her with the project.",
+  "kind": "multi_error",
+  "gold": [
+   "She wants me to help her with the project."
+  ],
+  "note": "(1) 3sg wants; (2) want + object + to-infinitive."
+ },
+ {
+  "id": "me-056",
+  "targetWord": "feel",
+  "sentence": "I go to gym every day and I am feel very healthy.",
+  "kind": "multi_error",
+  "gold": [
+   "I go to the gym every day and I feel very healthy.",
+   "I go to the gym every day and I am feeling very healthy."
+  ],
+  "note": "(1) 'the gym'; (2) 'am feel' -> feel / am feeling."
+ },
+ {
+  "id": "me-057",
+  "targetWord": "together",
+  "sentence": "Tomorrow I will to visit my aunt and we cooked dinner together.",
+  "kind": "multi_error",
+  "gold": [
+   "Tomorrow I will visit my aunt and we will cook dinner together.",
+   "Tomorrow I will visit my aunt and we'll cook dinner together."
+  ],
+  "note": "(1) no 'to' after will; (2) future 'will cook', not past."
+ },
+ {
+  "id": "me-058",
+  "targetWord": "important",
+  "sentence": "It is very important to drinking water and to eats vegetables.",
+  "kind": "multi_error",
+  "gold": [
+   "It is very important to drink water and to eat vegetables."
+  ],
+  "note": "(1)(2) bare infinitives after 'to'."
+ },
+ {
+  "id": "me-059",
+  "targetWord": "neighbor",
+  "sentence": "My neighbor have a dog who bark all night.",
+  "kind": "multi_error",
+  "gold": [
+   "My neighbor has a dog who barks all night."
+  ],
+  "note": "(1) 3sg has; (2) relative clause barks."
+ },
+ {
+  "id": "me-060",
+  "targetWord": "weekend",
+  "sentence": "Last weekend my friends and I goes to the cinema and watch a film.",
+  "kind": "multi_error",
+  "gold": [
+   "Last weekend my friends and I went to the cinema and watched a film."
+  ],
+  "note": "(1) past went; (2) coordinated watched."
+ },
+ {
+  "id": "me-061",
+  "targetWord": "buy",
+  "sentence": "My mother go to the shop every day to buys bread.",
+  "kind": "multi_error",
+  "gold": [
+   "My mother goes to the shop every day to buy bread."
+  ],
+  "note": "(1) 3sg goes; (2) bare infinitive 'to buy'."
+ },
+ {
+  "id": "me-062",
+  "targetWord": "hear",
+  "sentence": "Last night we heard the dog to bark and my father wake up.",
+  "kind": "multi_error",
+  "gold": [
+   "Last night we heard the dog bark and my father woke up.",
+   "Last night we heard the dog barking and my father woke up."
+  ],
+  "note": "(1) perception verb + bare inf/-ing; (2) past woke."
+ },
+ {
+  "id": "me-063",
+  "targetWord": "explain",
+  "sentence": "Can you explain me why the bus don't stop here?",
+  "kind": "multi_error",
+  "gold": [
+   "Can you explain to me why the bus doesn't stop here?",
+   "Can you explain to me why the bus does not stop here?"
+  ],
+  "note": "(1) explain to me; (2) 3sg doesn't. TRAP: 'stop' is a verb here, keep it bare."
+ },
+ {
+  "id": "ok-001",
+  "targetWord": "shop",
+  "sentence": "My mother usually goes to the shop to buy fresh bread.",
+  "kind": "correct",
+  "gold": [
+   "My mother usually goes to the shop to buy fresh bread."
+  ],
+  "note": "Purpose infinitive after noun; adverb + 3sg."
+ },
+ {
+  "id": "ok-002",
+  "targetWord": "bus",
+  "sentence": "I take the bus to work every morning.",
+  "kind": "correct",
+  "gold": [
+   "I take the bus to work every morning."
+  ],
+  "note": "'the bus to work': 'to' + noun destination."
+ },
+ {
+  "id": "ok-003",
+  "targetWord": "phone",
+  "sentence": "She used my phone to call her brother.",
+  "kind": "correct",
+  "gold": [
+   "She used my phone to call her brother."
+  ],
+  "note": "Purpose infinitive after noun."
+ },
+ {
+  "id": "ok-004",
+  "targetWord": "work",
+  "sentence": "I tried everything to make it work.",
+  "kind": "correct",
+  "gold": [
+   "I tried everything to make it work."
+  ],
+  "note": "make + object + bare infinitive."
+ },
+ {
+  "id": "ok-005",
+  "targetWord": "let",
+  "sentence": "It was hard, but I finally let it go.",
+  "kind": "correct",
+  "gold": [
+   "It was hard, but I finally let it go."
+  ],
+  "note": "let + object + bare infinitive; past 'let' identical to base."
+ },
+ {
+  "id": "ok-006",
+  "targetWord": "hear",
+  "sentence": "I heard it break when it fell off the table.",
+  "kind": "correct",
+  "gold": [
+   "I heard it break when it fell off the table."
+  ],
+  "note": "Perception verb + object + bare infinitive in past narrative."
+ },
+ {
+  "id": "ok-007",
+  "targetWord": "watch",
+  "sentence": "We watched the children play in the garden.",
+  "kind": "correct",
+  "gold": [
+   "We watched the children play in the garden."
+  ],
+  "note": "Perception verb + object + bare infinitive."
+ },
+ {
+  "id": "ok-008",
+  "targetWord": "carry",
+  "sentence": "Could you help me carry these boxes upstairs?",
+  "kind": "correct",
+  "gold": [
+   "Could you help me carry these boxes upstairs?"
+  ],
+  "note": "help + object + bare infinitive."
+ },
+ {
+  "id": "ok-009",
+  "targetWord": "leave",
+  "sentence": "I saw him leave the office at six.",
+  "kind": "correct",
+  "gold": [
+   "I saw him leave the office at six."
+  ],
+  "note": "Perception verb + bare infinitive."
+ },
+ {
+  "id": "ok-010",
+  "targetWord": "suggest",
+  "sentence": "The doctor suggested that he go to bed earlier.",
+  "kind": "correct",
+  "gold": [
+   "The doctor suggested that he go to bed earlier."
+  ],
+  "note": "Mandative subjunctive: 'he go' is correct."
+ },
+ {
+  "id": "ok-011",
+  "targetWord": "arrive",
+  "sentence": "The teacher insisted that every student arrive on time.",
+  "kind": "correct",
+  "gold": [
+   "The teacher insisted that every student arrive on time."
+  ],
+  "note": "Mandative subjunctive."
+ },
+ {
+  "id": "ok-012",
+  "targetWord": "important",
+  "sentence": "It is important that she be on time for the interview.",
+  "kind": "correct",
+  "gold": [
+   "It is important that she be on time for the interview."
+  ],
+  "note": "Mandative subjunctive 'she be'."
+ },
+ {
+  "id": "ok-013",
+  "targetWord": "leave",
+  "sentence": "They want to leave the city and move to a small village.",
+  "kind": "correct",
+  "gold": [
+   "They want to leave the city and move to a small village."
+  ],
+  "note": "Coordinated infinitives: 'move' stays bare."
+ },
+ {
+  "id": "ok-014",
+  "targetWord": "live",
+  "sentence": "My parents live in a small town near the coast.",
+  "kind": "correct",
+  "gold": [
+   "My parents live in a small town near the coast."
+  ],
+  "note": "Plural subject + base verb."
+ },
+ {
+  "id": "ok-015",
+  "targetWord": "child",
+  "sentence": "The children play football in the park after school.",
+  "kind": "correct",
+  "gold": [
+   "The children play football in the park after school."
+  ],
+  "note": "Plural irregular subject + base verb."
+ },
+ {
+  "id": "ok-016",
+  "targetWord": "bus",
+  "sentence": "The bus stop is right in front of our house.",
+  "kind": "correct",
+  "gold": [
+   "The bus stop is right in front of our house."
+  ],
+  "note": "'stop' is a noun; 'is' agrees with it."
+ },
+ {
+  "id": "ok-017",
+  "targetWord": "nurse",
+  "sentence": "The man who lives next door works as a nurse.",
+  "kind": "correct",
+  "gold": [
+   "The man who lives next door works as a nurse."
+  ],
+  "note": "Relative clause + main verb both 3sg."
+ },
+ {
+  "id": "ok-018",
+  "targetWord": "book",
+  "sentence": "The books that you gave me were very interesting.",
+  "kind": "correct",
+  "gold": [
+   "The books that you gave me were very interesting."
+  ],
+  "note": "Relative clause past; plural 'were'."
+ },
+ {
+  "id": "ok-019",
+  "targetWord": "river",
+  "sentence": "Yesterday we went to the museum and had lunch by the river.",
+  "kind": "correct",
+  "gold": [
+   "Yesterday we went to the museum and had lunch by the river."
+  ],
+  "note": "Past narrative with coordinated past verbs."
+ },
+ {
+  "id": "ok-020",
+  "targetWord": "car",
+  "sentence": "Last year they sold their car and bought bicycles.",
+  "kind": "correct",
+  "gold": [
+   "Last year they sold their car and bought bicycles."
+  ],
+  "note": "Past narrative coordination."
+ },
+ {
+  "id": "ok-021",
+  "targetWord": "town",
+  "sentence": "People in this town are very friendly.",
+  "kind": "correct",
+  "gold": [
+   "People in this town are very friendly."
+  ],
+  "note": "'People' plural."
+ },
+ {
+  "id": "ok-022",
+  "targetWord": "problem",
+  "sentence": "My friends always help me when I have a problem.",
+  "kind": "correct",
+  "gold": [
+   "My friends always help me when I have a problem."
+  ],
+  "note": "Plural subject + adverb + base verb."
+ },
+ {
+  "id": "ok-023",
+  "targetWord": "visit",
+  "sentence": "We often visit our grandparents on Sundays.",
+  "kind": "correct",
+  "gold": [
+   "We often visit our grandparents on Sundays."
+  ],
+  "note": "Plural pronoun + adverb + base verb."
+ },
+ {
+  "id": "ok-024",
+  "targetWord": "student",
+  "sentence": "Students who study every day usually pass the exam.",
+  "kind": "correct",
+  "gold": [
+   "Students who study every day usually pass the exam."
+  ],
+  "note": "Plural relative clause and plural main verb after adverb."
+ },
+ {
+  "id": "ok-025",
+  "targetWord": "ticket",
+  "sentence": "I need some money to buy a train ticket.",
+  "kind": "correct",
+  "gold": [
+   "I need some money to buy a train ticket."
+  ],
+  "note": "Purpose infinitive after noun; 'train ticket' compound."
+ },
+ {
+  "id": "ok-026",
+  "targetWord": "market",
+  "sentence": "She went to the market to get some vegetables.",
+  "kind": "correct",
+  "gold": [
+   "She went to the market to get some vegetables."
+  ],
+  "note": "Purpose infinitive; past carried by 'went'."
+ },
+ {
+  "id": "ok-027",
+  "targetWord": "ask",
+  "sentence": "He called me to ask about the homework.",
+  "kind": "correct",
+  "gold": [
+   "He called me to ask about the homework."
+  ],
+  "note": "Purpose infinitive after object pronoun."
+ },
+ {
+  "id": "ok-028",
+  "targetWord": "music",
+  "sentence": "The music made me feel happy.",
+  "kind": "correct",
+  "gold": [
+   "The music made me feel happy."
+  ],
+  "note": "make + object + bare infinitive."
+ },
+ {
+  "id": "ok-029",
+  "targetWord": "early",
+  "sentence": "My boss let me leave early on Friday.",
+  "kind": "correct",
+  "gold": [
+   "My boss let me leave early on Friday."
+  ],
+  "note": "let + object + bare infinitive; past 'let'."
+ },
+ {
+  "id": "ok-030",
+  "targetWord": "cat",
+  "sentence": "Did you see the cat jump onto the roof?",
+  "kind": "correct",
+  "gold": [
+   "Did you see the cat jump onto the roof?"
+  ],
+  "note": "Perception verb + bare infinitive inside a did-question."
+ },
+ {
+  "id": "ok-031",
+  "targetWord": "bag",
+  "sentence": "Where did you buy that bag?",
+  "kind": "correct",
+  "gold": [
+   "Where did you buy that bag?"
+  ],
+  "note": "Bare verb after did."
+ },
+ {
+  "id": "ok-032",
+  "targetWord": "weather",
+  "sentence": "She doesn't like cold weather at all.",
+  "kind": "correct",
+  "gold": [
+   "She doesn't like cold weather at all."
+  ],
+  "note": "Bare verb after doesn't."
+ },
+ {
+  "id": "ok-033",
+  "targetWord": "airport",
+  "sentence": "Does your brother work at the airport?",
+  "kind": "correct",
+  "gold": [
+   "Does your brother work at the airport?"
+  ],
+  "note": "Bare verb after does."
+ },
+ {
+  "id": "ok-034",
+  "targetWord": "already",
+  "sentence": "I have already finished my homework.",
+  "kind": "correct",
+  "gold": [
+   "I have already finished my homework."
+  ],
+  "note": "Present perfect."
+ },
+ {
+  "id": "ok-035",
+  "targetWord": "live",
+  "sentence": "I have lived in Istanbul since 2015.",
+  "kind": "correct",
+  "gold": [
+   "I have lived in Istanbul since 2015."
+  ],
+  "note": "Present perfect with since."
+ },
+ {
+  "id": "ok-036",
+  "targetWord": "train",
+  "sentence": "When I arrived, the train had already left.",
+  "kind": "correct",
+  "gold": [
+   "When I arrived, the train had already left."
+  ],
+  "note": "Past perfect for earlier past."
+ },
+ {
+  "id": "ok-037",
+  "targetWord": "speak",
+  "sentence": "She can speak three languages fluently.",
+  "kind": "correct",
+  "gold": [
+   "She can speak three languages fluently."
+  ],
+  "note": "Modal + bare verb."
+ },
+ {
+  "id": "ok-038",
+  "targetWord": "water",
+  "sentence": "You should drink more water every day.",
+  "kind": "correct",
+  "gold": [
+   "You should drink more water every day."
+  ],
+  "note": "Modal + bare verb; uncountable 'water'."
+ },
+ {
+  "id": "ok-039",
+  "targetWord": "prefer",
+  "sentence": "I prefer tea to coffee in the morning.",
+  "kind": "correct",
+  "gold": [
+   "I prefer tea to coffee in the morning."
+  ],
+  "note": "Stative simple present."
+ },
+ {
+  "id": "ok-040",
+  "targetWord": "station",
+  "sentence": "The shops near the station open at nine.",
+  "kind": "correct",
+  "gold": [
+   "The shops near the station open at nine."
+  ],
+  "note": "Plural head 'shops' + base verb; TRAP: singular 'station' next to verb."
+ },
+ {
+  "id": "ok-041",
+  "targetWord": "price",
+  "sentence": "The price of these shoes is too high.",
+  "kind": "correct",
+  "gold": [
+   "The price of these shoes is too high."
+  ],
+  "note": "Head noun 'price' singular; TRAP: 'shoes' next to verb."
+ },
+ {
+  "id": "ok-042",
+  "targetWord": "friend",
+  "sentence": "One of my friends lives in Germany.",
+  "kind": "correct",
+  "gold": [
+   "One of my friends lives in Germany."
+  ],
+  "note": "'One of' + plural noun + singular verb."
+ },
+ {
+  "id": "ok-043",
+  "targetWord": "student",
+  "sentence": "Each of the students has a dictionary.",
+  "kind": "correct",
+  "gold": [
+   "Each of the students has a dictionary."
+  ],
+  "note": "'Each of' + singular verb."
+ },
+ {
+  "id": "ok-044",
+  "targetWord": "class",
+  "sentence": "Everyone in my class likes the new teacher.",
+  "kind": "correct",
+  "gold": [
+   "Everyone in my class likes the new teacher."
+  ],
+  "note": "'Everyone' singular."
+ },
+ {
+  "id": "ok-045",
+  "targetWord": "enjoy",
+  "sentence": "I enjoy reading books before I go to sleep.",
+  "kind": "correct",
+  "gold": [
+   "I enjoy reading books before I go to sleep."
+  ],
+  "note": "enjoy + -ing; 'go to sleep'."
+ },
+ {
+  "id": "ok-046",
+  "targetWord": "train",
+  "sentence": "The train leaves at seven, so we must hurry.",
+  "kind": "correct",
+  "gold": [
+   "The train leaves at seven, so we must hurry."
+  ],
+  "note": "Timetable present 3sg; modal + bare."
+ },
+ {
+  "id": "ok-047",
+  "targetWord": "watch",
+  "sentence": "The kids watch TV while their parents cook dinner.",
+  "kind": "correct",
+  "gold": [
+   "The kids watch TV while their parents cook dinner."
+  ],
+  "note": "Plural subjects + base verbs."
+ },
+ {
+  "id": "ok-048",
+  "targetWord": "flower",
+  "sentence": "The flowers in our garden grow very fast in spring.",
+  "kind": "correct",
+  "gold": [
+   "The flowers in our garden grow very fast in spring."
+  ],
+  "note": "Plural head; TRAP: singular 'garden' next to verb."
+ },
+ {
+  "id": "ok-049",
+  "targetWord": "walk",
+  "sentence": "My brother and I walk to school together every day.",
+  "kind": "correct",
+  "gold": [
+   "My brother and I walk to school together every day."
+  ],
+  "note": "Compound subject + base verb."
+ },
+ {
+  "id": "ok-050",
+  "targetWord": "laugh",
+  "sentence": "He made his little brother laugh.",
+  "kind": "correct",
+  "gold": [
+   "He made his little brother laugh."
+  ],
+  "note": "make + object + bare infinitive."
+ },
+ {
+  "id": "ok-051",
+  "targetWord": "help",
+  "sentence": "Let me help you with your bags.",
+  "kind": "correct",
+  "gold": [
+   "Let me help you with your bags."
+  ],
+  "note": "let + me + bare infinitive."
+ },
+ {
+  "id": "ok-052",
+  "targetWord": "call",
+  "sentence": "I want you to call me when you arrive.",
+  "kind": "correct",
+  "gold": [
+   "I want you to call me when you arrive."
+  ],
+  "note": "want + object + to-infinitive."
+ },
+ {
+  "id": "ok-053",
+  "targetWord": "work",
+  "sentence": "I have a lot of work to do today.",
+  "kind": "correct",
+  "gold": [
+   "I have a lot of work to do today."
+  ],
+  "note": "Infinitive after noun."
+ },
+ {
+  "id": "ok-054",
+  "targetWord": "reason",
+  "sentence": "There is no reason to worry about it.",
+  "kind": "correct",
+  "gold": [
+   "There is no reason to worry about it."
+  ],
+  "note": "Infinitive after noun."
+ },
+ {
+  "id": "ok-055",
+  "targetWord": "wake",
+  "sentence": "She is used to waking up early.",
+  "kind": "correct",
+  "gold": [
+   "She is used to waking up early."
+  ],
+  "note": "'be used to' + -ing."
+ },
+ {
+  "id": "ok-056",
+  "targetWord": "grow",
+  "sentence": "My grandparents, who live in a village, grow their own vegetables.",
+  "kind": "correct",
+  "gold": [
+   "My grandparents, who live in a village, grow their own vegetables."
+  ],
+  "note": "Non-defining relative clause; plural base verbs."
+ },
+ {
+  "id": "ok-057",
+  "targetWord": "coffee",
+  "sentence": "We stopped at a small cafe to have some coffee.",
+  "kind": "correct",
+  "gold": [
+   "We stopped at a small cafe to have some coffee."
+  ],
+  "note": "stop + purpose infinitive."
+ },
+ {
+  "id": "ok-058",
+  "targetWord": "remember",
+  "sentence": "I remember meeting her at the party.",
+  "kind": "correct",
+  "gold": [
+   "I remember meeting her at the party."
+  ],
+  "note": "remember + -ing (past memory)."
+ },
+ {
+  "id": "ok-059",
+  "targetWord": "time",
+  "sentence": "Do you know what time it is?",
+  "kind": "correct",
+  "gold": [
+   "Do you know what time it is?"
+  ],
+  "note": "Embedded question word order."
+ },
+ {
+  "id": "ok-060",
+  "targetWord": "learn",
+  "sentence": "If I had more time, I would learn to play the piano.",
+  "kind": "correct",
+  "gold": [
+   "If I had more time, I would learn to play the piano."
+  ],
+  "note": "Second conditional."
+ },
+ {
+  "id": "ok-061",
+  "targetWord": "work",
+  "sentence": "He has been working here for two years.",
+  "kind": "correct",
+  "gold": [
+   "He has been working here for two years."
+  ],
+  "note": "Present perfect progressive with 'for'."
+ },
+ {
+  "id": "ok-062",
+  "targetWord": "surprise",
+  "sentence": "The news was surprising for everyone.",
+  "kind": "correct",
+  "gold": [
+   "The news was surprising for everyone."
+  ],
+  "note": "'news' singular."
+ },
+ {
+  "id": "ok-063",
+  "targetWord": "useful",
+  "sentence": "She gave me some useful advice about the exam.",
+  "kind": "correct",
+  "gold": [
+   "She gave me some useful advice about the exam."
+  ],
+  "note": "'advice' uncountable."
+ },
+ {
+  "id": "ok-064",
+  "targetWord": "bus",
+  "sentence": "I saw the bus stop in front of the hospital.",
+  "kind": "correct",
+  "gold": [
+   "I saw the bus stop in front of the hospital."
+  ],
+  "note": "TRAP: 'stop' is a bare-infinitive verb after perception verb 'saw'."
+ },
+ {
+  "id": "ok-065",
+  "targetWord": "sun",
+  "sentence": "They watched the sun go down over the sea.",
+  "kind": "correct",
+  "gold": [
+   "They watched the sun go down over the sea."
+  ],
+  "note": "Perception verb + bare infinitive."
+ },
+ {
+  "id": "ok-066",
+  "targetWord": "hotel",
+  "sentence": "My sister and her husband run a small hotel.",
+  "kind": "correct",
+  "gold": [
+   "My sister and her husband run a small hotel."
+  ],
+  "note": "Compound subject + base verb; TRAP: 'husband' next to verb."
+ }
+]

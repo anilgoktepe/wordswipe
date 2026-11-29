@@ -17,7 +17,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
-import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary, validateCorrectedSentence } from '../services/sentenceAnalysisService';
+import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary } from '../services/sentenceAnalysisService';
+import { decideCorrectionDisplay } from '../utils/correctionDisplay';
 import { decideSentenceReward } from '../utils/sentenceReward';
 import {
   analyzeSentenceDetailed,
@@ -149,6 +150,11 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   const verifiedDetail = detailedResult?.verified ? detailedResult : null;
   // XP / SRS decision — the same function awards XP in handleNext.
   const reward = result ? decideSentenceReward(result, detailedResult) : null;
+  // Which corrections / alternatives / examples may be shown — every one is
+  // checked by assessCorrection first (a wrong correction is worse than none).
+  const correctionDisplay = result && currentWord
+    ? decideCorrectionDisplay({ sentence, targetWord: currentWord.word, wordExample: currentWord.example, local: result, detailed: detailedResult })
+    : null;
 
   const effectiveStatus: 'perfect' | 'partial' | 'fail' = (() => {
     if (!result) return 'fail'; // result card not shown yet — value unused
@@ -206,7 +212,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
       if (result.targetWordMode === 'typo_suspected') return result.feedbackTr;
       return 'Hedef kelimeyi cümlende kullanmadın.';
     }
-    return 'Cümlede dilbilgisi hatası var.';
+    // The rule's own explanation teaches what is wrong (the generic line did not).
+    return result.feedbackTr || 'Cümlede dilbilgisi hatası var.';
   })();
 
   // Colour tokens for the result card.
@@ -656,48 +663,29 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                       rule only partially fixed the sentence (e.g. removed "to" but
                       did not convert the following bare verb to -ing), suppress the
                       correction and fall back to the word's example sentence. */}
-                  {(() => {
-                    // Validate the correction candidate once (used in both branches below).
-                    const correctionIsValid =
-                      !!result.correctedSentence &&
-                      validateCorrectedSentence(result.correctedSentence);
-
-                    // When local detected a grammar error, show the corrected sentence
-                    // if one is available and valid; otherwise fall back to the word's
-                    // example sentence. The outer condition no longer requires a
-                    // correctedSentence — it may have been suppressed (e.g. ambiguous
-                    // be-agreement fix) and the example fallback should still trigger.
-                    if (result.status === 'fail') {
-                      if (correctionIsValid) {
-                        return (
-                          <View style={[styles.correctedBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '40' }]}>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                              <Ionicons name="create-outline" size={13} color={theme.primary} />
-                              <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
-                            </View>
-                            <Text style={{ color: theme.text, fontSize: 15 }}>{result.correctedSentence}</Text>
-                          </View>
-                        );
-                      }
-                      // No safe correction available — no fallback example here.
-                      // Example usage belongs to the AI panel (higher-value layer).
-                      return null;
-                    }
-                    // Local was fine (cosmetic only) — only show if detailed hasn't run
-                    // (detailed panel will render its own corrected sentence if it has one).
-                    if (!detailedResult && result.correctedSentence && correctionIsValid) {
-                      return (
-                        <View style={[styles.correctedBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '40' }]}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Ionicons name="create-outline" size={13} color={theme.primary} />
-                            <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
-                          </View>
-                          <Text style={{ color: theme.text, fontSize: 15 }}>{result.correctedSentence}</Text>
-                        </View>
-                      );
-                    }
-                    return null;
-                  })()}
+                  {/* Local correction — only a correction assessCorrection accepted.
+                      If the sentence has an error and no safe correction exists,
+                      a correct-usage EXAMPLE is shown instead, labelled as such:
+                      it is not a corrected version of the learner's sentence. */}
+                  {correctionDisplay?.localCorrected && (!detailedResult || result.status === 'fail') ? (
+                    <View style={[styles.correctedBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '40' }]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="create-outline" size={13} color={theme.primary} />
+                        <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
+                      </View>
+                      <Text style={{ color: theme.text, fontSize: 15 }}>{correctionDisplay.localCorrected}</Text>
+                    </View>
+                  ) : !detailedResult && result.status === 'fail' && result.usedTargetWord && (correctionDisplay?.examples.length ?? 0) > 0 ? (
+                    <View style={[styles.correctedBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="bulb-outline" size={13} color="#B45309" />
+                        <Text style={[styles.boxLabel, { color: '#B45309' }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
+                      </View>
+                      {correctionDisplay!.examples.map((ex, i) => (
+                        <Text key={i} style={{ color: theme.text, fontSize: 15, fontStyle: 'italic' }}>{ex}</Text>
+                      ))}
+                    </View>
+                  ) : null}
 
                   {/* ── AI hata / timeout mesajı ── */}
                   {!detailedResult && !isDetailedAnalyzing && aiError && (
@@ -814,8 +802,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                       {/* AI / LT corrected sentence — shown BEFORE the issue list
                           so the user sees "what's correct" before "why it's wrong".
                           CORRECTION RELIABILITY GATE: validate before display. */}
-                      {detailedResult.correctedSentence &&
-                       validateCorrectedSentence(detailedResult.correctedSentence) && (
+                      {correctionDisplay?.panelCorrected && (
                         <View style={[styles.premiumBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '30' }]}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                             <Ionicons
@@ -824,60 +811,41 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                               color={theme.primary}
                             />
                             <Text style={[styles.boxLabel, { color: theme.primary }]}>
-                              {detailedResult.correctionType === 'rewrite'
-                                ? 'Doğru bir yol:'
-                                : detailedResult.correctionType === 'minor_fix'
-                                ? 'Küçük düzeltme:'
-                                : 'Düzeltilmiş hali:'}
+                              {detailedResult.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
                             </Text>
                           </View>
-                          <Text style={{ color: theme.text, fontSize: 14 }}>{detailedResult.correctedSentence}</Text>
+                          <Text style={{ color: theme.text, fontSize: 14 }}>{correctionDisplay.panelCorrected}</Text>
                         </View>
                       )}
 
                       {/* More natural alternative — shown before issues so the
                           user sees the better phrasing before the explanation. */}
-                      {detailedResult.naturalAlternative && (
+                      {correctionDisplay?.alternative && (
                         <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                             <Ionicons name="bulb-outline" size={13} color="#B45309" />
-                            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Daha doğal bir ifade:</Text>
+                            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Alternatif — daha doğal bir ifade:</Text>
                           </View>
                           <Text style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>
-                            {detailedResult.naturalAlternative}
+                            {correctionDisplay.alternative}
                           </Text>
                         </View>
                       )}
 
-                      {/* Example sentences — shown when verdict is REJECTED and
-                          no corrected sentence is available.
-                          Prefer AI-generated exampleSentences; fall back to
-                          currentWord.example when the AI list is empty (e.g.
-                          mock/fallback path). */}
-                      {detailedResult.verdict === 'REJECTED' &&
-                       !detailedResult.correctedSentence &&
-                       detailedResult.exampleSentences &&
-                       detailedResult.exampleSentences.length > 0 && (
+                      {/* Correct-usage examples — shown when the sentence has an
+                          error and no safe correction exists (REJECTED or FLAWED).
+                          Labelled: an example is not the learner's sentence
+                          corrected.  AI examples are used only from a verified
+                          evaluation and only if they pass the same grammar gate. */}
+                      {(correctionDisplay?.examples.length ?? 0) > 0 && (
                         <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                             <Ionicons name="bulb-outline" size={13} color="#B45309" />
-                            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Bu kelime nasıl kullanılır:</Text>
+                            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
                           </View>
-                          {detailedResult.exampleSentences.map((ex, i) => (
+                          {correctionDisplay!.examples.map((ex, i) => (
                             <Text key={i} style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>• {ex}</Text>
                           ))}
-                        </View>
-                      )}
-                      {detailedResult.verdict === 'REJECTED' &&
-                       !detailedResult.correctedSentence &&
-                       (!detailedResult.exampleSentences || detailedResult.exampleSentences.length === 0) &&
-                       !!currentWord?.example && (
-                        <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Ionicons name="bulb-outline" size={13} color="#B45309" />
-                            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Bu kelime nasıl kullanılır:</Text>
-                          </View>
-                          <Text style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>• {currentWord.example}</Text>
                         </View>
                       )}
 

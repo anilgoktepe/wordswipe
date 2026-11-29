@@ -223,6 +223,8 @@ export function normalizeDetailedAnalysisResult(
   localAnalysis: LocalAnalysisSummary,
   targetWord: string,
   ltResult?: LTResult | null,
+  /** The learner's sentence — lets the correction gate see which LT spans a correction left unchanged. */
+  sentence?: string,
 ): DetailedAnalysisResult {
 
   // ── Step 1: coerce string → object ────────────────────────────────────────
@@ -489,13 +491,34 @@ export function normalizeDetailedAnalysisResult(
   //   Rule: display correctedSentence only when _isCorrectionTrusted() passes.
   //   Otherwise null → UI falls back to exampleSentences (if present).
   //
-  const structuralErrorCount = issues.filter(
-    i => i.severity === 'error' && !SURFACE_ONLY_ISSUE_TYPES.has(i.type),
-  ).length;
+  // Count DISTINCT structural errors: the same error reported by the local
+  // rules, LanguageTool and the AI appears up to three times in the merged
+  // list (with different wording), so summing over the list made a single
+  // error look like several and suppressed every correction for sentences the
+  // local engine had flagged.  Each source counts independently; the largest
+  // count is the best estimate of how many errors the sentence has.
+  const isStructuralError = (i: { type: string; severity: string }) =>
+    i.severity === 'error' && !SURFACE_ONLY_ISSUE_TYPES.has(i.type) && i.type !== 'suspicion';
+  // An LT structural span that the correction leaves unchanged is an error
+  // the other sources may not have counted: it is added on top, so a
+  // correction that fixes one error and leaves LT's other one is suppressed.
+  const ltStructural = (ltResult?.matches ?? []).filter(m => m.isStructural);
+  const ltLeftUnfixed = sentence && correctionCandidate
+    ? ltStructural.filter(m => {
+        const span = sentence.slice(m.offset, m.offset + m.length).trim();
+        return span.length > 0 && correctionCandidate!.includes(span);
+      }).length
+    : 0;
+  const structuralErrorCount = Math.max(
+    localAnalysis.issues.filter(isStructuralError).length,
+    ltStructural.length,
+    guardedAiIssues.filter(isStructuralError).length,
+  ) + (ltLeftUnfixed > 0 && ltStructural.length > 0 ? ltLeftUnfixed : 0);
 
   const finalCorrected: string | null =
     correctionCandidate !== null &&
-    _isCorrectionTrusted(correctionCandidate, verdict, r.confidence, ltResult, correctionFromLT, structuralErrorCount)
+    _isCorrectionTrusted(correctionCandidate, verdict, r.confidence, ltResult, correctionFromLT, structuralErrorCount) &&
+    _keepsTargetWord(correctionCandidate, targetWord)
       ? correctionCandidate
       : null;
 
@@ -519,6 +542,7 @@ export function normalizeDetailedAnalysisResult(
     tags,
     verdict,
     verified: true,
+    correctionSource: finalCorrected === null ? null : (correctionFromLT ? 'languagetool' : 'ai'),
   };
 }
 
@@ -697,8 +721,8 @@ function _hasBeBareverb(sentence: string): boolean {
  *   "I have increase the budget" → still wrong after be-agreement fix
  *   "She has achieve her goals"  → still wrong
  *
- * Mirrors the client-side `_localHasHaveBareverb` check so that the backend
- * trust gate and the client display gate are symmetric.
+ * The client display gate (assessCorrection) checks the same pattern with
+ * its precise have + bare verb classifier, so both layers reject it.
  */
 function _hasHaveBareverb(sentence: string): boolean {
   const IRREGULAR_PAST_PARTICIPLES = new Set([
@@ -737,8 +761,8 @@ function _hasHaveBareverb(sentence: string): boolean {
  * Structural safety (both sources):
  *   - be + bare verb: be-agreement fix that leaves verb form wrong
  *   - have/has/had + bare verb: perfect-tense fix that leaves verb form wrong
- *   Both checks mirror the client-side validateCorrectedSentence gate so the
- *   two layers are symmetric and independently safe.
+ *   The client display gate (assessCorrection) rejects both patterns too, so
+ *   the two layers are independently safe.
  *
  * AI-sourced correction:
  *   Trusted only when AI confidence is 'high'.
@@ -782,6 +806,21 @@ function _isCorrectionTrusted(
   // AI correction: require high confidence.
   // 'medium' or 'low' → AI itself is uncertain → suppress.
   return aiConfidence === 'high';
+}
+
+/**
+ * A correction must still use the target word (any inflection).  A
+ * "correction" that swaps the practised word for another one teaches the
+ * wrong lesson and is suppressed.  Stem match: the word, or the word minus a
+ * final e/y, followed by at most an inflectional ending.
+ */
+function _keepsTargetWord(candidate: string, targetWord: string): boolean {
+  const target = targetWord.toLowerCase().trim();
+  const stem   = target.length > 3 ? target.replace(/[ey]$/, '') : target;
+  return candidate
+    .toLowerCase()
+    .split(/[^a-z']+/)
+    .some(t => t === target || (t.startsWith(stem) && t.length - stem.length <= 4));
 }
 
 // ─── 4-way verdict ────────────────────────────────────────────────────────────
@@ -916,6 +955,7 @@ export function buildFallbackResult(
     tags,
     verdict,
     verified: false,
+    correctionSource:  null,
   };
 }
 
