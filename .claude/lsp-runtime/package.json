@@ -1,0 +1,9 @@
+{
+  "name": "wordswipe-lsp-runtime",
+  "private": true,
+  "description": "Isolated runtime for the TypeScript language server. Deliberately separate from the app's package.json so the LSP tooling can never affect the app's dependency tree, lockfile or build.",
+  "version": "1.0.0",
+  "dependencies": {
+    "typescript-language-server": "5.2.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "enabledPlugins": {
+    "typescript-lsp@claude-plugins-official": true
+  },
+  "enableArtifact": false,
+  "autoCompactWindow": 300000,
+  "bashOutputMaxChars": 12000
+}

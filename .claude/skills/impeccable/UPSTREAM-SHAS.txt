@@ -1,0 +1,58 @@
+# Upstream blob SHAs — pbakaus/impeccable @ 2fc5e1459efbbf06d92c7306517c286bf12490cf
+# Paths are relative to this directory. LICENSE and NOTICE.md come from the repo root;
+# everything else from .claude/skills/impeccable/. Re-verify with:
+#   cd .claude/skills/impeccable && awk '!/^#/{print}' UPSTREAM-SHAS.txt | while read -r s p; do
+#     [ "$s" = "$(git hash-object "$p")" ] || echo "MISMATCH $p"; done
+459f21599955c5f511469912eac942c0f3673ba2 SKILL.md
+6b1a6d06c89584e8f827c2d55c8e9f69ddf44a08 reference/adapt.md
+877871aa0314ab96814f5794ffabda43ac986fea reference/adapt.native.md
+32a5cf7ccfd78afe659f10f80cca6bbb3ef7de69 reference/android.md
+d32826591bb5c12c5a666b64243702b648483ee4 reference/animate.md
+887f0f6f10edb4f30c05dee947e2a8b2d222f3bf reference/audit.md
+1d27dac39fe395719e5d8e0ec559514f8b915c9c reference/audit.native.md
+d90e62d0d90f6872b5895158017ac25644e15cb9 reference/bolder.md
+3047a9d82b9cfa31b392e35c643d82bcdb50250a reference/clarify.md
+dc45f88c5f81c61355a915c6ea1391b1a36c9ba8 reference/colorize.md
+0e96a9d2ceba25197ab8cb6b08dd62eb4b107d2a reference/component-review.md
+0a67b110fb8b561c2b7f311ecbbf3a458eb43454 reference/craft-floor.md
+dbbc9402c07cdab21f2b6eb69279b8435fecfd7f reference/craft.md
+525c60a3ba8b3edbcbcf1fb0de1104eb8168d2cf reference/critique-rubric.md
+ae387dc7ad1b42bbd17188f0bfce279a488b56c3 reference/critique.md
+f66db53260d8a90fcf0af57995f89b55cf6247ee reference/degraded/asset-producer.md
+2090bd8b11bd51abd6fa37846404986fc886a1d4 reference/degraded/documenter.md
+ebe8cd18263e3acd8de640081ef444f682504ca7 reference/degraded/finish-reviewer.md
+7f2bdb65d1c708e32c56b6dd3c2695208692a901 reference/degraded/manual-edit-applier.md
+422b5c0b7effd6ad285a3404989dc907ca4a519c reference/degraded/motion-reviewer.md
+798c43a5b735a5b75b67484c516821f1355dfbd6 reference/delight.md
+212a91f0f89f8ac8f43019dbf160fc082228548e reference/distill.md
+96707adc53cb4249efa6e6d1607535f470055d13 reference/doctor.md
+94c66de7d2cb212c6502a6d6897388c14937ad30 reference/document.md
+4c6255cf2430048b90391ade163ebd2dce88492a reference/extract.md
+42fa5143bd036266025a3f77992f1ae93972fd1e reference/foundations.md
+7242978b1476ee0dded6bb906008b6778d43d927 reference/generate.md
+e7183cfab285807bfad71dfbf6409e00b6ce5da1 reference/harden.md
+5bba2f0effb0bb5f98ffc954fe93596ac8f3757b reference/hooks.md
+de74bfa5b4f65b7b9491dcbcff7790b173e8d270 reference/init.md
+c6244dfe32176e5718d86211b7d1eb5601eb0860 reference/ios.md
+7f3b30d80964a21776ec9dd7bb2a9d5db0075003 reference/layout.md
+a7e589389f816f147cefeef87b6bc73309988d51 reference/live-setup.md
+77a443dd010dbffee5c35f64dd91699d919ab631 reference/live.md
+833775ba85f03bf65a4c1b23e39192f7653414e6 reference/mode-operate.md
+9c152d67064fb8453a7eaa89de20c35fc115b085 reference/mode-persuade.md
+b30c4c9139e3094bd35c60738decb6109326153f reference/mode-read.md
+65129b643b0c003fcdefa13775aa7a1be78594d7 reference/new-work-comp.md
+a169c7d1df57a9f3a8798a72e0f88fa991674d9d reference/new-work-world.md
+7096bd99ab1fde17fd347d2de47bbf06f0c98937 reference/new-work.md
+c4df3b6bfc7217937193626c281d83afe169e193 reference/onboard.md
+524f2c3ae9fa497284e9699f3ca5320cce5d05cf reference/operate.md
+3f3fc7c33e21b029d5888112a566a547f30a3520 reference/optimize.md
+9775f8cd2bb21ac273e80fc6f27b1b987f024e2f reference/overdrive.md
+473db6a77c2df79ca41b15ba0e91bca0db05a517 reference/polish.md
+147aaf77ad79207d47679a8b7b746f5d4d892211 reference/quieter.md
+1d33c7b4a61f6590484c42847499a10beb4b93ca reference/region-map.md
+e41a143fdab06e4545640896a3f9b7516e6d1b2f reference/routing.md
+90a74ae813331cbce8fff6beb498ced77970fadf reference/shape.md
+7d913c3090647cdf3e6abfb8bf4fc7d471d85951 reference/typeset.md
+fd02fb3c7efe1967f9349657f07b8033a61d76ea reference/visualize.md
+bb3f6d23b1f8025514a62a12b51b47d73e3c9aa9 LICENSE
+03538a22d990f52223c976eba9d80dc1ff9e422f NOTICE.md

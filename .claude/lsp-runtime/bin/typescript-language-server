@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Single-purpose shim. This directory is what goes on PATH, NOT the whole
+# node_modules/.bin, so nothing installed here later can shadow npm, node,
+# git, tsc or expo for the Bash tool.
+exec "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/node_modules/.bin/typescript-language-server" "$@"
