@@ -552,6 +552,14 @@ export function mockDetailedAnalysis(
   } else if (localAnalysis.status === 'fail') {
     // Grammar error that slipped past preValidate (word present, Layer 1 failed).
     verdict = 'FLAWED';
+  } else if (localAnalysis.issues.some(i => i.type === 'suspicion')) {
+    // Layer 1 deferred on a structural suspicion it could not confirm, and no
+    // model is available here to confirm it → keep the pre-existing outcome
+    // for these sentences (FLAWED, as when the guard was a hard veto).
+    verdict = 'FLAWED';
+  } else if (localAnalysis.status === 'partial') {
+    // Spelling-only error: surface, never structural.
+    verdict = 'ACCEPTABLE';
   } else if (hasCosmetic) {
     verdict = 'ACCEPTABLE';
   } else {

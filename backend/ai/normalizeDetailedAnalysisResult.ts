@@ -641,8 +641,10 @@ function _mergeAndDedup(
     merged.push(issue);
   }
 
-  // 1. Local rule-engine issues (highest trust)
+  // 1. Local rule-engine issues (highest trust).  'suspicion' entries are
+  //    unconfirmed hints for the model, not findings — never shown as issues.
   for (const i of local.issues) {
+    if (i.type === 'suspicion') continue;
     add({ type: i.type, subtype: i.subtype, severity: i.severity, messageTr: i.messageTr });
   }
 
@@ -864,15 +866,26 @@ export function buildFallbackResult(
   _reason?: string,
   ltResult?: LTResult | null,
 ): DetailedAnalysisResult {
+  // A local suspicion that no model confirmed or cleared: without a verdict
+  // the sentence cannot be a success (same outcome as before suspicions
+  // existed, when these guards were hard vetoes).
+  const unconfirmed = local.issues.some(i => i.type === 'suspicion');
+
   // 'perfect' as model input → floor applies and pulls status down as needed.
-  const status = _applyStatusFloor('perfect', local, ltResult);
+  const flooredStatus = _applyStatusFloor('perfect', local, ltResult);
+  const status: AnalysisStatus = unconfirmed && flooredStatus === 'perfect' ? 'partial' : flooredStatus;
 
   // No AI issues in fallback — local + LT only.
   const issues = _mergeAndDedup([], local, ltResult);
+  if (unconfirmed) {
+    for (const i of local.issues.filter(x => x.type === 'suspicion')) {
+      issues.push({ type: 'clarity', severity: 'warning', messageTr: i.messageTr });
+    }
+  }
 
   const hasErrors        = issues.some(i => i.severity === 'error');
   const base             = local.score;
-  const grammarScore     = clamp(hasErrors ? Math.min(base, 55) : base);
+  const grammarScore     = clamp(hasErrors || unconfirmed ? Math.min(base, 55) : base);
   const clarityScore     = clamp(base);
   const naturalnessScore = clamp(base);
   const score            = clamp(Math.round((grammarScore + clarityScore + naturalnessScore) / 3));
@@ -883,7 +896,8 @@ export function buildFallbackResult(
   if (hasErrors)                                 tags.push('grammar-error');
   if (ltResult && !tags.includes('lt-analyzed')) tags.push('lt-analyzed');
 
-  const verdict = _computeVerdict(status, issues, grammarScore, !!ltResult?.hasStructuralError);
+  const computed = _computeVerdict(status, issues, grammarScore, !!ltResult?.hasStructuralError);
+  const verdict  = unconfirmed && (computed === 'PERFECT' || computed === 'ACCEPTABLE') ? 'FLAWED' : computed;
 
   return {
     status,

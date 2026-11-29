@@ -17,12 +17,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
-import { analyzeSentenceLocal, LocalAnalysisResult, validateCorrectedSentence } from '../services/sentenceAnalysisService';
+import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary, validateCorrectedSentence } from '../services/sentenceAnalysisService';
 import {
   analyzeSentenceDetailed,
   DetailedAnalysisResult,
   LocalAnalysisSummary,
-  ConfidenceLevel,
 } from '../services/detailedAnalysisService';
 import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
 import {
@@ -152,6 +151,10 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     // it may use better lemmatisation / word-family matching.
     if (!result.usedTargetWord) return detailedResult.status;
 
+    // Local 'partial' (spelling-only or an unconfirmed structural suspicion) is
+    // not a local verdict: it deferred to the detailed analysis, which decides.
+    if (result.status === 'partial') return detailedResult.status;
+
     // Word was found locally: take the WORSE of the two statuses.
     // This prevents the AI from silencing an error the local engine caught.
     const rank = (s: 'perfect' | 'partial' | 'fail') =>
@@ -184,6 +187,9 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   const localVerdictText: string = (() => {
     if (!result) return '';
     if (effectiveStatus === 'perfect') return result.feedbackTr; // success — full msg ok
+    // Local partial with no detailed result yet: say exactly what local found
+    // (a typo, or that the structure could not be confirmed).
+    if (effectiveStatus === 'partial' && !detailedResult && result.status === 'partial') return result.feedbackTr;
     if (effectiveStatus === 'partial') return 'Kelimeyi kullandın ama düzeltilmesi gereken bir nokta var.';
     // fail — short category summary, no full rule explanation
     if (!result.usedTargetWord) {
@@ -252,21 +258,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setAiError(false);
     setIsDetailedAnalyzing(true);
 
-    const toConfidenceLevel = (c: number): ConfidenceLevel =>
-      c >= 0.7 ? 'high' : c >= 0.4 ? 'medium' : 'low';
-
-    const localAnalysis: LocalAnalysisSummary = {
-      status:         localResult.status,
-      usedTargetWord: localResult.usedTargetWord,
-      targetWordMode: localResult.targetWordMode,
-      score:          localResult.score,
-      confidence:     toConfidenceLevel(localResult.confidence),
-      issues: localResult.issues.map(i => ({
-        type:      'grammar',
-        severity:  i.severity === 'error' ? ('error' as const) : ('suggestion' as const),
-        messageTr: i.messageTr,
-      })),
-    };
+    const localAnalysis: LocalAnalysisSummary = toLocalAnalysisSummary(localResult);
 
     try {
       const analysis = await analyzeSentenceDetailed({
@@ -368,6 +360,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
       const _finalStatus: 'perfect' | 'partial' | 'fail' = (() => {
         if (!detailedResult) return result.status;
         if (!result.usedTargetWord) return detailedResult.status;
+        if (result.status === 'partial') return detailedResult.status;
         const worse = Math.min(_rank(result.status), _rank(detailedResult.status));
         return (['fail', 'partial', 'perfect'] as const)[worse];
       })();
