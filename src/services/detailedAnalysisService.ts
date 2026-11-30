@@ -65,8 +65,12 @@ import { API_BASE_URL }                    from '../config/apiConfig';
  */
 const DETAILED_API_URL = `${API_BASE_URL}/api/sentence-analysis/detailed`;
 
-/** Network request timeout in milliseconds. */
-const FETCH_TIMEOUT_MS = 10_000;
+/**
+ * Network request timeout in milliseconds.  Longer than the server's worst
+ * case (model 9 s + LanguageTool check of the correction 5 s): a shorter wait
+ * discarded analyses the server still completed and paid for.
+ */
+export const FETCH_TIMEOUT_MS = 15_000;
 
 // ─── Shared enum types ─────────────────────────────────────────────────────────
 

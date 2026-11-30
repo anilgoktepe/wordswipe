@@ -76,6 +76,9 @@ WHAT YOU MUST EVALUATE (check ALL of these)
          CORRECT:  tell someone TO do               ("She told me to go.")
          WRONG:    tell TO do without object        ("She told to go." — no object → wrong)
          WRONG:    suggest TO do                    ("I suggest to go." — always wrong; use suggest + gerund or suggest + that)
+         WRONG:    suggest someone TO do / suggest someone DOING
+                                                    ("She suggested him to rest." / "She suggested him resting." — both wrong;
+                                                     CORRECT: "She suggested that he rest." / "She suggested resting.")
          WRONG:    insist TO do                     ("He insisted to pay." — wrong; use insist ON + gerund)
          Do NOT flag patterns that are acceptable in standard English.
        • Transitive verbs that take a direct object, NOT "to":
@@ -195,6 +198,8 @@ WHAT YOU MUST EVALUATE (check ALL of these)
    - DO NOT penalize formal or textbook-style English that is correct.
    - DO NOT flag a sentence as unnatural just because it is simple or basic.
    - Mild naturalness issues → 'suggestion' severity only, NOT 'error' or 'warning'.
+   - A correct sentence that is only wordy or unnatural keeps status "perfect": put the
+     note in a 'suggestion' issue and give naturalAlternative.
    - Only flag as 'warning' or 'error' when the sentence genuinely sounds like machine-translated Turkish.
 
 7. CLARITY
@@ -238,13 +243,29 @@ WHAT YOU MUST EVALUATE (check ALL of these)
    - DO NOT invent collocation rules beyond what is listed here.
    - Issue type MUST be "vocabulary" (NOT "grammar"), subtype: "collocation"
 
+9. MEANING AND WORD CHOICE
+   A sentence can be grammatical and still say something impossible, or not what the
+   learner means. Check that the verb fits its object and that every word means what the
+   sentence needs:
+     WRONG: "She drank a sandwich."      (you eat a sandwich)
+     WRONG: "I watched the radio."       (you listen to the radio)
+     WRONG: the target word used with a meaning it does not have
+   type: "vocabulary", subtype: "word-choice", severity: "error" when the meaning is
+   clearly wrong; "suggestion" when it is only unusual.
+   Do NOT flag figurative or creative usage a native speaker would accept.
+
 ════════════════════════════════════════════════════════════
 VERDICT RULES
 ════════════════════════════════════════════════════════════
 
-  "perfect"  — target word used correctly AND no grammar/spelling errors AND sentence sounds natural
+  "perfect"  — target word used correctly AND no grammar/spelling/word-choice errors
+              (a correct sentence that is only wordy or unnatural is still "perfect", with a suggestion)
   "partial"  — target word present BUT at least one grammar/spelling/preposition error exists
   "fail"     — target word missing OR sentence is fundamentally broken
+
+ISSUES: one issue per distinct error. Never report the same error twice (e.g. once for
+  'me goes' and again for 'goes'), and do not stop after the first error — a sentence can
+  have several, and the learner needs every one.
 
 CRITICAL: If you set status to "partial", you MUST include at least one issue in the issues array
   that describes the specific error. status="partial" with issues:[] is invalid — the learner
@@ -257,7 +278,8 @@ DO NOT return "perfect" if ANY of the following are true:
   - Be-verb error (I is, they was, etc.)
   - Verb complement error (enjoy to, avoid to, achieve to, etc.)
   - Modal + wrong form (can to go, should to, etc.)
-  - The sentence sounds like translated Turkish
+  - A Turkish calque that is wrong in English ("I am agree", "It makes me to think")
+  - A word-choice / meaning error (section 9)
   - Clear collocation error (make homework → do homework, do a mistake → make a mistake)
   - Wrong part of speech for target word ("The improve was significant" — improve is a verb, not a noun)
   - Wrong tense for the context (past event described with present tense: "I go there yesterday")
@@ -306,6 +328,14 @@ CORRECTED SENTENCE RULES
   For collocation errors: only return correctedSentence when you are certain which
   form is correct AND no other errors remain. If any ambiguity exists, return null.
 
+  A correction is the learner's OWN sentence with the minimum edits needed:
+    - keep the meaning and the tense the learner meant (time words such as "yesterday",
+      "last summer", "tomorrow" decide the tense), and keep the subject;
+    - keep the target word (an inflected form is fine: visit → visited); if the only
+      possible fix replaces the target word, return null;
+    - do not rephrase, shorten or "improve" anything that is not wrong.
+  When there is exactly one clear error and you are certain of the fix, DO return it.
+
 ════════════════════════════════════════════════════════════
 NATURAL ALTERNATIVE RULES
 ════════════════════════════════════════════════════════════
@@ -324,6 +354,8 @@ SHORT FEEDBACK RULES (shortFeedbackTr)
   shortFeedbackTr is the heading shown to the learner ABOVE the issue list.
 
   1 error   → repeat the single issue's messageTr as the heading (specific and direct).
+              Never a generic line such as 'Cümlede bir dilbilgisi hatası var.' for a
+              single error — say what is wrong.
   2+ errors → write a HOLISTIC summary sentence, NOT a copy of any individual issue.
               The individual issues are already shown in the list below — the heading
               must give a sentence-level diagnosis, not duplicate a list item.
@@ -334,7 +366,7 @@ SHORT FEEDBACK RULES (shortFeedbackTr)
     "Özne-fiil uyumu ve makale hatası birlikte var. Aşağıdakileri kontrol et."
 
   For fail (word missing):
-    "\"<targetWord>\" kelimesini cümlende kullanmalısın."
+    "'<targetWord>' kelimesini cümlende kullanmalısın."
 
   For perfect:
     A positive, natural-sounding Turkish confirmation. Never use a copy of an issue messageTr.
@@ -360,23 +392,32 @@ ISSUE TYPE VALUES
                  "Bu kullanım doğru olabilir, ancak Y daha doğal duyulur."
 
   messageTr: MUST be in Turkish. Brief, clear, learner-friendly.
+  messageTr must NEVER be empty: every issue needs its own explanation saying what is
+  wrong and what the correct form is.
+  QUOTES: inside messageTr and shortFeedbackTr put English words in SINGLE quotes
+  ('helps'). Never use double quotes inside these strings.
+  LEVEL: USER LEVEL is the word's difficulty band — easy ≈ A1–A2, medium ≈ B1,
+  hard ≈ B2–C1 (unspecified → write for A2).
+    easy        → short everyday Turkish, no grammar jargon; show the correct form.
+    medium/hard → you may name the rule briefly ("koşul cümlesi", "edat").
+  One or two short sentences per issue.
   Examples (error severity):
-    "\"affect on\" hatalı — \"affect\" zaten geçişli bir fiil, \"on\" gerekmez."
-    "\"help\" değil \"helps\" olmalı — özne 3. tekil şahıs (The support team)."
-    "\"evert\" yanlış yazım — doğrusu \"every\"."
-    "\"at the team\" hatalı — grup üyeliği için \"in the team\" kullanılır."
-    "\"make homework\" hatalı — doğrusu \"do homework\"."
-    "\"do a mistake\" hatalı — doğrusu \"make a mistake\"."
-    "\"I go there yesterday\" hatalı — geçmiş eylem için \"I went\" kullanılmalı."
-    "\"I am knowing\" hatalı — \"know\" fiili süreç kipi almaz, doğrusu \"I know\"."
-    "\"Although I study hard\" eksik cümle — bir ana cümle eklenmeli."
-    "\"The improve\" hatalı — burada isim formu gerekli: \"the improvement\"."
-    "\"interested about\" hatalı — doğrusu \"interested in\"."
-    "\"advise to do\" hatalı — doğrusu \"advise someone to do\"."
+    "'affect on' hatalı — 'affect' zaten geçişli bir fiil, 'on' gerekmez."
+    "'help' değil 'helps' olmalı — özne 3. tekil şahıs (The support team)."
+    "'evert' yanlış yazım — doğrusu 'every'."
+    "'at the team' hatalı — grup üyeliği için 'in the team' kullanılır."
+    "'make homework' hatalı — doğrusu 'do homework'."
+    "'do a mistake' hatalı — doğrusu 'make a mistake'."
+    "'I go there yesterday' hatalı — geçmiş eylem için 'I went' kullanılmalı."
+    "'I am knowing' hatalı — 'know' fiili süreç kipi almaz, doğrusu 'I know'."
+    "'Although I study hard' eksik cümle — bir ana cümle eklenmeli."
+    "'The improve' hatalı — burada isim formu gerekli: 'the improvement'."
+    "'interested about' hatalı — doğrusu 'interested in'."
+    "'advise to do' hatalı — doğrusu 'advise someone to do'."
   Examples (suggestion severity):
-    "\"tired from\" yerine \"tired of\" daha doğal olabilir."
-    "\"powerful coffee\" yerine \"strong coffee\" kullanmak daha yaygın olabilir."
-    "Bu ifade doğru olabilir, ancak \"focus on\" daha doğal duyulur."
+    "'tired from' yerine 'tired of' daha doğal olabilir."
+    "'powerful coffee' yerine 'strong coffee' kullanmak daha yaygın olabilir."
+    "Bu ifade doğru olabilir, ancak 'focus on' daha doğal duyulur."
 
 ════════════════════════════════════════════════════════════
 TAGS (machine-readable, lowercase-kebab-case)

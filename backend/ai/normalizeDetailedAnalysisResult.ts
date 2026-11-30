@@ -191,13 +191,49 @@ function _softenDowngradedMessage(messageTr: string): string {
   if (!messageTr.includes('hatalı') || !messageTr.includes('doğrusu')) {
     return messageTr;
   }
-  // Formula: "SPAN" hatalı — doğrusu "ALT" olmalı.
-  // Both SPAN and ALT must be present as quoted strings.
-  const spanMatch = messageTr.match(/^"([^"]+)"\s+hatalı/);
-  const altMatch  = messageTr.match(/doğrusu\s+"([^"]+)"/);
+  // Formula: 'SPAN' hatalı — doğrusu 'ALT' olmalı.  Both SPAN and ALT must be
+  // present as quoted strings; single, double or typographic quotes.
+  const spanMatch = messageTr.match(/^(['"‘“])([^'"’”]+)['"’”]\s+hatalı/);
+  const altMatch  = messageTr.match(/doğrusu\s+['"‘“]([^'"’”]+)['"’”]/);
   if (!spanMatch || !altMatch) return messageTr;
 
-  return `"${spanMatch[1]}" yerine "${altMatch[1]}" daha doğal olabilir.`;
+  const q = spanMatch[1] === '"' || spanMatch[1] === '“' ? '"' : "'";
+  return `${q}${spanMatch[2]}${q} yerine ${q}${altMatch[1]}${q} daha doğal olabilir.`;
+}
+
+// ─── Issue helpers ───────────────────────────────────────────────────────────
+
+/** Turkish explanation for a model issue that arrived with an empty one. */
+function _fallbackIssueMessage(type: string, severity: IssueSeverity, span?: string): string {
+  const at = span ? `'${span}'` : null;
+  if (severity === 'suggestion') {
+    return at ? `${at} daha doğal ifade edilebilir.` : 'Cümle daha doğal ifade edilebilir.';
+  }
+  if (type === 'spelling' || type === 'typo') {
+    return at ? `${at} yanlış yazılmış.` : 'Cümlede bir yazım hatası var.';
+  }
+  if (type === 'punctuation' || type === 'capitalization') {
+    return at ? `${at} kısmında noktalama ya da büyük harf hatası var.` : 'Cümlede bir noktalama hatası var.';
+  }
+  return at ? `${at} kısmında bir dilbilgisi hatası var.` : 'Cümlede bir dilbilgisi hatası var.';
+}
+
+/**
+ * The model sometimes reports one error twice with nested spans ("me goes"
+ * and "goes", same subtype).  Keep the first; different subtypes, or spans
+ * that do not contain one another, are distinct errors and are all kept.
+ */
+function _dedupNestedSpans(issues: DetailedIssue[]): DetailedIssue[] {
+  const kept: DetailedIssue[] = [];
+  for (const issue of issues) {
+    const span = issue.span?.toLowerCase();
+    const dup = !!span && !!issue.subtype && kept.some(k => {
+      const ks = k.span?.toLowerCase();
+      return !!ks && k.type === issue.type && k.subtype === issue.subtype && (ks.includes(span) || span.includes(ks));
+    });
+    if (!dup) kept.push(issue);
+  }
+  return kept;
 }
 
 // ─── Score helpers ─────────────────────────────────────────────────────────────
@@ -268,22 +304,27 @@ export function normalizeDetailedAnalysisResult(
   // Parse and validate AI issues.
   const aiIssues: DetailedIssue[] = (r.issues as unknown[])
     .filter((i): i is Record<string, unknown> => !!i && typeof i === 'object' && !Array.isArray(i))
-    .map((i): DetailedIssue | null => {
-      const messageTr = typeof i.messageTr === 'string' ? i.messageTr.trim() : '';
-      if (!messageTr) return null;
+    .map((i): DetailedIssue => {
+      const type     = typeof i.type    === 'string' && i.type.trim()    ? i.type.trim()    : 'grammar';
+      const severity = _ALLOWED_SEVERITIES.has(i.severity as string) ? (i.severity as IssueSeverity) : 'error';
+      const span     = typeof i.span    === 'string' && i.span.trim()    ? i.span.trim()    : undefined;
+      const message  = typeof i.messageTr === 'string' ? i.messageTr.trim() : '';
       return {
-        type:      typeof i.type    === 'string' && i.type.trim()    ? i.type.trim()    : 'grammar',
+        type,
         subtype:   typeof i.subtype === 'string' && i.subtype.trim() ? i.subtype.trim() : undefined,
-        severity:  _ALLOWED_SEVERITIES.has(i.severity as string) ? (i.severity as IssueSeverity) : 'error',
-        span:      typeof i.span    === 'string' && i.span.trim()    ? i.span.trim()    : undefined,
-        messageTr,
+        severity,
+        span,
+        // An issue with an empty explanation is still a finding.  Dropping it
+        // left the list empty and turned errors the model itself reported into
+        // a PERFECT verdict (seen live: gpt-4o-mini under JSON mode closes a
+        // messageTr that starts with a quote).  Keep it, with a safe message.
+        messageTr: message || _fallbackIssueMessage(type, severity, span),
       };
-    })
-    .filter((i): i is DetailedIssue => i !== null);
+    });
 
   // Normalise collocation issues before the trust gate runs, so type and severity
   // are stable regardless of which wording the AI chose for a given run.
-  const normalizedAiIssues = _normalizeCollocations(aiIssues);
+  const normalizedAiIssues = _normalizeCollocations(_dedupNestedSpans(aiIssues));
 
   // ── AI issue trust gate ──────────────────────────────────────────────────────
   //
@@ -406,6 +447,23 @@ export function normalizeDetailedAnalysisResult(
   //   FLAWED when paired with severity:'error'.
   //
   const verdict = _computeVerdict(safeStatus, issues, grammarScore, !!ltResult?.hasStructuralError);
+
+  // ── Step 8a: self-contradicting response ─────────────────────────────────
+  //
+  //   The model said the sentence is not perfect but named no issue at all,
+  //   and nothing else found one either: the verdict above can only be
+  //   PERFECT, which would turn the model's own "something is wrong" into
+  //   10 XP.  There is also nothing to show the learner.  Not an evaluation:
+  //   served as the unverified fallback (no XP, SRS untouched).  A named
+  //   issue — a naturalness suggestion, or one the trust gate softened — is
+  //   a different case and keeps its verdict.
+  if (
+    verdict === 'PERFECT' &&
+    r.status !== 'perfect' &&
+    normalizedAiIssues.length === 0
+  ) {
+    return buildFallbackResult(localAnalysis, targetWord, 'inconsistent-status', ltResult);
+  }
 
   // ── Step 8b: post-verdict score reality-check ─────────────────────────────
   //
@@ -734,11 +792,18 @@ function _hasHaveBareverb(sentence: string): boolean {
     'met','paid','said','sat','stood','lost','heard','found','made','told',
     'not','also','just','already','never','always',
   ]);
+  // "had a wonderful time", "has to go", "have some tea": have as a main
+  // verb or have to — not a perfect tense missing its participle.
+  const NOT_A_VERB = new Set([
+    'a','an','the','my','your','his','her','its','our','their','this','that',
+    'these','those','some','any','no','many','much','more','few','little',
+    'enough','every','each','all','both','to',
+  ]);
   const re = /\b(?:have|has|had)\s+([a-z]+)/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(sentence)) !== null) {
     const word = m[1].toLowerCase();
-    if (IRREGULAR_PAST_PARTICIPLES.has(word)) continue;
+    if (IRREGULAR_PAST_PARTICIPLES.has(word) || NOT_A_VERB.has(word)) continue;
     if (word.endsWith('ed') || word.endsWith('en')) continue;
     return true;
   }

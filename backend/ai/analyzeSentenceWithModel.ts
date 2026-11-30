@@ -16,7 +16,13 @@ import type { SentenceAnalysisRequest } from '../types';
 
 // ─── Configuration ─────────────────────────────────────────────────────────────
 
-const MODEL_TIMEOUT_MS  = 20_000;
+// The client gives up after FETCH_TIMEOUT_MS (src/services/detailedAnalysisService.ts);
+// the whole server pipeline — this call, then the LanguageTool check of the
+// correction — must finish before that, or the learner gets a fallback while
+// the server still finishes (and pays for) the analysis.  Measured live: normal
+// responses take 2–6 s; a degenerate one ran to max_tokens in 19 s.
+// The abort covers the SDK retry too.  Pinned by scripts/ai-eval-replay-test.ts.
+export const MODEL_TIMEOUT_MS = 9_000;
 const MODEL_NAME        = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
 const MODEL_TEMPERATURE = 0.1;
 const MAX_TOKENS        = 1000;

@@ -43,7 +43,7 @@ const LT_API_URL =
     ? process.env.LT_API_URL
     : 'https://api.languagetool.org/v2/check';
 
-const LT_TIMEOUT_MS = 5_000;
+export const LT_TIMEOUT_MS = 5_000;
 
 /**
  * Rules to suppress.

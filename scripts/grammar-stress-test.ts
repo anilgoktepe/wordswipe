@@ -1730,6 +1730,66 @@ const TEST_CASES: TestCase[] = [
     expectedStatus: 'perfect', shouldAwardXp: true,
     note: 'Must-not-flag: "could involve" — correct base form after modal.',
   },
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // CATEGORY: target-word-irregular  (Sprint 5 — irregular past / participle
+  // of the target word was reported as "word not used": 0 XP + review on a
+  // correct sentence.  Found by the live AI evaluation, case d02.)
+  // ═══════════════════════════════════════════════════════════════════════════
+  {
+    id: 228, category: 'target-word-irregular',
+    targetWord: 'know', sentence: 'If I had known about the traffic, I would have left home earlier.',
+    expectedStatus: 'perfect', shouldAwardXp: true,
+    note: 'CORRECT — "known" is the past participle of the target word.',
+  },
+  {
+    id: 229, category: 'target-word-irregular',
+    targetWord: 'forget', sentence: 'I forgot my keys at home this morning.',
+    expectedStatus: 'perfect', shouldAwardXp: true,
+    note: 'CORRECT — "forgot" is the past of the target word.',
+  },
+  {
+    id: 230, category: 'target-word-irregular',
+    targetWord: 'understand', sentence: 'I finally understood the question after the second explanation.',
+    expectedStatus: 'perfect', shouldAwardXp: true,
+    note: 'CORRECT — "understood" is the past of the target word.',
+  },
+  {
+    id: 231, category: 'target-word-irregular',
+    targetWord: 'feel', sentence: 'She felt tired after the long journey.',
+    expectedStatus: 'perfect', shouldAwardXp: true,
+    note: 'CORRECT — "felt" is the past of the target word.',
+  },
+  {
+    id: 232, category: 'target-word-irregular',
+    targetWord: 'write', sentence: 'He has written three books about history.',
+    expectedStatus: 'perfect', shouldAwardXp: true,
+    note: 'CORRECT — "written" is the past participle of the target word.',
+  },
+  {
+    id: 233, category: 'target-word-irregular',
+    targetWord: 'teach', sentence: 'My mother taught me how to cook rice.',
+    expectedStatus: 'perfect', shouldAwardXp: true,
+    note: 'CORRECT — "taught" is the past of the target word.',
+  },
+  {
+    id: 234, category: 'target-word-irregular',
+    targetWord: 'choose', sentence: 'We have chosen a hotel near the beach.',
+    expectedStatus: 'perfect', shouldAwardXp: true,
+    note: 'CORRECT — "chosen" is the past participle of the target word.',
+  },
+  {
+    id: 235, category: 'target-word-irregular',
+    targetWord: 'know', sentence: 'Her knowledge of history is impressive.',
+    expectedStatus: 'fail', shouldAwardXp: false,
+    note: 'Guard: "knowledge" is derivational — still NOT a use of "know".',
+  },
+  {
+    id: 236, category: 'target-word-irregular',
+    targetWord: 'write', sentence: 'The writer signed my copy of the book.',
+    expectedStatus: 'fail', shouldAwardXp: false,
+    note: 'Guard: "writer" is derivational — still NOT a use of "write".',
+  },
 ];
 
 // ─── Runner ────────────────────────────────────────────────────────────────────
