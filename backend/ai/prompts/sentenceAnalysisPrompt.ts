@@ -346,6 +346,8 @@ NATURAL ALTERNATIVE RULES
     - AND you have a clearly better phrasing
 
   Return null in all other cases (including when there are grammar errors).
+  naturalAlternative is ONE plain English sentence — no Turkish, no quotes around it,
+  no comment such as "daha doğal olabilir".
 
 ════════════════════════════════════════════════════════════
 SHORT FEEDBACK RULES (shortFeedbackTr)
@@ -400,7 +402,10 @@ ISSUE TYPE VALUES
   hard ≈ B2–C1 (unspecified → write for A2).
     easy        → short everyday Turkish, no grammar jargon; show the correct form.
     medium/hard → you may name the rule briefly ("koşul cümlesi", "edat").
-  One or two short sentences per issue.
+  One or two short sentences per issue. Address the learner as "sen" (Cümlen, yazmalısın),
+  never "siz".
+  The correct form you give must fit the whole sentence, including its tense: with
+  'Yesterday', the fix for 'me goes' is 'I went', not 'I go'.
   Examples (error severity):
     "'affect on' hatalı — 'affect' zaten geçişli bir fiil, 'on' gerekmez."
     "'help' değil 'helps' olmalı — özne 3. tekil şahıs (The support team)."

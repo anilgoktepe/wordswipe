@@ -19,13 +19,21 @@ import type { SentenceAnalysisRequest } from '../types';
 // The client gives up after FETCH_TIMEOUT_MS (src/services/detailedAnalysisService.ts);
 // the whole server pipeline — this call, then the LanguageTool check of the
 // correction — must finish before that, or the learner gets a fallback while
-// the server still finishes (and pays for) the analysis.  Measured live: normal
-// responses take 2–6 s; a degenerate one ran to max_tokens in 19 s.
-// The abort covers the SDK retry too.  Pinned by scripts/ai-eval-replay-test.ts.
-export const MODEL_TIMEOUT_MS = 9_000;
+// the server still finishes (and pays for) the analysis.  Measured live
+// (gpt-4o-mini, 27 calls): 1.8–5.9 s typically, 8.1 and 8.7 s at the tail; a
+// degenerate response ran to max_tokens in 19 s.  The abort covers the SDK
+// retry too.  Pinned by scripts/ai-eval-replay-test.ts.
+export const MODEL_TIMEOUT_MS = 12_000;
 const MODEL_NAME        = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
 const MODEL_TEMPERATURE = 0.1;
 const MAX_TOKENS        = 1000;
+// Reasoning models (o-series, gpt-5 / gpt-6 families — gpt-4o-mini's announced
+// replacement gpt-6-luna is one) take max_completion_tokens, which also counts
+// their reasoning tokens, and a reasoning effort instead of a temperature.
+// Selected by OPENAI_MODEL; the default model is unchanged.
+const IS_REASONING_MODEL   = /^(o\d|gpt-5|gpt-6)/.test(MODEL_NAME);
+const REASONING_EFFORT     = 'low' as const;
+const REASONING_MAX_TOKENS = 2000;
 // The SDK default (2) made one admitted analysis up to 3 upstream requests.
 // One retry still rides out a transient blip; anything worse falls back.
 const MAX_RETRIES       = 1;
@@ -62,8 +70,9 @@ export async function analyzeSentenceWithModel(
     completion = await client.chat.completions.create(
       {
         model:           MODEL_NAME,
-        temperature:     MODEL_TEMPERATURE,
-        max_tokens:      MAX_TOKENS,
+        ...(IS_REASONING_MODEL
+          ? { max_completion_tokens: REASONING_MAX_TOKENS, reasoning_effort: REASONING_EFFORT }
+          : { temperature: MODEL_TEMPERATURE, max_tokens: MAX_TOKENS }),
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: SENTENCE_ANALYSIS_SYSTEM_PROMPT },

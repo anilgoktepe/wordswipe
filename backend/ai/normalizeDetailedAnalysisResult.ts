@@ -37,7 +37,7 @@ import type {
   EvaluationVerdict,
   IssueSeverity,
 } from '../types';
-import type { LTResult } from './languageToolService';
+import { isGenericLtFeedback, type LTResult } from './languageToolService';
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 
@@ -202,6 +202,25 @@ function _softenDowngradedMessage(messageTr: string): string {
 }
 
 // ─── Issue helpers ───────────────────────────────────────────────────────────
+
+/** True when an error-severity AI issue's span overlaps the given text. */
+function _aiExplainsSpan(aiIssues: DetailedIssue[], ltSpan: string): boolean {
+  const lt = ltSpan.trim().toLowerCase();
+  if (!lt) return false;
+  return aiIssues.some(i => {
+    const s = i.span?.trim().toLowerCase();
+    return i.severity === 'error' && !!s && (s.includes(lt) || lt.includes(s));
+  });
+}
+
+/**
+ * True when a correction / alternative carries Turkish text (the model
+ * sometimes wraps it: "'…' daha doğal olabilir.").  Turkish letters already
+ * in the learner's own sentence (a name such as İzmir) do not count.
+ */
+function _hasTurkishText(text: string, sentence?: string): boolean {
+  return [...text].some(ch => /[çğıöşüÇĞİÖŞÜ]/.test(ch) && !(sentence ?? '').includes(ch));
+}
 
 /** Turkish explanation for a model issue that arrived with an empty one. */
 function _fallbackIssueMessage(type: string, severity: IssueSeverity, span?: string): string {
@@ -424,7 +443,15 @@ export function normalizeDetailedAnalysisResult(
   ));
 
   // ── Step 6: merge all issue sources, deduplicated ─────────────────────────
-  const issues = _mergeAndDedup(guardedAiIssues, localAnalysis, ltResult);
+  //   A LanguageTool match whose Turkish text is only the generic fallback
+  //   names no error; when the model explains the same span, listing both
+  //   shows one error twice.  It still counts for the verdict (ltResult).
+  const ltExplainedByAi = new Set(
+    (ltResult?.matches ?? []).filter(m =>
+      isGenericLtFeedback(m.feedbackTr) && !!sentence &&
+      _aiExplainsSpan(guardedAiIssues, sentence.slice(m.offset, m.offset + m.length))),
+  );
+  const issues = _mergeAndDedup(guardedAiIssues, localAnalysis, ltResult, ltExplainedByAi);
 
   // ── Step 7: correction candidate ─────────────────────────────────────────
   //
@@ -517,7 +544,10 @@ export function normalizeDetailedAnalysisResult(
     : shortFeedbackTr;
 
   if (verdict === 'FLAWED' && ltResult?.hasStructuralError) {
-    const ltStructural = ltResult.matches.find(m => m.isStructural && m.feedbackTr.trim().length > 0);
+    // Only a specific LT message: the generic fallback names no error and
+    // would replace the model's explanation with a vaguer one.
+    const ltStructural = ltResult.matches.find(m =>
+      m.isStructural && m.feedbackTr.trim().length > 0 && !isGenericLtFeedback(m.feedbackTr));
     if (ltStructural) {
       finalFeedbackTr = ltStructural.feedbackTr.trim();
     }
@@ -575,6 +605,7 @@ export function normalizeDetailedAnalysisResult(
 
   const finalCorrected: string | null =
     correctionCandidate !== null &&
+    !_hasTurkishText(correctionCandidate, sentence) &&
     _isCorrectionTrusted(correctionCandidate, verdict, r.confidence, ltResult, correctionFromLT, structuralErrorCount) &&
     _keepsTargetWord(correctionCandidate, targetWord)
       ? correctionCandidate
@@ -595,7 +626,14 @@ export function normalizeDetailedAnalysisResult(
     confidence:        r.confidence,
     shortFeedbackTr:   finalFeedbackTr,
     correctedSentence: finalCorrected,
-    naturalAlternative,
+    // An alternative skips the correction gates (it is not validated by
+    // LanguageTool), so it is only for a sentence with no error — as the
+    // prompt already requires — and it must be plain English.
+    naturalAlternative:
+      (verdict === 'PERFECT' || verdict === 'ACCEPTABLE') &&
+      naturalAlternative !== null && !_hasTurkishText(naturalAlternative, sentence)
+        ? naturalAlternative
+        : null,
     issues,
     tags,
     verdict,
@@ -701,6 +739,8 @@ function _mergeAndDedup(
   aiIssues: DetailedIssue[],
   local: LocalAnalysisSummary,
   ltResult?: LTResult | null,
+  /** LT matches already explained by an AI issue on the same span — not listed again. */
+  skipLt: ReadonlySet<LTResult['matches'][number]> = new Set(),
 ): DetailedIssue[] {
   const seen   = new Set<string>();
   const merged: DetailedIssue[] = [];
@@ -734,6 +774,7 @@ function _mergeAndDedup(
   // 2. LanguageTool issues
   if (ltResult) {
     for (const m of ltResult.matches) {
+      if (skipLt.has(m)) continue;
       add({
         type:      m.isStructural             ? 'grammar'
                  : m.issueType === 'spelling'  ? 'spelling'

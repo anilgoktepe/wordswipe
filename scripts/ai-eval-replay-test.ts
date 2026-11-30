@@ -160,6 +160,49 @@ function unitTests(): void {
     check('U6 downgraded single-quoted message is softened', r.issues.some(i => i.severity === 'suggestion' && i.messageTr.includes('daha doğal olabilir')),
       JSON.stringify(r.issues));
   }
+
+  // U7 — d08 (post-tuning run): a FLAWED sentence came back with a
+  // naturalAlternative wrapped in Turkish ("'…' daha doğal olabilir.").  An
+  // alternative skips the correction gates, so on an erroneous sentence it is
+  // an unchecked correction; and it must be an English sentence.
+  {
+    const s = 'Every morning I read a cup of coffee before work.';
+    const r = norm(model({ status: 'partial', grammarScore: 50,
+      naturalAlternative: "'Every morning I drink a cup of coffee before work.' daha doğal olabilir.",
+      issues: [{ type: 'vocabulary', subtype: 'word-choice', severity: 'error', span: 'read', messageTr: "'read' yerine 'drink' kullanılmalı — kahve içilir." }] }), s, 'coffee');
+    check('U7 no naturalAlternative on a FLAWED sentence', r.verdict === 'FLAWED' && r.naturalAlternative === null, `alt=${r.naturalAlternative}`);
+    const t = norm(model({ naturalAlternative: "'My brother is very kind to everyone.' daha doğal olabilir.",
+      issues: [{ type: 'style', severity: 'suggestion', span: 'a person who is', messageTr: "'a person who is' gereksiz olabilir." }] }),
+      'My brother is a person who is very kind to everyone.', 'kind');
+    check('U7 an alternative that is not plain English is dropped', t.naturalAlternative === null, `alt=${t.naturalAlternative}`);
+    const u = norm(model({ naturalAlternative: 'My brother is very kind to everyone.',
+      issues: [{ type: 'style', severity: 'suggestion', span: 'a person who is', messageTr: "'a person who is' gereksiz olabilir." }] }),
+      'My brother is a person who is very kind to everyone.', 'kind');
+    check('U7 control: a plain English alternative on a correct sentence is kept', u.naturalAlternative === 'My brother is very kind to everyone.');
+  }
+
+  // U8 / U9 — d13, d14: LanguageTool's GENERIC message ("Dilbilgisi hatası
+  // tespit edildi.") replaced the model's specific heading and was listed as a
+  // second issue next to the model's explanation of the same span.
+  {
+    const s = 'Our plans for tomorrow depend of the weather.';
+    const lt: LTResult = {
+      matches: [{ ruleId: 'DEPEND_ON', categoryId: 'GRAMMAR', issueType: 'grammar', offset: 23, length: 9,
+                  suggestions: ['depend on'], feedbackTr: 'Dilbilgisi hatası tespit edildi.', isStructural: true }],
+      hasStructuralError: true, hasSpellingError: false, correctedSentence: 'Our plans for tomorrow depend on the weather.',
+    };
+    const ai = model({ status: 'partial', grammarScore: 50, shortFeedbackTr: "'depend of' hatalı — doğrusu 'depend on'.",
+      issues: [{ type: 'preposition', subtype: 'wrong-preposition', severity: 'error', span: 'depend of', messageTr: "'depend of' hatalı — doğrusu 'depend on'." }] });
+    const r = normalizeDetailedAnalysisResult(ai, CLEAN_LOCAL, 'weather', lt, s);
+    check('U8 a generic LanguageTool message does not replace the specific heading', r.shortFeedbackTr === "'depend of' hatalı — doğrusu 'depend on'.", r.shortFeedbackTr);
+    check('U9 the generic LanguageTool duplicate of the same span is not listed', r.issues.length === 1 && r.verdict === 'FLAWED', JSON.stringify(r.issues));
+    const alone = normalizeDetailedAnalysisResult(model({ status: 'partial', grammarScore: 50, issues: [] }), CLEAN_LOCAL, 'weather', lt, s);
+    check('U9 control: with no model issue on that span, LanguageTool\'s finding is still listed',
+      alone.issues.some(i => i.messageTr === 'Dilbilgisi hatası tespit edildi.') && alone.verdict === 'FLAWED', JSON.stringify(alone.issues));
+    const specific: LTResult = { ...lt, matches: [{ ...lt.matches[0], ruleId: 'HE_VERB_AGR', feedbackTr: "'he/she/it' ile fiil arasında uyumsuzluk." }] };
+    const sp = normalizeDetailedAnalysisResult(ai, CLEAN_LOCAL, 'weather', specific, s);
+    check('U8 control: a specific LanguageTool message still leads the heading', sp.shortFeedbackTr === "'he/she/it' ile fiil arasında uyumsuzluk.", sp.shortFeedbackTr);
+  }
 }
 
 // ─── P — prompt and timeout invariants ────────────────────────────────────────
@@ -185,7 +228,7 @@ function invariantTests(): void {
 interface Recording {
   caseId: string; source: string; model: string; targetWord: string; sentence: string;
   modelHttpStatus: number; modelContent: string | null; lt: Record<string, unknown>;
-  expectFinal: { xp: number; verdict: string | null; verified: boolean; correctionShown: string | null; why: string };
+  expectFinal: { xp: number; verdict: string | null; verified: boolean; correctionShown: string | null; alternative?: string | null; why: string };
 }
 
 let current: Recording | null = null;
@@ -277,7 +320,8 @@ async function replayTests(): Promise<void> {
       const f = await finalOutcome(input, prepared, json, 0);
       const e = rec.expectFinal;
       const got = { xp: f.xp, verdict: f.verdict, verified: f.verified, correctionShown: f.correctionShown };
-      const ok = got.xp === e.xp && got.verdict === e.verdict && got.verified === e.verified && got.correctionShown === e.correctionShown;
+      const ok = got.xp === e.xp && got.verdict === e.verdict && got.verified === e.verified && got.correctionShown === e.correctionShown &&
+        (e.alternative === undefined || f.alternative === e.alternative);
       check(`${rec.source}/${rec.caseId} ${rec.model}: ${e.verdict ?? '-'} ${e.xp} XP${e.correctionShown ? ' + correction' : ''}`, ok,
         `expected ${JSON.stringify({ xp: e.xp, verdict: e.verdict, verified: e.verified, correctionShown: e.correctionShown })}\n      got      ${JSON.stringify(got)}\n      why: ${e.why}`);
       // Invariant on every recording: an expected-fail sentence never earns XP

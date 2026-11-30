@@ -1123,6 +1123,1190 @@
         "correctionShown": null,
         "why": "REAL MODEL DEFECT: two error issues with empty messageTr. Used to be PERFECT with 10 XP for a sentence with three errors."
       }
+    },
+    {
+      "caseId": "d01",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "decision",
+      "sentence": "After a long discussion, we finally made a decision about the trip.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümleniz mükemmel.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"no-errors\", \"target-word-used\"]\n}",
+      "lt": {
+        "After a long discussion, we finally made a decision about the trip.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              67
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 67,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct and natural."
+      }
+    },
+    {
+      "caseId": "d02",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "know",
+      "sentence": "If I had known about the traffic, I would have left home earlier.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen mükemmel.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": []\n}",
+      "lt": {
+        "If I had known about the traffic, I would have left home earlier.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              65
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 65,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct third conditional; 'known' now counts as the target word."
+      }
+    },
+    {
+      "caseId": "d03",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "station",
+      "sentence": "Do you know where the nearest station is?",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümleniz mükemmel.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": []\n}",
+      "lt": {
+        "Do you know where the nearest station is?": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              41
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 41,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct embedded question."
+      }
+    },
+    {
+      "caseId": "d04",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "kind",
+      "sentence": "My brother is a person who is very kind to everyone.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümleniz mükemmel.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"no-errors\", \"target-word-used\"]\n}",
+      "lt": {
+        "My brother is a person who is very kind to everyone.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Wordy but correct."
+      }
+    },
+    {
+      "caseId": "d05",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "weekend",
+      "sentence": "We visited our grandparents last weekend and had a wonderfull time.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlede bir yazım hatası var.\",\n  \"correctedSentence\": \"We visited our grandparents last weekend and had a wonderful time.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"spelling\",\n      \"subtype\": \"spelling-error\",\n      \"severity\": \"error\",\n      \"span\": \"wonderfull\",\n      \"messageTr\": \"'wonderfull' yanlış yazım — doğrusu 'wonderful'.\"\n    }\n  ],\n  \"tags\": [\n    \"spelling-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "We visited our grandparents last weekend and had a wonderfull time.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              67
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 67,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "We visited our grandparents last weekend and had a wonderful time.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              66
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 66,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 5,
+        "verdict": "ACCEPTABLE",
+        "verified": true,
+        "correctionShown": "We visited our grandparents last weekend and had a wonderful time.",
+        "why": "Typo only, AI correction shown."
+      }
+    },
+    {
+      "caseId": "d06",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "choose",
+      "sentence": "She chose the red dress because it looked elegant.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümleniz mükemmel.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"no-errors\", \"target-word-used\"]\n}",
+      "lt": {
+        "She chose the red dress because it looked elegant.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              50
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 50,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Irregular past of the target word."
+      }
+    },
+    {
+      "caseId": "d07",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "help",
+      "sentence": "My sister always help me with my homework.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"fail\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 35,\n  \"grammarScore\": 30,\n  \"clarityScore\": 50,\n  \"naturalnessScore\": 40,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'help' değil 'helps' olmalı — özne 3. tekil şahıs (My sister).\",\n  \"correctedSentence\": \"My sister always helps me with my homework.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"3rd-person-singular\",\n      \"severity\": \"error\",\n      \"span\": \"help\",\n      \"messageTr\": \"'help' değil 'helps' olmalı — tekil özne kullandığında fiil 3. tekil şahıs eki almalı.\"\n    }\n  ],\n  \"tags\": [\n    \"agreement-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "My sister always help me with my homework.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [
+            {
+              "message": "Possible subject-verb agreement error.",
+              "shortMessage": "",
+              "replacements": [
+                {
+                  "value": "helps"
+                },
+                {
+                  "value": "helped"
+                }
+              ],
+              "offset": 17,
+              "length": 4,
+              "context": {
+                "text": "My sister always help me with my homework.",
+                "offset": 17,
+                "length": 4
+              },
+              "sentence": "My sister always help me with my homework.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "SINGULAR_NOUN_ADV_AGREEMENT",
+                "subId": "1",
+                "sourceFile": "grammar.xml",
+                "description": "The dog always bark(s) at me",
+                "issueType": "grammar",
+                "category": {
+                  "id": "GRAMMAR",
+                  "name": "Grammar"
+                },
+                "isPremium": false,
+                "confidence": 0.54
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": -1
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              42
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 42,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "My sister always helps me with my homework.",
+        "why": "Agreement error; local correction."
+      }
+    },
+    {
+      "caseId": "d08",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "coffee",
+      "sentence": "Every morning I read a cup of coffee before work.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 50,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'a cup of coffee' hatalı — 'drink' fiili kullanılmalı.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"'Every morning I drink a cup of coffee before work.' daha doğal olabilir.\",\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"wrong-pos\",\n      \"severity\": \"error\",\n      \"span\": \"read a cup of coffee\",\n      \"messageTr\": \"'read' yerine 'drink' kullanılmalı — 'coffee' içilir.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "Every morning I read a cup of coffee before work.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              49
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 49,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "Meaning error. The model's Turkish-wrapped naturalAlternative on a FLAWED sentence must not be shown."
+      }
+    },
+    {
+      "caseId": "d09",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "plan",
+      "sentence": "We did a plan for our summer holiday last night.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'do a plan' hatalı — doğrusu 'make a plan'.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"collocation\",\n      \"severity\": \"error\",\n      \"span\": \"did a plan\",\n      \"messageTr\": \"'do a plan' hatalı — doğrusu 'make a plan'.\"\n    }\n  ],\n  \"tags\": [\n    \"collocation\",\n    \"grammar-error\"\n  ]\n}",
+      "lt": {
+        "We did a plan for our summer holiday last night.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              48
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 48,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "do a plan -> make a plan."
+      }
+    },
+    {
+      "caseId": "d11",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "fast",
+      "sentence": "My little brother can runs very fast.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"fail\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 30,\n  \"grammarScore\": 20,\n  \"clarityScore\": 50,\n  \"naturalnessScore\": 40,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'can runs' hatalı — modal fiillerden sonra fiilin yalın hali kullanılmalı.\",\n  \"correctedSentence\": \"My little brother can run very fast.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"modal-usage\",\n      \"severity\": \"error\",\n      \"span\": \"can runs\",\n      \"messageTr\": \"'can runs' hatalı — modal fiillerden sonra fiilin sade (yalın) hali kullanılmalı. Doğrusu: 'can run'.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "My little brother can runs very fast.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [
+            {
+              "message": "The modal verb ‘can’ requires the verb’s base form.",
+              "shortMessage": "Grammatical problem: use the base form",
+              "replacements": [
+                {
+                  "value": "run"
+                }
+              ],
+              "offset": 22,
+              "length": 4,
+              "context": {
+                "text": "My little brother can runs very fast.",
+                "offset": 22,
+                "length": 4
+              },
+              "sentence": "My little brother can runs very fast.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "MD_BASEFORM",
+                "subId": "3",
+                "sourceFile": "grammar.xml",
+                "description": "Non-infinitive verb after modal verbs",
+                "issueType": "grammar",
+                "category": {
+                  "id": "GRAMMAR",
+                  "name": "Grammar"
+                },
+                "isPremium": false,
+                "confidence": 0.66
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": -1
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              37
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 37,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "My little brother can run very fast.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              36
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 36,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "My little brother can run very fast.",
+        "why": "Modal + -s."
+      }
+    },
+    {
+      "caseId": "d12",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "suggest",
+      "sentence": "My teacher suggested me to read more books.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 60,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'suggested to me' hatalı — 'suggest' fiili 'suggest someone to do something' şeklinde kullanılmaz.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"reporting-verb\",\n      \"severity\": \"error\",\n      \"span\": \"suggested me to read\",\n      \"messageTr\": \"'suggested to me' hatalı — 'suggest' fiili 'suggest someone to do something' şeklinde kullanılmaz.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "My teacher suggested me to read more books.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              43
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 43,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "suggest + object + to-infinitive."
+      }
+    },
+    {
+      "caseId": "d13",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "weather",
+      "sentence": "Our plans for tomorrow depend of the weather.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'depend of' hatalı — doğrusu 'depend on'.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"preposition\",\n      \"subtype\": \"wrong-preposition\",\n      \"severity\": \"error\",\n      \"span\": \"depend of\",\n      \"messageTr\": \"'depend of' hatalı — doğrusu 'depend on'.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"preposition-error\"\n  ]\n}",
+      "lt": {
+        "Our plans for tomorrow depend of the weather.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [
+            {
+              "message": "The verb ‘to depend’ requires the preposition ‘(up)on’.",
+              "shortMessage": "Missing preposition",
+              "replacements": [
+                {
+                  "value": "depend on"
+                }
+              ],
+              "offset": 23,
+              "length": 9,
+              "context": {
+                "text": "Our plans for tomorrow depend of the weather.",
+                "offset": 23,
+                "length": 9
+              },
+              "sentence": "Our plans for tomorrow depend of the weather.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "DEPEND_ON",
+                "subId": "1",
+                "sourceFile": "grammar.xml",
+                "description": "depend on",
+                "issueType": "grammar",
+                "urls": [
+                  {
+                    "value": "https://www.merriam-webster.com/dictionary/depend"
+                  }
+                ],
+                "category": {
+                  "id": "GRAMMAR",
+                  "name": "Grammar"
+                },
+                "isPremium": false,
+                "confidence": 0.74
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": -1
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              45
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 45,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "Our plans for tomorrow depend on the weather.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              45
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 45,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "Our plans for tomorrow depend on the weather.",
+        "why": "depend of."
+      }
+    },
+    {
+      "caseId": "d14",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "rain",
+      "sentence": "If it will rain tomorrow, we will stay at home.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'If it will rain' hatalı — 'will' gereksiz, 'If it rains' olmalı.\",\n  \"correctedSentence\": \"If it rains tomorrow, we will stay at home.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"will rain\",\n      \"messageTr\": \"'If it will rain' hatalı — 'will' gereksiz, 'If it rains' olmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "If it will rain tomorrow, we will stay at home.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [
+            {
+              "message": "Consider removing ‘will’. (Usually, ‘will’ does not occur in a conditional clause, unless in the sense ‘want to’ or ‘be willing to’.)",
+              "shortMessage": "",
+              "replacements": [
+                {
+                  "value": "rains"
+                }
+              ],
+              "offset": 6,
+              "length": 9,
+              "context": {
+                "text": "If it will rain tomorrow, we will stay at home.",
+                "offset": 6,
+                "length": 9
+              },
+              "sentence": "If it will rain tomorrow, we will stay at home.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "CONDITIONAL_CLAUSE",
+                "subId": "1",
+                "sourceFile": "grammar.xml",
+                "description": "conditional clause",
+                "issueType": "grammar",
+                "urls": [
+                  {
+                    "value": "https://languagetool.org/insights/post/conditional-sentences/"
+                  }
+                ],
+                "category": {
+                  "id": "GRAMMAR",
+                  "name": "Grammar"
+                },
+                "isPremium": false,
+                "confidence": 0.45
+              },
+              "ignoreForIncompleteSentence": false,
+              "contextForSureMatch": 2
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              47
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 47,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "If it rains tomorrow, we will stay at home.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              43
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 43,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "If it rains tomorrow, we will stay at home.",
+        "why": "will in an if-clause; the AI's correct fix is shown."
+      }
+    },
+    {
+      "caseId": "d15",
+      "source": "post-dev",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "film",
+      "sentence": "Yesterday my friends and me goes to the cinema and watch a film.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 58,\n  \"grammarScore\": 40,\n  \"clarityScore\": 70,\n  \"naturalnessScore\": 70,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlede özne-fiil uyumu hatası var. Aşağıdaki hataları incele.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"subject-verb-agreement\",\n      \"severity\": \"error\",\n      \"span\": \"me goes\",\n      \"messageTr\": \"'me goes' hatalı — 'I' kullanmalısın, doğrusu 'I go'.\"\n    },\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"subject-verb-agreement\",\n      \"severity\": \"error\",\n      \"span\": \"goes\",\n      \"messageTr\": \"'goes' hatalı — özne çoğul (my friends) olduğu için 'go' olmalı.\"\n    },\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"watch\",\n      \"messageTr\": \"'watch' hatalı — geçmiş zaman için 'watched' kullanılmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"agreement-error\",\n    \"grammar-error\"\n  ]\n}",
+      "lt": {
+        "Yesterday my friends and me goes to the cinema and watch a film.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              64
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 64,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Three errors: no correction."
+      }
     }
   ]
 }
