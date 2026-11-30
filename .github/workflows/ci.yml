@@ -13,8 +13,9 @@ on:
   workflow_dispatch:
 
 # Least privilege: the suites read the repo and nothing else. No secrets are
-# referenced anywhere in this workflow, because none of the test scripts read
-# process.env, call fetch, or need an API key.
+# referenced anywhere in this workflow: no suite needs an API key. The backend
+# security suite starts server.ts with a FAKE key and points OpenAI and
+# LanguageTool at fake servers on 127.0.0.1, so it never leaves the runner.
 permissions:
   contents: read
 
@@ -87,3 +88,9 @@ jobs:
       - name: Vocabulary validation
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run validate:vocab
+
+      # The real server.ts over HTTP: status codes, IPv4/IPv6 rate limits, AI
+      # budget and concurrency under parallel load, CORS, /health, log hygiene.
+      - name: Backend security tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:backend

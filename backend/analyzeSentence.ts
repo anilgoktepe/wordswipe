@@ -6,6 +6,7 @@
  * ─── Pipeline ──────────────────────────────────────────────────────────────────
  *
  *   1. Validate + sanitize request body (Zod)
+ *   1b. Reserve server-side AI budget (backend/aiBudget.ts)
  *   2. Call AI model (analyzeSentenceWithModel)
  *   3. Normalize model output (normalizeDetailedAnalysisResult)
  *   4. Log outcome
@@ -14,6 +15,8 @@
  * ─── Error handling ────────────────────────────────────────────────────────────
  *
  *   - Invalid request body        → 400  (safe details, no internals)
+ *   - Per-client AI budget spent   → 429  (+ Retry-After)
+ *   - Global AI budget / capacity  → 503  (+ Retry-After)
  *   - OPENAI_API_KEY not set       → 503  (operational — not a client error)
  *   - Model timeout / provider err → 200  (buildFallbackResult, logged)
  *   - Empty / unparseable response → 200  (buildFallbackResult, logged)
@@ -40,7 +43,8 @@ import {
 import { callLanguageTool }                         from './ai/languageToolService';
 import { log, safeErrorSummary }                    from './logger';
 import { getRequestId }                             from './middleware/requestId';
-import { detailedAnalysisLimiter }                  from './middleware/rateLimiter';
+import { clientKey, detailedAnalysisLimiter }       from './middleware/rateLimiter';
+import type { AiBudget }                            from './aiBudget';
 import type { SentenceAnalysisRequest }             from './types';
 
 // ─── Validation limits ────────────────────────────────────────────────────────
@@ -82,14 +86,20 @@ const RequestBodySchema = z.object({
 
 // ─── Router ───────────────────────────────────────────────────────────────────
 
-export const analyzeSentenceRouter = Router();
+export function createAnalyzeSentenceRouter(budget: AiBudget): Router {
+  const router = Router();
 
-// Rate limiting applied before the handler.
-analyzeSentenceRouter.use(detailedAnalysisLimiter);
+  // Rate limiting applied before the handler.
+  router.use(detailedAnalysisLimiter);
+
+  router.post('/', (req: Request, res: Response) => _handle(req, res, budget));
+
+  return router;
+}
 
 // ─── Route handler ────────────────────────────────────────────────────────────
 
-analyzeSentenceRouter.post('/', async (req: Request, res: Response) => {
+async function _handle(req: Request, res: Response, budget: AiBudget): Promise<void> {
   const reqId     = getRequestId(res);
   const startedAt = Date.now();
 
@@ -115,8 +125,10 @@ analyzeSentenceRouter.post('/', async (req: Request, res: Response) => {
     return;
   }
 
+  // Unknown fields (isPremium, usage counters, …) are stripped by the schema:
+  // the client's own claims never influence quota or prompt.
   const body = parseResult.data as SentenceAnalysisRequest;
-  const { targetWord, sentence, localAnalysis } = body;
+  const { sentence } = body;
 
   // Abuse guard: reject whitespace-only sentence that passed the trim but somehow
   // contains only punctuation / non-meaningful content.
@@ -128,6 +140,46 @@ analyzeSentenceRouter.post('/', async (req: Request, res: Response) => {
     });
     return;
   }
+
+  // ── 1b. Reserve AI budget ───────────────────────────────────────────────────
+  //
+  //   Only valid requests reach this point, so malformed traffic never spends
+  //   budget.  Refused requests make no outbound call at all (no model, no LT).
+  //   The slot is released in `finally` — after the model call has really
+  //   ended, never on client disconnect.
+  //
+  const key   = clientKey(req);
+  const grant = budget.tryAcquire(key);
+  if ('reason' in grant) {   // refused (`in` narrows without strictNullChecks)
+    const clientScoped = grant.reason === 'client-daily' || grant.reason === 'client-concurrency';
+    log.warn('ai_budget_refused', reqId, { reason: grant.reason, client: key });
+    res.setHeader('Retry-After', String(grant.retryAfterSeconds));
+    res.status(clientScoped ? 429 : 503).json(
+      clientScoped
+        ? { error: 'Too many requests',
+            message: 'Analysis limit reached. Please try again later.',
+            retryAfterSeconds: grant.retryAfterSeconds }
+        : { error: 'Service temporarily unavailable',
+            message: 'The analysis service is busy. Please try again later.',
+            retryAfterSeconds: grant.retryAfterSeconds },
+    );
+    return;
+  }
+
+  try {
+    await _analyze(body, res, reqId, startedAt);
+  } finally {
+    grant.release();
+  }
+}
+
+async function _analyze(
+  body:      SentenceAnalysisRequest,
+  res:       Response,
+  reqId:     string,
+  startedAt: number,
+): Promise<void> {
+  const { targetWord, sentence, localAnalysis } = body;
 
   log.info('analysis_started', reqId, {
     sentenceLen:    sentence.length,
@@ -248,4 +300,4 @@ analyzeSentenceRouter.post('/', async (req: Request, res: Response) => {
 
   // ── 6. Return ────────────────────────────────────────────────────────────────
   res.json(result);
-});
+}

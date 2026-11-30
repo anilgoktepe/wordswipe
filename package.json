@@ -13,6 +13,7 @@
     "test:grammar": "tsx scripts/grammar-stress-test.ts",
     "test:corpus": "tsx --require ./scripts/support/react-native-shim.cjs scripts/grammar-corpus-test.ts",
     "test:quiz": "tsx scripts/quiz-test.ts",
+    "test:backend": "tsx scripts/backend-security-test.ts",
     "validate:vocab": "tsx scripts/validate-vocabulary.ts",
     "vocab:export": "tsx scripts/export-vocabulary.ts",
     "vocab:generate": "tsx scripts/generate-vocabulary.ts",

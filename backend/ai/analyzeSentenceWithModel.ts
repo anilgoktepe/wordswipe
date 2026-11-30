@@ -20,6 +20,9 @@ const MODEL_TIMEOUT_MS  = 20_000;
 const MODEL_NAME        = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
 const MODEL_TEMPERATURE = 0.1;
 const MAX_TOKENS        = 1000;
+// The SDK default (2) made one admitted analysis up to 3 upstream requests.
+// One retry still rides out a transient blip; anything worse falls back.
+const MAX_RETRIES       = 1;
 
 // ─── Typed error ──────────────────────────────────────────────────────────────
 
@@ -110,6 +113,6 @@ function _getOpenAIClient(): OpenAI {
     );
   }
 
-  _openAIClient = new OpenAI({ apiKey });
+  _openAIClient = new OpenAI({ apiKey, maxRetries: MAX_RETRIES });
   return _openAIClient;
 }

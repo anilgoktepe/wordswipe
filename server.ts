@@ -19,7 +19,9 @@ import dotenv   from 'dotenv';
 import { validateEnv }          from './backend/env';
 import { log }                  from './backend/logger';
 import { requestIdMiddleware }  from './backend/middleware/requestId';
-import { analyzeSentenceRouter } from './backend/analyzeSentence';
+import { errorHandler }         from './backend/middleware/errorHandler';
+import { AiBudget }             from './backend/aiBudget';
+import { createAnalyzeSentenceRouter } from './backend/analyzeSentence';
 import { translateRouter }       from './backend/translateRoute';
 
 // ─── 1. Load .env ──────────────────────────────────────────────────────────────
@@ -35,19 +37,20 @@ const config = validateEnv();
 
 const app = express();
 
-// Running behind a reverse proxy (Railway, Render, Cloudflare, etc.) —
-// trust the X-Forwarded-For header so rate limiting uses the real client IP.
-app.set('trust proxy', 1);
+// Reverse proxy.  Trust exactly TRUST_PROXY_HOPS (default 1 = Railway's edge):
+// req.ip becomes the address that hop appended to X-Forwarded-For, i.e. the
+// rightmost entry.  Entries a client writes itself sit further left and are
+// ignored, so they cannot move a request into a fresh rate-limit bucket.
+// Never use `true` here: it would trust the leftmost, client-controlled entry.
+app.set('trust proxy', config.trustProxyHops);
 
 // ── Global middleware ─────────────────────────────────────────────────────────
 
-// CORS — allow all origins by default.  Tighten with an allowlist for production:
-//   app.use(cors({ origin: ['https://yourapp.com'] }));
-app.use(cors());
-
-// Body parser with hard size limit — rejects payloads > 32 KB before any route
-// handler runs.  A valid detailed-analysis request is well under 4 KB.
-app.use(express.json({ limit: '32kb' }));
+// CORS — exact-origin allowlist (CORS_ALLOWED_ORIGINS; empty in production).
+// The mobile app's native fetch sends no Origin and is unaffected.  CORS only
+// stops other websites' scripts from calling the API from a visitor's browser;
+// it is NOT access control — non-browser clients ignore it entirely.
+app.use(cors({ origin: config.corsOrigins }));
 
 // Attach a unique request ID to every request and return it as X-Request-Id.
 app.use(requestIdMiddleware);
@@ -73,14 +76,24 @@ if (process.env.REQUEST_LOG !== 'false') {
   });
 }
 
+// Body parser with hard size limit — rejects payloads > 32 KB before any route
+// handler runs.  A valid detailed-analysis request is well under 4 KB.
+// Registered after the request ID and access log so that its 400 / 413
+// rejections are traceable like any other response.
+app.use(express.json({ limit: '32kb' }));
+
 // ─── 4. Routes ─────────────────────────────────────────────────────────────────
 
 // ── Health check ─────────────────────────────────────────────────────────────
+// `commit` lets a deploy be verified against git (public repo; hex-validated
+// in env.ts, null when unknown).  No budget or config internals are exposed.
 app.get('/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
-    ok:  true,
-    ts:  new Date().toISOString(),
-    env: config.nodeEnv,
+    ok:     true,
+    ts:     new Date().toISOString(),
+    env:    config.nodeEnv,
+    commit: config.commitSha,
   });
 });
 
@@ -89,9 +102,10 @@ app.get('/health', (_req, res) => {
 //   POST /api/sentence-analysis/detailed
 //
 //   Full request/response contract: backend/types.ts
-//   Pipeline: validate → rate-limit → AI model → normalize → respond
+//   Pipeline: rate-limit → validate → AI budget → AI model → normalize → respond
 //
-app.use('/api/sentence-analysis/detailed', analyzeSentenceRouter);
+const aiBudget = new AiBudget(config.aiBudget);
+app.use('/api/sentence-analysis/detailed', createAnalyzeSentenceRouter(aiBudget));
 
 // ── Word translation proxy (DeepL backend) ────────────────────────────────────
 //
@@ -108,25 +122,22 @@ app.use((_req, res) => {
 });
 
 // ── Global error handler ──────────────────────────────────────────────────────
-// Catches anything that escapes route handlers (should not happen, but guards
-// against unexpected synchronous throws from middleware).
-app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  log.error('unhandled_server_error', null, {
-    message: (err instanceof Error) ? err.message.slice(0, 200) : 'unknown',
-  });
-  // Never expose internal error detail to the client.
-  if (!res.headersSent) {
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
+// Body-parser rejections → their own 400 / 413; anything else → generic 500.
+app.use(errorHandler);
 
 // ─── 5. Listen ─────────────────────────────────────────────────────────────────
 
 app.listen(config.port, () => {
   log.info('server_started', null, {
-    port:  config.port,
-    env:   config.nodeEnv,
-    model: config.openaiModel,
+    port:             config.port,
+    env:              config.nodeEnv,
+    model:            config.openaiModel,
+    commit:           config.commitSha,
+    trustProxyHops:   config.trustProxyHops,
+    corsOrigins:      config.corsOrigins.length,
+    aiDailyGlobal:    config.aiBudget.dailyGlobal,
+    aiDailyPerClient: config.aiBudget.dailyPerClient,
+    aiMaxConcurrent:  config.aiBudget.maxConcurrent,
   });
   process.stdout.write(
     `\n🚀  API running on http://localhost:${config.port}\n` +
