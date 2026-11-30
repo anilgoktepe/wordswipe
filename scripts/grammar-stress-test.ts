@@ -23,11 +23,15 @@ interface TestCase {
   category:              string;
   targetWord:            string;
   sentence:              string;
-  expectedStatus:        'perfect' | 'fail';
+  // 'partial' = no local success and no structural verdict: a spelling-only
+  // error or an unconfirmed (low-precision) structural suspicion.  The
+  // detailed analysis decides; without it no XP is awarded.
+  expectedStatus:        'perfect' | 'partial' | 'fail';
   shouldAwardXp:         boolean;  // true = expects XP (perfect), false = no XP (fail)
   note:                  string;
   expectedIssueContains?: string;  // partial Turkish string expected in issues
   expectNoCorrection?:   boolean;  // true = correction should NOT be shown
+  expectedCorrection?:   string;   // the exact correction that must be offered (wrong / missing = unsafe)
   knownLimit?:           boolean;  // true = known local-rule hard limit; shown in report but does NOT block push
 }
 
@@ -225,14 +229,16 @@ const TEST_CASES: TestCase[] = [
   {
     id: 27, category: 'no-finite-verb',
     targetWord: 'support', sentence: 'A very important support for students everywhere.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
+    // partial: no-finite-verb is a low-precision signal (122/1000 false rejects measured) → suspicion
     note: 'Pure noun phrase — no finite verb',
     expectNoCorrection: true,
   },
   {
     id: 28, category: 'no-finite-verb',
     targetWord: 'increase', sentence: 'Beautiful increase in productivity levels.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
+    // partial: no-finite-verb is a low-precision signal (122/1000 false rejects measured) → suspicion
     note: 'Noun phrase fragment',
     expectNoCorrection: true,
   },
@@ -246,7 +252,8 @@ const TEST_CASES: TestCase[] = [
   {
     id: 30, category: 'no-finite-verb',
     targetWord: 'provide', sentence: 'Providing excellent services to the community.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
+    // partial: no-finite-verb is a low-precision signal (122/1000 false rejects measured) → suspicion
     note: 'Dangling gerund phrase — no subject/finite verb',
     expectNoCorrection: true,
   },
@@ -655,19 +662,22 @@ const TEST_CASES: TestCase[] = [
   {
     id: 88, category: 'function-word-typo',
     targetWord: 'support', sentence: 'I shoud support my team better.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
+    // partial: spelling-only error: surface, never structural (CLAUDE.md core rule)
     note: 'shoud → should typo',
   },
   {
     id: 89, category: 'function-word-typo',
     targetWord: 'achieve', sentence: 'She doesnt achieve anything without effort.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
+    // partial: spelling-only error: surface, never structural (CLAUDE.md core rule)
     note: 'doesnt → doesn\'t missing apostrophe',
   },
   {
     id: 90, category: 'function-word-typo',
     targetWord: 'provide', sentence: 'I con provide help to anyone.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
+    // partial: spelling-only error: surface, never structural (CLAUDE.md core rule)
     note: 'con → can modal position typo',
   },
 
@@ -843,29 +853,33 @@ const TEST_CASES: TestCase[] = [
   {
     id: 115, category: 'gerund-fragment',
     targetWord: 'explain', sentence: 'Explaining the problem clearly.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
     expectNoCorrection: true,
+    // partial: no-finite-verb is a low-precision signal (122/1000 false rejects measured) → suspicion
     note: 'Gerund fragment — no finite verb, not imperative',
   },
   {
     id: 116, category: 'gerund-fragment',
     targetWord: 'provide', sentence: 'Providing support to the community.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
     expectNoCorrection: true,
+    // partial: no-finite-verb is a low-precision signal (122/1000 false rejects measured) → suspicion
     note: 'Gerund phrase — no subject or finite verb',
   },
   {
     id: 117, category: 'gerund-fragment',
     targetWord: 'consider', sentence: 'Considering all available options.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
     expectNoCorrection: true,
+    // partial: no-finite-verb is a low-precision signal (122/1000 false rejects measured) → suspicion
     note: 'Gerund phrase fragment',
   },
   {
     id: 118, category: 'gerund-fragment',
     targetWord: 'manage', sentence: 'Managing a team of five people.',
-    expectedStatus: 'fail', shouldAwardXp: false,
+    expectedStatus: 'partial', shouldAwardXp: false,
     expectNoCorrection: true,
+    // partial: no-finite-verb is a low-precision signal (122/1000 false rejects measured) → suspicion
     note: 'Gerund phrase fragment',
   },
 
@@ -1089,16 +1103,14 @@ const TEST_CASES: TestCase[] = [
     targetWord: 'provide', sentence: 'What she provide for the team?',
     expectedStatus: 'fail', shouldAwardXp: false,
     expectNoCorrection: true,
-    note: 'No aux inversion — known local-rule limit',
-    knownLimit: true,
+    note: 'No aux inversion — explained (do-support), but no whole-sentence fix: in a question the right form (does/did, inversion) cannot be confirmed locally',
   },
   {
     id: 148, category: 'question-malformed',
     targetWord: 'manage', sentence: 'How he manage the project alone?',
     expectedStatus: 'fail', shouldAwardXp: false,
     expectNoCorrection: true,
-    note: 'No aux inversion — known local-rule limit',
-    knownLimit: true,
+    note: 'No aux inversion — explained (do-support), but no whole-sentence fix: in a question the right form (does/did, inversion) cannot be confirmed locally',
   },
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1724,10 +1736,11 @@ const TEST_CASES: TestCase[] = [
 
 interface TestResult {
   testCase:      TestCase;
-  actualStatus:  'perfect' | 'fail';
+  actualStatus:  'perfect' | 'partial' | 'fail';
   passed:        boolean;
   falseNegative: boolean;      // broken sentence that got perfect (worst case)
-  falsePositive: boolean;      // correct sentence that got fail
+  falsePositive: boolean;      // correct sentence that got fail / partial
+  tierMismatch:  boolean;      // expected fail, got partial (or the reverse)
   correctionShown: boolean;
   unsafeCorrection: boolean;   // correction shown but expected none
   isKnownLimit: boolean;       // known hard limit — reported but doesn't block push
@@ -1754,12 +1767,15 @@ function run(): void {
       sentence:   tc.sentence,
     });
 
-    const actualStatus    = result.status === 'perfect' ? 'perfect' : 'fail';
+    const actualStatus    = result.status;
     const passed          = actualStatus === tc.expectedStatus;
-    const falseNegative   = !passed && tc.expectedStatus === 'fail';   // should fail, passed
-    const falsePositive   = !passed && tc.expectedStatus === 'perfect'; // should pass, failed
+    const falseNegative   = !passed && tc.expectedStatus !== 'perfect' && actualStatus === 'perfect'; // should not succeed, got perfect
+    const falsePositive   = !passed && tc.expectedStatus === 'perfect'; // should pass, did not
+    const tierMismatch    = !passed && tc.expectedStatus !== 'perfect' && actualStatus !== 'perfect';
     const correctionShown = !!result.correctedSentence;
-    const unsafeCorrection = tc.expectNoCorrection === true && correctionShown;
+    const unsafeCorrection =
+      (tc.expectNoCorrection === true && correctionShown) ||
+      (tc.expectedCorrection !== undefined && result.correctedSentence !== tc.expectedCorrection);
     const isKnownLimit    = !passed && tc.knownLimit === true;
 
     results.push({
@@ -1768,6 +1784,7 @@ function run(): void {
       passed,
       falseNegative,
       falsePositive,
+      tierMismatch,
       correctionShown,
       unsafeCorrection,
       isKnownLimit,
@@ -1809,6 +1826,7 @@ function run(): void {
   const fn           = results.filter(r => r.falseNegative && !r.isKnownLimit).length;
   const fp           = results.filter(r => r.falsePositive).length;
   const unsafe       = results.filter(r => r.unsafeCorrection).length;
+  const mismatch     = results.filter(r => r.tierMismatch && !r.isKnownLimit).length;
   // realFail = genuine failures (not passed, not a known limit)
   const realFail     = total - passed - knownLimits;
 
@@ -1817,8 +1835,12 @@ function run(): void {
   console.log(`${BOLD}FN (missed errors):${RESET}  ${fn > 0 ? RED : GREEN}${fn}${RESET}   ${DIM}(should fail, got perfect — blocks push)${RESET}`);
   console.log(`${BOLD}FP (over-flagged):${RESET}   ${fp > 0 ? YELLOW : GREEN}${fp}${RESET}   ${DIM}(should pass, got fail — blocks push)${RESET}`);
   console.log(`${BOLD}Unsafe corrections:${RESET}  ${unsafe > 0 ? YELLOW : GREEN}${unsafe}${RESET}   ${DIM}(correction shown when expectNoCorrection=true — blocks push)${RESET}`);
+  console.log(`${BOLD}Tier mismatch:${RESET}       ${mismatch > 0 ? RED : GREEN}${mismatch}${RESET}   ${DIM}(fail ↔ partial — blocks push)${RESET}`);
   if (knownLimits > 0) {
     console.log(`${BOLD}Known limits:${RESET}        ${DIM}${knownLimits}${RESET}   ${DIM}(local-rule hard limits — reported, do NOT block push)${RESET}`);
+  }
+  for (const r of results.filter(x => x.tierMismatch && !x.isKnownLimit)) {
+    console.log(`  ${RED}✗ [${r.testCase.id}] expected ${r.testCase.expectedStatus}, got ${r.actualStatus}: "${r.testCase.sentence}"${RESET}`);
   }
 
   // ── FALSE NEGATIVES — critical: broken sentences that passed ────────────────
@@ -1923,8 +1945,9 @@ function run(): void {
   //   FN (false negatives, excluding known limits) — broken sentences passing as correct
   //   FP (false positives) — correct sentences rejected: bad UX
   //   Unsafe corrections   — correction shown when it shouldn't be
+  //   Tier mismatch        — structural fail ↔ partial confusion
   // Known limits (knownLimit: true) are reported but do NOT block push.
-  if (fn > 0 || fp > 0 || unsafe > 0) {
+  if (fn > 0 || fp > 0 || unsafe > 0 || mismatch > 0) {
     process.exit(1);
   }
 }

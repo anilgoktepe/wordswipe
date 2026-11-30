@@ -433,11 +433,20 @@ If no tags, return "tags": [].
  * silently return "perfect".
  */
 export function buildUserMessage(req: SentenceAnalysisRequest): string {
+  // 'suspicion' entries are low-precision local signals: hints to verify, not
+  // findings.  Labelled so they never act as a floor on the model.
   const localIssueLines = req.localAnalysis.issues.length > 0
     ? req.localAnalysis.issues
-        .map(i => `  • [${i.severity}] ${i.messageTr}`)
+        .map(i => i.type === 'suspicion'
+          ? `  • [unconfirmed hint — verify independently; NOT an error by itself] ${i.messageTr}`
+          : `  • [${i.severity}] ${i.messageTr}`)
         .join('\n')
     : '  (none detected)';
+  const onlyHints = req.localAnalysis.issues.length > 0 &&
+    req.localAnalysis.issues.every(i => i.type === 'suspicion' || i.severity === 'suggestion');
+  const localStatus = onlyHints && req.localAnalysis.status === 'partial'
+    ? 'unconfirmed (no error found; see hints)'
+    : req.localAnalysis.status;
 
   return `\
 TARGET WORD:  "${req.targetWord}"
@@ -449,7 +458,7 @@ USER'S SENTENCE:
 ────────────────────────────────────────────────────────────
 CLIENT-SIDE PRE-ANALYSIS (rule-based, treat as a floor)
 ────────────────────────────────────────────────────────────
-Status:          ${req.localAnalysis.status}
+Status:          ${localStatus}
 Used target word: ${req.localAnalysis.usedTargetWord} (${req.localAnalysis.targetWordMode})
 Rule-based score: ${req.localAnalysis.score}/100
 Issues found:

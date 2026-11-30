@@ -49,7 +49,7 @@
  */
 
 import { callLanguageTool, LTCallResult } from './languageToolService';
-import { validateCorrectedSentence }       from './sentenceAnalysisService';
+import { assessCorrection }                from './sentenceAnalysisService';
 import { API_BASE_URL }                    from '../config/apiConfig';
 
 // ─── Configuration ─────────────────────────────────────────────────────────────
@@ -207,6 +207,19 @@ export interface DetailedAnalysisResult {
    * Always null in mock mode.
    */
   exampleSentences: string[] | null;
+  /**
+   * True only for a real model evaluation (backend: local → LanguageTool → AI
+   * → strict merge).  False for the backend fallback, the client-side
+   * LanguageTool + mock fallback and the local pre-validation result.  Only a
+   * verified result can award XP or advance SRS (see utils/sentenceReward).
+   */
+  verified: boolean;
+  /**
+   * Who produced `correctedSentence`.  'languagetool' corrections are
+   * mechanical and get the strict minimal-edit checks; a missing or unknown
+   * value is treated as 'languagetool' (the stricter reading).
+   */
+  correctionSource: 'ai' | 'languagetool' | null;
 }
 
 // ─── Typed error ───────────────────────────────────────────────────────────────
@@ -310,7 +323,7 @@ export async function analyzeSentenceDetailed(
   //   the issues list.  LT structural issues are also added if not already
   //   covered by the floor.  LT's corrected sentence is used as a fallback
   //   when the base result has no corrected sentence.
-  return _mergeLTIntoResult(baseResult, ltResult);
+  return _mergeLTIntoResult(baseResult, ltResult, input);
 }
 
 // ─── Network layer ─────────────────────────────────────────────────────────────
@@ -479,6 +492,10 @@ export function normalizeDetailedAnalysisResult(raw: unknown): DetailedAnalysisR
     correctedSentence, naturalAlternative,
     issues, tags,
     verdict, correctionType, exampleSentences,
+    // Strict: a response that does not say it is verified (including one from
+    // an older backend) is treated as unverified.
+    verified: r.verified === true && !tags.includes('fallback-response'),
+    correctionSource: correctedSentence === null ? null : (r.correctionSource === 'ai' ? 'ai' : 'languagetool'),
   };
 }
 
@@ -552,6 +569,14 @@ export function mockDetailedAnalysis(
   } else if (localAnalysis.status === 'fail') {
     // Grammar error that slipped past preValidate (word present, Layer 1 failed).
     verdict = 'FLAWED';
+  } else if (localAnalysis.issues.some(i => i.type === 'suspicion')) {
+    // Layer 1 deferred on a structural suspicion it could not confirm, and no
+    // model is available here to confirm it → keep the pre-existing outcome
+    // for these sentences (FLAWED, as when the guard was a hard veto).
+    verdict = 'FLAWED';
+  } else if (localAnalysis.status === 'partial') {
+    // Spelling-only error: surface, never structural.
+    verdict = 'ACCEPTABLE';
   } else if (hasCosmetic) {
     verdict = 'ACCEPTABLE';
   } else {
@@ -667,6 +692,8 @@ export function mockDetailedAnalysis(
     verdict,
     correctionType,
     exampleSentences: null,     // real AI backend only
+    verified: false,            // no model involved
+    correctionSource: null,
   };
 }
 
@@ -779,6 +806,8 @@ function _preValidateToResult(
     verdict:           preResult.verdict,
     correctionType:    null,
     exampleSentences:  null,
+    verified:          false,
+    correctionSource:  null,
   };
 }
 
@@ -890,13 +919,14 @@ function _combineFloors(
  *
  * LT's auto-corrected sentence is used as `correctedSentence` ONLY when:
  *   – the base result currently has no corrected sentence, AND
- *   – the LT correction passes `validateCorrectedSentence()`.
+ *   – the LT correction passes `assessCorrection()` (minimal, clean, target kept).
  * This means LT fills the gap in mock mode (where Layer-2 AI returns null for
  * `correctedSentence`) while never overwriting a correction from Layer-1 or AI.
  */
 function _mergeLTIntoResult(
   result:   DetailedAnalysisResult,
   ltResult: LTCallResult | null,
+  input:    DetailedAnalysisInput,
 ): DetailedAnalysisResult {
   if (!ltResult || ltResult.matches.length === 0) return result;
 
@@ -918,10 +948,11 @@ function _mergeLTIntoResult(
 
   // LT correction fallback: use only when Layer-1 / AI provided no correction AND
   // the LT sentence itself passes our local grammar validator.
+  // LanguageTool's correction is a mechanical substitution: offered only if
+  // assessCorrection accepts it as a minimal, clean fix of the learner's text.
   const correctedSentence: string | null =
     result.correctedSentence ??
-    (ltResult.correctedSentence &&
-     validateCorrectedSentence(ltResult.correctedSentence)
+    (assessCorrection(input.sentence, ltResult.correctedSentence, input.targetWord, 'languagetool').safe
        ? ltResult.correctedSentence
        : null);
 
@@ -939,6 +970,7 @@ function _mergeLTIntoResult(
   return {
     ...result,
     correctedSentence,
+    correctionSource: result.correctedSentence ? result.correctionSource : (correctedSentence ? 'languagetool' : null),
     correctionType,
     issues: [...result.issues, ...deduped],
     tags,

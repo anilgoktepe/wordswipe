@@ -1,0 +1,49 @@
+/**
+ * Sentence Builder reward decision — the single place that turns an analysis
+ * outcome into XP and an SRS effect.  Pure: used by SentenceBuilderScreen for
+ * both the on-screen badge and the award in handleNext, and by the tests.
+ *
+ * Only a VERIFIED evaluation can award XP or advance SRS: a real model
+ * response normalized by the backend (local → LanguageTool → AI → strict
+ * merge).  Everything else is unverified and earns nothing:
+ *   • a local 'perfect' with no detailed result (e.g. free AI quota used up)
+ *   • the backend fallback (model error / timeout / unparseable output)
+ *   • the client fallback (backend unreachable → LanguageTool → mock)
+ * A local rule engine pass is a quick check, not a grammar verification.
+ */
+
+import type { EvaluationVerdict } from '../services/detailedAnalysisService';
+
+export type SentenceRewardKind =
+  | 'verified-perfect'     // 10 XP, SRS advances
+  | 'verified-acceptable'  //  5 XP, SRS advances (surface issues only)
+  | 'verified-flawed'      //  0 XP, review pulled forward
+  | 'verified-rejected'    //  0 XP, review pulled forward
+  | 'local-fail'           //  0 XP, review pulled forward (deterministic local error)
+  | 'unverified';          //  0 XP, SRS untouched (nothing could be confirmed)
+
+export interface SentenceReward {
+  kind: SentenceRewardKind;
+  xp:   0 | 5 | 10;
+  /** 'advance' = MARK_WORD_LEARNED, 'review' = SCHEDULE_WORD_REVIEW, 'none' = no SRS change. */
+  srs:  'advance' | 'review' | 'none';
+}
+
+export function decideSentenceReward(
+  local:    { status: 'perfect' | 'partial' | 'fail' },
+  detailed: { verdict: EvaluationVerdict; verified: boolean } | null,
+): SentenceReward {
+  if (detailed?.verified) {
+    switch (detailed.verdict) {
+      case 'PERFECT':    return { kind: 'verified-perfect',    xp: 10, srs: 'advance' };
+      case 'ACCEPTABLE': return { kind: 'verified-acceptable', xp: 5,  srs: 'advance' };
+      case 'FLAWED':     return { kind: 'verified-flawed',     xp: 0,  srs: 'review' };
+      case 'REJECTED':   return { kind: 'verified-rejected',   xp: 0,  srs: 'review' };
+    }
+  }
+  // No verified evaluation.  A local 'fail' is deterministic (target word
+  // missing or a high-precision structural rule), so it may schedule a review.
+  // Anything else stays neutral: the sentence may well be correct.
+  if (local.status === 'fail') return { kind: 'local-fail', xp: 0, srs: 'review' };
+  return { kind: 'unverified', xp: 0, srs: 'none' };
+}
