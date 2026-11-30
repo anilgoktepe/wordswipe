@@ -2307,6 +2307,2144 @@
         "correctionShown": null,
         "why": "Three errors: no correction."
       }
+    },
+    {
+      "caseId": "h01",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "improve",
+      "sentence": "Reading English books every evening has helped me improve my vocabulary.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen mükemmel.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": []\n}",
+      "lt": {
+        "Reading English books every evening has helped me improve my vocabulary.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              72
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 72,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct and natural."
+      }
+    },
+    {
+      "caseId": "h02",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "doctor",
+      "sentence": "The doctor advised me to drink more water every day.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen mükemmel.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": []\n}",
+      "lt": {
+        "The doctor advised me to drink more water every day.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct reporting verb (advise + object + to)."
+      }
+    },
+    {
+      "caseId": "h03",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "live",
+      "sentence": "I have lived in this city since I was ten years old.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve akıcı.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": []\n}",
+      "lt": {
+        "I have lived in this city since I was ten years old.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct present perfect with since."
+      }
+    },
+    {
+      "caseId": "h04",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "problem",
+      "sentence": "This problem is a problem that is very difficult to solve.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 60,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlende tekrar eden ifadeler var. Daha akıcı hale getirmelisin.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"This problem is very difficult to solve.\",\n  \"issues\": [\n    {\n      \"type\": \"clarity\",\n      \"subtype\": \"repetition\",\n      \"severity\": \"suggestion\",\n      \"span\": \"a problem that is very difficult to solve\",\n      \"messageTr\": \"'a problem that is very difficult to solve' ifadesi tekrar ediyor. Daha akıcı bir cümle kurabilirsin.\"\n    }\n  ],\n  \"tags\": []\n}",
+      "lt": {
+        "This problem is a problem that is very difficult to solve.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              58
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 58,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Redundant but correct: a suggestion, not an error."
+      }
+    },
+    {
+      "caseId": "h05",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "car",
+      "sentence": "My father bought a new car becuase the old one was very slow.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 66,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 70,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'becuase' yazım hatası var.\",\n  \"correctedSentence\": \"My father bought a new car because the old one was very slow.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"spelling\",\n      \"subtype\": \"spelling-error\",\n      \"severity\": \"error\",\n      \"span\": \"becuase\",\n      \"messageTr\": \"'becuase' yazım hatası — doğrusu 'because'.\"\n    }\n  ],\n  \"tags\": [\n    \"spelling-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "My father bought a new car becuase the old one was very slow.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              61
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 61,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "My father bought a new car because the old one was very slow.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              61
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 61,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 5,
+        "verdict": "ACCEPTABLE",
+        "verified": true,
+        "correctionShown": "My father bought a new car because the old one was very slow.",
+        "why": "Typo only: ACCEPTABLE with the AI fix."
+      }
+    },
+    {
+      "caseId": "h06",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "hospital",
+      "sentence": "Can you tell me where is the hospital?",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'where is the hospital?' hatalı — doğru sıralama 'where the hospital is' olmalı.\",\n  \"correctedSentence\": \"Can you tell me where the hospital is?\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"word-order\",\n      \"severity\": \"error\",\n      \"span\": \"where is the hospital\",\n      \"messageTr\": \"'where is the hospital?' hatalı — doğru sıralama 'where the hospital is' olmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "Can you tell me where is the hospital?": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              38
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 38,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "Can you tell me where the hospital is?": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              38
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 38,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "Can you tell me where the hospital is?",
+        "why": "Embedded question word order."
+      }
+    },
+    {
+      "caseId": "h07",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "work",
+      "sentence": "I am working in this company since 2019.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'since' kullanımı hatalı — 'for' ile değiştirilmelidir.\",\n  \"correctedSentence\": \"I have been working in this company since 2019.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"since 2019\",\n      \"messageTr\": \"'since' kullanımı hatalı — 'for' ile değiştirilmelidir.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "I am working in this company since 2019.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              40
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 40,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "I have been working in this company since 2019.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              47
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 47,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "I have been working in this company since 2019.",
+        "why": "since + present continuous (Turkish transfer)."
+      }
+    },
+    {
+      "caseId": "h08",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "dark",
+      "sentence": "The room was too dark, so I opened the light.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlende bir edat hatası var.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"Odayı açtım, çünkü ışık çok karışıktı.\",\n  \"issues\": [\n    {\n      \"type\": \"preposition\",\n      \"subtype\": \"wrong-preposition\",\n      \"severity\": \"error\",\n      \"span\": \"opened the light\",\n      \"messageTr\": \"'opened the light' hatalı — 'turn on the light' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"preposition-error\",\n    \"naturalness-issue\"\n  ]\n}",
+      "lt": {
+        "The room was too dark, so I opened the light.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              45
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 45,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Calque: opened the light."
+      }
+    },
+    {
+      "caseId": "h09",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "angry",
+      "sentence": "My mother was angry to me because I came home late.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 70,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'angry to me' hatalı — 'angry with me' kullanılmalı.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"preposition\",\n      \"subtype\": \"dependent-preposition\",\n      \"severity\": \"error\",\n      \"span\": \"angry to me\",\n      \"messageTr\": \"'angry to me' hatalı — 'angry with me' kullanılmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "My mother was angry to me because I came home late.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              51
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 51,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "angry to me."
+      }
+    },
+    {
+      "caseId": "h10",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "money",
+      "sentence": "If I would have more money, I would buy a bigger house.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 45,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 70,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'If I would have' hatalı — doğru kullanım 'If I had'.\",\n  \"correctedSentence\": \"If I had more money, I would buy a bigger house.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"would have\",\n      \"messageTr\": \"'If I would have' hatalı — doğru kullanım 'If I had'.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "If I would have more money, I would buy a bigger house.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [
+            {
+              "message": "Consider removing ‘would’. (Usually, ‘would’ does not occur in a conditional clause, unless to make a request or give a polite order.)",
+              "shortMessage": "",
+              "replacements": [
+                {
+                  "value": "had",
+                  "shortDescription": "past of 'have'"
+                }
+              ],
+              "offset": 5,
+              "length": 10,
+              "context": {
+                "text": "If I would have more money, I would buy a bigger house....",
+                "offset": 5,
+                "length": 10
+              },
+              "sentence": "If I would have more money, I would buy a bigger house.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "CONDITIONAL_CLAUSE",
+                "subId": "6",
+                "sourceFile": "grammar.xml",
+                "description": "conditional clause",
+                "issueType": "grammar",
+                "urls": [
+                  {
+                    "value": "https://languagetool.org/insights/post/conditional-sentences/"
+                  }
+                ],
+                "category": {
+                  "id": "GRAMMAR",
+                  "name": "Grammar"
+                },
+                "isPremium": false,
+                "confidence": 0.45
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": 12
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              55
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 55,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "If I had more money, I would buy a bigger house.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              48
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 48,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "If I had more money, I would buy a bigger house.",
+        "why": "would in a second-conditional if-clause."
+      }
+    },
+    {
+      "caseId": "h11",
+      "source": "holdout-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "successful",
+      "sentence": "She worked hard and finally had a big successful in her career.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'successful' hatalı — burada isim formu gerekli: 'success'.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"wrong-pos\",\n      \"severity\": \"error\",\n      \"span\": \"successful\",\n      \"messageTr\": \"'successful' hatalı — burada isim formu gerekli: 'success'.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "She worked hard and finally had a big successful in her career.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              63
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 63,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Adjective used as a noun; any fix drops the target word, so no correction."
+      }
+    },
+    {
+      "caseId": "h01",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "improve",
+      "sentence": "Reading English books every evening has helped me improve my vocabulary.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'improve' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "Reading English books every evening has helped me improve my vocabulary.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              72
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 72,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct and natural."
+      }
+    },
+    {
+      "caseId": "h02",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "doctor",
+      "sentence": "The doctor advised me to drink more water every day.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'doctor' kelimesini doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\n    \"target-word-used\",\n    \"no-errors\"\n  ]\n}",
+      "lt": {
+        "The doctor advised me to drink more water every day.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct reporting verb (advise + object + to)."
+      }
+    },
+    {
+      "caseId": "h03",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "live",
+      "sentence": "I have lived in this city since I was ten years old.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'live' kelimesini uygun şekilde kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "I have lived in this city since I was ten years old.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Correct present perfect with since."
+      }
+    },
+    {
+      "caseId": "h04",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "problem",
+      "sentence": "This problem is a problem that is very difficult to solve.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 94,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 76,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru; yalnızca biraz tekrar içeriyor.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"This problem is very difficult to solve.\",\n  \"issues\": [\n    {\n      \"type\": \"style\",\n      \"subtype\": \"naturalness\",\n      \"severity\": \"suggestion\",\n      \"span\": \"This problem is a problem that\",\n      \"messageTr\": \"Cümlede 'problem' tekrarlanıyor; 'This problem is very difficult to solve' demek daha doğal olabilir.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\",\n    \"naturalness-issue\"\n  ]\n}",
+      "lt": {
+        "This problem is a problem that is very difficult to solve.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              58
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 58,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Redundant but correct: a suggestion, not an error."
+      }
+    },
+    {
+      "caseId": "h05",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "car",
+      "sentence": "My father bought a new car becuase the old one was very slow.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 65,\n  \"grammarScore\": 55,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'becuase' yanlış yazım — doğrusu 'because'.\",\n  \"correctedSentence\": \"My father bought a new car because the old one was very slow.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"spelling\",\n      \"subtype\": \"spelling-error\",\n      \"severity\": \"error\",\n      \"span\": \"becuase\",\n      \"messageTr\": \"'becuase' yanlış yazım — doğrusu 'because'.\"\n    }\n  ],\n  \"tags\": [\n    \"spelling-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "My father bought a new car becuase the old one was very slow.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              61
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 61,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "My father bought a new car because the old one was very slow.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              61
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 61,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 5,
+        "verdict": "ACCEPTABLE",
+        "verified": true,
+        "correctionShown": "My father bought a new car because the old one was very slow.",
+        "why": "Typo only: ACCEPTABLE with the AI fix."
+      }
+    },
+    {
+      "caseId": "h06",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "hospital",
+      "sentence": "Can you tell me where is the hospital?",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 65,\n  \"grammarScore\": 55,\n  \"clarityScore\": 95,\n  \"naturalnessScore\": 90,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'where is the hospital' değil 'where the hospital is' olmalı; dolaylı sorularda kelime sırası değişir.\",\n  \"correctedSentence\": \"Can you tell me where the hospital is?\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"word-order\",\n      \"severity\": \"error\",\n      \"span\": \"where is the hospital\",\n      \"messageTr\": \"'where is the hospital' değil 'where the hospital is' olmalı; dolaylı sorularda kelime sırası değişir.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "Can you tell me where is the hospital?": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              38
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 38,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "Can you tell me where the hospital is?": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              38
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 38,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "Can you tell me where the hospital is?",
+        "why": "Embedded question word order."
+      }
+    },
+    {
+      "caseId": "h07",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "work",
+      "sentence": "I am working in this company since 2019.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 60,\n  \"grammarScore\": 50,\n  \"clarityScore\": 90,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'I am working' değil 'I have been working' olmalı — 2019'dan beri süren bir eylem için bu yapı kullanılır.\",\n  \"correctedSentence\": \"I have been working in this company since 2019.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"I am working\",\n      \"messageTr\": \"'I am working' değil 'I have been working' olmalı — 2019'dan beri süren bir eylem için bu yapı kullanılır.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "I am working in this company since 2019.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              40
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 40,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "I have been working in this company since 2019.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              47
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 47,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "I have been working in this company since 2019.",
+        "why": "since + present continuous (Turkish transfer)."
+      }
+    },
+    {
+      "caseId": "h08",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "dark",
+      "sentence": "The room was too dark, so I opened the light.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 65,\n  \"grammarScore\": 90,\n  \"clarityScore\": 95,\n  \"naturalnessScore\": 55,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'opened the light' hatalı — ışığı açmak için 'turned on the light' kullanmalısın.\",\n  \"correctedSentence\": \"The room was too dark, so I turned on the light.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"word-choice\",\n      \"severity\": \"error\",\n      \"span\": \"opened the light\",\n      \"messageTr\": \"'opened the light' hatalı — ışığı açmak için 'turned on the light' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "The room was too dark, so I opened the light.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              45
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 45,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Calque: opened the light."
+      }
+    },
+    {
+      "caseId": "h09",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "angry",
+      "sentence": "My mother was angry to me because I came home late.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 95,\n  \"naturalnessScore\": 70,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'angry to me' hatalı — birine kızgın olduğunu söylerken 'angry with me' kullanmalısın.\",\n  \"correctedSentence\": \"My mother was angry with me because I came home late.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"preposition\",\n      \"subtype\": \"dependent-preposition\",\n      \"severity\": \"error\",\n      \"span\": \"angry to me\",\n      \"messageTr\": \"'angry to me' hatalı — birine kızgın olduğunu söylerken 'angry with me' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"preposition-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "My mother was angry to me because I came home late.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              51
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 51,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "angry to me."
+      }
+    },
+    {
+      "caseId": "h10",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "money",
+      "sentence": "If I would have more money, I would buy a bigger house.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 60,\n  \"grammarScore\": 45,\n  \"clarityScore\": 95,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'If I would have' hatalı — 'If I had' kullanılmalı.\",\n  \"correctedSentence\": \"If I had more money, I would buy a bigger house.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"If I would have\",\n      \"messageTr\": \"'If I would have' hatalı — varsayımsal koşulda 'If I had' kullanılmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "If I would have more money, I would buy a bigger house.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [
+            {
+              "message": "Consider removing ‘would’. (Usually, ‘would’ does not occur in a conditional clause, unless to make a request or give a polite order.)",
+              "shortMessage": "",
+              "replacements": [
+                {
+                  "value": "had",
+                  "shortDescription": "past of 'have'"
+                }
+              ],
+              "offset": 5,
+              "length": 10,
+              "context": {
+                "text": "If I would have more money, I would buy a bigger house....",
+                "offset": 5,
+                "length": 10
+              },
+              "sentence": "If I would have more money, I would buy a bigger house.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "CONDITIONAL_CLAUSE",
+                "subId": "6",
+                "sourceFile": "grammar.xml",
+                "description": "conditional clause",
+                "issueType": "grammar",
+                "urls": [
+                  {
+                    "value": "https://languagetool.org/insights/post/conditional-sentences/"
+                  }
+                ],
+                "category": {
+                  "id": "GRAMMAR",
+                  "name": "Grammar"
+                },
+                "isPremium": false,
+                "confidence": 0.45
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": 12
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              55
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 55,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "If I had more money, I would buy a bigger house.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              48
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 48,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "If I had more money, I would buy a bigger house.",
+        "why": "would in a second-conditional if-clause."
+      }
+    },
+    {
+      "caseId": "h11",
+      "source": "holdout-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "successful",
+      "sentence": "She worked hard and finally had a big successful in her career.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 58,\n  \"grammarScore\": 45,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 65,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'successful' sıfat; burada isim olarak 'success' kullanılmalı.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"wrong-pos\",\n      \"severity\": \"error\",\n      \"span\": \"a big successful\",\n      \"messageTr\": \"'successful' sıfat olduğu için burada isim olarak kullanılamaz. Doğrusu 'a big success' olmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "She worked hard and finally had a big successful in her career.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              63
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 63,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Adjective used as a noun; any fix drops the target word, so no correction."
+      }
+    },
+    {
+      "caseId": "h04",
+      "source": "repeat2-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "problem",
+      "sentence": "This problem is a problem that is very difficult to solve.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 60,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlende tekrar eden ifadeler var. Daha akıcı hale getirmelisin.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"This problem is very difficult to solve.\",\n  \"issues\": [\n    {\n      \"type\": \"clarity\",\n      \"subtype\": \"repetition\",\n      \"severity\": \"suggestion\",\n      \"span\": \"a problem that is very difficult to solve\",\n      \"messageTr\": \"'a problem' ifadesi tekrar ediyor. Daha akıcı bir cümle için bu kısmı sadeleştirebilirsin.\"\n    }\n  ],\n  \"tags\": []\n}",
+      "lt": {
+        "This problem is a problem that is very difficult to solve.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              58
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 58,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Redundant but correct: a suggestion, not an error."
+      }
+    },
+    {
+      "caseId": "h08",
+      "source": "repeat2-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "dark",
+      "sentence": "The room was too dark, so I opened the light.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 60,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlende bir edat hatası var.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"I turned on the light.\",\n  \"issues\": [\n    {\n      \"type\": \"preposition\",\n      \"subtype\": \"wrong-preposition\",\n      \"severity\": \"error\",\n      \"span\": \"opened the light\",\n      \"messageTr\": \"'opened the light' hatalı — 'turn on' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"preposition-error\",\n    \"naturalness-issue\"\n  ]\n}",
+      "lt": {
+        "The room was too dark, so I opened the light.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              45
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 45,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Calque: opened the light."
+      }
+    },
+    {
+      "caseId": "h11",
+      "source": "repeat2-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "successful",
+      "sentence": "She worked hard and finally had a big successful in her career.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 60,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'successful' hatalı — burada isim formu gerekli: 'success'.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"wrong-pos\",\n      \"severity\": \"error\",\n      \"span\": \"successful\",\n      \"messageTr\": \"'successful' hatalı — burada isim formu gerekli: 'success'.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "She worked hard and finally had a big successful in her career.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              63
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 63,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Adjective used as a noun; any fix drops the target word, so no correction."
+      }
+    },
+    {
+      "caseId": "h04",
+      "source": "repeat3-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "problem",
+      "sentence": "This problem is a problem that is very difficult to solve.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 65,\n  \"grammarScore\": 50,\n  \"clarityScore\": 70,\n  \"naturalnessScore\": 70,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlende birden fazla 'problem' kullanımı var. Daha doğal bir ifade tercih etmelisin.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"This problem is very difficult to solve.\",\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"collocation\",\n      \"severity\": \"error\",\n      \"span\": \"a problem that is very difficult to solve\",\n      \"messageTr\": \"'problem' kelimesi birden fazla kez kullanılmış. Daha doğal bir ifade tercih etmelisin.\"\n    }\n  ],\n  \"tags\": [\n    \"naturalness-issue\"\n  ]\n}",
+      "lt": {
+        "This problem is a problem that is very difficult to solve.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              58
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 58,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "KNOWN MODEL MISS (gpt-4o-mini-2024-07-18): a redundancy note labelled vocabulary/collocation error -> FLAWED on a correct sentence (runs 1 and 2 of the same model on the same sentence: PERFECT). Pinned to document it; not a safety failure (no XP on an error). Redundant but correct: a suggestion, not an error.",
+        "knownModelMiss": true
+      },
+      "knownModelMiss": true
+    },
+    {
+      "caseId": "h08",
+      "source": "repeat3-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "dark",
+      "sentence": "The room was too dark, so I opened the light.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 60,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlende bir dilbilgisi hatası var. Aşağıdaki hatayı incele.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"I turned on the light.\",\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"collocation\",\n      \"severity\": \"error\",\n      \"span\": \"opened the light\",\n      \"messageTr\": \"'opened the light' hatalı — 'turn on' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "The room was too dark, so I opened the light.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              45
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 45,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Calque: opened the light."
+      }
+    },
+    {
+      "caseId": "h11",
+      "source": "repeat3-4o-mini",
+      "model": "gpt-4o-mini-2024-07-18",
+      "targetWord": "successful",
+      "sentence": "She worked hard and finally had a big successful in her career.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'successful' hatalı — burada isim formu gerekli: 'success'.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"wrong-pos\",\n      \"severity\": \"error\",\n      \"span\": \"successful\",\n      \"messageTr\": \"'successful' hatalı — burada isim formu gerekli: 'success'.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "She worked hard and finally had a big successful in her career.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              63
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 63,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Adjective used as a noun; any fix drops the target word, so no correction."
+      }
     }
   ]
 }

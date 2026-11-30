@@ -203,6 +203,23 @@ function unitTests(): void {
     const sp = normalizeDetailedAnalysisResult(ai, CLEAN_LOCAL, 'weather', specific, s);
     check('U8 control: a specific LanguageTool message still leads the heading', sp.shortFeedbackTr === "'he/she/it' ile fiil arasında uyumsuzluk.", sp.shortFeedbackTr);
   }
+
+  // U10 — h05 (holdout, both models): the local engine and the model both
+  // reported the same typo, in different quote styles and wording, and the
+  // learner saw it twice.
+  {
+    const s = 'My father bought a new car becuase the old one was very slow.';
+    const local: LocalAnalysisSummary = { ...CLEAN_LOCAL, status: 'partial', score: 80,
+      issues: [{ type: 'spelling', severity: 'error', messageTr: '"becuase" yazım hatası — doğrusu "because".' }] };
+    const r = normalizeDetailedAnalysisResult(model({ status: 'partial', grammarScore: 90,
+      issues: [{ type: 'spelling', subtype: 'spelling-error', severity: 'error', span: 'becuase', messageTr: "'becuase' yanlış yazım — doğrusu 'because'." }] }),
+      local, 'car', cleanLt(s), s);
+    check('U10 one typo reported by two sources is listed once', r.issues.length === 1 && r.verdict === 'ACCEPTABLE', JSON.stringify(r.issues));
+    const two = normalizeDetailedAnalysisResult(model({ status: 'partial', grammarScore: 90,
+      issues: [{ type: 'spelling', severity: 'error', span: 'olde', messageTr: "'olde' yanlış yazım — doğrusu 'old'." }] }),
+      local, 'car', cleanLt(s), s);
+    check('U10 control: two different typos stay two issues', two.issues.length === 2, JSON.stringify(two.issues));
+  }
 }
 
 // ─── P — prompt and timeout invariants ────────────────────────────────────────

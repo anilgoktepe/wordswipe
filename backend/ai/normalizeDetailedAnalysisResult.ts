@@ -746,7 +746,8 @@ function _mergeAndDedup(
   const merged: DetailedIssue[] = [];
 
   function add(issue: DetailedIssue): void {
-    const msgKey = issue.messageTr.trim().toLowerCase();
+    // Quote style is not content: '"x" …' and "'x' …" are the same message.
+    const msgKey = issue.messageTr.trim().toLowerCase().replace(/[‘’“”"]/g, "'");
 
     // Semantic key: type + subtype + span — catches same-error different-wording
     // across sources (e.g. local Step 2b and AI both describing "has + bare verb"
@@ -756,11 +757,20 @@ function _mergeAndDedup(
       ? `${issue.type}|${issue.subtype}|${issue.span.toLowerCase()}`
       : null;
 
+    // A typo is identified by the misspelled word, whichever source wrote
+    // the message and however it is worded (the first quoted token).
+    const typo = (issue.type === 'spelling' || issue.type === 'typo')
+      ? (issue.span ?? msgKey.match(/'([^']+)'/)?.[1])?.trim().toLowerCase()
+      : undefined;
+    const typoKey = typo ? `typo|${typo}` : null;
+
     if (seen.has(msgKey)) return;
     if (semKey && seen.has(semKey)) return;
+    if (typoKey && seen.has(typoKey)) return;
 
     seen.add(msgKey);
     if (semKey) seen.add(semKey);
+    if (typoKey) seen.add(typoKey);
     merged.push(issue);
   }
 
