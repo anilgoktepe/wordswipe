@@ -4445,6 +4445,67 @@
         "correctionShown": null,
         "why": "Adjective used as a noun; any fix drops the target word, so no correction."
       }
+    },
+    {
+      "caseId": "h04",
+      "source": "repeat2-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "problem",
+      "sentence": "This problem is a problem that is very difficult to solve.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 96,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 85,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve anlaşılır; güzel iş!\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": \"This problem is very difficult to solve.\",\n  \"issues\": [\n    {\n      \"type\": \"style\",\n      \"subtype\": \"wordiness\",\n      \"severity\": \"suggestion\",\n      \"span\": \"This problem is a problem that\",\n      \"messageTr\": \"'This problem is a problem that' yerine 'This problem is' demek daha doğal olabilir.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\",\n    \"naturalness-issue\"\n  ]\n}",
+      "lt": {
+        "This problem is a problem that is very difficult to solve.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              58
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 58,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "why": "Redundant but correct: a suggestion, not an error (second gpt-6-luna run, same verdict as the first)."
+      }
     }
   ]
 }

@@ -120,6 +120,11 @@ const openaiLog: OpenAiExchange[] = [];
 const ltLog: LtExchange[] = [];
 let capHit: string | null = null;
 
+/** Masks anything that looks like an API key, even a partially masked one. */
+function redact(text: string): string {
+  return text.replace(/\b(sk|rk)-[A-Za-z0-9_*.\-]{4,}/g, '$1-[redacted]');
+}
+
 function refuse(res: http.ServerResponse, reason: string): void {
   capHit = reason;
   ledger.refusals++;
@@ -200,7 +205,8 @@ async function handleOpenAi(req: http.IncomingMessage, res: http.ServerResponse,
     ...current, status: up.status, latencyMs, model: String(json?.model ?? model),
     promptTokens, cachedTokens, completionTokens, reasoningTokens, usd,
     finishReason: json?.choices?.[0]?.finish_reason ?? null,
-    content: json?.choices?.[0]?.message?.content ?? (up.status >= 400 ? `[HTTP ${up.status}] ${String(json?.error?.message ?? '').slice(0, 300)}` : null),
+    // An error body (e.g. 401) can quote part of the key: redacted before it is kept.
+    content: json?.choices?.[0]?.message?.content ?? (up.status >= 400 ? redact(`[HTTP ${up.status}] ${String(json?.error?.message ?? '').slice(0, 300)}`) : null),
   });
 
   res.writeHead(up.status, { 'content-type': String(up.headers['content-type'] ?? 'application/json') });
@@ -268,13 +274,19 @@ async function main(): Promise<void> {
   const server = spawn(path.join(process.cwd(), 'node_modules/.bin/tsx'), ['server.ts'], {
     cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const keep = (buf: Buffer) => {
-    for (const line of buf.toString('utf8').split('\n')) {
-      if (line && !/API_KEY/i.test(line)) serverLog.write(line + '\n');
-    }
+  // Whole lines only (a chunk can end mid-line), and never a line about a key.
+  const keeper = () => {
+    let rest = '';
+    return (buf: Buffer) => {
+      const lines = (rest + buf.toString('utf8')).split('\n');
+      rest = lines.pop() ?? '';
+      for (const line of lines) {
+        if (line && !/API_KEY/i.test(line)) serverLog.write(redact(line) + '\n');
+      }
+    };
   };
-  server.stdout!.on('data', keep);
-  server.stderr!.on('data', keep);
+  server.stdout!.on('data', keeper());
+  server.stderr!.on('data', keeper());
 
   process.on('exit', () => server.kill('SIGTERM'));
 

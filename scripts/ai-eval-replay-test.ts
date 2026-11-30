@@ -220,6 +220,68 @@ function unitTests(): void {
       local, 'car', cleanLt(s), s);
     check('U10 control: two different typos stay two issues', two.issues.length === 2, JSON.stringify(two.issues));
   }
+
+  // U11 — review S1: nested-span dedup must compare whole words.  "he go"
+  // is inside "she go" as text, but they are two different errors.
+  {
+    const s = 'Every day he go to work and she go to school.';
+    const r = norm(model({ status: 'partial', grammarScore: 30, correctedSentence: 'Every day he goes to work and she goes to school.', issues: [
+      { type: 'grammar', subtype: 'subject-verb-agreement', severity: 'error', span: 'she go', messageTr: "'she go' hatalı — doğrusu 'she goes'." },
+      { type: 'grammar', subtype: 'subject-verb-agreement', severity: 'error', span: 'he go',  messageTr: "'he go' hatalı — doğrusu 'he goes'." },
+    ] }), s, 'work');
+    check('U11 two errors whose spans only share letters stay two issues', r.issues.length === 2, JSON.stringify(r.issues));
+    check('U11 …so the 2+ errors gate still suppresses the correction', r.correctedSentence === null, `corrected=${r.correctedSentence}`);
+  }
+
+  // U12 — review S2: a typo note must not hide a structural LanguageTool
+  // finding on the same span.
+  {
+    const s = 'He go to school every day.';
+    const lt: LTResult = { matches: [{ ruleId: 'SOME_RULE', categoryId: 'GRAMMAR', issueType: 'grammar', offset: 3, length: 2,
+      suggestions: ['goes'], feedbackTr: 'Dilbilgisi hatası tespit edildi.', isStructural: true }],
+      hasStructuralError: true, hasSpellingError: false, correctedSentence: 'He goes to school every day.' };
+    const r = normalizeDetailedAnalysisResult(model({ status: 'partial', grammarScore: 60,
+      issues: [{ type: 'spelling', severity: 'error', span: 'go', messageTr: "'go' yanlış yazılmış." }] }), CLEAN_LOCAL, 'school', lt, s);
+    check('U12 a structural LT finding is still listed next to an AI typo note', r.issues.some(i => i.type === 'grammar' && i.severity === 'error'), JSON.stringify(r.issues));
+  }
+
+  // U13 — review S3: when the model names no error, LanguageTool's message —
+  // even the generic one — replaces the model's praise on a FLAWED result.
+  {
+    const s = 'He go to school every day.';
+    const lt: LTResult = { matches: [{ ruleId: 'SOME_RULE', categoryId: 'GRAMMAR', issueType: 'grammar', offset: 3, length: 2,
+      suggestions: ['goes'], feedbackTr: 'Dilbilgisi hatası tespit edildi.', isStructural: true }],
+      hasStructuralError: true, hasSpellingError: false, correctedSentence: 'He goes to school every day.' };
+    const r = normalizeDetailedAnalysisResult(model({ shortFeedbackTr: 'Harika! Cümlen doğru ve doğal.' }), CLEAN_LOCAL, 'school', lt, s);
+    check('U13 no praise heading on a FLAWED verdict', r.verdict === 'FLAWED' && r.shortFeedbackTr === 'Dilbilgisi hatası tespit edildi.', `${r.verdict} / ${r.shortFeedbackTr}`);
+  }
+
+  // U14 — review N4: have + adverb / quantifier + bare verb is still have +
+  // bare verb.
+  {
+    const s = 'She has never finish her homework.';
+    const issue = [{ type: 'grammar', severity: 'error', span: 'finish', messageTr: "'finish' hatalı — doğrusu 'finished'." }];
+    const bad = norm(model({ status: 'partial', grammarScore: 40, correctedSentence: 'She has never finish her homework on time.', issues: issue }), s, 'homework');
+    check('U14 a correction with have + never + bare verb is refused', bad.correctedSentence === null, `corrected=${bad.correctedSentence}`);
+    const good = norm(model({ status: 'partial', grammarScore: 40, correctedSentence: 'She has never finished her homework.', issues: issue }), s, 'homework');
+    check('U14 control: have + never + participle is a valid correction', good.correctedSentence === 'She has never finished her homework.', `corrected=${good.correctedSentence}`);
+  }
+
+  // U15 — review N6: an issue with no content at all is not a finding.
+  {
+    const r = norm(model({ issues: [{}] }), 'She chose the red dress.', 'choose');
+    check('U15 an empty {} issue is ignored', r.verdict === 'PERFECT' && r.issues.length === 0, JSON.stringify(r.issues));
+  }
+
+  // U16 — review N8: 'partial' with no AI issue but a local typo is a real,
+  // explained surface finding: verified ACCEPTABLE, not the fallback.
+  {
+    const s = 'My father bought a new car becuase the old one was slow.';
+    const local: LocalAnalysisSummary = { ...CLEAN_LOCAL, status: 'partial', score: 80,
+      issues: [{ type: 'spelling', severity: 'error', messageTr: '"becuase" yazım hatası — doğrusu "because".' }] };
+    const r = normalizeDetailedAnalysisResult(model({ status: 'partial', grammarScore: 90, issues: [] }), local, 'car', cleanLt(s), s);
+    check("U16 'partial' + no AI issue + local typo → verified ACCEPTABLE", r.verdict === 'ACCEPTABLE' && r.verified === true, `${r.verdict} verified=${r.verified}`);
+  }
 }
 
 // ─── P — prompt and timeout invariants ────────────────────────────────────────
@@ -245,6 +307,10 @@ function invariantTests(): void {
 interface Recording {
   caseId: string; source: string; model: string; targetWord: string; sentence: string;
   modelHttpStatus: number; modelContent: string | null; lt: Record<string, unknown>;
+  /** Timing tests only: the fake model sends this Retry-After (seconds) and allows a retry. */
+  retryAfter?: number;
+  /** Timing tests only: the fake LanguageTool sends headers and part of the body, then stalls. */
+  stallLt?: boolean;
   expectFinal: { xp: number; verdict: string | null; verified: boolean; correctionShown: string | null; alternative?: string | null; why: string };
 }
 
@@ -260,9 +326,15 @@ async function body(req: http.IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+const modelRequests: Array<Record<string, any>> = [];
 const fakeModel = http.createServer(async (req, res) => {
-  await body(req);
+  try { modelRequests.push(JSON.parse(await body(req))); } catch { modelRequests.push({}); }
   const rec = current!;
+  if (rec.retryAfter !== undefined) {
+    res.writeHead(rec.modelHttpStatus, { 'content-type': 'application/json', 'retry-after': String(rec.retryAfter) });
+    res.end(JSON.stringify({ error: { message: 'overloaded' } }));
+    return;
+  }
   if (rec.modelHttpStatus !== 200) {
     res.writeHead(rec.modelHttpStatus, { 'content-type': 'application/json', 'x-should-retry': 'false' });
     res.end(JSON.stringify({ error: { message: rec.modelContent ?? 'error' } }));
@@ -278,6 +350,11 @@ const fakeModel = http.createServer(async (req, res) => {
 
 const fakeLt = http.createServer(async (req, res) => {
   const text = new URLSearchParams(await body(req)).get('text') ?? '';
+  if (current?.stallLt) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.write('{"matches": [');   // …and never finish the body
+    return;
+  }
   const recorded = current?.lt[text];
   if (recorded === undefined) {
     unknownLt.push(`${current?.caseId}: ${text}`);
@@ -319,6 +396,7 @@ async function replayTests(): Promise<void> {
   const set     = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/ai-eval-set.json'), 'utf8'));
   const recordings: Recording[] = fixture.recordings;
   console.log(`\nR — replay of ${recordings.length} recorded real responses through server.ts and the client chain`);
+  check('R the fixture still holds the recorded runs (≥ 50 recordings)', recordings.length >= 50, `${recordings.length}`);
 
   const modelPort = await listen(fakeModel);
   const ltPort    = await listen(fakeLt);
@@ -347,11 +425,46 @@ async function replayTests(): Promise<void> {
         check(`${rec.source}/${rec.caseId} an erroneous sentence earns no XP`, false, `xp=${f.xp}`);
       }
     }
+    // The fake model answers whatever it is sent, so check what it was sent:
+    // the real prompt, the learner's sentence, JSON mode and the token cap.
+    const first = modelRequests[0] ?? {};
+    check('R the model request carries the system prompt, the sentence and JSON mode',
+      first.messages?.[0]?.content === SENTENCE_ANALYSIS_SYSTEM_PROMPT &&
+      String(first.messages?.[1]?.content ?? '').includes(recordings[0].sentence) &&
+      first.response_format?.type === 'json_object' && first.model === 'gpt-4o-mini' && typeof first.max_tokens === 'number',
+      JSON.stringify({ model: first.model, response_format: first.response_format, max_tokens: first.max_tokens }));
+
+    // T — the server answers within its own budget even when a dependency
+    // misbehaves (review S4, N2).  Each case is one real request.
+    console.log('\nT — server timing under a slow dependency');
+    const timed = async (name: string, rec: Recording, limitMs: number) => {
+      current = rec;
+      const input = { targetWord: 'school', sentence: 'He goes to school every day by bus.' };
+      const prepared = prepare(input);
+      const t0 = Date.now();
+      let json: any = null;
+      try {
+        const r = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(prepared.request),
+          signal: AbortSignal.timeout(40_000),
+        });
+        json = await r.json();
+      } catch { /* timed out */ }
+      const ms = Date.now() - t0;
+      check(`${name} — answered in ${ms} ms (limit ${limitMs} ms), unverified`, json !== null && ms <= limitMs && json.verified === false);
+    };
+    const base = { caseId: 'timing', source: 'synthetic', model: 'gpt-4o-mini', targetWord: 'school',
+      sentence: 'He goes to school every day by bus.', modelContent: null, lt: {}, expectFinal: { xp: 0, verdict: null, verified: false, correctionShown: null, why: '' } };
+    await timed('T1 provider 503 with Retry-After: 30 s (SDK retry sleep)', { ...base, modelHttpStatus: 503, retryAfter: 30 }, MODEL_TIMEOUT_MS + 2_500);
+    await timed('T2 LanguageTool sends headers, then stalls its body', { ...base, modelHttpStatus: 500, stallLt: true }, LT_TIMEOUT_MS + 2_500);
   } finally {
     api.child.kill('SIGTERM');
+    fakeModel.closeAllConnections();
+    fakeLt.closeAllConnections();
     fakeModel.close();
     fakeLt.close();
   }
+  unknownLt.splice(0, unknownLt.length, ...unknownLt.filter(u => !u.startsWith('timing:')));
   check('R every LanguageTool request was a recorded one (no invented LT output)', unknownLt.length === 0, unknownLt.join(' | '));
 }
 

@@ -21,8 +21,10 @@ import type { SentenceAnalysisRequest } from '../types';
 // correction — must finish before that, or the learner gets a fallback while
 // the server still finishes (and pays for) the analysis.  Measured live
 // (gpt-4o-mini, 27 calls): 1.8–5.9 s typically, 8.1 and 8.7 s at the tail; a
-// degenerate response ran to max_tokens in 19 s.  The abort covers the SDK
-// retry too.  Pinned by scripts/ai-eval-replay-test.ts.
+// degenerate response ran to max_tokens in 19 s.  The call is raced against
+// this timer: the abort alone does not end the SDK's retry back-off, which
+// honours a provider Retry-After without limit.  Pinned by
+// scripts/ai-eval-replay-test.ts (T1).
 export const MODEL_TIMEOUT_MS = 12_000;
 const MODEL_NAME        = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
 const MODEL_TEMPERATURE = 0.1;
@@ -31,7 +33,7 @@ const MAX_TOKENS        = 1000;
 // replacement gpt-6-luna is one) take max_completion_tokens, which also counts
 // their reasoning tokens, and a reasoning effort instead of a temperature.
 // Selected by OPENAI_MODEL; the default model is unchanged.
-const IS_REASONING_MODEL   = /^(o\d|gpt-5|gpt-6)/.test(MODEL_NAME);
+const IS_REASONING_MODEL   = /^(o\d|gpt-5|gpt-6)(?!.*-chat)/.test(MODEL_NAME);   // *-chat ids are not reasoning models
 const REASONING_EFFORT     = 'low' as const;
 const REASONING_MAX_TOKENS = 2000;
 // The SDK default (2) made one admitted analysis up to 3 upstream requests.
@@ -62,35 +64,39 @@ export async function analyzeSentenceWithModel(
   const userMessage = buildUserMessage(req);
 
   const controller = new AbortController();
-  const timeoutId  = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      reject(new ModelCallError(`Model request timed out after ${MODEL_TIMEOUT_MS}ms`, 'timeout'));
+    }, MODEL_TIMEOUT_MS);
+  });
 
   let completion: Awaited<ReturnType<typeof client.chat.completions.create>>;
 
+  const call = client.chat.completions.create(
+    {
+      model:           MODEL_NAME,
+      ...(IS_REASONING_MODEL
+        ? { max_completion_tokens: REASONING_MAX_TOKENS, reasoning_effort: REASONING_EFFORT }
+        : { temperature: MODEL_TEMPERATURE, max_tokens: MAX_TOKENS }),
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: SENTENCE_ANALYSIS_SYSTEM_PROMPT },
+        { role: 'user',   content: userMessage },
+      ],
+    },
+    { signal: controller.signal },
+  );
+  // The losing side of the race still settles later (after the SDK's
+  // back-off); keep that from surfacing as an unhandled rejection.
+  call.catch(() => undefined);
+
   try {
-    completion = await client.chat.completions.create(
-      {
-        model:           MODEL_NAME,
-        ...(IS_REASONING_MODEL
-          ? { max_completion_tokens: REASONING_MAX_TOKENS, reasoning_effort: REASONING_EFFORT }
-          : { temperature: MODEL_TEMPERATURE, max_tokens: MAX_TOKENS }),
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: SENTENCE_ANALYSIS_SYSTEM_PROMPT },
-          { role: 'user',   content: userMessage },
-        ],
-      },
-      { signal: controller.signal },
-    );
+    completion = await Promise.race([call, timedOut]);
   } catch (err: unknown) {
     clearTimeout(timeoutId);
-    const name = (err as { name?: string })?.name;
-    if (name === 'AbortError') {
-      throw new ModelCallError(
-        `Model request timed out after ${MODEL_TIMEOUT_MS}ms`,
-        'timeout',
-        err,
-      );
-    }
+    if (err instanceof ModelCallError) throw err;
     throw new ModelCallError(
       `AI provider error: ${(err as { message?: string })?.message ?? 'unknown'}`,
       'provider',

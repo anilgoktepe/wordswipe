@@ -238,14 +238,16 @@ export async function callLanguageTool(
       signal: controller.signal,
     });
 
-    clearTimeout(timeoutId);
-
     if (!response.ok) {
+      clearTimeout(timeoutId);
       log.warn('lt_http_error', reqId, { status: response.status });
       return null;
     }
 
+    // The timeout covers reading the body too: a server that sends headers
+    // and then stalls would otherwise hold the whole analysis open.
     const data = await response.json() as { matches?: unknown };
+    clearTimeout(timeoutId);
     if (!Array.isArray(data.matches)) return null;
 
     const matches: LTMatch[] = [];

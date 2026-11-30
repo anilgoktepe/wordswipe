@@ -203,14 +203,32 @@ function _softenDowngradedMessage(messageTr: string): string {
 
 // ─── Issue helpers ───────────────────────────────────────────────────────────
 
-/** True when an error-severity AI issue's span overlaps the given text. */
-function _aiExplainsSpan(aiIssues: DetailedIssue[], ltSpan: string): boolean {
-  const lt = ltSpan.trim().toLowerCase();
-  if (!lt) return false;
-  return aiIssues.some(i => {
-    const s = i.span?.trim().toLowerCase();
-    return i.severity === 'error' && !!s && (s.includes(lt) || lt.includes(s));
-  });
+/** Lower-case word tokens of a span. */
+function _words(text: string): string[] {
+  return text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
+}
+
+/** True when one span's words appear, contiguous, inside the other's ("goes" ⊂ "me goes", but not "he go" ⊂ "she go"). */
+function _sameSpanWords(a: string, b: string): boolean {
+  const [x, y] = [_words(a), _words(b)];
+  const [long, short] = x.length >= y.length ? [x, y] : [y, x];
+  if (short.length === 0) return false;
+  for (let i = 0; i + short.length <= long.length; i++) {
+    if (short.every((w, j) => long[i + j] === w)) return true;
+  }
+  return false;
+}
+
+/**
+ * True when an error-severity AI issue covers the same words as an LT match.
+ * A structural LT match is only explained by a structural AI issue: a typo
+ * note on the same word does not replace a grammar finding.
+ */
+function _aiExplainsSpan(aiIssues: DetailedIssue[], ltSpan: string, structural: boolean): boolean {
+  return aiIssues.some(i =>
+    i.severity === 'error' && !!i.span &&
+    (!structural || !SURFACE_ONLY_ISSUE_TYPES.has(i.type)) &&
+    _sameSpanWords(i.span, ltSpan));
 }
 
 /**
@@ -245,11 +263,8 @@ function _fallbackIssueMessage(type: string, severity: IssueSeverity, span?: str
 function _dedupNestedSpans(issues: DetailedIssue[]): DetailedIssue[] {
   const kept: DetailedIssue[] = [];
   for (const issue of issues) {
-    const span = issue.span?.toLowerCase();
-    const dup = !!span && !!issue.subtype && kept.some(k => {
-      const ks = k.span?.toLowerCase();
-      return !!ks && k.type === issue.type && k.subtype === issue.subtype && (ks.includes(span) || span.includes(ks));
-    });
+    const dup = !!issue.span && !!issue.subtype && kept.some(k =>
+      !!k.span && k.type === issue.type && k.subtype === issue.subtype && _sameSpanWords(k.span, issue.span!));
     if (!dup) kept.push(issue);
   }
   return kept;
@@ -323,6 +338,8 @@ export function normalizeDetailedAnalysisResult(
   // Parse and validate AI issues.
   const aiIssues: DetailedIssue[] = (r.issues as unknown[])
     .filter((i): i is Record<string, unknown> => !!i && typeof i === 'object' && !Array.isArray(i))
+    // An issue with no explanation, span, type or subtype says nothing at all.
+    .filter(i => [i.messageTr, i.span, i.type, i.subtype].some(v => typeof v === 'string' && v.trim().length > 0))
     .map((i): DetailedIssue => {
       const type     = typeof i.type    === 'string' && i.type.trim()    ? i.type.trim()    : 'grammar';
       const severity = _ALLOWED_SEVERITIES.has(i.severity as string) ? (i.severity as IssueSeverity) : 'error';
@@ -449,7 +466,7 @@ export function normalizeDetailedAnalysisResult(
   const ltExplainedByAi = new Set(
     (ltResult?.matches ?? []).filter(m =>
       isGenericLtFeedback(m.feedbackTr) && !!sentence &&
-      _aiExplainsSpan(guardedAiIssues, sentence.slice(m.offset, m.offset + m.length))),
+      _aiExplainsSpan(guardedAiIssues, sentence.slice(m.offset, m.offset + m.length), m.isStructural)),
   );
   const issues = _mergeAndDedup(guardedAiIssues, localAnalysis, ltResult, ltExplainedByAi);
 
@@ -544,10 +561,13 @@ export function normalizeDetailedAnalysisResult(
     : shortFeedbackTr;
 
   if (verdict === 'FLAWED' && ltResult?.hasStructuralError) {
-    // Only a specific LT message: the generic fallback names no error and
-    // would replace the model's explanation with a vaguer one.
+    // A specific LT message leads.  The generic fallback names no error, so
+    // it gives way to a model that named a structural error itself — but
+    // when the model named none, it still replaces whatever the model wrote
+    // (possibly praise) on this FLAWED result.
+    const aiNamedStructural = guardedAiIssues.some(i => i.severity === 'error' && !SURFACE_ONLY_ISSUE_TYPES.has(i.type));
     const ltStructural = ltResult.matches.find(m =>
-      m.isStructural && m.feedbackTr.trim().length > 0 && !isGenericLtFeedback(m.feedbackTr));
+      m.isStructural && m.feedbackTr.trim().length > 0 && !(aiNamedStructural && isGenericLtFeedback(m.feedbackTr)));
     if (ltStructural) {
       finalFeedbackTr = ltStructural.feedbackTr.trim();
     }
@@ -841,19 +861,27 @@ function _hasHaveBareverb(sentence: string): boolean {
     'thrown','built','bought','brought','caught','taught','thought','fought',
     'meant','sent','spent','left','kept','slept','felt','dealt','held','led',
     'met','paid','said','sat','stood','lost','heard','found','made','told',
-    'not','also','just','already','never','always',
+  ]);
+  // "has never finish", "have all finish": the verb comes after these.
+  const LOOK_PAST = new Set([
+    'not','also','just','already','never','always','ever','still','recently',
+    'finally','really','all','both','each',
   ]);
   // "had a wonderful time", "has to go", "have some tea": have as a main
   // verb or have to — not a perfect tense missing its participle.
   const NOT_A_VERB = new Set([
     'a','an','the','my','your','his','her','its','our','their','this','that',
     'these','those','some','any','no','many','much','more','few','little',
-    'enough','every','each','all','both','to',
+    'enough','every','to',
   ]);
-  const re = /\b(?:have|has|had)\s+([a-z]+)/gi;
+  const re = /\b(?:have|has|had)\s+([a-z]+)(?:\s+([a-z]+))?/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(sentence)) !== null) {
-    const word = m[1].toLowerCase();
+    let word = m[1].toLowerCase();
+    if (LOOK_PAST.has(word)) {
+      if (!m[2]) continue;
+      word = m[2].toLowerCase();
+    }
     if (IRREGULAR_PAST_PARTICIPLES.has(word) || NOT_A_VERB.has(word)) continue;
     if (word.endsWith('ed') || word.endsWith('en')) continue;
     return true;
