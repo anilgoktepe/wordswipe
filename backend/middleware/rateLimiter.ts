@@ -1,7 +1,7 @@
 /**
  * backend/middleware/rateLimiter.ts
  *
- * Per-IP rate limiting for the production AI endpoints.
+ * Per-client rate limiting (IP; IPv6 /56 — see clientKey) for the API routes.
  *
  * ─── Limits ────────────────────────────────────────────────────────────────────
  *
@@ -26,10 +26,34 @@
  *   Set DISABLE_RATE_LIMIT=true to skip limiting entirely (tests / local dev).
  */
 
-import rateLimit, { type Options }    from 'express-rate-limit';
+import { isIP }                      from 'net';
+import rateLimit, { ipKeyGenerator, type Options } from 'express-rate-limit';
 import type { Request, Response }     from 'express';
 import { log }                        from '../logger';
 import { getRequestId }               from './requestId';
+
+// ─── Client key ───────────────────────────────────────────────────────────────
+//
+// One key per client network, shared by every per-client limit (these rate
+// limiters and the AI budget):
+//   • IPv4                     → the address
+//   • IPv4-mapped IPv6         → the IPv4 address (::ffff:1.2.3.4 = 1.2.3.4)
+//   • IPv6                     → its /56 network.  A single subscriber usually
+//                                holds a /64 or /56, i.e. billions of addresses;
+//                                keying on the full address let one client
+//                                rotate host bits to get a fresh limit each time.
+//
+// req.ip is the client address as seen through `trust proxy` (server.ts): the
+// address the edge proxy appended, not anything the client wrote into
+// X-Forwarded-For.  A value that is not an IP address (only possible if a
+// proxy passed a client-written header through untouched) gets no bucket of
+// its own, so it cannot be varied to mint fresh limits.
+
+const IPV6_SUBNET = 56;
+
+export function clientKey(req: Pick<Request, 'ip'>): string {
+  return req.ip && isIP(req.ip) ? ipKeyGenerator(req.ip, IPV6_SUBNET) : 'unknown';
+}
 
 // ─── Shared handler for all 429 responses ─────────────────────────────────────
 
@@ -39,6 +63,7 @@ function _onLimitReached(req: Request, res: Response): void {
   // Log with IP (no sentence content — just the fact that a limit was hit).
   log.warn('rate_limit_hit', reqId, {
     ip:     req.ip ?? 'unknown',
+    client: clientKey(req),
     path:   req.path,
     method: req.method,
   });
@@ -67,9 +92,7 @@ function _makeLimiter(opts: Partial<Options>) {
     standardHeaders:  true,            // Adds RateLimit-* headers (RFC 6585)
     legacyHeaders:    false,           // Suppress deprecated X-RateLimit-* headers
     handler:          _onLimitReached,
-    // Use IP as key.  If behind a proxy, set `app.set('trust proxy', 1)` in server.ts
-    // and express-rate-limit will use the X-Forwarded-For IP automatically.
-    keyGenerator: (req: Request) => req.ip ?? 'unknown',
+    keyGenerator:     clientKey,
     ...opts,
   });
 }
