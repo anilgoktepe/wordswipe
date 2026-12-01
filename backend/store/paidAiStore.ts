@@ -93,6 +93,13 @@ export interface PaidAiStore {
   markNotification(uuid: string, now: number): boolean;
   forgetNotification(uuid: string): void;
 
+  /**
+   * Deletes stored results past their hour, old usage rows and old
+   * notification ids.  Runs on its own schedule (runtime.ts) as well as
+   * during reservations, so expired results do not wait for new traffic.
+   */
+  prune(now: number): void;
+
   close(): void;
 }
 
@@ -197,8 +204,12 @@ class SqlitePaidAiStore implements PaidAiStore {
     ).run(period, delta, delta);
   }
 
-  private prune(now: number): void {
+  private maybePrune(now: number): void {
     if (now - this.lastPrune < PRUNE_EVERY_MS) return;
+    this.prune(now);
+  }
+
+  prune(now: number): void {
     this.lastPrune = now;
     this.db.prepare(`DELETE FROM reservations WHERE state = 'done' AND created_at < ?`).run(now - DEDUPE_TTL_MS);
     const oldestDay = new Date(now - KEEP_USAGE_DAYS * 86_400_000).toISOString().slice(0, 10);
@@ -208,7 +219,7 @@ class SqlitePaidAiStore implements PaidAiStore {
 
   reserve(i: ReserveInput): ReserveOutcome {
     return this.tx(() => {
-      this.prune(i.now);
+      this.maybePrune(i.now);
 
       if (i.dedupeKey !== null) {
         const prior = this.db.prepare(`SELECT * FROM reservations WHERE dedupe_key = ?`).get(i.dedupeKey) as unknown as ReservationRow | undefined;

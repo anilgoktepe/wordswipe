@@ -294,6 +294,20 @@ async function units(kit: Kit): Promise<void> {
     const c = S.openPaidAiStore(dbFile);
     check('U4 K13 counters survive closing and reopening the database', c.usage(base.subject, base.day) === 3 && c.spend('d:2026-12-02') > 0);
     check('U4 notification ids are processed once', c.markNotification('n-1', now) === true && c.markNotification('n-1', now) === false);
+    // Privacy: a stored analysis result may outlive its hour only until the
+    // next prune — and a prune must not need a new paid request to happen.
+    const storedResults = () => {
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(dbFile);
+      const n = Number((db.prepare('SELECT COUNT(*) AS n FROM reservations WHERE result IS NOT NULL').get() as any).n);
+      db.close();
+      return n;
+    };
+    const resultsBefore = storedResults();
+    c.prune(now + 61 * 60_000);
+    const resultsAfter = storedResults();
+    check('U4 a stored analysis result older than an hour is deleted by a prune on its own (no new request needed)',
+      resultsBefore === 1 && resultsAfter === 0, `${resultsBefore} → ${resultsAfter}`);
     c.close();
     let opened = false;
     try { S.openPaidAiStore(path.join(os.tmpdir(), 'ws-no-such-dir-' + Date.now(), 'x', 'y.db')); opened = true; } catch { /* expected */ }
@@ -674,8 +688,22 @@ async function httpPolicyScenarios(kit: Kit): Promise<void> {
     tok = await premiumToken(kit, api.port, '11001', 'install-restart');
     await analyze(api, tok);
   } finally { await api.stop(); }
+  // Privacy: age the stored result past its hour while the server is down; the
+  // restarted server must delete it before (and without) any new request.
+  const sql = (q: string) => {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(dbFile);
+    const r = db.prepare(q).all();
+    db.close();
+    return r as any[];
+  };
+  sql(`UPDATE reservations SET created_at = created_at - ${2 * 60 * 60_000} WHERE result IS NOT NULL`);
+  const agedResults = Number(sql('SELECT COUNT(*) AS n FROM reservations WHERE result IS NOT NULL')[0].n);
   api = await startApi(env);
   try {
+    const leftResults = Number(sql('SELECT COUNT(*) AS n FROM reservations WHERE result IS NOT NULL')[0].n);
+    check('A stored analysis result older than an hour is deleted when the server starts, with no new request',
+      agedResults === 1 && leftResults === 0, `${agedResults} → ${leftResults}`);
     model.hits = 0;
     const a = await analyze(api, tok!);
     const b = await analyze(api, tok!);

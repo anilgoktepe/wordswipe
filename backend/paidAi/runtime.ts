@@ -24,6 +24,8 @@ import { log } from '../logger';
 export const MAX_DEVICES_PER_SUBSCRIPTION = 5;
 /** Session token lifetime.  Entitlement is re-checked on every call regardless. */
 export const SESSION_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+/** How often stored results past their hour are deleted, traffic or not. */
+const STORE_PRUNE_EVERY_MS = 10 * 60 * 1000;
 
 export interface PaidAiRuntime {
   config:         PaidAiConfig;
@@ -86,6 +88,15 @@ export function createPaidAiRuntime(cfg: PaidAiConfig, model: string): PaidAiRun
     catch { reasons.push('The paid AI store could not be opened (PAID_AI_DB_PATH).'); }
   }
   if (!store && reasons.length === 0) reasons.push('No paid AI store.');
+  if (store) {
+    const s = store;
+    const prune = () => {
+      try { s.prune(Date.now()); }
+      catch { log.warn('paid_ai_store_prune_failed', null, {}); }
+    };
+    prune();
+    setInterval(prune, STORE_PRUNE_EVERY_MS).unref();
+  }
 
   const unavailableReason = reasons.length ? reasons.join(' ') : null;
   log[unavailableReason ? 'warn' : 'info']('paid_ai_status', null, {
