@@ -317,7 +317,8 @@ async function unitTests(): Promise<void> {
   if (envMod) {
     const saved = { ...process.env };
     const realErr = process.stderr.write.bind(process.stderr);
-    (process.stderr as any).write = () => true;            // silence [env] warnings
+    let envLog = '';
+    (process.stderr as any).write = (c: any) => { envLog += String(c); return true; };   // [env] warnings: kept, not printed
     try {
       const run = (vars: Record<string, string | undefined>) => {
         for (const k of ['AI_DAILY_GLOBAL_LIMIT', 'AI_DAILY_CLIENT_LIMIT', 'AI_MAX_CONCURRENT', 'AI_MAX_CONCURRENT_PER_CLIENT',
@@ -341,6 +342,14 @@ async function unitTests(): Promise<void> {
       check('U3 CORS allowlist keeps only exact origins (no *)', JSON.stringify(cors.corsOrigins) === JSON.stringify(['https://app.example']), JSON.stringify(cors.corsOrigins));
       check('U3 commit id accepted when hex', run({ RAILWAY_GIT_COMMIT_SHA: COMMIT.toUpperCase() }).commitSha === COMMIT);
       check('U3 commit id rejected when not hex', run({ RAILWAY_GIT_COMMIT_SHA: 'main; cat .env' }).commitSha === null);
+      // Not even a masked tail: the last characters of a key are what a
+      // leaked-key scanner and an attacker both match on.
+      const deeplKey = 'deepl-FAKE-must-never-be-logged-9f8e7d6c:fx';
+      envLog = '';
+      run({ DEEPL_API_KEY: deeplKey });
+      check('U3 startup log confirms both keys are set', /OPENAI_API_KEY/.test(envLog) && /DEEPL_API_KEY/.test(envLog), envLog.slice(0, 200));
+      check('U3 startup log shows no character of either key', ![FAKE_KEY, deeplKey].some(k => envLog.includes(k.slice(-4))),
+        envLog.split('\n').filter(l => /API_KEY/.test(l)).join(' | ').replace(/[A-Za-z0-9]{4}\)/g, '****)'));
     } finally {
       (process.stderr as any).write = realErr;
       for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];

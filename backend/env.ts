@@ -120,10 +120,8 @@ export function validateEnv(): AppConfig {
       warnings.push(msg + ' Running in mock/fallback mode.');
     }
   } else {
-    // Confirm presence without revealing the key.
-    const maskedLen = Math.max(0, apiKey.length - 4);
-    const masked    = '*'.repeat(maskedLen) + apiKey.slice(maskedLen);
-    warnings.push(`OPENAI_API_KEY detected (${masked}).`);
+    // Confirm presence only — no character of the key, not even a masked tail.
+    warnings.push('OPENAI_API_KEY detected.');
   }
 
   // ── DEEPL_API_KEY ───────────────────────────────────────────────────────────
@@ -133,9 +131,7 @@ export function validateEnv(): AppConfig {
   if (!deeplKey) {
     warnings.push('DEEPL_API_KEY is not set. The /api/translate endpoint will return 503.');
   } else {
-    const maskedLen = Math.max(0, deeplKey.length - 4);
-    const masked    = '*'.repeat(maskedLen) + deeplKey.slice(maskedLen);
-    warnings.push(`DEEPL_API_KEY detected (${masked}).`);
+    warnings.push('DEEPL_API_KEY detected.');
   }
 
   // ── PORT ────────────────────────────────────────────────────────────────────
