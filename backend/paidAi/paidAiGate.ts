@@ -1,0 +1,174 @@
+/**
+ * backend/paidAi/paidAiGate.ts
+ *
+ * The single authorization path in front of every paid provider call
+ * (OpenAI analysis, DeepL translation).  Nothing reaches a paid provider
+ * without a "reserved" answer from here.
+ *
+ *   1. credential present           → else 401 auth_required
+ *   2. paid features configured     → else 503 paid_ai_unavailable
+ *   3. session token valid          → else 401 invalid_token
+ *   4. call can be priced           → else 503 paid_ai_unavailable
+ *   5. device still registered      → else 401 device_not_registered
+ *   6. subscription active now      → else 402 entitlement_inactive
+ *                                        / 403 environment_not_allowed
+ *   7. atomic reservation (one SQLite transaction):
+ *        duplicate of a running call    → 409 analysis_in_progress
+ *        duplicate of a finished call   → its stored result, no charge
+ *        daily quota spent              → 429 quota_exhausted
+ *        daily / monthly USD budget     → 503 budget_exhausted
+ *   Store failure anywhere in 5–7     → 503 store_unavailable
+ *
+ * The client's own claims (isPremium, user id, transaction id in the body or
+ * headers) are never read.  Identity comes only from the server-signed
+ * session token, and Premium only from the stored, App Store-verified record.
+ *
+ * Every grant must end in exactly one settle() or cancel() — see the callers.
+ */
+
+import { createHash } from 'crypto';
+import { bearerToken, verifySessionToken, type SessionClaims } from '../entitlement/sessionToken';
+import { evaluateEntitlement } from '../entitlement/entitlementPolicy';
+import type { PaidAiStore, SettleInput } from '../store/paidAiStore';
+import { log } from '../logger';
+
+export const FEATURES = {
+  sentenceAnalysis: { name: 'sentence-analysis' },
+  translation:      { name: 'translation' },
+} as const;
+
+export type Feature = typeof FEATURES[keyof typeof FEATURES];
+export type FeatureName = Feature['name'];
+
+export interface GateDeps {
+  store:                 PaidAiStore | null;
+  tokenSecret:           string;
+  now:                   () => number;
+  allowedEnvironments:   readonly string[];
+  limits:                Record<FeatureName, number>;
+  dailyBudgetMicroUsd:   number;
+  monthlyBudgetMicroUsd: number;
+  /** Non-null → paid features are off (configuration); never a secret. */
+  unavailableReason:     string | null;
+}
+
+export interface QuotaInfo { used: number; limit: number; resetAt: string }
+
+export interface GateRequest {
+  authorization:    unknown;
+  feature:          Feature;
+  /** Identical material from the same subscription = the same request.  null → no dedupe. */
+  dedupeMaterial:   string | null;
+  /** Worst-case cost of the call; null = unpriced → refused. */
+  estimateMicroUsd: number | null;
+}
+
+// `kind` is the discriminant: boolean literals do not narrow without strictNullChecks.
+export type GateResult =
+  | { ok: false; kind: 'denied'; status: number; body: Record<string, unknown>; headers: Record<string, string> }
+  | { ok: true; kind: 'cached'; claims: SessionClaims; result: string }
+  | { ok: true; kind: 'reserved'; claims: SessionClaims; quota: QuotaInfo; headers: Record<string, string>;
+      settle(outcome: SettleInput): void; cancel(): void };
+
+/** UTC day and the instant it ends. */
+export function utcDay(now: number): { day: string; month: string; resetAt: string } {
+  const d = new Date(now);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+  const iso = d.toISOString();
+  return { day: iso.slice(0, 10), month: iso.slice(0, 7), resetAt: new Date(next).toISOString() };
+}
+
+/** Non-reversible label for logs: never log a transaction id or token. */
+export function subjectRef(originalTransactionId: string): string {
+  return createHash('sha256').update(`wordswipe-sub:${originalTransactionId}`).digest('hex').slice(0, 12);
+}
+
+export function quotaSubject(originalTransactionId: string, feature: FeatureName): string {
+  return `sub:${originalTransactionId}:${feature}`;
+}
+
+function deny(status: number, code: string, message: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}): GateResult {
+  return { ok: false, kind: 'denied', status, body: { error: message, code, ...extra }, headers };
+}
+
+function quotaHeaders(q: QuotaInfo): Record<string, string> {
+  return {
+    'X-Quota-Limit':     String(q.limit),
+    'X-Quota-Remaining': String(Math.max(0, q.limit - q.used)),
+    'X-Quota-Reset':     q.resetAt,
+  };
+}
+
+export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult {
+  const token = bearerToken(req.authorization);
+  if (!token) return deny(401, 'auth_required', 'Premium sign-in required.');
+
+  if (deps.unavailableReason !== null || !deps.store) {
+    return deny(503, 'paid_ai_unavailable', 'Premium analysis is temporarily unavailable.');
+  }
+
+  const now = deps.now();
+  const claims = verifySessionToken(deps.tokenSecret, token, now);
+  if (!claims) return deny(401, 'invalid_token', 'Premium sign-in expired. Please refresh.');
+
+  if (req.estimateMicroUsd === null || !Number.isFinite(req.estimateMicroUsd)) {
+    return deny(503, 'paid_ai_unavailable', 'Premium analysis is temporarily unavailable.');
+  }
+
+  const store = deps.store;
+  const { day, month, resetAt } = utcDay(now);
+  const limit = deps.limits[req.feature.name];
+  try {
+    if (!store.hasDevice(claims.sub, claims.dev)) {
+      return deny(401, 'device_not_registered', 'This device was signed out of Premium. Please refresh.');
+    }
+    const rec = store.getEntitlement(claims.sub);
+    if (!rec) return deny(402, 'entitlement_inactive', 'Premium is not active.');
+    const decision = evaluateEntitlement(rec, now, deps.allowedEnvironments);
+    if ('reason' in decision) {
+      return decision.reason === 'environment_not_allowed'
+        ? deny(403, 'environment_not_allowed', 'This purchase is not valid on this server.')
+        : deny(402, 'entitlement_inactive', 'Premium is not active.', { reason: decision.reason });
+    }
+
+    const subject = quotaSubject(claims.sub, req.feature.name);
+    const dedupeKey = req.dedupeMaterial === null ? null
+      : createHash('sha256').update(`${subject}\n${req.dedupeMaterial}`).digest('hex');
+    const outcome = store.reserve({
+      subject, day, limit,
+      dailyPeriod: `d:${day}`, monthlyPeriod: `m:${month}`,
+      estimateMicroUsd: req.estimateMicroUsd,
+      dailyBudgetMicroUsd: deps.dailyBudgetMicroUsd, monthlyBudgetMicroUsd: deps.monthlyBudgetMicroUsd,
+      dedupeKey, now,
+    });
+
+    switch (outcome.kind) {
+      case 'cached':
+        return { ok: true, kind: 'cached', claims, result: outcome.result };
+      case 'in_progress':
+        return deny(409, 'analysis_in_progress', 'This request is already being processed.', {}, { 'Retry-After': '2' });
+      case 'quota': {
+        const q = { used: outcome.used, limit, resetAt };
+        return deny(429, 'quota_exhausted', 'Daily Premium limit reached.', { limit, used: outcome.used, resetAt }, quotaHeaders(q));
+      }
+      case 'budget':
+        log.warn('paid_ai_budget_exhausted', null, { feature: req.feature.name });
+        return deny(503, 'budget_exhausted', 'Premium analysis is temporarily unavailable.');
+      case 'reserved': {
+        const id = outcome.id;
+        const quota = { used: outcome.used, limit, resetAt };
+        const safely = (what: string, fn: () => void) => {
+          try { fn(); } catch { log.error('paid_ai_store_write_failed', null, { what }); }
+        };
+        return {
+          ok: true, kind: 'reserved', claims, quota, headers: quotaHeaders(quota),
+          settle: (o: SettleInput) => safely('settle', () => store.settle(id, o)),
+          cancel: () => safely('cancel', () => store.cancel(id)),
+        };
+      }
+    }
+  } catch {
+    log.error('paid_ai_store_unavailable', null, { feature: req.feature.name });
+    return deny(503, 'store_unavailable', 'Premium analysis is temporarily unavailable.');
+  }
+}

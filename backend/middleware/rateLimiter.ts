@@ -114,3 +114,13 @@ export const translateLimiter = _makeLimiter({
   windowMs: 60 * 1000, // 1 minute
   max:      60,
 });
+
+/**
+ * POST /api/entitlement/verify — each call may query the App Store Server
+ * API.  The app verifies on launch, on return to the foreground and after a
+ * purchase or restore: 20 per 15 minutes is far above that.
+ */
+export const entitlementVerifyLimiter = _makeLimiter({ max: 20 });
+
+/** GET /api/entitlement/status — local reads only. */
+export const entitlementStatusLimiter = _makeLimiter({ max: 60 });

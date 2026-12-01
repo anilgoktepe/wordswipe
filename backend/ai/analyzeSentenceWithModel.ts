@@ -30,7 +30,7 @@ import { DEFAULT_OPENAI_MODEL } from '../env';
 export const MODEL_TIMEOUT_MS = 12_000;
 const MODEL_NAME        = process.env.OPENAI_MODEL ?? DEFAULT_OPENAI_MODEL;
 const MODEL_TEMPERATURE = 0.1;
-const MAX_TOKENS        = 1000;
+export const MAX_TOKENS = 1000;
 // Reasoning models (o-series, gpt-5 / gpt-6 families — the default gpt-6-luna
 // is one) take max_completion_tokens, which also counts their reasoning
 // tokens, and a reasoning effort instead of a temperature.  Effort 'low' is
@@ -38,10 +38,10 @@ const MAX_TOKENS        = 1000;
 // a non-reasoning model such as gpt-4o-mini.
 const IS_REASONING_MODEL   = /^(o\d|gpt-5|gpt-6)(?!.*-chat)/.test(MODEL_NAME);   // *-chat ids are not reasoning models
 const REASONING_EFFORT     = 'low' as const;
-const REASONING_MAX_TOKENS = 2000;
+export const REASONING_MAX_TOKENS = 2000;
 // The SDK default (2) made one admitted analysis up to 3 upstream requests.
 // One retry still rides out a transient blip; anything worse falls back.
-const MAX_RETRIES       = 1;
+export const MAX_RETRIES = 1;
 
 // ─── Typed error ──────────────────────────────────────────────────────────────
 
@@ -58,10 +58,19 @@ export class ModelCallError extends Error {
 
 export type RawModelOutput = string | object;
 
+/** Token usage the provider reported for a completed call (for cost accounting). */
+export interface ModelUsage {
+  model:             string;
+  prompt_tokens:     number;
+  completion_tokens: number;
+  prompt_tokens_details?: { cached_tokens?: number } | null;
+}
+
 // ─── Main export ──────────────────────────────────────────────────────────────
 
 export async function analyzeSentenceWithModel(
   req: SentenceAnalysisRequest,
+  onUsage?: (usage: ModelUsage) => void,
 ): Promise<RawModelOutput> {
   const client      = _getOpenAIClient();
   const userMessage = buildUserMessage(req);
@@ -108,6 +117,15 @@ export async function analyzeSentenceWithModel(
   }
 
   clearTimeout(timeoutId);
+
+  if (onUsage && completion.usage) {
+    onUsage({
+      model:                 completion.model ?? MODEL_NAME,
+      prompt_tokens:         completion.usage.prompt_tokens ?? 0,
+      completion_tokens:     completion.usage.completion_tokens ?? 0,
+      prompt_tokens_details: completion.usage.prompt_tokens_details ?? null,
+    });
+  }
 
   const content = completion.choices[0]?.message?.content;
 

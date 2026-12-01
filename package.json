@@ -15,6 +15,7 @@
     "test:quiz": "tsx scripts/quiz-test.ts",
     "test:backend": "tsx scripts/backend-security-test.ts",
     "test:ai": "tsx --require ./scripts/support/react-native-shim.cjs scripts/ai-eval-replay-test.ts",
+    "test:entitlement": "tsx scripts/entitlement-security-test.ts",
     "validate:vocab": "tsx scripts/validate-vocabulary.ts",
     "vocab:export": "tsx scripts/export-vocabulary.ts",
     "vocab:generate": "tsx scripts/generate-vocabulary.ts",

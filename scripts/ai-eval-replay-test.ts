@@ -25,6 +25,10 @@
  *       The request sent to the model is checked too (default gpt-6-luna).
  *       LanguageTool here is RECORDED real output, never invented; a request
  *       for text that was not recorded fails the gate.
+ *       Detailed analysis is Premium-only: the server stays in strict
+ *       production mode and each request carries the token of its own seeded
+ *       subscription (support/paidAiTestKit.ts → seededPremium), so
+ *       no recording is answered from another one's duplicate-request cache.
  *
  * Needs the react-native shim (see package.json).
  */
@@ -44,6 +48,7 @@ import type { LTResult }                   from '../backend/ai/languageToolServi
 import type { LocalAnalysisSummary }       from '../backend/types';
 import { decideSentenceReward }            from '../src/utils/sentenceReward';
 import { prepare, finalOutcome, CLIENT_TIMEOUT_MS } from './support/ai-eval-chain';
+import { seededPremium, type SeededPremium } from './support/paidAiTestKit';
 
 const ROOT = path.resolve(__dirname, '..');
 const TSX  = path.join(ROOT, 'node_modules', '.bin', 'tsx');
@@ -420,7 +425,7 @@ const fakeLt = http.createServer(async (req, res) => {
   res.end(JSON.stringify(recorded));
 });
 
-async function startApi(modelPort: number, ltPort: number): Promise<{ port: number; child: ChildProcess }> {
+async function startApi(modelPort: number, ltPort: number, premium: SeededPremium): Promise<{ port: number; child: ChildProcess }> {
   const port = await new Promise<number>(r => {
     const probe = net.createServer().listen(0, '127.0.0.1', () => {
       const p = (probe.address() as net.AddressInfo).port;
@@ -434,6 +439,7 @@ async function startApi(modelPort: number, ltPort: number): Promise<{ port: numb
     OPENAI_BASE_URL: `http://127.0.0.1:${modelPort}/v1`,
     LT_API_URL: `http://127.0.0.1:${ltPort}/v2/check`,
     DEEPL_API_KEY: '', DISABLE_RATE_LIMIT: 'true', REQUEST_LOG: 'false',
+    ...premium.strictEnv,
   };
   const child = spawn(TSX, [path.join(ROOT, 'server.ts')], { cwd: os.tmpdir(), env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   let buf = '';
@@ -455,7 +461,9 @@ async function replayTests(): Promise<void> {
 
   const modelPort = await listen(fakeModel);
   const ltPort    = await listen(fakeLt);
-  const api       = await startApi(modelPort, ltPort);
+  const premium   = seededPremium();
+  const api       = await startApi(modelPort, ltPort, premium);
+  const headers   = () => ({ 'content-type': 'application/json', authorization: `Bearer ${premium.token()}` });
   try {
     for (const rec of recordings) {
       current = rec;
@@ -464,7 +472,7 @@ async function replayTests(): Promise<void> {
       const prepared = prepare(input);
       if (!prepared.auto) { check(`${rec.source}/${rec.caseId} reaches the AI`, false, 'local result no longer triggers the analysis'); continue; }
       const r = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(prepared.request),
+        method: 'POST', headers: headers(), body: JSON.stringify(prepared.request),
       });
       const json = await r.json();
       const f = await finalOutcome(input, prepared, json, 0);
@@ -506,7 +514,7 @@ async function replayTests(): Promise<void> {
       let json: any = null;
       try {
         const r = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(prepared.request),
+          method: 'POST', headers: headers(), body: JSON.stringify(prepared.request),
           signal: AbortSignal.timeout(40_000),
         });
         json = await r.json();
@@ -519,7 +527,12 @@ async function replayTests(): Promise<void> {
     await timed('T1 provider 503 with Retry-After: 30 s (SDK retry sleep)', { ...base, modelHttpStatus: 503, retryAfter: 30 }, MODEL_TIMEOUT_MS + 2_500);
     await timed('T2 LanguageTool sends headers, then stalls its body', { ...base, modelHttpStatus: 500, stallLt: true }, LT_TIMEOUT_MS + 2_500);
   } finally {
-    api.child.kill('SIGTERM');
+    await new Promise<void>(resolve => {
+      if (api.child.exitCode !== null) { resolve(); return; }
+      api.child.once('exit', () => resolve());
+      api.child.kill('SIGTERM');
+    });
+    premium.close();
     fakeModel.closeAllConnections();
     fakeLt.closeAllConnections();
     fakeModel.close();

@@ -5,8 +5,15 @@
  *
  * ─── Purpose ───────────────────────────────────────────────────────────────────
  *
- *   Backend proxy for DeepL word translation.  The client never touches the
- *   DeepL API directly — the key stays on the server.
+ *   Backend proxy for word translation.  The client never touches a provider
+ *   directly — keys stay on the server.
+ *
+ *   DeepL is a paid provider and therefore Premium-only (Sprint 6): it is used
+ *   only for a request carrying a valid Premium session token that passes the
+ *   paid gate (backend/paidAi/paidAiGate.ts — entitlement, daily translation
+ *   quota, global USD budget).  Everyone else — anonymous, Free, a refused or
+ *   forged token — gets the free provider (MyMemory).  A refused gate is not
+ *   an error here: translation is a convenience, the word can still be added.
  *
  * ─── Request ───────────────────────────────────────────────────────────────────
  *
@@ -17,8 +24,7 @@
  *
  *   200  { "translation": "sakin" }
  *   400  { "error": "..." }           bad request
- *   503  { "error": "..." }           DEEPL_API_KEY not configured
- *   502  { "error": "..." }           DeepL upstream error
+ *   502  { "error": "..." }           no provider produced a translation
  *
  * ─── Cache ─────────────────────────────────────────────────────────────────────
  *
@@ -32,11 +38,15 @@ import { Router, Request, Response } from 'express';
 import { log, safeErrorSummary }     from './logger';
 import { getRequestId }              from './middleware/requestId';
 import { translateLimiter }          from './middleware/rateLimiter';
+import { authorizePaidCall, FEATURES } from './paidAi/paidAiGate';
+import { deeplMicroUsd }             from './paidAi/pricing';
+import type { PaidAiRuntime }        from './paidAi/runtime';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const DEEPL_URL      = 'https://api-free.deepl.com/v2/translate';
-const MYMEMORY_URL   = 'https://api.mymemory.translated.net/get';
+// Overridable so the test suites can point them at loopback fakes.
+const DEEPL_URL      = (process.env.DEEPL_API_URL    ?? '').trim() || 'https://api-free.deepl.com/v2/translate';
+const MYMEMORY_URL   = (process.env.MYMEMORY_API_URL ?? '').trim() || 'https://api.mymemory.translated.net/get';
 const CACHE_TTL_MS   = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_TEXT_LEN   = 100;                  // single words/short phrases only
 
@@ -165,9 +175,13 @@ async function _translateWithMyMemory(
 
 // ─── Router ───────────────────────────────────────────────────────────────────
 
-export const translateRouter = Router();
+export function createTranslateRouter(rt: PaidAiRuntime): Router {
+  const router = Router();
+  router.post('/', translateLimiter, (req: Request, res: Response) => _handle(rt, req, res));
+  return router;
+}
 
-translateRouter.post('/', translateLimiter, async (req: Request, res: Response) => {
+async function _handle(rt: PaidAiRuntime, req: Request, res: Response): Promise<void> {
   const reqId = getRequestId(res);
 
   // ── Validate request ────────────────────────────────────────────────────────
@@ -198,12 +212,35 @@ translateRouter.post('/', translateLimiter, async (req: Request, res: Response) 
     return;
   }
 
-  // ── Try DeepL first, fall back to MyMemory ──────────────────────────────────
+  // ── DeepL for Premium (through the paid gate), MyMemory for everyone else ──
 
   const deeplKey = (process.env.DEEPL_API_KEY ?? '').trim();
+  const grant = deeplKey && req.headers.authorization
+    ? authorizePaidCall(rt.gate, {
+        authorization:    req.headers.authorization,
+        feature:          FEATURES.translation,
+        dedupeMaterial:   null,
+        estimateMicroUsd: deeplMicroUsd(text.trim().length),
+      })
+    : null;
+  const reserved = grant && grant.kind === 'reserved' ? grant : null;
+  if (grant && grant.kind === 'denied') log.info('translate_premium_refused', reqId, { code: String(grant.body.code) });
 
   try {
-    const deeplResult   = deeplKey ? await _translateWithDeepL(text.trim(), from, to, deeplKey) : null;
+    let deeplResult: string | null = null;
+    if (reserved) {
+      try {
+        deeplResult = await _translateWithDeepL(text.trim(), from, to, deeplKey);
+      } finally {
+        // DeepL bills characters it translated; a failed request costs nothing
+        // and gives the unit of quota back.
+        reserved.settle({
+          userCharged:    deeplResult !== null,
+          actualMicroUsd: deeplResult !== null ? deeplMicroUsd(text.trim().length) : 0,
+          result:         null,
+        });
+      }
+    }
     const translation   = deeplResult ?? await _translateWithMyMemory(text.trim(), from, to);
     const provider      = deeplResult ? 'deepl' : 'mymemory';
 
@@ -221,4 +258,4 @@ translateRouter.post('/', translateLimiter, async (req: Request, res: Response) 
     log.error('translate_exception', reqId, { errCode: errSummary.code, errMessage: errSummary.message });
     res.status(502).json({ error: 'Translation request failed.' });
   }
-});
+}

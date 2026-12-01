@@ -6,7 +6,10 @@
  * ─── Pipeline ──────────────────────────────────────────────────────────────────
  *
  *   1. Validate + sanitize request body (Zod)
- *   1b. Reserve server-side AI budget (backend/aiBudget.ts)
+ *   1a. Premium gate (backend/paidAi/paidAiGate.ts): session token, verified
+ *       App Store subscription, per-subscription daily quota, global USD
+ *       budget, duplicate detection — reserved atomically before any call
+ *   1b. Reserve server-side concurrency (backend/aiBudget.ts)
  *   2. Call AI model (analyzeSentenceWithModel)
  *   3. Normalize model output (normalizeDetailedAnalysisResult)
  *   4. Log outcome
@@ -15,6 +18,11 @@
  * ─── Error handling ────────────────────────────────────────────────────────────
  *
  *   - Invalid request body        → 400  (safe details, no internals)
+ *   - No / invalid Premium session → 401  (auth_required, invalid_token, device_not_registered)
+ *   - Subscription not active      → 402 / 403
+ *   - Same request still running   → 409  (a finished duplicate gets the stored result)
+ *   - Premium daily quota spent    → 429  quota_exhausted (+ X-Quota-* headers)
+ *   - Paid AI off / budget spent   → 503
  *   - Per-client AI budget spent   → 429  (+ Retry-After)
  *   - Global AI budget / capacity  → 503  (+ Retry-After)
  *   - OPENAI_API_KEY not set       → 503  (operational — not a client error)
@@ -24,6 +32,14 @@
  *
  *   The endpoint NEVER returns 500 to the client after request validation passes.
  *   Fallback results are served over crashes so the app stays usable.
+ *
+ * ─── Settlement of the Premium reservation ─────────────────────────────────────
+ *
+ *   Verified result     → quota unit kept, actual cost booked, result stored
+ *                         for duplicates
+ *   Fallback (verified: false) → quota unit given back (the learner got no
+ *                         evaluation), provider cost stays in the global budget
+ *   No call made        → reservation cancelled (config error, concurrency refusal)
  *
  * ─── Security ──────────────────────────────────────────────────────────────────
  *
@@ -44,7 +60,11 @@ import { callLanguageTool }                         from './ai/languageToolServi
 import { log, safeErrorSummary }                    from './logger';
 import { getRequestId }                             from './middleware/requestId';
 import { clientKey, detailedAnalysisLimiter }       from './middleware/rateLimiter';
+import { authorizePaidCall, FEATURES, subjectRef }  from './paidAi/paidAiGate';
+import { actualMicroUsd }                           from './paidAi/pricing';
+import type { PaidAiRuntime }                       from './paidAi/runtime';
 import type { AiBudget }                            from './aiBudget';
+import type { ModelUsage }                          from './ai/analyzeSentenceWithModel';
 import type { SentenceAnalysisRequest }             from './types';
 
 // ─── Validation limits ────────────────────────────────────────────────────────
@@ -86,20 +106,25 @@ const RequestBodySchema = z.object({
 
 // ─── Router ───────────────────────────────────────────────────────────────────
 
-export function createAnalyzeSentenceRouter(budget: AiBudget): Router {
+export function createAnalyzeSentenceRouter(budget: AiBudget, paidAi: PaidAiRuntime): Router {
   const router = Router();
 
   // Rate limiting applied before the handler.
   router.use(detailedAnalysisLimiter);
 
-  router.post('/', (req: Request, res: Response) => _handle(req, res, budget));
+  router.post('/', (req: Request, res: Response) => _handle(req, res, budget, paidAi));
 
   return router;
 }
 
+/** What the pipeline produced, for settling the Premium reservation. */
+type AnalysisOutcome =
+  | { kind: 'no_call' }
+  | { kind: 'served'; verified: boolean; resultJson: string | null };
+
 // ─── Route handler ────────────────────────────────────────────────────────────
 
-async function _handle(req: Request, res: Response, budget: AiBudget): Promise<void> {
+async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: PaidAiRuntime): Promise<void> {
   const reqId     = getRequestId(res);
   const startedAt = Date.now();
 
@@ -141,6 +166,33 @@ async function _handle(req: Request, res: Response, budget: AiBudget): Promise<v
     return;
   }
 
+  // ── 1a. Premium gate ────────────────────────────────────────────────────────
+  //
+  //   Paid AI is Premium-only.  Identity and Premium come from the server's
+  //   session token and the App Store-verified record — never from the body.
+  //   The quota unit and the worst-case cost are reserved atomically here;
+  //   every path below ends in exactly one settle() or cancel().
+  //
+  const paid = authorizePaidCall(paidAi.gate, {
+    authorization:    req.headers.authorization,
+    feature:          FEATURES.sentenceAnalysis,
+    dedupeMaterial:   JSON.stringify(body),
+    estimateMicroUsd: paidAi.analysisEstimateMicroUsd,
+  });
+  if (paid.kind === 'denied') {
+    log.info('paid_ai_refused', reqId, { code: String(paid.body.code), status: paid.status });
+    for (const [h, v] of Object.entries(paid.headers)) res.setHeader(h, v);
+    res.status(paid.status).json(paid.body);
+    return;
+  }
+  if (paid.kind === 'cached') {
+    log.info('analysis_duplicate_served', reqId, { subject: subjectRef(paid.claims.sub) });
+    res.setHeader('X-Idempotent-Replay', 'true');
+    res.type('application/json').send(paid.result);
+    return;
+  }
+  for (const [h, v] of Object.entries(paid.headers)) res.setHeader(h, v);
+
   // ── 1b. Reserve AI budget ───────────────────────────────────────────────────
   //
   //   Only valid requests reach this point, so malformed traffic never spends
@@ -151,6 +203,7 @@ async function _handle(req: Request, res: Response, budget: AiBudget): Promise<v
   const key   = clientKey(req);
   const grant = budget.tryAcquire(key);
   if ('reason' in grant) {   // refused (`in` narrows without strictNullChecks)
+    paid.cancel();
     const clientScoped = grant.reason === 'client-daily' || grant.reason === 'client-concurrency';
     log.warn('ai_budget_refused', reqId, { reason: grant.reason, client: key });
     res.setHeader('Retry-After', String(grant.retryAfterSeconds));
@@ -166,10 +219,26 @@ async function _handle(req: Request, res: Response, budget: AiBudget): Promise<v
     return;
   }
 
+  const meter: { usage: ModelUsage | null } = { usage: null };
+  let outcome: AnalysisOutcome | null = null;
   try {
-    await _analyze(body, res, reqId, startedAt);
+    outcome = await _analyze(body, res, reqId, startedAt, u => { meter.usage = u; });
   } finally {
     grant.release();
+    if (outcome?.kind === 'no_call') {
+      paid.cancel();
+    } else {
+      // An unexpected throw (outcome null) is treated like a fallback: the
+      // provider may have been called.  Unknown usage (timeout, provider
+      // error) keeps the worst-case booking.
+      const verified = outcome?.kind === 'served' && outcome.verified;
+      const actual = meter.usage ? actualMicroUsd(meter.usage.model, meter.usage) : null;
+      paid.settle({
+        userCharged:    verified,
+        actualMicroUsd: actual ?? paidAi.analysisEstimateMicroUsd,
+        result:         verified && outcome?.kind === 'served' ? outcome.resultJson : null,
+      });
+    }
   }
 }
 
@@ -178,7 +247,8 @@ async function _analyze(
   res:       Response,
   reqId:     string,
   startedAt: number,
-): Promise<void> {
+  onUsage:   (usage: ModelUsage) => void,
+): Promise<AnalysisOutcome> {
   const { targetWord, sentence, localAnalysis } = body;
 
   log.info('analysis_started', reqId, {
@@ -199,7 +269,7 @@ async function _analyze(
 
   let rawOutput: unknown;
   try {
-    rawOutput = await analyzeSentenceWithModel(body);
+    rawOutput = await analyzeSentenceWithModel(body, onUsage);
   } catch (err) {
     const { code, message } = safeErrorSummary(err);
 
@@ -210,7 +280,7 @@ async function _analyze(
         error:   'Service temporarily unavailable',
         message: 'The analysis service is not configured. Please try again later.',
       });
-      return;
+      return { kind: 'no_call' };
     }
 
     // Timeout / provider / empty response → fallback 200.
@@ -227,7 +297,7 @@ async function _analyze(
       durationMs: Date.now() - startedAt,
     });
     res.json(fallback);
-    return;
+    return { kind: 'served', verified: false, resultJson: null };
   }
 
   // ── 3. Await LT + normalize ─────────────────────────────────────────────────
@@ -254,7 +324,7 @@ async function _analyze(
       durationMs: Date.now() - startedAt,
     });
     res.json(fallback);
-    return;
+    return { kind: 'served', verified: false, resultJson: null };
   }
 
   // ── 4. Correction integrity gate ────────────────────────────────────────────
@@ -299,5 +369,7 @@ async function _analyze(
   });
 
   // ── 6. Return ────────────────────────────────────────────────────────────────
-  res.json(result);
+  const resultJson = JSON.stringify(result);
+  res.type('application/json').send(resultJson);
+  return { kind: 'served', verified: result.verified === true, resultJson };
 }
