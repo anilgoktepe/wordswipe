@@ -1172,6 +1172,36 @@ const IRREGULAR_PAST_TO_BASE: Readonly<Record<string, string>> = {
   had: 'have',    did: 'do',     was: 'be',      were: 'be',
 };
 
+/**
+ * Irregular past and past-participle forms → base, for target-word detection
+ * ONLY: "I forgot", "had known", "was taught" all use forget / know / teach.
+ * IRREGULAR_PAST_TO_BASE above stays as it is — it drives an error rule
+ * (Rule 10), and widening it would change what that rule flags.  Forms that
+ * are also common unrelated words are left out (born, bound, bit as in
+ * "a bit", ground, wound).
+ */
+const _IRREGULAR_FORM_TO_BASE: Readonly<Record<string, string>> = {
+  ...IRREGULAR_PAST_TO_BASE,
+  // past forms missing above
+  became: 'become', felt: 'feel', forgot: 'forget', understood: 'understand',
+  taught: 'teach', slept: 'sleep', woke: 'wake', caught: 'catch', fought: 'fight',
+  sought: 'seek', shook: 'shake', stole: 'steal', struck: 'strike', stuck: 'stick',
+  hid: 'hide', forgave: 'forgive', hung: 'hang', lent: 'lend',
+  bent: 'bend', dealt: 'deal', fed: 'feed', fled: 'flee', swept: 'sweep',
+  swore: 'swear', tore: 'tear', shone: 'shine', shot: 'shoot', dug: 'dig',
+  withdrew: 'withdraw', overcame: 'overcome', misunderstood: 'misunderstand',
+  // past participles that differ from the past
+  known: 'know', chosen: 'choose', taken: 'take', given: 'give', written: 'write',
+  spoken: 'speak', broken: 'break', driven: 'drive', eaten: 'eat', fallen: 'fall',
+  forgotten: 'forget', forgiven: 'forgive', frozen: 'freeze', gotten: 'get',
+  grown: 'grow', risen: 'rise', ridden: 'ride', seen: 'see', shown: 'show',
+  stolen: 'steal', thrown: 'throw', woken: 'wake', worn: 'wear', torn: 'tear',
+  sworn: 'swear', drawn: 'draw', flown: 'fly', blown: 'blow', begun: 'begin',
+  drunk: 'drink', sung: 'sing', rung: 'ring', swum: 'swim', sunk: 'sink',
+  done: 'do', gone: 'go', been: 'be', hidden: 'hide', bitten: 'bite',
+  shaken: 'shake', proven: 'prove', withdrawn: 'withdraw',
+};
+
 function _checkWrongFormAfterAuxiliary(
   sentence: string,
 ): { feedback: string; corrected: string } | null {
@@ -3988,8 +4018,8 @@ function _detectTargetWord(
       if (/[^aeiou][aeiou][bdgmnpt]$/.test(targetLower) &&
           [targetLower + targetLower.slice(-1) + 'er', targetLower + targetLower.slice(-1) + 'est'].includes(t)) return true;
     }
-    // Irregular simple past from the existing table: "wore" ← "wear", "chose" ← "choose".
-    if (IRREGULAR_PAST_TO_BASE[t] === targetLower) return true;
+    // Irregular past / past participle: "wore" ← "wear", "known" ← "know".
+    if (_IRREGULAR_FORM_TO_BASE[t] === targetLower) return true;
     // Consonant + y → -ies / -ied: "envied" ← "envy", "cities" ← "city".
     if (/[^aeiou]y$/.test(targetLower) &&
         (t === targetLower.slice(0, -1) + 'ies' || t === targetLower.slice(0, -1) + 'ied')) return true;

@@ -43,7 +43,7 @@ const LT_API_URL =
     ? process.env.LT_API_URL
     : 'https://api.languagetool.org/v2/check';
 
-const LT_TIMEOUT_MS = 5_000;
+export const LT_TIMEOUT_MS = 5_000;
 
 /**
  * Rules to suppress.
@@ -150,13 +150,28 @@ function _isStructural(categoryId: string): boolean {
   return STRUCTURAL_CATEGORIES.has(categoryId.toUpperCase());
 }
 
+const _GENERIC_FEEDBACK_TR = {
+  grammar:     'Dilbilgisi hatası tespit edildi.',
+  spelling:    'Yazım hatası olabilir.',
+  duplication: 'Kelime tekrarı var.',
+  other:       'İfade geliştirilebilir.',
+} as const;
+
 function _feedbackTr(ruleId: string, issueType: string): string {
   if (LT_FEEDBACK_TR[ruleId]) return LT_FEEDBACK_TR[ruleId];
   const t = issueType.toLowerCase();
-  if (t === 'grammar')     return 'Dilbilgisi hatası tespit edildi.';
-  if (t === 'spelling')    return 'Yazım hatası olabilir.';
-  if (t === 'duplication') return 'Kelime tekrarı var.';
-  return 'İfade geliştirilebilir.';
+  if (t === 'grammar')     return _GENERIC_FEEDBACK_TR.grammar;
+  if (t === 'spelling')    return _GENERIC_FEEDBACK_TR.spelling;
+  if (t === 'duplication') return _GENERIC_FEEDBACK_TR.duplication;
+  return _GENERIC_FEEDBACK_TR.other;
+}
+
+/**
+ * True for the fallback text of a rule with no Turkish entry: it names no
+ * error, so it must not displace a model explanation that does.
+ */
+export function isGenericLtFeedback(feedbackTr: string): boolean {
+  return (Object.values(_GENERIC_FEEDBACK_TR) as string[]).includes(feedbackTr.trim());
 }
 
 // ─── Auto-correction ─────────────────────────────────────────────────────────
@@ -223,14 +238,16 @@ export async function callLanguageTool(
       signal: controller.signal,
     });
 
-    clearTimeout(timeoutId);
-
     if (!response.ok) {
+      clearTimeout(timeoutId);
       log.warn('lt_http_error', reqId, { status: response.status });
       return null;
     }
 
+    // The timeout covers reading the body too: a server that sends headers
+    // and then stalls would otherwise hold the whole analysis open.
     const data = await response.json() as { matches?: unknown };
+    clearTimeout(timeoutId);
     if (!Array.isArray(data.matches)) return null;
 
     const matches: LTMatch[] = [];
@@ -241,7 +258,9 @@ export async function callLanguageTool(
 
       const rule       = (m.rule as Record<string, unknown> | undefined) ?? {};
       const ruleId     = typeof rule.id        === 'string' ? rule.id        : '';
-      const issueType  = typeof rule.issueType === 'string' ? rule.issueType : 'other';
+      const rawType    = typeof rule.issueType === 'string' ? rule.issueType : 'other';
+      // LanguageTool reports spelling as the ITS type 'misspelling'; this chain calls it 'spelling'.
+      const issueType  = rawType === 'misspelling' ? 'spelling' : rawType;
       const cat        = (rule.category as Record<string, unknown> | undefined) ?? {};
       const categoryId = typeof cat.id === 'string' ? cat.id : '';
 

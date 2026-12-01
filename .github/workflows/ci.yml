@@ -94,3 +94,10 @@ jobs:
       - name: Backend security tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:backend
+
+      # Real model and LanguageTool responses, recorded by the manual live
+      # evaluation (scripts/ai-eval-live.ts), replayed through server.ts and the
+      # client chain against fake servers: no API key, no paid call.
+      - name: AI evaluation replay
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:ai

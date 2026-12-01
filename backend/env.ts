@@ -23,7 +23,7 @@ export interface AppConfig {
   nodeEnv: string;
   /** Whether running in production mode. */
   isProduction: boolean;
-  /** OpenAI model override (default: 'gpt-4o-mini'). */
+  /** OpenAI model (OPENAI_MODEL, default DEFAULT_OPENAI_MODEL). */
   openaiModel: string;
   /** Reverse-proxy hops in front of the server (Express `trust proxy`). */
   trustProxyHops: number;
@@ -41,12 +41,18 @@ export interface AppConfig {
 }
 
 // ─── Defaults ──────────────────────────────────────────────────────────────────
-//
-// AI budget.  One detailed analysis is one gpt-4o-mini request (at most one SDK
+
+// gpt-4o-mini, the previous default, shuts down on 2027-01-14 (OpenAI
+// deprecations page); gpt-6-luna is its announced replacement.  Chosen after a
+// side-by-side run on unseen sentences (scripts/ai-eval-live.ts, Sprint 5.1).
+export const DEFAULT_OPENAI_MODEL = 'gpt-6-luna';
+
+// AI budget.  One detailed analysis is one model request (at most one SDK
 // retry, see analyzeSentenceWithModel.ts — failed attempts are not normally
-// billed): a ~22 K-character
+// billed): a ~28 K-character
 // system prompt, a user message capped by request validation at ~8 K characters,
-// and max_tokens 1000 — about 7.5 K input + 1 K output tokens in the worst case.
+// and a 2,000-token completion cap (reasoning included) — about 9 K input + 2 K
+// output tokens in the worst case.
 // The daily global cap is therefore also a daily spend cap.  Size it from your
 // budget, not from traffic:  max daily spend ≈ AI_DAILY_GLOBAL_LIMIT × worst-case
 // cost per call (check current pricing for the configured model).
@@ -120,10 +126,8 @@ export function validateEnv(): AppConfig {
       warnings.push(msg + ' Running in mock/fallback mode.');
     }
   } else {
-    // Confirm presence without revealing the key.
-    const maskedLen = Math.max(0, apiKey.length - 4);
-    const masked    = '*'.repeat(maskedLen) + apiKey.slice(maskedLen);
-    warnings.push(`OPENAI_API_KEY detected (${masked}).`);
+    // Confirm presence only — no character of the key, not even a masked tail.
+    warnings.push('OPENAI_API_KEY detected.');
   }
 
   // ── DEEPL_API_KEY ───────────────────────────────────────────────────────────
@@ -133,9 +137,7 @@ export function validateEnv(): AppConfig {
   if (!deeplKey) {
     warnings.push('DEEPL_API_KEY is not set. The /api/translate endpoint will return 503.');
   } else {
-    const maskedLen = Math.max(0, deeplKey.length - 4);
-    const masked    = '*'.repeat(maskedLen) + deeplKey.slice(maskedLen);
-    warnings.push(`DEEPL_API_KEY detected (${masked}).`);
+    warnings.push('DEEPL_API_KEY detected.');
   }
 
   // ── PORT ────────────────────────────────────────────────────────────────────
@@ -148,7 +150,7 @@ export function validateEnv(): AppConfig {
   }
 
   // ── OPENAI_MODEL ────────────────────────────────────────────────────────────
-  const openaiModel = (process.env.OPENAI_MODEL ?? 'gpt-4o-mini').trim();
+  const openaiModel = (process.env.OPENAI_MODEL ?? DEFAULT_OPENAI_MODEL).trim();
 
   // ── Reverse proxy ───────────────────────────────────────────────────────────
   const trustProxyHops = _intEnv('TRUST_PROXY_HOPS', DEFAULT_TRUST_PROXY_HOPS, 0, warnings);

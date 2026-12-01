@@ -65,8 +65,12 @@ import { API_BASE_URL }                    from '../config/apiConfig';
  */
 const DETAILED_API_URL = `${API_BASE_URL}/api/sentence-analysis/detailed`;
 
-/** Network request timeout in milliseconds. */
-const FETCH_TIMEOUT_MS = 10_000;
+/**
+ * Network request timeout in milliseconds.  Longer than the server's worst
+ * case (model 12 s + LanguageTool check of the correction 5 s): a shorter wait
+ * discarded analyses the server still completed and paid for.
+ */
+export const FETCH_TIMEOUT_MS = 18_000;
 
 // ─── Shared enum types ─────────────────────────────────────────────────────────
 
@@ -648,7 +652,7 @@ export function mockDetailedAnalysis(
   //   • FLAWED (2+ errors) → holistic summary so the heading is not a copy of
   //                           the first list item (backlog: bütüncül üst seviye teşhis)
   //   • ACCEPTABLE → gentle note about surface fix
-  //   • PERFECT    → positive confirmation
+  //   • PERFECT    → neutral (the mock is never verified: no praise)
   let shortFeedbackTr: string;
   if (verdict === 'REJECTED') {
     shortFeedbackTr = `"${targetWord}" kelimesini cümlende kullanmalısın.`;
@@ -663,7 +667,8 @@ export function mockDetailedAnalysis(
   } else if (verdict === 'ACCEPTABLE') {
     shortFeedbackTr = 'Cümle doğru kurulmuş! Sadece küçük yazım/noktalama düzeltmesi gerekiyor.';
   } else {
-    shortFeedbackTr = 'Mükemmel! Cümle doğru ve doğal. ✅';
+    // The mock is never a verified evaluation: no praise for a clean local check.
+    shortFeedbackTr = 'Cümlen şu an AI ile değerlendirilemedi. Hızlı kontrolde belirgin bir hata bulunmadı.';
   }
 
   // ── Tags ──────────────────────────────────────────────────────────────────

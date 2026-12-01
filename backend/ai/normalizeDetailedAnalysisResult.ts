@@ -37,7 +37,7 @@ import type {
   EvaluationVerdict,
   IssueSeverity,
 } from '../types';
-import type { LTResult } from './languageToolService';
+import { isGenericLtFeedback, type LTResult } from './languageToolService';
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 
@@ -191,13 +191,83 @@ function _softenDowngradedMessage(messageTr: string): string {
   if (!messageTr.includes('hatalı') || !messageTr.includes('doğrusu')) {
     return messageTr;
   }
-  // Formula: "SPAN" hatalı — doğrusu "ALT" olmalı.
-  // Both SPAN and ALT must be present as quoted strings.
-  const spanMatch = messageTr.match(/^"([^"]+)"\s+hatalı/);
-  const altMatch  = messageTr.match(/doğrusu\s+"([^"]+)"/);
+  // Formula: 'SPAN' hatalı — doğrusu 'ALT' olmalı.  Both SPAN and ALT must be
+  // present as quoted strings; single, double or typographic quotes.
+  const spanMatch = messageTr.match(/^(['"‘“])([^'"’”]+)['"’”]\s+hatalı/);
+  const altMatch  = messageTr.match(/doğrusu\s+['"‘“]([^'"’”]+)['"’”]/);
   if (!spanMatch || !altMatch) return messageTr;
 
-  return `"${spanMatch[1]}" yerine "${altMatch[1]}" daha doğal olabilir.`;
+  const q = spanMatch[1] === '"' || spanMatch[1] === '“' ? '"' : "'";
+  return `${q}${spanMatch[2]}${q} yerine ${q}${altMatch[1]}${q} daha doğal olabilir.`;
+}
+
+// ─── Issue helpers ───────────────────────────────────────────────────────────
+
+/** Lower-case word tokens of a span. */
+function _words(text: string): string[] {
+  return text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
+}
+
+/** True when one span's words appear, contiguous, inside the other's ("goes" ⊂ "me goes", but not "he go" ⊂ "she go"). */
+function _sameSpanWords(a: string, b: string): boolean {
+  const [x, y] = [_words(a), _words(b)];
+  const [long, short] = x.length >= y.length ? [x, y] : [y, x];
+  if (short.length === 0) return false;
+  for (let i = 0; i + short.length <= long.length; i++) {
+    if (short.every((w, j) => long[i + j] === w)) return true;
+  }
+  return false;
+}
+
+/**
+ * True when an error-severity AI issue covers the same words as an LT match.
+ * A structural LT match is only explained by a structural AI issue: a typo
+ * note on the same word does not replace a grammar finding.
+ */
+function _aiExplainsSpan(aiIssues: DetailedIssue[], ltSpan: string, structural: boolean): boolean {
+  return aiIssues.some(i =>
+    i.severity === 'error' && !!i.span &&
+    (!structural || !SURFACE_ONLY_ISSUE_TYPES.has(i.type)) &&
+    _sameSpanWords(i.span, ltSpan));
+}
+
+/**
+ * True when a correction / alternative carries Turkish text (the model
+ * sometimes wraps it: "'…' daha doğal olabilir.").  Turkish letters already
+ * in the learner's own sentence (a name such as İzmir) do not count.
+ */
+function _hasTurkishText(text: string, sentence?: string): boolean {
+  return [...text].some(ch => /[çğıöşüÇĞİÖŞÜ]/.test(ch) && !(sentence ?? '').includes(ch));
+}
+
+/** Turkish explanation for a model issue that arrived with an empty one. */
+function _fallbackIssueMessage(type: string, severity: IssueSeverity, span?: string): string {
+  const at = span ? `'${span}'` : null;
+  if (severity === 'suggestion') {
+    return at ? `${at} daha doğal ifade edilebilir.` : 'Cümle daha doğal ifade edilebilir.';
+  }
+  if (type === 'spelling' || type === 'typo') {
+    return at ? `${at} yanlış yazılmış.` : 'Cümlede bir yazım hatası var.';
+  }
+  if (type === 'punctuation' || type === 'capitalization') {
+    return at ? `${at} kısmında noktalama ya da büyük harf hatası var.` : 'Cümlede bir noktalama hatası var.';
+  }
+  return at ? `${at} kısmında bir dilbilgisi hatası var.` : 'Cümlede bir dilbilgisi hatası var.';
+}
+
+/**
+ * The model sometimes reports one error twice with nested spans ("me goes"
+ * and "goes", same subtype).  Keep the first; different subtypes, or spans
+ * that do not contain one another, are distinct errors and are all kept.
+ */
+function _dedupNestedSpans(issues: DetailedIssue[]): DetailedIssue[] {
+  const kept: DetailedIssue[] = [];
+  for (const issue of issues) {
+    const dup = !!issue.span && !!issue.subtype && kept.some(k =>
+      !!k.span && k.type === issue.type && k.subtype === issue.subtype && _sameSpanWords(k.span, issue.span!));
+    if (!dup) kept.push(issue);
+  }
+  return kept;
 }
 
 // ─── Score helpers ─────────────────────────────────────────────────────────────
@@ -268,22 +338,29 @@ export function normalizeDetailedAnalysisResult(
   // Parse and validate AI issues.
   const aiIssues: DetailedIssue[] = (r.issues as unknown[])
     .filter((i): i is Record<string, unknown> => !!i && typeof i === 'object' && !Array.isArray(i))
-    .map((i): DetailedIssue | null => {
-      const messageTr = typeof i.messageTr === 'string' ? i.messageTr.trim() : '';
-      if (!messageTr) return null;
+    // An issue with no explanation, span, type or subtype says nothing at all.
+    .filter(i => [i.messageTr, i.span, i.type, i.subtype].some(v => typeof v === 'string' && v.trim().length > 0))
+    .map((i): DetailedIssue => {
+      const type     = typeof i.type    === 'string' && i.type.trim()    ? i.type.trim()    : 'grammar';
+      const severity = _ALLOWED_SEVERITIES.has(i.severity as string) ? (i.severity as IssueSeverity) : 'error';
+      const span     = typeof i.span    === 'string' && i.span.trim()    ? i.span.trim()    : undefined;
+      const message  = typeof i.messageTr === 'string' ? i.messageTr.trim() : '';
       return {
-        type:      typeof i.type    === 'string' && i.type.trim()    ? i.type.trim()    : 'grammar',
+        type,
         subtype:   typeof i.subtype === 'string' && i.subtype.trim() ? i.subtype.trim() : undefined,
-        severity:  _ALLOWED_SEVERITIES.has(i.severity as string) ? (i.severity as IssueSeverity) : 'error',
-        span:      typeof i.span    === 'string' && i.span.trim()    ? i.span.trim()    : undefined,
-        messageTr,
+        severity,
+        span,
+        // An issue with an empty explanation is still a finding.  Dropping it
+        // left the list empty and turned errors the model itself reported into
+        // a PERFECT verdict (seen live: gpt-4o-mini under JSON mode closes a
+        // messageTr that starts with a quote).  Keep it, with a safe message.
+        messageTr: message || _fallbackIssueMessage(type, severity, span),
       };
-    })
-    .filter((i): i is DetailedIssue => i !== null);
+    });
 
   // Normalise collocation issues before the trust gate runs, so type and severity
   // are stable regardless of which wording the AI chose for a given run.
-  const normalizedAiIssues = _normalizeCollocations(aiIssues);
+  const normalizedAiIssues = _normalizeCollocations(_dedupNestedSpans(aiIssues));
 
   // ── AI issue trust gate ──────────────────────────────────────────────────────
   //
@@ -383,7 +460,15 @@ export function normalizeDetailedAnalysisResult(
   ));
 
   // ── Step 6: merge all issue sources, deduplicated ─────────────────────────
-  const issues = _mergeAndDedup(guardedAiIssues, localAnalysis, ltResult);
+  //   A LanguageTool match whose Turkish text is only the generic fallback
+  //   names no error; when the model explains the same span, listing both
+  //   shows one error twice.  It still counts for the verdict (ltResult).
+  const ltExplainedByAi = new Set(
+    (ltResult?.matches ?? []).filter(m =>
+      isGenericLtFeedback(m.feedbackTr) && !!sentence &&
+      _aiExplainsSpan(guardedAiIssues, sentence.slice(m.offset, m.offset + m.length), m.isStructural)),
+  );
+  const issues = _mergeAndDedup(guardedAiIssues, localAnalysis, ltResult, ltExplainedByAi);
 
   // ── Step 7: correction candidate ─────────────────────────────────────────
   //
@@ -406,6 +491,23 @@ export function normalizeDetailedAnalysisResult(
   //   FLAWED when paired with severity:'error'.
   //
   const verdict = _computeVerdict(safeStatus, issues, grammarScore, !!ltResult?.hasStructuralError);
+
+  // ── Step 8a: self-contradicting response ─────────────────────────────────
+  //
+  //   The model said the sentence is not perfect but named no issue at all,
+  //   and nothing else found one either: the verdict above can only be
+  //   PERFECT, which would turn the model's own "something is wrong" into
+  //   10 XP.  There is also nothing to show the learner.  Not an evaluation:
+  //   served as the unverified fallback (no XP, SRS untouched).  A named
+  //   issue — a naturalness suggestion, or one the trust gate softened — is
+  //   a different case and keeps its verdict.
+  if (
+    verdict === 'PERFECT' &&
+    r.status !== 'perfect' &&
+    normalizedAiIssues.length === 0
+  ) {
+    return buildFallbackResult(localAnalysis, targetWord, 'inconsistent-status', ltResult);
+  }
 
   // ── Step 8b: post-verdict score reality-check ─────────────────────────────
   //
@@ -459,7 +561,13 @@ export function normalizeDetailedAnalysisResult(
     : shortFeedbackTr;
 
   if (verdict === 'FLAWED' && ltResult?.hasStructuralError) {
-    const ltStructural = ltResult.matches.find(m => m.isStructural && m.feedbackTr.trim().length > 0);
+    // A specific LT message leads.  The generic fallback names no error, so
+    // it gives way to a model that named a structural error itself — but
+    // when the model named none, it still replaces whatever the model wrote
+    // (possibly praise) on this FLAWED result.
+    const aiNamedStructural = guardedAiIssues.some(i => i.severity === 'error' && !SURFACE_ONLY_ISSUE_TYPES.has(i.type));
+    const ltStructural = ltResult.matches.find(m =>
+      m.isStructural && m.feedbackTr.trim().length > 0 && !(aiNamedStructural && isGenericLtFeedback(m.feedbackTr)));
     if (ltStructural) {
       finalFeedbackTr = ltStructural.feedbackTr.trim();
     }
@@ -517,6 +625,7 @@ export function normalizeDetailedAnalysisResult(
 
   const finalCorrected: string | null =
     correctionCandidate !== null &&
+    !_hasTurkishText(correctionCandidate, sentence) &&
     _isCorrectionTrusted(correctionCandidate, verdict, r.confidence, ltResult, correctionFromLT, structuralErrorCount) &&
     _keepsTargetWord(correctionCandidate, targetWord)
       ? correctionCandidate
@@ -537,7 +646,14 @@ export function normalizeDetailedAnalysisResult(
     confidence:        r.confidence,
     shortFeedbackTr:   finalFeedbackTr,
     correctedSentence: finalCorrected,
-    naturalAlternative,
+    // An alternative skips the correction gates (it is not validated by
+    // LanguageTool), so it is only for a sentence with no error — as the
+    // prompt already requires — and it must be plain English.
+    naturalAlternative:
+      (verdict === 'PERFECT' || verdict === 'ACCEPTABLE') &&
+      naturalAlternative !== null && !_hasTurkishText(naturalAlternative, sentence)
+        ? naturalAlternative
+        : null,
     issues,
     tags,
     verdict,
@@ -643,12 +759,15 @@ function _mergeAndDedup(
   aiIssues: DetailedIssue[],
   local: LocalAnalysisSummary,
   ltResult?: LTResult | null,
+  /** LT matches already explained by an AI issue on the same span — not listed again. */
+  skipLt: ReadonlySet<LTResult['matches'][number]> = new Set(),
 ): DetailedIssue[] {
   const seen   = new Set<string>();
   const merged: DetailedIssue[] = [];
 
   function add(issue: DetailedIssue): void {
-    const msgKey = issue.messageTr.trim().toLowerCase();
+    // Quote style is not content: '"x" …' and "'x' …" are the same message.
+    const msgKey = issue.messageTr.trim().toLowerCase().replace(/[‘’“”"]/g, "'");
 
     // Semantic key: type + subtype + span — catches same-error different-wording
     // across sources (e.g. local Step 2b and AI both describing "has + bare verb"
@@ -658,11 +777,20 @@ function _mergeAndDedup(
       ? `${issue.type}|${issue.subtype}|${issue.span.toLowerCase()}`
       : null;
 
+    // A typo is identified by the misspelled word, whichever source wrote
+    // the message and however it is worded (the first quoted token).
+    const typo = (issue.type === 'spelling' || issue.type === 'typo')
+      ? (issue.span ?? msgKey.match(/'([^']+)'/)?.[1])?.trim().toLowerCase()
+      : undefined;
+    const typoKey = typo ? `typo|${typo}` : null;
+
     if (seen.has(msgKey)) return;
     if (semKey && seen.has(semKey)) return;
+    if (typoKey && seen.has(typoKey)) return;
 
     seen.add(msgKey);
     if (semKey) seen.add(semKey);
+    if (typoKey) seen.add(typoKey);
     merged.push(issue);
   }
 
@@ -676,6 +804,7 @@ function _mergeAndDedup(
   // 2. LanguageTool issues
   if (ltResult) {
     for (const m of ltResult.matches) {
+      if (skipLt.has(m)) continue;
       add({
         type:      m.isStructural             ? 'grammar'
                  : m.issueType === 'spelling'  ? 'spelling'
@@ -732,13 +861,28 @@ function _hasHaveBareverb(sentence: string): boolean {
     'thrown','built','bought','brought','caught','taught','thought','fought',
     'meant','sent','spent','left','kept','slept','felt','dealt','held','led',
     'met','paid','said','sat','stood','lost','heard','found','made','told',
-    'not','also','just','already','never','always',
   ]);
-  const re = /\b(?:have|has|had)\s+([a-z]+)/gi;
+  // "has never finish", "have all finish": the verb comes after these.
+  const LOOK_PAST = new Set([
+    'not','also','just','already','never','always','ever','still','recently',
+    'finally','really','all','both','each',
+  ]);
+  // "had a wonderful time", "has to go", "have some tea": have as a main
+  // verb or have to — not a perfect tense missing its participle.
+  const NOT_A_VERB = new Set([
+    'a','an','the','my','your','his','her','its','our','their','this','that',
+    'these','those','some','any','no','many','much','more','few','little',
+    'enough','every','to',
+  ]);
+  const re = /\b(?:have|has|had)\s+([a-z]+)(?:\s+([a-z]+))?/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(sentence)) !== null) {
-    const word = m[1].toLowerCase();
-    if (IRREGULAR_PAST_PARTICIPLES.has(word)) continue;
+    let word = m[1].toLowerCase();
+    if (LOOK_PAST.has(word)) {
+      if (!m[2]) continue;
+      word = m[2].toLowerCase();
+    }
+    if (IRREGULAR_PAST_PARTICIPLES.has(word) || NOT_A_VERB.has(word)) continue;
     if (word.endsWith('ed') || word.endsWith('en')) continue;
     return true;
   }
@@ -948,7 +1092,9 @@ export function buildFallbackResult(
     clarityScore,
     naturalnessScore,
     confidence:        'low',
-    shortFeedbackTr:   _fallbackFeedback(status, targetWord),
+    // Not an evaluation: a locally clean sentence is not praised (the app
+    // already says so on screen; the response must not contradict it).
+    shortFeedbackTr:   status === 'perfect' ? _UNVERIFIED_CLEAN_FEEDBACK_TR : _fallbackFeedback(status, targetWord),
     correctedSentence:  null,
     naturalAlternative: null,
     issues,
@@ -981,6 +1127,8 @@ function _extractJson(text: string): unknown | null {
 
   return null;
 }
+
+const _UNVERIFIED_CLEAN_FEEDBACK_TR = 'Cümlen şu an AI ile değerlendirilemedi. Hızlı kontrolde belirgin bir hata bulunmadı.';
 
 /** Safe Turkish feedback string when model output is absent or unusable. */
 function _fallbackFeedback(status: AnalysisStatus, targetWord: string): string {
