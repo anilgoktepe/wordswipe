@@ -41,6 +41,9 @@
  *
  *   Options: --ids d01,d07  --model gpt-6-luna  --repeat 2  --split dev|holdout|all
  *            --total-requests 60  --total-usd 1   (caps over the whole ledger)
+ *            --serve 8787   no cases: keep the backend up on that port for the
+ *                           Simulator until SIGINT/SIGTERM; its model requests go
+ *                           through the same proxy, caps and ledger
  *
  *   Output: <out>/<phase>.json — per-case records (local result, backend
  *   response, every OpenAI and LT exchange with tokens, cost and latency,
@@ -76,6 +79,7 @@ const TOTAL_REQUESTS = Number(arg('total-requests', '60'));
 const TOTAL_USD      = Number(arg('total-usd', '1'));
 const LEDGER         = arg('ledger');
 const OUT            = arg('out');
+const SERVE          = arg('serve');
 if (!PHASE || !LEDGER || !OUT || !(MAX_REQUESTS > 0) || !(REPEAT >= 1)) {
   console.error('ai-eval-live: --phase, --ledger, --out and --max-requests are required.');
   process.exit(2);
@@ -112,6 +116,8 @@ interface OpenAiExchange {
   caseId: string; rep: number; status: number; latencyMs: number; model: string;
   promptTokens: number; cachedTokens: number; completionTokens: number; reasoningTokens: number;
   usd: number; finishReason: string | null; content: string | null; refused?: string;
+  /** What the backend asked for, and what OpenAI says answered (response body `model`). */
+  requestedModel?: string; upstreamModel?: string | null; reasoningEffort?: string | null;
 }
 interface LtExchange { caseId: string; rep: number; text: string; status: number; latencyMs: number; at: number; body: unknown }
 
@@ -178,7 +184,7 @@ async function handleOpenAi(req: http.IncomingMessage, res: http.ServerResponse,
   try {
     up = await forward('api.openai.com', req.url!, req, body);
   } catch {
-    openaiLog.push({ ...current, status: 502, latencyMs: Date.now() - t0, model, promptTokens: 0, cachedTokens: 0,
+    openaiLog.push({ ...current, status: 502, latencyMs: Date.now() - t0, model, requestedModel: model, promptTokens: 0, cachedTokens: 0,
       completionTokens: 0, reasoningTokens: 0, usd: worstUsd, finishReason: null, content: null });
     res.writeHead(502, { 'content-type': 'application/json', 'x-should-retry': 'false' });
     res.end(JSON.stringify({ error: { message: 'eval proxy: upstream unreachable' } }));
@@ -203,6 +209,8 @@ async function handleOpenAi(req: http.IncomingMessage, res: http.ServerResponse,
   saveLedger();
   openaiLog.push({
     ...current, status: up.status, latencyMs, model: String(json?.model ?? model),
+    requestedModel: model, upstreamModel: typeof json?.model === 'string' ? json.model : null,
+    reasoningEffort: typeof parsed.reasoning_effort === 'string' ? parsed.reasoning_effort : null,
     promptTokens, cachedTokens, completionTokens, reasoningTokens, usd,
     finishReason: json?.choices?.[0]?.finish_reason ?? null,
     // An error body (e.g. 401) can quote part of the key: redacted before it is kept.
@@ -250,14 +258,14 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 async function main(): Promise<void> {
   const set   = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/ai-eval-set.json'), 'utf8'));
-  const cases = (set.cases as EvalCase[]).filter(c => (IDS ? IDS.includes(c.id) : (SPLIT === 'all' || c.split === SPLIT)));
-  if (cases.length === 0) throw new Error('no cases selected');
+  const cases = SERVE ? [] : (set.cases as EvalCase[]).filter(c => (IDS ? IDS.includes(c.id) : (SPLIT === 'all' || c.split === SPLIT)));
+  if (!SERVE && cases.length === 0) throw new Error('no cases selected');
   fs.mkdirSync(OUT!, { recursive: true });
 
   await new Promise<void>(r => proxy.listen(0, '127.0.0.1', r));
   const proxyPort = (proxy.address() as AddressInfo).port;
 
-  const apiPort = 18000 + Math.floor(Math.random() * 1000);
+  const apiPort = SERVE ? Number(SERVE) : 18000 + Math.floor(Math.random() * 1000);
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, HOME: process.env.HOME,
     NODE_ENV:              'development',
@@ -300,6 +308,14 @@ async function main(): Promise<void> {
       try { if ((await realFetch(`${base}/health`)).ok) break; } catch { /* starting */ }
       if (i >= 80) throw new Error('backend did not start');
       await sleep(250);
+    }
+
+    if (SERVE) {
+      // The Simulator talks to this backend.  Its model requests still pass
+      // the counting proxy, the caps and the ledger; nothing else runs.
+      current = { caseId: 'serve', rep: 0 };
+      console.log(`serving on http://localhost:${apiPort} — at most ${requestCap} model requests; SIGINT/SIGTERM stops`);
+      await new Promise<void>(r => { process.once('SIGINT', () => r()); process.once('SIGTERM', () => r()); });
     }
 
     outer:
@@ -354,7 +370,8 @@ async function main(): Promise<void> {
     ledger.runs.push({ phase: PHASE!, requests: ledger.requests - runStart.requests, usd: ledger.usd - runStart.usd, at: new Date().toISOString() });
     saveLedger();
     const summary = summarize(records);
-    fs.writeFileSync(path.join(OUT!, `${PHASE}.json`), JSON.stringify({ phase: PHASE, model: MODEL ?? 'default', clientTimeoutMs: CLIENT_TIMEOUT_MS, summary, records, lt: ltLog }, null, 2));
+    fs.writeFileSync(path.join(OUT!, `${PHASE}.json`), JSON.stringify({ phase: PHASE, model: MODEL ?? 'default', clientTimeoutMs: CLIENT_TIMEOUT_MS, summary, records, lt: ltLog,
+      ...(SERVE ? { openai: openaiLog } : {}) }, null, 2));
     console.log(JSON.stringify(summary, null, 2));
     console.log(`ledger: ${ledger.requests}/${TOTAL_REQUESTS} requests, $${ledger.usd.toFixed(4)}/${TOTAL_USD} (this run: ${ledger.requests - runStart.requests} requests)`);
   }
@@ -392,6 +409,8 @@ export function summarize(records: any[]) {
     clientTimeouts: records.filter(r => r.clientTimedOut).map(r => r.id),
     latencyMs: { mean: lat.length ? Math.round(lat.reduce((a: number, b: number) => a + b, 0) / lat.length) : null, p50: pct(0.5), p95: pct(0.95), max: lat[lat.length - 1] ?? null },
     upstreamRequests: calls.length,
+    requestedModels: [...new Set(calls.map((e: OpenAiExchange) => e.requestedModel))],
+    upstreamModels:  [...new Set(calls.map((e: OpenAiExchange) => e.upstreamModel))],
     upstreamErrors: calls.filter((e: OpenAiExchange) => e.status !== 200).length,
     tokens: { promptAvg: ok.length ? Math.round(sum(e => e.promptTokens) / ok.length) : null,
               cachedAvg: ok.length ? Math.round(sum(e => e.cachedTokens) / ok.length) : null,
