@@ -1,0 +1,86 @@
+{
+  "about": "A real LanguageTool response (public API, 2026-12-01), requested with the backend service parameters: language=en-US and its disabledRules (MORFOLOGIK_RULE_EN_US, WHITESPACE_RULE, UPPERCASE_SENTENCE_START, SENTENCE_WHITESPACE). Synthetic sentence. LanguageTool reports spelling as the ITS issue type \"misspelling\".",
+  "text": "I dont have alot of time today.",
+  "response": {
+    "software": {
+      "name": "LanguageTool",
+      "version": "6.9-SNAPSHOT",
+      "buildDate": "2026-09-01 15:16:00 +0000",
+      "apiVersion": 1,
+      "premium": true,
+      "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+      "status": ""
+    },
+    "warnings": {
+      "incompleteResults": false
+    },
+    "language": {
+      "name": "English (US)",
+      "code": "en-US",
+      "detectedLanguage": {
+        "name": "English (US)",
+        "code": "en-US",
+        "confidence": 1,
+        "source": "ngram"
+      }
+    },
+    "matches": [
+      {
+        "message": "Possible spelling mistake found.",
+        "shortMessage": "Spelling mistake",
+        "replacements": [
+          {
+            "value": "don't"
+          }
+        ],
+        "offset": 2,
+        "length": 4,
+        "context": {
+          "text": "I dont have alot of time today.",
+          "offset": 2,
+          "length": 4
+        },
+        "sentence": "I dont have alot of time today.",
+        "type": {
+          "typeName": "Other"
+        },
+        "rule": {
+          "id": "EN_CONTRACTION_SPELLING",
+          "description": "Spelling of English contractions",
+          "issueType": "misspelling",
+          "urls": [
+            {
+              "value": "https://languagetool.org/insights/post/grammar-contractions/"
+            }
+          ],
+          "category": {
+            "id": "TYPOS",
+            "name": "Possible Typo"
+          },
+          "isPremium": false,
+          "confidence": 0.87
+        },
+        "ignoreForIncompleteSentence": false,
+        "contextForSureMatch": 0
+      }
+    ],
+    "sentenceRanges": [
+      [
+        0,
+        31
+      ]
+    ],
+    "extendedSentenceRanges": [
+      {
+        "from": 0,
+        "to": 31,
+        "detectedLanguages": [
+          {
+            "language": "en",
+            "rate": 1
+          }
+        ]
+      }
+    ]
+  }
+}

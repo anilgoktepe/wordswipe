@@ -303,7 +303,9 @@ export async function callLanguageTool(
       // Safely dig into the nested `rule` object.
       const rule       = (m.rule as Record<string, unknown> | undefined) ?? {};
       const ruleId     = typeof rule.id         === 'string' ? rule.id         : '';
-      const issueType  = typeof rule.issueType  === 'string' ? rule.issueType  : 'other';
+      const rawType    = typeof rule.issueType  === 'string' ? rule.issueType  : 'other';
+      // LanguageTool reports spelling as the ITS type 'misspelling'; this chain calls it 'spelling'.
+      const issueType  = rawType === 'misspelling' ? 'spelling' : rawType;
 
       const cat        = (rule.category as Record<string, unknown> | undefined) ?? {};
       const categoryId = typeof cat.id === 'string' ? cat.id : '';

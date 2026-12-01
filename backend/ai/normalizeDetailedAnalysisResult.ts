@@ -1092,7 +1092,9 @@ export function buildFallbackResult(
     clarityScore,
     naturalnessScore,
     confidence:        'low',
-    shortFeedbackTr:   _fallbackFeedback(status, targetWord),
+    // Not an evaluation: a locally clean sentence is not praised (the app
+    // already says so on screen; the response must not contradict it).
+    shortFeedbackTr:   status === 'perfect' ? _UNVERIFIED_CLEAN_FEEDBACK_TR : _fallbackFeedback(status, targetWord),
     correctedSentence:  null,
     naturalAlternative: null,
     issues,
@@ -1125,6 +1127,8 @@ function _extractJson(text: string): unknown | null {
 
   return null;
 }
+
+const _UNVERIFIED_CLEAN_FEEDBACK_TR = 'Cümlen şu an AI ile değerlendirilemedi. Hızlı kontrolde belirgin bir hata bulunmadı.';
 
 /** Safe Turkish feedback string when model output is absent or unusable. */
 function _fallbackFeedback(status: AnalysisStatus, targetWord: string): string {

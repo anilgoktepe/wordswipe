@@ -31,10 +31,11 @@ import * as net   from 'net';
 import * as os    from 'os';
 import * as path  from 'path';
 import { spawn, type ChildProcess } from 'child_process';
-import { normalizeDetailedAnalysisResult } from '../backend/ai/normalizeDetailedAnalysisResult';
+import { normalizeDetailedAnalysisResult, buildFallbackResult } from '../backend/ai/normalizeDetailedAnalysisResult';
 import { SENTENCE_ANALYSIS_SYSTEM_PROMPT } from '../backend/ai/prompts/sentenceAnalysisPrompt';
 import { MODEL_TIMEOUT_MS }                from '../backend/ai/analyzeSentenceWithModel';
-import { LT_TIMEOUT_MS }                   from '../backend/ai/languageToolService';
+import { LT_TIMEOUT_MS, callLanguageTool } from '../backend/ai/languageToolService';
+import { callLanguageTool as callLanguageToolClient } from '../src/services/languageToolService';
 import type { LTResult }                   from '../backend/ai/languageToolService';
 import type { LocalAnalysisSummary }       from '../backend/types';
 import { decideSentenceReward }            from '../src/utils/sentenceReward';
@@ -284,6 +285,56 @@ function unitTests(): void {
   }
 }
 
+// ─── F — a failed AI evaluation is not praised ────────────────────────────────
+
+async function fallbackWordingTests(): Promise<void> {
+  console.log('\nF — fallback wording when the AI evaluation fails');
+  const praise = /mükemmel|harika|doğru ve doğal|perfect/i;
+  const input  = { targetWord: 'library', sentence: 'The book that I borrowed from the library was really interesting.' };
+  const prepared = prepare(input);
+  // Backend: the model failed (timeout, provider error, unusable output).
+  const b = buildFallbackResult(prepared.request.localAnalysis, input.targetWord, 'model-error', cleanLt(input.sentence));
+  check('F1 backend fallback for a locally clean sentence does not praise it', !praise.test(b.shortFeedbackTr) && b.verified === false, b.shortFeedbackTr);
+  // Client: the backend could not be reached at all.
+  const c = await finalOutcome(input, prepared, null, null);
+  check('F2 client offline fallback for a locally clean sentence does not praise it', !praise.test(c.shortFeedbackTr) && c.verified === false && c.xp === 0, c.shortFeedbackTr);
+  // Control: a verified evaluation keeps its own positive wording.
+  const v = norm(model({ shortFeedbackTr: '' }), input.sentence, input.targetWord);
+  check('F3 control: a verified PERFECT with no heading still gets the positive default', v.verified === true && /mükemmel/i.test(v.shortFeedbackTr), v.shortFeedbackTr);
+}
+
+// ─── L — LanguageTool issue types (a recorded real response) ──────────────────
+
+async function languageToolTypeTests(): Promise<void> {
+  console.log('\nL — LanguageTool: a real misspelling match');
+  // LanguageTool names spelling with the ITS issue type 'misspelling'; the
+  // chain's own word is 'spelling'.  Both services read the same response.
+  const rec = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/lt-misspelling-response.json'), 'utf8'));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify(rec.response), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+  let server: LTResult | null = null;
+  let client: Awaited<ReturnType<typeof callLanguageToolClient>> = null;
+  try {
+    server = await callLanguageTool(rec.text);
+    client = await callLanguageToolClient(rec.text);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const sm = server?.matches.find(m => m.ruleId === 'EN_CONTRACTION_SPELLING');
+  check('L1 backend: a misspelling is a spelling issue', sm?.issueType === 'spelling' && server?.hasSpellingError === true && sm?.isStructural === false,
+    JSON.stringify({ issueType: sm?.issueType, hasSpellingError: server?.hasSpellingError }));
+  check('L1 backend: it reads as a spelling note, not a style remark', sm?.feedbackTr === 'Yazım hatası olabilir.', sm?.feedbackTr);
+  const cm = client?.matches.find(m => m.ruleId === 'EN_CONTRACTION_SPELLING');
+  check('L2 client: a misspelling is a spelling issue', cm?.issueType === 'spelling' && client?.hasSpellingError === true && cm?.feedbackTr === 'Yazım hatası olabilir.',
+    JSON.stringify({ issueType: cm?.issueType, hasSpellingError: client?.hasSpellingError, feedbackTr: cm?.feedbackTr }));
+  if (server) {
+    const s = rec.text;
+    const r = normalizeDetailedAnalysisResult(model({}), CLEAN_LOCAL, 'time', server, s);
+    check('L3 the merged issue list labels it spelling', r.issues.some(i => i.type === 'spelling' && i.messageTr === 'Yazım hatası olabilir.'), JSON.stringify(r.issues));
+    check('L3 a typo is never a structural error', r.verdict !== 'FLAWED' && r.verdict !== 'REJECTED', r.verdict);
+  }
+}
+
 // ─── P — prompt and timeout invariants ────────────────────────────────────────
 
 function invariantTests(): void {
@@ -472,6 +523,8 @@ async function replayTests(): Promise<void> {
 
 (async () => {
   unitTests();
+  await languageToolTypeTests();
+  await fallbackWordingTests();
   invariantTests();
   await replayTests();
   console.log(`\nai-eval replay: ${passed} passed, ${failed} failed`);
