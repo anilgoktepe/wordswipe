@@ -3,12 +3,15 @@
  *
  *   npm run test:ai
  *
- * Three parts:
+ * Parts:
  *
  *   U — normalizer units: model-output defects seen in REAL responses
  *       (empty messageTr, a 'partial' status with no issue, the same error
  *       reported twice, a correct correction hidden by a false have + bare
  *       verb match).
+ *   L — LanguageTool's 'misspelling' type read as spelling (a recorded real
+ *       response), in the backend and the client service.
+ *   F — a failed AI evaluation is never worded as praise.
  *   P — prompt and timeout invariants: the prompt must not teach the model
  *       to open a JSON string with a double quote (the trigger of the empty
  *       messageTr / broken JSON defects), and the server must finish before
@@ -19,6 +22,7 @@
  *       OpenAI / LanguageTool servers to the REAL server.ts, and the result
  *       goes through the real client chain.  Each recording pins the final
  *       outcome the learner sees: verdict, verified, XP, correction shown.
+ *       The request sent to the model is checked too (default gpt-6-luna).
  *       LanguageTool here is RECORDED real output, never invented; a request
  *       for text that was not recorded fails the gate.
  *
@@ -447,7 +451,7 @@ async function replayTests(): Promise<void> {
   const set     = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/ai-eval-set.json'), 'utf8'));
   const recordings: Recording[] = fixture.recordings;
   console.log(`\nR — replay of ${recordings.length} recorded real responses through server.ts and the client chain`);
-  check('R the fixture still holds the recorded runs (≥ 50 recordings)', recordings.length >= 50, `${recordings.length}`);
+  check('R the fixture still holds the recorded runs (≥ 85 recordings)', recordings.length >= 85, `${recordings.length}`);
 
   const modelPort = await listen(fakeModel);
   const ltPort    = await listen(fakeLt);
@@ -477,13 +481,19 @@ async function replayTests(): Promise<void> {
       }
     }
     // The fake model answers whatever it is sent, so check what it was sent:
-    // the real prompt, the learner's sentence, JSON mode and the token cap.
+    // the real prompt, the learner's sentence, JSON mode, the default model
+    // (gpt-6-luna, a reasoning model: max_completion_tokens and a reasoning
+    // effort, no temperature) and the token cap.
     const first = modelRequests[0] ?? {};
     check('R the model request carries the system prompt, the sentence and JSON mode',
       first.messages?.[0]?.content === SENTENCE_ANALYSIS_SYSTEM_PROMPT &&
       String(first.messages?.[1]?.content ?? '').includes(recordings[0].sentence) &&
-      first.response_format?.type === 'json_object' && first.model === 'gpt-4o-mini' && typeof first.max_tokens === 'number',
-      JSON.stringify({ model: first.model, response_format: first.response_format, max_tokens: first.max_tokens }));
+      first.response_format?.type === 'json_object',
+      JSON.stringify({ response_format: first.response_format }));
+    check('R the default model is gpt-6-luna with reasoning-model parameters',
+      first.model === 'gpt-6-luna' && first.reasoning_effort === 'low' && typeof first.max_completion_tokens === 'number' &&
+      first.max_tokens === undefined && first.temperature === undefined,
+      JSON.stringify({ model: first.model, reasoning_effort: first.reasoning_effort, max_completion_tokens: first.max_completion_tokens, max_tokens: first.max_tokens, temperature: first.temperature }));
 
     // T — the server answers within its own budget even when a dependency
     // misbehaves (review S4, N2).  Each case is one real request.

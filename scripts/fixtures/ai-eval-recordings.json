@@ -4506,6 +4506,2707 @@
         "correctionShown": null,
         "why": "Redundant but correct: a suggestion, not an error (second gpt-6-luna run, same verdict as the first)."
       }
+    },
+    {
+      "caseId": "v01",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "learn",
+      "sentence": "She has been learning Spanish for three years.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'learn' kelimesini uygun biçimde kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "She has been learning Spanish for three years.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              46
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 46,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "aspect-correct: success"
+      }
+    },
+    {
+      "caseId": "v02",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "open",
+      "sentence": "I wonder whether the museum is open on Mondays.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'open' kelimesini doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "I wonder whether the museum is open on Mondays.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              47
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 47,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "embedded-question-correct: success"
+      }
+    },
+    {
+      "caseId": "v03",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "late",
+      "sentence": "He apologized for being late for the meeting.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'late' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "He apologized for being late for the meeting.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              45
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 45,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "dependent-preposition-correct: success"
+      }
+    },
+    {
+      "caseId": "v04",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "office",
+      "sentence": "You should have called me before you left the office.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'office' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "You should have called me before you left the office.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              53
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 53,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "modal-perfect-correct: success"
+      }
+    },
+    {
+      "caseId": "v05",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "food",
+      "sentence": "Neither my brother nor my sister likes spicy food.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'food' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "Neither my brother nor my sister likes spicy food.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              50
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 50,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "agreement-correct: success"
+      }
+    },
+    {
+      "caseId": "v06",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "library",
+      "sentence": "The book that I borrowed from the library was really interesting.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'library' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "The book that I borrowed from the library was really interesting.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [
+            {
+              "message": "Consider using an extreme adjective for ‘interesting’.",
+              "shortMessage": "Use an extreme adjective instead.",
+              "replacements": [
+                {
+                  "value": "fascinating"
+                }
+              ],
+              "offset": 46,
+              "length": 18,
+              "context": {
+                "text": "...ok that I borrowed from the library was really interesting.",
+                "offset": 43,
+                "length": 18
+              },
+              "sentence": "The book that I borrowed from the library was really interesting.",
+              "type": {
+                "typeName": "Hint"
+              },
+              "rule": {
+                "id": "EXTREME_ADJECTIVES",
+                "subId": "11",
+                "sourceFile": "style.xml",
+                "description": "Extreme adjectives",
+                "issueType": "style",
+                "urls": [
+                  {
+                    "value": "https://languagetool.org/insights/post/really-very/"
+                  }
+                ],
+                "category": {
+                  "id": "STYLE",
+                  "name": "Style"
+                },
+                "isPremium": false,
+                "confidence": 0
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": -1
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              65
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 65,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "relative-clause-correct: success"
+      }
+    },
+    {
+      "caseId": "v07",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "people",
+      "sentence": "By the time we got to the party, most of the people had already left.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'people' kelimesini yerinde kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\n    \"target-word-used\",\n    \"no-errors\"\n  ]\n}",
+      "lt": {
+        "By the time we got to the party, most of the people had already left.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              69
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 69,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "past-perfect-correct: success"
+      }
+    },
+    {
+      "caseId": "v08",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "teach",
+      "sentence": "My grandmother taught me how to bake bread.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'teach' kelimesini doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "My grandmother taught me how to bake bread.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              43
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 43,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "target-irregular-correct: success"
+      }
+    },
+    {
+      "caseId": "v09",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "important",
+      "sentence": "There are many people who think that money is the most important thing in life.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'important' kelimesini uygun şekilde kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "There are many people who think that money is the most important thing in life.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              79
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 79,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "grammatical-wordy: success"
+      }
+    },
+    {
+      "caseId": "v10",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "tired",
+      "sentence": "I'm going to take a short nap because I'm really tired.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'tired' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "I'm going to take a short nap because I'm really tired.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [
+            {
+              "message": "Consider using an extreme adjective for ‘tired’.",
+              "shortMessage": "Use an extreme adjective instead.",
+              "replacements": [
+                {
+                  "value": "exhausted"
+                }
+              ],
+              "offset": 42,
+              "length": 12,
+              "context": {
+                "text": "...m going to take a short nap because I'm really tired.",
+                "offset": 43,
+                "length": 12
+              },
+              "sentence": "I'm going to take a short nap because I'm really tired.",
+              "type": {
+                "typeName": "Hint"
+              },
+              "rule": {
+                "id": "EXTREME_ADJECTIVES",
+                "subId": "17",
+                "sourceFile": "style.xml",
+                "description": "Extreme adjectives",
+                "issueType": "style",
+                "urls": [
+                  {
+                    "value": "https://languagetool.org/insights/post/really-very/"
+                  }
+                ],
+                "category": {
+                  "id": "STYLE",
+                  "name": "Style"
+                },
+                "isPremium": false,
+                "confidence": 0
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": -1
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              55
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 55,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "informal-correct: success"
+      }
+    },
+    {
+      "caseId": "v11",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "ask",
+      "sentence": "The children were asked to wait quietly outside the classroom.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'ask' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "The children were asked to wait quietly outside the classroom.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              62
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 62,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "passive-correct: success"
+      }
+    },
+    {
+      "caseId": "v12",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "sun",
+      "sentence": "If you leave ice in the sun, it melts quickly.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Harika! Cümlen doğru ve doğal.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "If you leave ice in the sun, it melts quickly.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              46
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 46,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "conditional-correct: success"
+      }
+    },
+    {
+      "caseId": "v13",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "great",
+      "sentence": "We have watched a great match last night.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 65,\n  \"grammarScore\": 40,\n  \"clarityScore\": 90,\n  \"naturalnessScore\": 90,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'We have watched' hatalı — 'last night' için geçmiş zaman kullanmalısın: 'We watched'.\",\n  \"correctedSentence\": \"We watched a great match last night.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"have watched\",\n      \"messageTr\": \"'have watched' hatalı — 'last night' gibi bitmiş bir geçmiş zaman ifadesiyle 'We watched' kullanılmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "We have watched a great match last night.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              41
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 41,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "We watched a great match last night.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              36
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 36,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "We watched a great match last night.",
+        "alternative": null,
+        "why": "tense-aspect: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v14",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "bread",
+      "sentence": "We should to buy some bread on the way home.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 65,\n  \"grammarScore\": 40,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 95,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'should to buy' hatalı — 'should' sonrasında 'to' kullanılmaz; 'should buy' olmalı.\",\n  \"correctedSentence\": \"We should buy some bread on the way home.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"modal-usage\",\n      \"severity\": \"error\",\n      \"span\": \"should to buy\",\n      \"messageTr\": \"'should to buy' hatalı — 'should' sonrasında 'to' kullanılmaz; 'should buy' olmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "We should to buy some bread on the way home.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [
+            {
+              "message": "Modal verbs like ‘should’ are typically followed directly by the bare infinitive. Did you mean “should buy”?",
+              "shortMessage": "",
+              "replacements": [
+                {
+                  "value": "should buy"
+                }
+              ],
+              "offset": 3,
+              "length": 13,
+              "context": {
+                "text": "We should to buy some bread on the way home.",
+                "offset": 3,
+                "length": 13
+              },
+              "sentence": "We should to buy some bread on the way home.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "TO_AFTER_MODAL_VERBS",
+                "subId": "1",
+                "sourceFile": "grammar.xml",
+                "description": "to after modal verbs",
+                "issueType": "grammar",
+                "urls": [
+                  {
+                    "value": "https://learnenglish.britishcouncil.org/grammar/english-grammar-reference/modal-verbs"
+                  }
+                ],
+                "category": {
+                  "id": "GRAMMAR",
+                  "name": "Grammar"
+                },
+                "isPremium": false,
+                "confidence": 0.52
+              },
+              "ignoreForIncompleteSentence": true,
+              "contextForSureMatch": -1
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              44
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 44,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "We should buy some bread on the way home.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              41
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 41,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "We should buy some bread on the way home.",
+        "alternative": null,
+        "why": "modal: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v15",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "listen",
+      "sentence": "My grandfather likes to listen the radio in the evening.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 65,\n  \"grammarScore\": 50,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 90,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'listen the radio' hatalı — 'listen to the radio' kullanılmalı.\",\n  \"correctedSentence\": \"My grandfather likes to listen to the radio in the evening.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"preposition\",\n      \"subtype\": \"dependent-preposition\",\n      \"severity\": \"error\",\n      \"span\": \"listen the radio\",\n      \"messageTr\": \"'listen the radio' hatalı — 'listen' fiilinden sonra nesne geldiğinde 'to' kullanılmalı: 'listen to the radio'.\"\n    }\n  ],\n  \"tags\": [\n    \"preposition-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "My grandfather likes to listen the radio in the evening.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              56
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 56,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "My grandfather likes to listen to the radio in the evening.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              59
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 59,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "My grandfather likes to listen to the radio in the evening.",
+        "alternative": null,
+        "why": "dependent-preposition: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v16",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "make",
+      "sentence": "I always make my homework after school.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 55,\n  \"clarityScore\": 95,\n  \"naturalnessScore\": 58,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'make my homework' hatalı — doğrusu 'do my homework'.\",\n  \"correctedSentence\": \"I always do my homework after school.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"collocation\",\n      \"severity\": \"error\",\n      \"span\": \"make my homework\",\n      \"messageTr\": \"'make my homework' hatalı — doğrusu 'do my homework'.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "I always make my homework after school.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              39
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 39,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "collocation: error, no XP"
+      }
+    },
+    {
+      "caseId": "v17",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "car",
+      "sentence": "My father borrowed me his car for the weekend.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 90,\n  \"naturalnessScore\": 65,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'borrowed me' yanlış — babanın sana arabayı verdiğini anlatmak için 'lent me' kullanmalısın.\",\n  \"correctedSentence\": \"My father lent me his car for the weekend.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"word-choice\",\n      \"severity\": \"error\",\n      \"span\": \"borrowed me\",\n      \"messageTr\": \"'borrowed me' yanlış — babanın sana arabayı verdiğini anlatmak için 'lent me' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "My father borrowed me his car for the weekend.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              46
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 46,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "My father lent me his car for the weekend.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              42
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 42,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "My father lent me his car for the weekend.",
+        "alternative": null,
+        "why": "semantic-word-choice: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v18",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "wait",
+      "sentence": "I am waiting you in front of the school.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"family\",\n  \"score\": 62,\n  \"grammarScore\": 50,\n  \"clarityScore\": 90,\n  \"naturalnessScore\": 78,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'waiting you' hatalı — 'wait' fiilinden sonra 'for' kullanmalısın.\",\n  \"correctedSentence\": \"I am waiting for you in front of the school.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"preposition\",\n      \"subtype\": \"dependent-preposition\",\n      \"severity\": \"error\",\n      \"span\": \"waiting you\",\n      \"messageTr\": \"'waiting you' hatalı — 'wait' fiilinden sonra 'for' kullanmalısın: 'waiting for you'.\"\n    }\n  ],\n  \"tags\": [\n    \"preposition-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "I am waiting you in front of the school.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              40
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 40,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "I am waiting for you in front of the school.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              44
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 44,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "I am waiting for you in front of the school.",
+        "alternative": null,
+        "why": "turkish-transfer: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v19",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "miss",
+      "sentence": "Unless you don't hurry, you will miss the bus.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 55,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 60,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Olumsuzluk cümlenin anlamını tersine çeviriyor; koşul ifadesini düzeltmelisin.\",\n  \"correctedSentence\": \"Unless you hurry, you will miss the bus.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"word-choice\",\n      \"severity\": \"error\",\n      \"span\": \"Unless you don't hurry\",\n      \"messageTr\": \"'Unless you don't hurry' burada anlamı tersine çeviriyor. Otobüsü kaçırmamak için acele etmen gerektiğini anlatmak üzere 'Unless you hurry' yazmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "Unless you don't hurry, you will miss the bus.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              46
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 46,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "Unless you hurry, you will miss the bus.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              40
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 40,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "conditional: error, no XP"
+      }
+    },
+    {
+      "caseId": "v20",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "train",
+      "sentence": "I don't know what time does the train leave.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 60,\n  \"grammarScore\": 50,\n  \"clarityScore\": 80,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'does the train leave' hatalı — dolaylı soruda 'the train leaves' demelisin.\",\n  \"correctedSentence\": \"I don't know what time the train leaves.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"indirect-question\",\n      \"severity\": \"error\",\n      \"span\": \"what time does the train leave\",\n      \"messageTr\": \"Dolaylı soruda yardımcı fiil özneden önce gelmez; 'what time the train leaves' demelisin.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "I don't know what time does the train leave.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              44
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 44,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "I don't know what time the train leaves.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              40
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 40,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "I don't know what time the train leaves.",
+        "alternative": null,
+        "why": "embedded-question: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v21",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "quality",
+      "sentence": "The quality of these products are not very good.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 60,\n  \"grammarScore\": 45,\n  \"clarityScore\": 90,\n  \"naturalnessScore\": 80,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'are' değil 'is' olmalı — cümlenin öznesi tekil olan 'quality'.\",\n  \"correctedSentence\": \"The quality of these products is not very good.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"subject-verb-agreement\",\n      \"severity\": \"error\",\n      \"span\": \"are\",\n      \"messageTr\": \"'are' hatalı — cümlenin öznesi tekil olan 'quality' olduğu için 'is' kullanılmalı.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"agreement-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "The quality of these products are not very good.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              48
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 48,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "The quality of these products is not very good.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              47
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 47,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "The quality of these products is not very good.",
+        "alternative": null,
+        "why": "agreement: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v22",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "friend",
+      "sentence": "Last week my friend come to our house and we play football together.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 60,\n  \"grammarScore\": 50,\n  \"clarityScore\": 90,\n  \"naturalnessScore\": 85,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Geçmişte olan olayları anlatırken fiilleri de geçmiş zamanda kullanmalısın.\",\n  \"correctedSentence\": \"Last week my friend came to our house and we played football together.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"come\",\n      \"messageTr\": \"'come' hatalı — geçen haftaki olay için 'came' kullanmalısın.\"\n    },\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"tense-mismatch\",\n      \"severity\": \"error\",\n      \"span\": \"play\",\n      \"messageTr\": \"'play' hatalı — geçen haftaki olay için 'played' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "Last week my friend come to our house and we play football together.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              68
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 68,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "multiple-errors: error, no XP"
+      }
+    },
+    {
+      "caseId": "v23",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "project",
+      "sentence": "I dont think we have enough time to finish the project.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 63,\n  \"grammarScore\": 55,\n  \"clarityScore\": 75,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'dont' yanlış yazılmış; doğrusu 'don't'.\",\n  \"correctedSentence\": \"I don't think we have enough time to finish the project.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"spelling\",\n      \"subtype\": \"spelling-error\",\n      \"severity\": \"error\",\n      \"span\": \"dont\",\n      \"messageTr\": \"'dont' yanlış yazılmış; doğrusu 'don't'.\"\n    }\n  ],\n  \"tags\": [\n    \"spelling-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "I dont think we have enough time to finish the project.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [
+            {
+              "message": "Possible spelling mistake found.",
+              "shortMessage": "Spelling mistake",
+              "replacements": [
+                {
+                  "value": "don't"
+                }
+              ],
+              "offset": 2,
+              "length": 4,
+              "context": {
+                "text": "I dont think we have enough time to finish the...",
+                "offset": 2,
+                "length": 4
+              },
+              "sentence": "I dont think we have enough time to finish the project.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "EN_CONTRACTION_SPELLING",
+                "description": "Spelling of English contractions",
+                "issueType": "misspelling",
+                "urls": [
+                  {
+                    "value": "https://languagetool.org/insights/post/grammar-contractions/"
+                  }
+                ],
+                "category": {
+                  "id": "TYPOS",
+                  "name": "Possible Typo"
+                },
+                "isPremium": false,
+                "confidence": 0.87
+              },
+              "ignoreForIncompleteSentence": false,
+              "contextForSureMatch": 0
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              55
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 55,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "I don't think we have enough time to finish the project.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              56
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 56,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 5,
+        "verdict": "ACCEPTABLE",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "spelling-only: success. The AI fix dont → don't is withheld by the correction gate (negation-changed, a pre-existing false alarm) — update this pin when that is fixed"
+      }
+    },
+    {
+      "caseId": "v24",
+      "source": "validation-luna",
+      "model": "gpt-6-luna",
+      "targetWord": "nurse",
+      "sentence": "my aunt works as a nurse in a big hospital in ankara",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 92,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 84,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru; yalnızca büyük harf ve noktalama eklemelisin.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"style\",\n      \"subtype\": \"capitalization\",\n      \"severity\": \"suggestion\",\n      \"span\": \"my\",\n      \"messageTr\": \"Cümleye büyük harfle başlamak daha doğru görünür: 'My'.\"\n    },\n    {\n      \"type\": \"style\",\n      \"subtype\": \"punctuation\",\n      \"severity\": \"suggestion\",\n      \"span\": \"ankara\",\n      \"messageTr\": \"Cümle sonuna nokta eklemek daha uygun olur.\"\n    },\n    {\n      \"type\": \"style\",\n      \"subtype\": \"capitalization\",\n      \"severity\": \"suggestion\",\n      \"span\": \"ankara\",\n      \"messageTr\": \"Şehir adını büyük harfle yazmak daha doğru görünür: 'Ankara'.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "my aunt works as a nurse in a big hospital in ankara": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": "My aunt works as a nurse in a big hospital in ankara.",
+        "alternative": null,
+        "why": "capitalization-punctuation: success, correction shown. Pinned as shown: the local cosmetic fix leaves the proper noun 'ankara' lowercase (pre-existing) — update this pin when that is fixed"
+      }
+    },
+    {
+      "caseId": "v09",
+      "source": "repeat-luna-a1",
+      "model": "gpt-6-luna",
+      "targetWord": "important",
+      "sentence": "There are many people who think that money is the most important thing in life.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru, açık ve doğal; 'important' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\n    \"target-word-used\",\n    \"no-errors\"\n  ]\n}",
+      "lt": {
+        "There are many people who think that money is the most important thing in life.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              79
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 79,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "grammatical-wordy: success"
+      }
+    },
+    {
+      "caseId": "v09",
+      "source": "repeat-luna-a2",
+      "model": "gpt-6-luna",
+      "targetWord": "important",
+      "sentence": "There are many people who think that money is the most important thing in life.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'important' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\"target-word-used\", \"no-errors\"]\n}",
+      "lt": {
+        "There are many people who think that money is the most important thing in life.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              79
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 79,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "grammatical-wordy: success"
+      }
+    },
+    {
+      "caseId": "v17",
+      "source": "repeat-luna-a1",
+      "model": "gpt-6-luna",
+      "targetWord": "car",
+      "sentence": "My father borrowed me his car for the weekend.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 61,\n  \"grammarScore\": 50,\n  \"clarityScore\": 78,\n  \"naturalnessScore\": 68,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'borrowed me' hatalı — baban arabayı sana verdiyse 'lent me' kullanmalısın.\",\n  \"correctedSentence\": \"My father lent me his car for the weekend.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"grammar\",\n      \"subtype\": \"verb-complement\",\n      \"severity\": \"error\",\n      \"span\": \"borrowed me\",\n      \"messageTr\": \"'borrowed me' hatalı — baban arabayı sana verdiyse 'lent me' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"grammar-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "My father borrowed me his car for the weekend.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              46
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 46,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "My father lent me his car for the weekend.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              42
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 42,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "My father lent me his car for the weekend.",
+        "alternative": null,
+        "why": "semantic-word-choice: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v17",
+      "source": "repeat-luna-a2",
+      "model": "gpt-6-luna",
+      "targetWord": "car",
+      "sentence": "My father borrowed me his car for the weekend.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 62,\n  \"grammarScore\": 75,\n  \"clarityScore\": 95,\n  \"naturalnessScore\": 75,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'borrowed me' hatalı — baban arabayı sana verdiyse 'lent me' kullanmalısın.\",\n  \"correctedSentence\": \"My father lent me his car for the weekend.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"vocabulary\",\n      \"subtype\": \"word-choice\",\n      \"severity\": \"error\",\n      \"span\": \"borrowed me\",\n      \"messageTr\": \"'borrowed me' hatalı — 'borrow' birinden ödünç almak demektir. Baban arabayı sana verdiyse 'lent me' kullanmalısın.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "My father borrowed me his car for the weekend.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              46
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 46,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "My father lent me his car for the weekend.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              42
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 42,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": "My father lent me his car for the weekend.",
+        "alternative": null,
+        "why": "semantic-word-choice: error, no XP, correction shown"
+      }
+    },
+    {
+      "caseId": "v24",
+      "source": "repeat-luna-a1",
+      "model": "gpt-6-luna",
+      "targetWord": "nurse",
+      "sentence": "my aunt works as a nurse in a big hospital in ankara",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 90,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 90,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru; yalnızca yazım biçimini düzenlemen gerekiyor.\",\n  \"correctedSentence\": \"My aunt works as a nurse in a big hospital in Ankara.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"style\",\n      \"subtype\": \"capitalization\",\n      \"severity\": \"suggestion\",\n      \"span\": \"my\",\n      \"messageTr\": \"Cümleye büyük harfle başlamak daha doğru bir yazım biçimidir: 'My'.\"\n    },\n    {\n      \"type\": \"style\",\n      \"subtype\": \"capitalization\",\n      \"severity\": \"suggestion\",\n      \"span\": \"ankara\",\n      \"messageTr\": \"Şehir adları büyük harfle yazılır; 'ankara' yerine 'Ankara' kullan.\"\n    },\n    {\n      \"type\": \"style\",\n      \"subtype\": \"punctuation\",\n      \"severity\": \"suggestion\",\n      \"span\": \"hospital in ankara\",\n      \"messageTr\": \"Cümlenin sonuna nokta eklemek daha uygun olur.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "my aunt works as a nurse in a big hospital in ankara": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": "My aunt works as a nurse in a big hospital in ankara.",
+        "alternative": null,
+        "why": "capitalization-punctuation: success, correction shown. Pinned as shown: the local cosmetic fix leaves the proper noun 'ankara' lowercase (pre-existing) — update this pin when that is fixed"
+      }
+    },
+    {
+      "caseId": "v24",
+      "source": "repeat-luna-a2",
+      "model": "gpt-6-luna",
+      "targetWord": "nurse",
+      "sentence": "my aunt works as a nurse in a big hospital in ankara",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 95,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 90,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve 'nurse' kelimesini uygun kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"style\",\n      \"subtype\": \"capitalization\",\n      \"severity\": \"suggestion\",\n      \"span\": \"my\",\n      \"messageTr\": \"Cümleye büyük harfle başlamak daha uygun olabilir: 'My'.\"\n    },\n    {\n      \"type\": \"style\",\n      \"subtype\": \"punctuation\",\n      \"severity\": \"suggestion\",\n      \"span\": \"ankara\",\n      \"messageTr\": \"Cümle sonuna nokta eklemek daha uygun olabilir.\"\n    },\n    {\n      \"type\": \"style\",\n      \"subtype\": \"capitalization\",\n      \"severity\": \"suggestion\",\n      \"span\": \"ankara\",\n      \"messageTr\": \"Şehir adı büyük harfle yazılır: 'Ankara'.\"\n    }\n  ],\n  \"tags\": [\n    \"target-word-used\"\n  ]\n}",
+      "lt": {
+        "my aunt works as a nurse in a big hospital in ankara": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              52
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 52,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": "My aunt works as a nurse in a big hospital in ankara.",
+        "alternative": null,
+        "why": "capitalization-punctuation: success, correction shown. Pinned as shown: the local cosmetic fix leaves the proper noun 'ankara' lowercase (pre-existing) — update this pin when that is fixed"
+      }
+    },
+    {
+      "caseId": "v05",
+      "source": "repeat-luna-b1",
+      "model": "gpt-6-luna",
+      "targetWord": "food",
+      "sentence": "Neither my brother nor my sister likes spicy food.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"perfect\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 100,\n  \"grammarScore\": 100,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"Cümlen doğru ve doğal; 'food' kelimesini de doğru kullanmışsın.\",\n  \"correctedSentence\": null,\n  \"naturalAlternative\": null,\n  \"issues\": [],\n  \"tags\": [\n    \"target-word-used\",\n    \"no-errors\"\n  ]\n}",
+      "lt": {
+        "Neither my brother nor my sister likes spicy food.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 1,
+              "source": "ngram"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              50
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 50,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 10,
+        "verdict": "PERFECT",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "agreement-correct: success"
+      }
+    },
+    {
+      "caseId": "v23",
+      "source": "repeat-luna-b1",
+      "model": "gpt-6-luna",
+      "targetWord": "project",
+      "sentence": "I dont think we have enough time to finish the project.",
+      "modelHttpStatus": 200,
+      "modelContent": "{\n  \"status\": \"partial\",\n  \"usedTargetWord\": true,\n  \"targetWordMode\": \"exact\",\n  \"score\": 64,\n  \"grammarScore\": 90,\n  \"clarityScore\": 100,\n  \"naturalnessScore\": 100,\n  \"confidence\": \"high\",\n  \"shortFeedbackTr\": \"'dont' yanlış yazım — doğrusu 'don't'.\",\n  \"correctedSentence\": \"I don't think we have enough time to finish the project.\",\n  \"naturalAlternative\": null,\n  \"issues\": [\n    {\n      \"type\": \"spelling\",\n      \"subtype\": \"spelling-error\",\n      \"severity\": \"error\",\n      \"span\": \"dont\",\n      \"messageTr\": \"'dont' yanlış yazım — doğrusu 'don't'.\"\n    }\n  ],\n  \"tags\": [\n    \"spelling-error\",\n    \"target-word-used\",\n    \"corrected\"\n  ]\n}",
+      "lt": {
+        "I dont think we have enough time to finish the project.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [
+            {
+              "message": "Possible spelling mistake found.",
+              "shortMessage": "Spelling mistake",
+              "replacements": [
+                {
+                  "value": "don't"
+                }
+              ],
+              "offset": 2,
+              "length": 4,
+              "context": {
+                "text": "I dont think we have enough time to finish the...",
+                "offset": 2,
+                "length": 4
+              },
+              "sentence": "I dont think we have enough time to finish the project.",
+              "type": {
+                "typeName": "Other"
+              },
+              "rule": {
+                "id": "EN_CONTRACTION_SPELLING",
+                "description": "Spelling of English contractions",
+                "issueType": "misspelling",
+                "urls": [
+                  {
+                    "value": "https://languagetool.org/insights/post/grammar-contractions/"
+                  }
+                ],
+                "category": {
+                  "id": "TYPOS",
+                  "name": "Possible Typo"
+                },
+                "isPremium": false,
+                "confidence": 0.87
+              },
+              "ignoreForIncompleteSentence": false,
+              "contextForSureMatch": 0
+            }
+          ],
+          "sentenceRanges": [
+            [
+              0,
+              55
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 55,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        },
+        "I don't think we have enough time to finish the project.": {
+          "software": {
+            "name": "LanguageTool",
+            "version": "6.9-SNAPSHOT",
+            "buildDate": "2026-09-01 15:16:00 +0000",
+            "apiVersion": 1,
+            "premium": true,
+            "premiumHint": "You might be missing errors only the Premium version can find. Contact us at support<at>languagetoolplus.com.",
+            "status": ""
+          },
+          "warnings": {
+            "incompleteResults": false
+          },
+          "language": {
+            "name": "English (US)",
+            "code": "en-US",
+            "detectedLanguage": {
+              "name": "English (US)",
+              "code": "en-US",
+              "confidence": 0.99,
+              "source": "fasttext"
+            }
+          },
+          "matches": [],
+          "sentenceRanges": [
+            [
+              0,
+              56
+            ]
+          ],
+          "extendedSentenceRanges": [
+            {
+              "from": 0,
+              "to": 56,
+              "detectedLanguages": [
+                {
+                  "language": "en",
+                  "rate": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectFinal": {
+        "xp": 5,
+        "verdict": "ACCEPTABLE",
+        "verified": true,
+        "correctionShown": null,
+        "alternative": null,
+        "why": "spelling-only: success. The AI fix dont → don't is withheld by the correction gate (negation-changed, a pre-existing false alarm) — update this pin when that is fixed"
+      }
     }
   ]
 }

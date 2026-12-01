@@ -13,6 +13,7 @@ import {
   buildUserMessage,
 } from './prompts/sentenceAnalysisPrompt';
 import type { SentenceAnalysisRequest } from '../types';
+import { DEFAULT_OPENAI_MODEL } from '../env';
 
 // ─── Configuration ─────────────────────────────────────────────────────────────
 
@@ -21,18 +22,20 @@ import type { SentenceAnalysisRequest } from '../types';
 // correction — must finish before that, or the learner gets a fallback while
 // the server still finishes (and pays for) the analysis.  Measured live
 // (gpt-4o-mini, 27 calls): 1.8–5.9 s typically, 8.1 and 8.7 s at the tail; a
-// degenerate response ran to max_tokens in 19 s.  The call is raced against
+// degenerate response ran to max_tokens in 19 s.  gpt-6-luna (effort low,
+// 44 calls): 1.9–5.8 s, p95 4.7 s.  The call is raced against
 // this timer: the abort alone does not end the SDK's retry back-off, which
 // honours a provider Retry-After without limit.  Pinned by
 // scripts/ai-eval-replay-test.ts (T1).
 export const MODEL_TIMEOUT_MS = 12_000;
-const MODEL_NAME        = process.env.OPENAI_MODEL ?? 'gpt-4o-mini';
+const MODEL_NAME        = process.env.OPENAI_MODEL ?? DEFAULT_OPENAI_MODEL;
 const MODEL_TEMPERATURE = 0.1;
 const MAX_TOKENS        = 1000;
-// Reasoning models (o-series, gpt-5 / gpt-6 families — gpt-4o-mini's announced
-// replacement gpt-6-luna is one) take max_completion_tokens, which also counts
-// their reasoning tokens, and a reasoning effort instead of a temperature.
-// Selected by OPENAI_MODEL; the default model is unchanged.
+// Reasoning models (o-series, gpt-5 / gpt-6 families — the default gpt-6-luna
+// is one) take max_completion_tokens, which also counts their reasoning
+// tokens, and a reasoning effort instead of a temperature.  Effort 'low' is
+// what was measured; temperature / max_tokens apply when OPENAI_MODEL selects
+// a non-reasoning model such as gpt-4o-mini.
 const IS_REASONING_MODEL   = /^(o\d|gpt-5|gpt-6)(?!.*-chat)/.test(MODEL_NAME);   // *-chat ids are not reasoning models
 const REASONING_EFFORT     = 'low' as const;
 const REASONING_MAX_TOKENS = 2000;
