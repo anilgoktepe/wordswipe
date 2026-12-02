@@ -63,15 +63,15 @@ const PERFECT = {
   shortFeedbackTr: 'Doğru ve doğal bir cümle.', correctedSentence: null, naturalAlternative: null,
   issues: [], tags: [],
 };
-function completion(): string {
+function completion(content: string = JSON.stringify(PERFECT)): string {
   return JSON.stringify({
     id: 'chatcmpl-test', object: 'chat.completion', created: 0, model: 'gpt-6-luna',
-    choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(PERFECT) }, finish_reason: 'stop' }],
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 7400, completion_tokens: 350, total_tokens: 7750, prompt_tokens_details: { cached_tokens: 7000 } },
   });
 }
 
-type Fake = { hits: number; port: number; server: http.Server | null; held: http.ServerResponse[]; mode: 'ok' | 'hold' | 'error500' };
+type Fake = { hits: number; port: number; server: http.Server | null; held: http.ServerResponse[]; mode: 'ok' | 'hold' | 'error500' | 'unusable' };
 const model: Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
 const lt:    Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
 const deepl: Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
@@ -341,6 +341,12 @@ async function units(kit: Kit): Promise<void> {
   if (PR) {
     check('U5 a worst-case estimate exists for gpt-6-luna and covers one retry', (PR.worstCaseMicroUsd('gpt-6-luna') ?? 0) >= 3000);
     check('U5 an unknown model has no price (paid calls refused)', PR.worstCaseMicroUsd('gpt-unknown-9') === null);
+    // A different (pricier) variant must not inherit a cheaper model's price
+    // by prefix — that would under-book the global budget.
+    check('U5 a model variant is not priced by prefix (gpt-6-luna-pro, gpt-4o-mini-tts)',
+      PR.worstCaseMicroUsd('gpt-6-luna-pro') === null && PR.worstCaseMicroUsd('gpt-4o-mini-tts') === null);
+    check('U5 a dated snapshot of a priced model is priced', PR.worstCaseMicroUsd('gpt-6-luna-2026-11-20') !== null &&
+      PR.worstCaseMicroUsd('gpt-4o-mini-2024-07-18') !== null);
     const act = PR.actualMicroUsd('gpt-6-luna', { prompt_tokens: 7400, completion_tokens: 350, prompt_tokens_details: { cached_tokens: 7000 } });
     check('U5 actual cost uses cached/uncached input and output prices', act === Math.ceil(400 * 0.10 + 7000 * 0.01 + 350 * 0.50), String(act));
   }
@@ -381,7 +387,8 @@ async function envUnits(): Promise<void> {
   try { E = await import('../backend/env'); } catch (e) { check('U7 env module loads', false, String(e).slice(0, 160)); return; }
   const keys = ['NODE_ENV', 'RAILWAY_ENVIRONMENT_NAME', 'RAILWAY_PROJECT_ID', 'RAILWAY_VOLUME_MOUNT_PATH', 'APPLE_ALLOWED_ENVIRONMENTS',
     'APPLE_TEST_ROOT_CA_FILE', 'APPLE_API_BASE_URL', 'PAID_AI_DB_PATH', 'APPLE_APP_APPLE_ID', 'ENTITLEMENT_TOKEN_SECRET',
-    'APPLE_IAP_KEY_ID', 'APPLE_IAP_ISSUER_ID', 'APPLE_IAP_PRIVATE_KEY', 'AI_DAILY_BUDGET_USD', 'PREMIUM_DAILY_AI_ANALYSES'];
+    'APPLE_IAP_KEY_ID', 'APPLE_IAP_ISSUER_ID', 'APPLE_IAP_PRIVATE_KEY', 'AI_DAILY_BUDGET_USD', 'PREMIUM_DAILY_AI_ANALYSES',
+    'DEEPL_API_URL', 'MYMEMORY_API_URL'];
   const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
   const cfg = (vars: Record<string, string>, nodeEnv: string) => {
     for (const k of keys) delete process.env[k];
@@ -393,6 +400,11 @@ async function envUnits(): Promise<void> {
   check('U7 K19 production: only Production purchases grant Premium by default', JSON.stringify(prod.allowedEnvironments) === '["Production"]');
   check('U7 production without Apple credentials / secret / database → paid features off',
     prod.disabledReasons.length >= 3 && prod.strict === true, JSON.stringify(prod.disabledReasons));
+  // Single cause: everything else is set, so only the missing credentials can turn it off.
+  const onlyCreds = cfg({ APPLE_APP_APPLE_ID: '1234567890', ENTITLEMENT_TOKEN_SECRET: 'u7-secret-'.repeat(5),
+    PAID_AI_DB_PATH: path.join(os.tmpdir(), 'ws-u7-creds.db') }, 'production');
+  check('U7 production with everything but the App Store Server API credentials → off for exactly that reason',
+    onlyCreds.disabledReasons.length === 1 && /APPLE_IAP_KEY_ID/.test(onlyCreds.disabledReasons[0]), JSON.stringify(onlyCreds.disabledReasons));
   const rail = cfg({ RAILWAY_PROJECT_ID: 'p', APPLE_TEST_ROOT_CA_FILE: '/tmp/x.pem', APPLE_API_BASE_URL: 'http://127.0.0.1:1' }, 'test');
   check('U7 on Railway NODE_ENV=test is still strict and not test mode', rail.strict === true && rail.testMode === false);
   check('U7 on Railway the test knobs are dropped', rail.testRootCaFile === null && rail.appleApiBaseUrl === null);
@@ -401,6 +413,19 @@ async function envUnits(): Promise<void> {
   check('U7 on Railway without a volume → paid features off (no ephemeral database)', noVol.dbPath === null && noVol.disabledReasons.some((r: string) => /volume/i.test(r)));
   const local = cfg({ APPLE_API_BASE_URL: 'https://evil.example.com' }, 'test');
   check('U7 test mode: a non-loopback Apple API override is refused', local.testMode === true && local.appleApiBaseUrl === null);
+  // Translation provider overrides: a copied .env must not send the DeepL key
+  // to another host in production.
+  const trVars = { DEEPL_API_URL: 'http://127.0.0.1:9/v2/translate', MYMEMORY_API_URL: 'http://127.0.0.1:9/get' };
+  const trProd = cfg(trVars, 'production');
+  check('U7 production ignores the translation provider URL overrides', trProd.deeplApiUrl === null && trProd.myMemoryApiUrl === null,
+    `${trProd.deeplApiUrl} ${trProd.myMemoryApiUrl}`);
+  const trRail = cfg({ ...trVars, RAILWAY_PROJECT_ID: 'p' }, 'test');
+  check('U7 on Railway the translation provider URL overrides are dropped', trRail.deeplApiUrl === null && trRail.myMemoryApiUrl === null);
+  const trTest = cfg(trVars, 'test');
+  check('U7 test mode honours loopback translation provider URLs', trTest.deeplApiUrl === trVars.DEEPL_API_URL && trTest.myMemoryApiUrl === trVars.MYMEMORY_API_URL,
+    `${trTest.deeplApiUrl} ${trTest.myMemoryApiUrl}`);
+  check('U7 test mode refuses a non-loopback translation provider URL',
+    cfg({ DEEPL_API_URL: 'https://evil.example.com/v2/translate' }, 'test').deeplApiUrl === null);
   check('U7 an invalid USD budget fails closed (0)', cfg({ AI_DAILY_BUDGET_USD: 'off' }, 'test').dailyBudgetMicroUsd === 0);
   check('U7 an invalid Premium quota fails closed (0)', cfg({ PREMIUM_DAILY_AI_ANALYSES: 'lots' }, 'test').premiumDailyAnalyses === 0);
   check('U7 the Premium quota defaults to 50', cfg({}, 'test').premiumDailyAnalyses === 50);
@@ -523,6 +548,17 @@ async function httpScenarios(kit: Kit): Promise<void> {
       fb.status === 200 && fb.json?.verified === false && stD.json?.quota?.sentenceAnalysis?.used === 1,
       `${fb.status} verified=${fb.json?.verified} used=${stD.json?.quota?.sentenceAnalysis?.used}`);
 
+    // ...but a completion the provider billed is charged even when its content
+    // is unusable: otherwise steering the model into the fallback spends the
+    // shared global budget without ever using up a subscription's quota.
+    model.mode = 'unusable';
+    const fbU = await analyze(api, tokD);
+    model.mode = 'ok';
+    const stU = await getJson(api.port, '/api/entitlement/status', { authorization: `Bearer ${tokD}` });
+    check('A billed but unusable completion → fallback (verified false) and the quota unit is charged',
+      fbU.status === 200 && fbU.json?.verified === false && stU.json?.quota?.sentenceAnalysis?.used === 2,
+      `${fbU.status} verified=${fbU.json?.verified} used=${stU.json?.quota?.sentenceAnalysis?.used}`);
+
     // K6 ownership: device binding, bare ids
     const sigAt = tokA.lastIndexOf('.') + 1;   // first signature character: all 6 bits significant
     const reuse = await analyze(api, tokA.slice(0, sigAt) + (tokA[sigAt] === 'A' ? 'B' : 'A') + tokA.slice(sigAt + 1));
@@ -630,6 +666,21 @@ async function httpScenarios(kit: Kit): Promise<void> {
     const aR7 = await analyze(api, tokR4);
     check('A notification for another bundle id is refused (400) and applies nothing', foreign.status === 400 && aR7.status === 200, `${foreign.status} ${aR7.status}`);
 
+    // A real V2 notification nests two signed JWS, each with three certificates
+    // (~22 KB measured from Apple-sized certificates).  Headroom matters: one
+    // refused for its size is a REFUND silently lost.
+    const tokR5 = await premiumToken(kit, api.port, '7005', 'install-R5');
+    const refund5 = txPayload({ otid: '7005', expiresDate: Date.now() + 20 * 86_400_000, revocationDate: Date.now() - 1000 });
+    const bigNote = (uuid: string, pad: number) => signJws(kit.pki.good, {
+      notificationType: 'REFUND', notificationUUID: uuid, version: '2.0', signedDate: Date.now(), futureField: 'x'.repeat(pad),
+      data: { bundleId: TEST_BUNDLE_ID, environment: 'Sandbox', signedTransactionInfo: signJws(kit.pki.good, refund5) },
+    });
+    const big = await postJson(api.port, '/api/apple/notifications', { signedPayload: bigNote('uuid-big-5', 30_000) });
+    const aR8 = await analyze(api, tokR5);
+    check('A large (~45 KB) REFUND notification is still applied', big.status === 200 && aR8.status === 402, `${big.status} ${aR8.status}`);
+    const huge = await postJson(api.port, '/api/apple/notifications', { signedPayload: bigNote('uuid-huge-5', 200_000) });
+    check('An oversized (~270 KB) notification is refused before verification', huge.status === 413 || huge.status === 400, `${huge.status}`);
+
     // Apple API unreachable: fail closed unless a recent Apple answer is on record
     kit.apple.down = true;
     const fresh = txPayload({ otid: '8001', expiresDate: Date.now() + 86_400_000 });
@@ -666,7 +717,27 @@ async function httpScenarios(kit: Kit): Promise<void> {
 
 // K19 — Sandbox under a Production-only policy, K13 restart, K14/K15 config
 async function httpPolicyScenarios(kit: Kit): Promise<void> {
-  console.log('\nH2 — Sandbox policy, restart persistence, store outage, kill switch');
+  console.log('\nH2 — Sandbox policy, restart persistence, store outage, kill switch, rate limits');
+
+  // Every other server here runs with DISABLE_RATE_LIMIT=true; this one does
+  // not, so the limiters on the unauthenticated entitlement and notification
+  // endpoints are exercised for real.
+  const limited = await startApi(kit.env({ DISABLE_RATE_LIMIT: 'false' }));
+  try {
+    const notes: number[] = [];
+    for (let i = 0; i < 121; i++) {
+      notes.push((await postJson(limited.port, '/api/apple/notifications', { signedPayload: 'not.a.jws' })).status);
+    }
+    check('M1 the notification endpoint is rate limited (121st request in a minute → 429)',
+      notes.slice(0, 120).every(st => st === 400) && notes[120] === 429, `${notes.slice(118).join(',')}`);
+    const ver: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      ver.push((await postJson(limited.port, '/api/entitlement/verify', { installId: 'install-rl', transactions: ['x'] })).status);
+    }
+    check('The verify endpoint is rate limited (21st request in 15 minutes → 429)', ver[19] !== 429 && ver[20] === 429, ver.slice(18).join(','));
+  } finally {
+    await limited.stop();
+  }
 
   // K19
   const prodOnly = await startApi(kit.env({ APPLE_ALLOWED_ENVIRONMENTS: 'Production' }));
@@ -747,6 +818,7 @@ async function productionScenarios(kit: Kit): Promise<void> {
     NODE_ENV: 'production',
     APPLE_TEST_ROOT_CA_FILE: testOnly.APPLE_TEST_ROOT_CA_FILE,
     APPLE_API_BASE_URL:      testOnly.APPLE_API_BASE_URL,
+    APPLE_APP_APPLE_ID:      testOnly.APPLE_APP_APPLE_ID,   // so the missing credentials are the only cause
     ENTITLEMENT_TOKEN_SECRET: TEST_TOKEN_SECRET,
     PAID_AI_DB_PATH: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-prod-')), 'p.db'),
   });
@@ -808,6 +880,9 @@ async function main(): Promise<void> {
   await startFake(model, (_req, res) => {
     if (model.mode === 'hold') { model.held.push(res); return; }
     if (model.mode === 'error500') { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":{"message":"x"}}'); return; }
+    // A billed completion whose content is unusable — what a prompt-steered
+    // model returns to force the fallback path.
+    if (model.mode === 'unusable') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion('{"status":"partial","issues":[]}')); return; }
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion());
   });
   await startFake(lt, (_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"matches":[]}'); });

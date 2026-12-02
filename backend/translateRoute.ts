@@ -44,9 +44,10 @@ import type { PaidAiRuntime }        from './paidAi/runtime';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-// Overridable so the test suites can point them at loopback fakes.
-const DEEPL_URL      = (process.env.DEEPL_API_URL    ?? '').trim() || 'https://api-free.deepl.com/v2/translate';
-const MYMEMORY_URL   = (process.env.MYMEMORY_API_URL ?? '').trim() || 'https://api.mymemory.translated.net/get';
+// Test mode may point these at loopback fakes (PaidAiConfig.deeplApiUrl /
+// myMemoryApiUrl); everywhere else the real endpoints are used.
+const DEEPL_URL      = 'https://api-free.deepl.com/v2/translate';
+const MYMEMORY_URL   = 'https://api.mymemory.translated.net/get';
 const CACHE_TTL_MS   = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_TEXT_LEN   = 100;                  // single words/short phrases only
 
@@ -80,6 +81,7 @@ const LANG_MAP: Record<string, string> = { en: 'EN', tr: 'TR' };
 // ─── Provider helpers ─────────────────────────────────────────────────────────
 
 async function _translateWithDeepL(
+  endpoint: string,
   text: string,
   from: string,
   to: string,
@@ -89,7 +91,7 @@ async function _translateWithDeepL(
   const timeout    = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const res = await fetch(DEEPL_URL, {
+    const res = await fetch(endpoint, {
       method:  'POST',
       headers: {
         'Authorization': `DeepL-Auth-Key ${apiKey}`,
@@ -135,6 +137,7 @@ function _validateMyMemoryResult(translated: string, to: string): boolean {
 }
 
 async function _translateWithMyMemory(
+  endpoint: string,
   text: string,
   from: string,
   to: string,
@@ -143,7 +146,7 @@ async function _translateWithMyMemory(
   const timeout    = setTimeout(() => controller.abort(), 5000);
 
   const langPair = `${LANG_MAP[from]}|${LANG_MAP[to]}`;
-  const url      = `${MYMEMORY_URL}?q=${encodeURIComponent(text)}&langpair=${langPair}`;
+  const url      = `${endpoint}?q=${encodeURIComponent(text)}&langpair=${langPair}`;
 
   try {
     const res = await fetch(url, { signal: controller.signal });
@@ -230,7 +233,7 @@ async function _handle(rt: PaidAiRuntime, req: Request, res: Response): Promise<
     let deeplResult: string | null = null;
     if (reserved) {
       try {
-        deeplResult = await _translateWithDeepL(text.trim(), from, to, deeplKey);
+        deeplResult = await _translateWithDeepL(rt.config.deeplApiUrl ?? DEEPL_URL, text.trim(), from, to, deeplKey);
       } finally {
         // DeepL bills characters it translated; a failed request costs nothing
         // and gives the unit of quota back.
@@ -241,7 +244,7 @@ async function _handle(rt: PaidAiRuntime, req: Request, res: Response): Promise<
         });
       }
     }
-    const translation   = deeplResult ?? await _translateWithMyMemory(text.trim(), from, to);
+    const translation   = deeplResult ?? await _translateWithMyMemory(rt.config.myMemoryApiUrl ?? MYMEMORY_URL, text.trim(), from, to);
     const provider      = deeplResult ? 'deepl' : 'mymemory';
 
     if (!translation || translation.toLowerCase() === normalizedText) {

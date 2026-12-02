@@ -83,6 +83,10 @@ if (process.env.REQUEST_LOG !== 'false') {
 // handler runs.  A valid detailed-analysis request is well under 4 KB.
 // Registered after the request ID and access log so that its 400 / 413
 // rejections are traceable like any other response.
+// App Store Server Notifications nest two signed JWS in one signed payload;
+// that route alone gets room for MAX_NOTIFICATION_JWS_LENGTH.  Registered
+// first: the general parser below then skips the already-parsed body.
+app.use('/api/apple/notifications', express.json({ limit: '80kb' }));
 app.use(express.json({ limit: '32kb' }));
 
 // ─── 4. Routes ─────────────────────────────────────────────────────────────────

@@ -55,11 +55,17 @@ const LEAF_OID         = '1.2.840.113635.100.6.11.1';
 const INTERMEDIATE_OID = '1.2.840.113635.100.6.2.1';
 
 /**
- * A signed transaction with its three certificates is a few KB; a server
- * notification nests a signed transaction and signed renewal info inside its
- * own payload, so it is several times larger.  Below the 32 KB body limit.
+ * A signed transaction with its three certificates is ~7 KB.  Below the
+ * 32 KB body limit.
  */
 export const MAX_JWS_LENGTH = 24_576;
+/**
+ * A server notification nests a signed transaction and signed renewal info
+ * inside its own payload: ~22 KB estimated from Apple-sized certificates.  A
+ * notification refused for its size is a REFUND lost, so it gets its own,
+ * roomier cap (and its route its own body limit, server.ts).
+ */
+export const MAX_NOTIFICATION_JWS_LENGTH = 65_536;
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
 
@@ -86,8 +92,8 @@ export class AppleJwsVerifier {
    * @throws {JwsVerificationError} on any failure — callers treat it as "not
    *   signed by the App Store", never as a transient error.
    */
-  verify(jws: unknown, now: number = Date.now()): Record<string, unknown> {
-    if (typeof jws !== 'string' || jws.length === 0 || jws.length > MAX_JWS_LENGTH) {
+  verify(jws: unknown, now: number = Date.now(), maxLength: number = MAX_JWS_LENGTH): Record<string, unknown> {
+    if (typeof jws !== 'string' || jws.length === 0 || jws.length > maxLength) {
       throw new JwsVerificationError('malformed', 'JWS is not a string of acceptable length');
     }
     const parts = jws.split('.');

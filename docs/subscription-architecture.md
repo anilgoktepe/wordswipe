@@ -105,6 +105,10 @@ App Store Server Notifications V2 uç noktası.
 - İmza geçersizse 400 döner.
 - Her `notificationUUID` yalnızca bir kez uygulanır.
 - Uygulanamayan bildirim 500 alır; Apple yeniden dener.
+- IP başına dakikada 120 istek sınırı vardır; 429 alan bildirimi Apple sonra yeniden dener.
+- Bu rotanın kendi gövde sınırı (80 KB) ve kendi JWS sınırı (64 KB) vardır. Gerçek bir
+  bildirim, Apple boyutunda sertifikalarla yaklaşık 22 KB tahmin edildi. Boyut yüzünden
+  reddedilen bir bildirim, kaybolmuş bir REFUND demektir.
 
 ## 4. Yetki kararı
 
@@ -138,8 +142,14 @@ Rezervasyondan sonraki yollar:
 | Çağrı sonucu | Kota | USD bütçesi |
 |---|---|---|
 | Doğrulanmış sonuç | Düşer | Gerçek token kullanımıyla mutabakat |
-| Fallback | Kullanıcıya iade edilir | Gerçek maliyet harcamada kalır |
+| Sağlayıcı yanıt verdi ama içerik kullanılamadı (fallback) | **Düşer** | Gerçek token kullanımıyla mutabakat |
+| Sağlayıcı yanıt vermedi: timeout, ağ, 5xx (fallback) | Kullanıcıya iade edilir | En kötü durum maliyeti harcamada kalır |
 | Hiç çağrı yapılmadı | İptal: ikisi de geri | İptal: ikisi de geri |
+
+İçerik kaynaklı fallback'te kotanın düşmesi bilinçli bir karardır. Kullanıcının metni
+prompt'un içinde olduğundan, iade edilseydi tek bir abonelik modeli fallback'e yönlendirerek
+kotasını hiç harcamadan global bütçeyi tüketebilirdi (bağımsız güvenlik incelemesi, H1).
+Bedeli: dürüst bir kullanıcı, nadir bir model hatasında bir analiz hakkını kaybeder.
 
 - **Paralellik:** Dört ayrı süreç aynı limite yarıştığında bile limit aşılmaz (`U4b`).
 - **Tekrar önbelleği:**
@@ -312,3 +322,34 @@ Her madde gerçek cihazda ve Sandbox test hesabıyla. Sunucuda § 10'daki karara
   değişirse uygulama güncellemesi gerekir.
 - **İstemci önbelleği:** İstemcinin `isPremium` bayrağı yalnızca ücretsiz yerel ayrıcalıkları
   (reklamsızlık, ders boyu) etkiler. Ücretli AI'ı açamaz.
+
+### Bağımsız güvenlik incelemesinden kalanlar (Sprint 6)
+
+Düzeltilenler: H1 (içerik kaynaklı fallback'te kota iadesi), M1 (bildirim uç noktasında
+hız sınırı yoktu), L2 (çeviri sağlayıcı URL'leri üretimde değiştirilebiliyordu), L3 (fiyat
+önek eşleşmesi), L5 (bildirim boyut sınırı), T2/T3 (tek nedenli testler, gerçek hız
+sınırı testi). Her biri önce kırmızı görülen bir testle.
+
+Açık kalanlar:
+- **M3 — Apple API yükseltmesi.** Her `verify` App Store Server API'yi çağırır. Geçerli bir
+  JWS, çok sayıda IP'den tekrar gönderilirse uygulamanın Apple API kotası tükenebilir;
+  Apple 429 verirse yeni satın alanlar Premium'u açamaz. Mevcut aboneler etkilenmez
+  (ücretli çağrı yerel kayda bakar). Önerilen çözüm: son ~60 saniyede Apple'ın doğruladığı
+  kaydı yeniden kullanmak veya abonelik başına verify sınırı. Apple'ın gerçek sınır
+  sayıları doğrulanmadı.
+- **M2 — Node sürümü.** `node:sqlite` Node ≥ 22.13 ister; `package.json`'da `engines`
+  yok. Railway'de `NIXPACKS_NODE_VERSION=22` ayarlanmazsa ücretli özellikler kapalı açılır
+  (fail-closed, 503). § 9'daki adım.
+- **L1 — Katı mod tespiti.** Railway dışında katı mod yalnızca `NODE_ENV=production` ile
+  açılır. Tek üretim ortamı Railway olduğu ve orada katı mod her zaman açık olduğu için
+  bugün etkisiz; başka bir sunucuya taşınırsa varsayılan katı olmalı.
+- **L4 — Bildirim işaretleme ile uygulama aynı transaction'da değil.** Aradaki pencere
+  senkron koddur, SIGTERM bölemez; yalnızca SIGKILL veya donanım arızası bir REFUND'u
+  kaybettirebilir.
+- **L6 — Çeviri muhasebesi.** DeepL timeout'u 0 maliyet yazar; çökme sonrası kalan
+  çeviri rezervasyonları budanmaz (bütçe tarafında muhafazakâr); DeepL sonucu paylaşılan
+  önbellekten Free kullanıcıya da dönebilir (maliyetsiz).
+- **`DISABLE_RATE_LIMIT=true` üretimde de geçerlidir.** Operatör ayarıdır, istemciden
+  değiştirilemez; üretimde tanımlanmamalıdır.
+- **T1 —** "imzada reddedildi, Apple API çağrılmadı" testinin `hits` yarısı üretim modunda
+  bir şey kanıtlamaz; kanıtı `invalid_transaction` yarısı taşır.

@@ -37,8 +37,17 @@ const CHARS_PER_TOKEN = 3;
  */
 const DEEPL_MICRO_USD_PER_CHAR = 25;
 
+/** A dated snapshot of a listed model, e.g. "gpt-6-luna-2026-11-20". */
+const SNAPSHOT_SUFFIX_RE = /^-\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The exact model or a dated snapshot of it — never any other name that
+ * merely starts the same way ("gpt-6-luna-pro" is a different, pricier model
+ * and is left unpriced, so paid calls with it are refused).
+ */
 function _price(model: string): Price | null {
-  return PRICES.find(p => model === p.prefix || model.startsWith(`${p.prefix}-`)) ?? null;
+  return PRICES.find(p => model === p.prefix ||
+    (model.startsWith(p.prefix) && SNAPSHOT_SUFFIX_RE.test(model.slice(p.prefix.length)))) ?? null;
 }
 
 /** Worst-case cost of one detailed analysis with `model`, or null if unpriced. */

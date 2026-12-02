@@ -71,6 +71,9 @@ export interface PaidAiConfig {
   testRootCaFile: string | null;
   /** Test mode only: a loopback stand-in for the App Store Server API. */
   appleApiBaseUrl: string | null;
+  /** Test mode only: loopback stand-ins for the translation providers. */
+  deeplApiUrl: string | null;
+  myMemoryApiUrl: string | null;
   /** APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID and APPLE_IAP_PRIVATE_KEY are all set. */
   appleApiConfigured: boolean;
   /** ENTITLEMENT_TOKEN_SECRET is set (≥ 32 characters). */
@@ -125,6 +128,8 @@ const DEFAULT_AI_DAILY_BUDGET_USD   = 2;
 const DEFAULT_AI_MONTHLY_BUDGET_USD = 30;
 const MIN_TOKEN_SECRET_LENGTH = 32;
 const LOOPBACK_URL_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
+/** A loopback URL with a path (the translation providers' full endpoint). */
+const LOOPBACK_ENDPOINT_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?(\/[A-Za-z0-9._~\/-]*)?$/;
 const APP_STORE_ENVIRONMENTS: readonly AppStoreEnvironment[] = ['Production', 'Sandbox'];
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
@@ -171,7 +176,7 @@ export function readPaidAiConfig(nodeEnv: string, isProduction: boolean, warning
   // fake App Store.
   let testRootCaFile: string | null = null;
   let appleApiBaseUrl: string | null = null;
-  for (const name of ['APPLE_TEST_ROOT_CA_FILE', 'APPLE_API_BASE_URL']) {
+  for (const name of ['APPLE_TEST_ROOT_CA_FILE', 'APPLE_API_BASE_URL', 'DEEPL_API_URL', 'MYMEMORY_API_URL']) {
     if (env(name) && !testMode) warnings.push(`${name} is ignored outside test mode (NODE_ENV=test, not deployed).`);
   }
   if (testMode && env('APPLE_TEST_ROOT_CA_FILE')) {
@@ -182,6 +187,15 @@ export function readPaidAiConfig(nodeEnv: string, isProduction: boolean, warning
     if (LOOPBACK_URL_RE.test(env('APPLE_API_BASE_URL'))) appleApiBaseUrl = env('APPLE_API_BASE_URL');
     else warnings.push('APPLE_API_BASE_URL must be a loopback http URL — ignored.');
   }
+  // A copied .env must not send the DeepL key to another host in production.
+  const loopbackEndpoint = (name: string): string | null => {
+    if (!testMode || !env(name)) return null;
+    if (LOOPBACK_ENDPOINT_RE.test(env(name))) return env(name);
+    warnings.push(`${name} must be a loopback http URL — ignored.`);
+    return null;
+  };
+  const deeplApiUrl    = loopbackEndpoint('DEEPL_API_URL');
+  const myMemoryApiUrl = loopbackEndpoint('MYMEMORY_API_URL');
 
   // ── App identity ────────────────────────────────────────────────────────────
   const bundleId = env('APPLE_BUNDLE_ID') || DEFAULT_APPLE_BUNDLE_ID;
@@ -261,7 +275,7 @@ export function readPaidAiConfig(nodeEnv: string, isProduction: boolean, warning
 
   return {
     strict, testMode, disabledReasons: off, bundleId, appAppleId, allowedEnvironments,
-    testRootCaFile, appleApiBaseUrl, appleApiConfigured, tokenSecretConfigured, dbPath,
+    testRootCaFile, appleApiBaseUrl, deeplApiUrl, myMemoryApiUrl, appleApiConfigured, tokenSecretConfigured, dbPath,
     premiumDailyAnalyses, premiumDailyTranslations, dailyBudgetMicroUsd, monthlyBudgetMicroUsd,
   };
 }

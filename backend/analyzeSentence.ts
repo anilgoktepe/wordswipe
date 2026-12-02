@@ -231,10 +231,16 @@ async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: Pa
       // An unexpected throw (outcome null) is treated like a fallback: the
       // provider may have been called.  Unknown usage (timeout, provider
       // error) keeps the worst-case booking.
+      //
+      // The quota unit is given back only when the provider billed no
+      // completion (timeout, network, 5xx).  A billed completion is charged
+      // even if its content was unusable: the user's text is in the prompt,
+      // so a refund there would let one subscription steer the model into
+      // the fallback and spend the global budget without using its quota.
       const verified = outcome?.kind === 'served' && outcome.verified;
       const actual = meter.usage ? actualMicroUsd(meter.usage.model, meter.usage) : null;
       paid.settle({
-        userCharged:    verified,
+        userCharged:    verified || meter.usage !== null,
         actualMicroUsd: actual ?? paidAi.analysisEstimateMicroUsd,
         result:         verified && outcome?.kind === 'served' ? outcome.resultJson : null,
       });

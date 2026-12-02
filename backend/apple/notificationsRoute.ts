@@ -20,9 +20,11 @@
 
 import { Router, Request, Response } from 'express';
 import { normalizeEnvironment, parseRenewalInfo, parseSubscriptionTransaction } from './signedData';
+import { MAX_NOTIFICATION_JWS_LENGTH } from './jwsVerifier';
 import { subjectRef } from '../paidAi/paidAiGate';
 import type { PaidAiRuntime } from '../paidAi/runtime';
 import { getRequestId } from '../middleware/requestId';
+import { appleNotificationsLimiter } from '../middleware/rateLimiter';
 import { log } from '../logger';
 
 const REVOKING_TYPES = new Set(['REFUND', 'REVOKE']);
@@ -30,7 +32,7 @@ const UUID_RE = /^[A-Za-z0-9-]{1,64}$/;
 
 export function createAppleNotificationsRouter(rt: PaidAiRuntime): Router {
   const router = Router();
-  router.post('/', (req, res) => _handle(rt, req, res));
+  router.post('/', appleNotificationsLimiter, (req, res) => _handle(rt, req, res));
   return router;
 }
 
@@ -46,7 +48,7 @@ function _handle(rt: PaidAiRuntime, req: Request, res: Response): void {
 
   let p: Record<string, any>;
   try {
-    p = rt.verifier.verify(req.body?.signedPayload, now);
+    p = rt.verifier.verify(req.body?.signedPayload, now, MAX_NOTIFICATION_JWS_LENGTH);
   } catch {
     log.warn('apple_notification_rejected', reqId, { why: 'signature' });
     res.status(400).json({ error: 'invalid signature' });
