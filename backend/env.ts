@@ -134,9 +134,11 @@ const DEFAULT_PREMIUM_DAILY_TRANSLATIONS = 200;
 // (backend/paidAi/pricing.ts).  Launch values — size them from your budget.
 const DEFAULT_AI_DAILY_BUDGET_USD   = 2;
 const DEFAULT_AI_MONTHLY_BUDGET_USD = 30;
-// Sandbox (TestFlight / App Review) — separate and deliberately small: anyone
-// with a TestFlight build buys Premium there for free.
-const DEFAULT_SANDBOX_DAILY_AI_ANALYSES = 10;
+// Sandbox (TestFlight / App Review) — its own, deliberately small USD budget:
+// anyone with a TestFlight build buys Premium there for free.  The per-
+// subscription daily analysis limit defaults to the Production one, because
+// the paywall quotes that number (GET /api/entitlement/policy) and App Review
+// must get what the screen promised.
 const DEFAULT_SANDBOX_DAILY_BUDGET_USD   = 0.25;
 const DEFAULT_SANDBOX_MONTHLY_BUDGET_USD = 3;
 const MIN_TOKEN_SECRET_LENGTH = 32;
@@ -285,7 +287,7 @@ export function readPaidAiConfig(nodeEnv: string, isProduction: boolean, warning
   if (dailyBudgetMicroUsd === 0 || monthlyBudgetMicroUsd === 0) {
     warnings.push('A paid-AI USD budget is 0 — every paid call will be refused (kill switch).');
   }
-  const sandboxDailyAnalyses         = _intEnv('SANDBOX_DAILY_AI_ANALYSES', DEFAULT_SANDBOX_DAILY_AI_ANALYSES, 0, warnings, 0);
+  const sandboxDailyAnalyses         = _intEnv('SANDBOX_DAILY_AI_ANALYSES', premiumDailyAnalyses, 0, warnings, 0);
   const sandboxDailyBudgetMicroUsd   = _usdEnv('SANDBOX_AI_DAILY_BUDGET_USD',   DEFAULT_SANDBOX_DAILY_BUDGET_USD,   warnings);
   const sandboxMonthlyBudgetMicroUsd = _usdEnv('SANDBOX_AI_MONTHLY_BUDGET_USD', DEFAULT_SANDBOX_MONTHLY_BUDGET_USD, warnings);
 

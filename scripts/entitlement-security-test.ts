@@ -903,6 +903,14 @@ async function hardeningScenarios(kit: Kit): Promise<void> {
     model.hits = 0;
     const sbSub = activeSub(kit, '16101', { environment: 'Sandbox' });
     const vSb = await verifyEntitlement(sbOff.port, 'install-sbx0', [signJws(kit.pki.good, sbSub.tx)]);
+    // The paywall quotes the Production limit (GET /policy).  Without an
+    // explicit SANDBOX_DAILY_AI_ANALYSES a reviewer must get that same limit,
+    // not a smaller one than the screen promised; cost stays capped by the
+    // separate Sandbox budget.
+    const pol = await getJson(sbOff.port, '/api/entitlement/policy');
+    check('S61 without SANDBOX_DAILY_AI_ANALYSES the Sandbox quota equals the limit the paywall quotes',
+      vSb.json?.quota?.sentenceAnalysis?.limit === pol.json?.sentenceAnalysisDailyLimit,
+      `sandbox=${vSb.json?.quota?.sentenceAnalysis?.limit} policy=${pol.json?.sentenceAnalysisDailyLimit}`);
     const tokPr = await premiumToken(kit, sbOff.port, '16102', 'install-prd0');
     const s = await analyze(sbOff, vSb.json?.token);
     const p = await analyze(sbOff, tokPr);

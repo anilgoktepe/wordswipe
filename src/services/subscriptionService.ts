@@ -360,7 +360,7 @@ export async function purchaseSubscription(
  */
 export async function refreshEntitlement(): Promise<boolean | null> {
   const purchases = await _ourActivePurchases();
-  if (purchases === null) return _undecided();
+  if (purchases === null) return _storeUnreachable();
 
   const jws = _newestJws(purchases);
   if (jws.length === 0) {
@@ -369,8 +369,11 @@ export async function refreshEntitlement(): Promise<boolean | null> {
     return false;
   }
 
+  // StoreKit lists an active subscription of ours: while the server cannot
+  // decide, the last answer stands — a server outage must not take perks
+  // from a subscriber the device itself still shows as paying.
   const answer = await verifyTransactions(jws);
-  if (answer.kind === 'unavailable') return _undecided();
+  if (answer.kind === 'unavailable') return null;
 
   const isPremium = answer.kind === 'premium';
   _onEntitlementChanged?.(isPremium);
@@ -380,12 +383,12 @@ export async function refreshEntitlement(): Promise<boolean | null> {
 }
 
 /**
- * The check could not be completed (store or server unreachable).  The last
- * answer stands — unless the server's last access date is long past, so an
- * expired subscription does not keep local Premium perks forever offline.
- * Still returns null (undecided) to the caller.
+ * The store could not be asked (typically offline).  The last answer stands —
+ * unless the server's last access date is long past, so an expired
+ * subscription does not keep local Premium perks forever offline.  Still
+ * returns null (undecided) to the caller.
  */
-async function _undecided(): Promise<null> {
+async function _storeUnreachable(): Promise<null> {
   if (offlinePremiumLapsed(await lastKnownAccessUntil(), Date.now())) _onEntitlementChanged?.(false);
   return null;
 }

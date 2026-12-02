@@ -50,7 +50,9 @@ const REFRESH_THROTTLE_MS = 60_000;
  * Call once, below AppProvider.  Waits for the persisted state to load so
  * LOAD_STATE cannot overwrite a fresher server answer.  When the server or
  * the store cannot be reached the last known isPremium stays (it only drives
- * free local perks; paid AI is gated on the server).
+ * free local perks; paid AI is gated on the server) — except when the store
+ * cannot be asked and the server's last access date is more than
+ * OFFLINE_PREMIUM_GRACE_MS past (subscriptionService.refreshEntitlement).
  */
 export function useEntitlementSync(isLoaded: boolean): void {
   const { dispatch } = useApp();

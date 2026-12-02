@@ -238,7 +238,7 @@ yolu `authorizePaidCall`'dan geçiyor (`grep -rln "from 'openai'\|deepl.com" bac
 | `PAID_AI_DB_PATH` | Railway'de hayır | Railway'de volume içinde olmalı; verilmezse `<volume>/paid-ai.db` |
 | `PREMIUM_DAILY_AI_ANALYSES` | hayır | Varsayılan 50 |
 | `PREMIUM_DAILY_TRANSLATIONS` | hayır | Varsayılan 200 |
-| `SANDBOX_DAILY_AI_ANALYSES` | hayır | Sandbox aboneliği başına günlük analiz. Varsayılan 10. Bkz. § 10 |
+| `SANDBOX_DAILY_AI_ANALYSES` | hayır | Sandbox aboneliği başına günlük analiz. Varsayılan: `PREMIUM_DAILY_AI_ANALYSES` (paywall'un gösterdiği sayı). Daha küçük verilirse inceleme ekibi ekranda vaat edilenden az alır. Bkz. § 10 |
 | `SANDBOX_AI_DAILY_BUDGET_USD` / `SANDBOX_AI_MONTHLY_BUDGET_USD` | hayır | Sandbox'ın **ayrı** USD bütçesi. Varsayılan 0.25 / 3. 0 = Sandbox analizleri kapalı |
 | `AI_DAILY_BUDGET_USD` / `AI_MONTHLY_BUDGET_USD` | hayır | Varsayılan 2 / 30. Geçersiz değer 0 olur, yani her şey kapanır |
 | `AI_DAILY_GLOBAL_LIMIT`, `AI_DAILY_CLIENT_LIMIT`, `AI_MAX_CONCURRENT`, `AI_MAX_CONCURRENT_PER_CLIENT` | hayır | Eski sayaçlar, bkz. § 9 |
@@ -311,7 +311,7 @@ lansman sunucusunda Sandbox açık olmalı — ama gerçek Premium'dan yalıtıl
 | | Production aboneliği | Sandbox aboneliği |
 |---|---|---|
 | Kota konusu | `sub:<otid>:<özellik>` | `sbx:<otid>:<özellik>` |
-| Günlük analiz | `PREMIUM_DAILY_AI_ANALYSES` (50) | `SANDBOX_DAILY_AI_ANALYSES` (10) |
+| Günlük analiz | `PREMIUM_DAILY_AI_ANALYSES` (50) | `SANDBOX_DAILY_AI_ANALYSES` (varsayılan: Production limiti) |
 | USD bütçe dönemi | `d:YYYY-MM-DD`, `m:YYYY-MM` | `sbx:d:…`, `sbx:m:…` |
 | Bütçe | `AI_DAILY/MONTHLY_BUDGET_USD` (2 / 30) | `SANDBOX_AI_DAILY/MONTHLY_BUDGET_USD` (0.25 / 3) |
 
@@ -322,8 +322,16 @@ lansman sunucusunda Sandbox açık olmalı — ama gerçek Premium'dan yalıtıl
 - **Kimlik çakışması:** Apple, `originalTransactionId`'nin ortamlar arasında tekil olduğunu
   belgelemiyor. Sandbox bir işlem, Production kaydının kimliğini taşısa bile kaydın
   ortamını değiştiremez (`upsertEntitlement` ortam koruması) ve oturum alamaz (S61).
-- Bütçe tavanı: Sandbox günlük $0.25, analiz başına en kötü durum ~$0.0042 ile günde en
-  fazla ~59 analiz; ölçülen ortalamayla (~$0.00027) ~900.
+- Bütçe tavanı: Sandbox günlük $0.25. Rezervasyon en kötü durumla (~$0.0042) tutulur,
+  çağrı bitince gerçek maliyete iner; yani aynı anda ~59 bekleyen analiz, gün boyunca
+  ölçülen ortalamayla (~$0.00027) ~900 analiz.
+- **Operasyonel risk (inceleme L2):** herkese açık TestFlight test kullanıcıları ile App
+  Review aynı Sandbox bütçesini paylaşır; bütçe dolarsa inceleme ekibi 503
+  `budget_exhausted` alır. İnceleme penceresinde Sandbox bütçesini yükseltmek veya public
+  TestFlight'ı kapalı tutmak operatör kararıdır.
+- Limit varsayılanı Production limitidir (inceleme L1): paywall `GET /policy`'den o sayıyı
+  gösterir; inceleme ekibi ekranda vaat edilenden azını almamalı. Maliyeti ayrı Sandbox
+  bütçesi sınırlar.
 - Varsayılan değişmedi: strict modda `Production`. Sandbox'ı açmak **operatör kararıdır**
   ve lansman yapılandırmasının parçasıdır (bkz. § 14 lansman engelleri).
 
@@ -408,11 +416,14 @@ Her madde gerçek cihazda ve Sandbox test hesabıyla. Sunucuda § 10'daki karara
   alır; alamazsa sayı göstermez.
 - **Çevrimdışı ayrıcalıklar — düzeltildi (Sprint 6.1):** istemcinin `isPremium` bayrağı
   yalnızca ücretsiz yerel ayrıcalıkları (reklamsızlık, ders boyu) etkiler, ücretli AI'ı
-  açamaz. Sunucunun son `accessUntil` değeri cihazda saklanır; mağaza veya sunucuya
-  ulaşılamadığında bu tarih **3 günden** (`OFFLINE_PREMIUM_GRACE_MS`, ürün parametresi)
-  fazla geçmişse yerel ayrıcalıklar kapanır. Tarih bilinmiyorsa son cevap korunur;
-  çevrimdışı yenilenmiş geçerli bir abonelik kısa bir kesintide ayrıcalık kaybetmez,
-  ağ dönünce sunucu yeniden karar verir.
+  açamaz. Sunucunun son `accessUntil` değeri cihazda saklanır; **mağazaya (StoreKit)
+  ulaşılamadığında** bu tarih **3 günden** (`OFFLINE_PREMIUM_GRACE_MS`, ürün parametresi)
+  fazla geçmişse yerel ayrıcalıklar kapanır. Tarih bilinmiyorsa son cevap korunur.
+  StoreKit aktif bir abonelik listelerken sunucu karar veremiyorsa (503) son cevap
+  korunur: bir sunucu kesintisi, cihazın hâlâ ödeme yapan gösterdiği aboneden ayrıcalık
+  almaz (inceleme M1). Ağ dönünce sunucu yeniden karar verir. Doğrulama: saf fonksiyon
+  testleri (S61); `subscriptionService` dalları StoreKit gerektirdiği için yalnızca kod
+  incelemesiyle doğrulandı.
 - **Aynı önbellek sonucundan tekrar XP — düzeltildi (Sprint 6.1):** `attemptId`, § 3.
 
 ### Bağımsız güvenlik incelemesinden kalanlar (Sprint 6)
@@ -446,6 +457,27 @@ Açık kalanlar:
   değiştirilemez; üretimde tanımlanmamalıdır.
 - **T1 —** "imzada reddedildi, Apple API çağrılmadı" testinin `hits` yarısı üretim modunda
   bir şey kanıtlamaz; kanıtı `invalid_transaction` yarısı taşır.
+
+Sprint 6.1 bağımsız incelemesi (`cd9b190..07244f9`, Kritik/Yüksek yok):
+- **M1 düzeltildi:** çevrimdışı süre kuralı, StoreKit aktif abonelik gösterirken sunucu
+  503 verdiğinde de ayrıcalıkları kapatabiliyordu (ve M2'nin etkisini büyütüyordu).
+  Artık yalnızca mağazaya ulaşılamadığında uygulanıyor.
+- **L1 düzeltildi:** Sandbox limiti paywall'daki sayıdan küçük olabiliyordu; varsayılan
+  artık Production limiti. Önce kırmızı görülen test: `sandbox=10 policy=50`.
+- **L2 belgelendi:** Sandbox bütçesinin TestFlight ile paylaşımı (§ 10).
+- **Bilgi:**
+  - Ortam kilidi "ilk yazan kazanır": bildirim rotası, Sandbox izinli değilken de Sandbox
+    kaydı yazar; aynı kimlikle sonradan gelen Production satın alımı kilitlenebilir.
+    Apple kimliklerin ortamlar arası tekilliğini belgelemediği için teorik; daha temiz
+    tasarım `(environment, otid)` anahtarı.
+  - `/status`, token ortamını kayıtla karşılaştırmıyor (kapı karşılaştırıyor). Upsert
+    ortam değişimini reddettiği için bugün ayrışamazlar.
+  - Paywall `paidAiAvailable`'ı okumuyor: ücretli AI kapalıyken de AI analizi faydası
+    listelenir. AI kapalıyken Premium satılmaması lansman yapılandırmasının parçasıdır.
+  - `privacy.html`'deki "yalnızca aynı denemenin tekrarı" ifadesi `attemptId` göndermeyen
+    istemciler için tam doğru değil; böyle bir istemci yayımlanmadı (Sprint 6 istemcisi
+    birleştirilmedi).
+- Sprint 6 açıkları: M2, M3, L1, L4, C-L1 değişmedi; L6 kısmen düzeldi.
 
 İstemci incelemesinden (aynı ajan, ikinci tur):
 - **C-L2 düzeltildi:** onay metni artık sunucuya ulaşılamadığında cümlenin cihazdan doğrudan
