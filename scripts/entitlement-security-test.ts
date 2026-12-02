@@ -832,6 +832,16 @@ function readDb(file: string, q: string): any[] {
   const db = new DatabaseSync(file);
   try { return db.prepare(q).all() as any[]; } finally { db.close(); }
 }
+// The server answers before it settles the reservation (settle runs in the
+// route's finally), so a spend read right after a response can still see the
+// worst-case booking.  Wait until no reservation is pending.
+async function settledDb(file: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (Number(readDb(file, `SELECT COUNT(*) AS n FROM reservations WHERE state = 'pending'`)[0]?.n ?? 0) === 0) return;
+    await new Promise(r => setTimeout(r, 30));
+  }
+  throw new Error('reservations still pending after 3 s');
+}
 const freshDb = (tag: string) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), `ws-${tag}-`)), 'p.db');
 
 async function analyzeRaw(api: Api, token: string, body: unknown) {
@@ -868,6 +878,7 @@ async function hardeningScenarios(kit: Kit): Promise<void> {
     check('S61 the Sandbox subscription stops at its own daily quota (1) → 429', s1.status === 200 && s2.status === 429 && s2.json?.code === 'quota_exhausted',
       `${s1.status} ${s2.status} ${JSON.stringify(s2.json)}`);
     check('S61 …while a Production subscription on the same server is unaffected', p1.status === 200 && model.hits === 2, `${p1.status} hits=${model.hits}`);
+    await settledDb(sbDb);
     const periods = readDb(sbDb, `SELECT period, micro_usd FROM spend`);
     const prodDay = periods.filter(r => /^d:/.test(r.period)).reduce((a, r) => a + r.micro_usd, 0);
     const sbxDay  = periods.filter(r => /^sbx:d:/.test(r.period)).reduce((a, r) => a + r.micro_usd, 0);
@@ -938,11 +949,11 @@ async function hardeningScenarios(kit: Kit): Promise<void> {
     const usage = { prompt_tokens: 7400, completion_tokens: 350, prompt_tokens_details: { cached_tokens: 7000 } };
     const actual = PR.actualMicroUsd('gpt-6-luna', usage)!;
     const perAttempt = Math.floor(PR.worstCaseMicroUsd('gpt-6-luna')! / (1 + M.MAX_RETRIES));
-    const day = () => Number(readDb(db, `SELECT micro_usd FROM spend WHERE period LIKE 'd:%'`)[0]?.micro_usd ?? 0);
-    const before = day();
+    const day = async () => { await settledDb(db); return Number(readDb(db, `SELECT micro_usd FROM spend WHERE period LIKE 'd:%'`)[0]?.micro_usd ?? 0); };
+    const before = await day();
     model.hits = 0; model.mode = 'error500once';
     const rr = await analyze(api, tok);
-    const booked = day() - before;
+    const booked = await day() - before;
     check('S61 an SDK retry happened (two model requests, one answer)', rr.status === 200 && model.hits === 2, `${rr.status} hits=${model.hits}`);
     check('S61 after an SDK retry the budget keeps a worst-case booking for the failed attempt',
       booked >= actual + perAttempt, `booked=${booked} actual=${actual} perAttempt=${perAttempt}`);
@@ -950,10 +961,10 @@ async function hardeningScenarios(kit: Kit): Promise<void> {
 
     // DeepL: an answer that never arrives may still have been billed.
     deepl.hits = 0; deepl.mode = 'hold';
-    const before2 = day();
+    const before2 = await day();
     const text = 'patience';
     const tr = await postJson(api.port, '/api/translate', { text, from: 'en', to: 'tr' }, { authorization: `Bearer ${tok}` });
-    const bookedTr = day() - before2;
+    const bookedTr = await day() - before2;
     check('S61 a DeepL request that timed out falls back to the free provider', tr.status === 200 && deepl.hits === 1, `${tr.status} deepl=${deepl.hits}`);
     check('S61 …and keeps its cost booked (billing unknown), not 0', bookedTr === PR.deeplMicroUsd(text.length), `booked=${bookedTr} expected=${PR.deeplMicroUsd(text.length)}`);
     deepl.mode = 'ok';
