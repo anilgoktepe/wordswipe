@@ -7,6 +7,7 @@
  * The route handler and normalization logic are provider-agnostic.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import OpenAI from 'openai';
 import {
   SENTENCE_ANALYSIS_SYSTEM_PROMPT,
@@ -64,7 +65,22 @@ export interface ModelUsage {
   prompt_tokens:     number;
   completion_tokens: number;
   prompt_tokens_details?: { cached_tokens?: number } | null;
+  /**
+   * HTTP requests the SDK made for this one call (1 + its retries).  The
+   * provider reports usage for the last one only; an earlier attempt that
+   * failed may still have been billed (pricing.ts books a worst case for it).
+   */
+  attempts?: number;
 }
+
+// Counts every request the SDK sends inside one analyzeSentenceWithModel call,
+// including its own retries, which the caller cannot otherwise see.
+const _attemptCounter = new AsyncLocalStorage<{ n: number }>();
+const _countingFetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  const counter = _attemptCounter.getStore();
+  if (counter) counter.n++;
+  return fetch(input, init);
+};
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 
@@ -86,7 +102,8 @@ export async function analyzeSentenceWithModel(
 
   let completion: Awaited<ReturnType<typeof client.chat.completions.create>>;
 
-  const call = client.chat.completions.create(
+  const attempts = { n: 0 };
+  const call = _attemptCounter.run(attempts, () => client.chat.completions.create(
     {
       model:           MODEL_NAME,
       ...(IS_REASONING_MODEL
@@ -99,7 +116,7 @@ export async function analyzeSentenceWithModel(
       ],
     },
     { signal: controller.signal },
-  );
+  ));
   // The losing side of the race still settles later (after the SDK's
   // back-off); keep that from surfacing as an unhandled rejection.
   call.catch(() => undefined);
@@ -124,6 +141,7 @@ export async function analyzeSentenceWithModel(
       prompt_tokens:         completion.usage.prompt_tokens ?? 0,
       completion_tokens:     completion.usage.completion_tokens ?? 0,
       prompt_tokens_details: completion.usage.prompt_tokens_details ?? null,
+      attempts:              Math.max(1, attempts.n),
     });
   }
 
@@ -155,6 +173,6 @@ function _getOpenAIClient(): OpenAI {
     );
   }
 
-  _openAIClient = new OpenAI({ apiKey, maxRetries: MAX_RETRIES });
+  _openAIClient = new OpenAI({ apiKey, maxRetries: MAX_RETRIES, fetch: _countingFetch });
   return _openAIClient;
 }

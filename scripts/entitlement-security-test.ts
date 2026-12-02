@@ -71,7 +71,7 @@ function completion(content: string = JSON.stringify(PERFECT)): string {
   });
 }
 
-type Fake = { hits: number; port: number; server: http.Server | null; held: http.ServerResponse[]; mode: 'ok' | 'hold' | 'error500' | 'unusable' };
+type Fake = { hits: number; port: number; server: http.Server | null; held: http.ServerResponse[]; mode: 'ok' | 'hold' | 'error500' | 'error500once' | 'unusable'; lastBody?: string };
 const model: Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
 const lt:    Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
 const deepl: Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
@@ -79,7 +79,11 @@ const mymem: Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
 
 function startFake(f: Fake, handler: (req: http.IncomingMessage, res: http.ServerResponse) => void): Promise<void> {
   return new Promise(resolve => {
-    f.server = http.createServer((req, res) => { req.resume(); req.on('end', () => { f.hits++; handler(req, res); }); });
+    f.server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', d => { body += d; });
+      req.on('end', () => { f.hits++; f.lastBody = body; handler(req, res); });
+    });
     f.server.listen(0, '127.0.0.1', () => { f.port = (f.server!.address() as net.AddressInfo).port; resolve(); });
   });
 }
@@ -357,6 +361,7 @@ async function units(kit: Kit): Promise<void> {
     const deps = (store: unknown) => ({
       store, tokenSecret: TEST_TOKEN_SECRET, now: () => now, allowedEnvironments: ['Production', 'Sandbox'],
       limits: { 'sentence-analysis': 50, translation: 200 }, dailyBudgetMicroUsd: 1_000_000, monthlyBudgetMicroUsd: 10_000_000,
+      sandboxLimits: { 'sentence-analysis': 10, translation: 200 }, sandboxDailyBudgetMicroUsd: 250_000, sandboxMonthlyBudgetMicroUsd: 3_000_000,
       unavailableReason: null,
     });
     const tok6 = T.issueSessionToken(TEST_TOKEN_SECRET, claims, now);
@@ -615,7 +620,7 @@ async function httpScenarios(kit: Kit): Promise<void> {
     const refundTx = txPayload({ otid: '7001', expiresDate: Date.now() + 20 * 86_400_000, revocationDate: Date.now() - 1000 });
     const note = (uuid: string, type: string, txp: any) => signJws(kit.pki.good, {
       notificationType: type, notificationUUID: uuid, version: '2.0', signedDate: Date.now(),
-      data: { bundleId: TEST_BUNDLE_ID, environment: 'Sandbox', signedTransactionInfo: signJws(kit.pki.good, txp),
+      data: { bundleId: TEST_BUNDLE_ID, environment: 'Production', signedTransactionInfo: signJws(kit.pki.good, txp),
         signedRenewalInfo: signJws(kit.pki.good, renewalPayload({ otid: '7001' })), status: 5 },
     });
     const n1 = await postJson(api.port, '/api/apple/notifications', { signedPayload: note('uuid-refund-1', 'REFUND', refundTx) });
@@ -634,7 +639,7 @@ async function httpScenarios(kit: Kit): Promise<void> {
     const refund2 = txPayload({ otid: '7002', expiresDate: Date.now() + 20 * 86_400_000, revocationDate: Date.now() - 1000 });
     const plainNote = (uuid: string, type: string, txp: any) => signJws(kit.pki.good, {
       notificationType: type, notificationUUID: uuid, version: '2.0', signedDate: Date.now(),
-      data: { bundleId: TEST_BUNDLE_ID, environment: 'sandbox', signedTransactionInfo: signJws(kit.pki.good, txp) },
+      data: { bundleId: TEST_BUNDLE_ID, environment: 'production', signedTransactionInfo: signJws(kit.pki.good, txp) },
     });
     await postJson(api.port, '/api/apple/notifications', { signedPayload: plainNote('uuid-refund-2', 'REFUND', refund2) });
     const aR3 = await analyze(api, tokR2);
@@ -661,7 +666,7 @@ async function httpScenarios(kit: Kit): Promise<void> {
     const refund4 = txPayload({ otid: '7004', expiresDate: Date.now() + 20 * 86_400_000, revocationDate: Date.now() - 1000 });
     const foreign = await postJson(api.port, '/api/apple/notifications', { signedPayload: signJws(kit.pki.good, {
       notificationType: 'REFUND', notificationUUID: 'uuid-foreign-4', version: '2.0', signedDate: Date.now(),
-      data: { bundleId: 'com.attacker.app', environment: 'Sandbox', signedTransactionInfo: signJws(kit.pki.good, refund4) },
+      data: { bundleId: 'com.attacker.app', environment: 'Production', signedTransactionInfo: signJws(kit.pki.good, refund4) },
     }) });
     const aR7 = await analyze(api, tokR4);
     check('A notification for another bundle id is refused (400) and applies nothing', foreign.status === 400 && aR7.status === 200, `${foreign.status} ${aR7.status}`);
@@ -673,7 +678,7 @@ async function httpScenarios(kit: Kit): Promise<void> {
     const refund5 = txPayload({ otid: '7005', expiresDate: Date.now() + 20 * 86_400_000, revocationDate: Date.now() - 1000 });
     const bigNote = (uuid: string, pad: number) => signJws(kit.pki.good, {
       notificationType: 'REFUND', notificationUUID: uuid, version: '2.0', signedDate: Date.now(), futureField: 'x'.repeat(pad),
-      data: { bundleId: TEST_BUNDLE_ID, environment: 'Sandbox', signedTransactionInfo: signJws(kit.pki.good, refund5) },
+      data: { bundleId: TEST_BUNDLE_ID, environment: 'Production', signedTransactionInfo: signJws(kit.pki.good, refund5) },
     });
     const big = await postJson(api.port, '/api/apple/notifications', { signedPayload: bigNote('uuid-big-5', 30_000) });
     const aR8 = await analyze(api, tokR5);
@@ -809,6 +814,177 @@ async function httpPolicyScenarios(kit: Kit): Promise<void> {
   }
 }
 
+// ─── S61: Sprint 6.1 hardening ────────────────────────────────────────────────
+//
+//   Sandbox isolation — TestFlight and App Review buy in the App Store sandbox
+//     (Apple: "Apps that you download from TestFlight always run in the sandbox
+//     environment"; review uses the test environment).  Sandbox purchases cost
+//     nobody anything, so they get their own quota and their own USD budget and
+//     can never touch a Production record.
+//   Attempt identity — a cached result answers only a retry of the SAME
+//     attempt; a new attempt with the same sentence is a new evaluation.
+//   Unknown-billing cost — a provider call whose billing is unknown keeps its
+//     worst-case booking.
+//   Public policy — the paywall shows the server's daily limit, not a constant.
+
+function readDb(file: string, q: string): any[] {
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(file);
+  try { return db.prepare(q).all() as any[]; } finally { db.close(); }
+}
+const freshDb = (tag: string) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), `ws-${tag}-`)), 'p.db');
+
+async function analyzeRaw(api: Api, token: string, body: unknown) {
+  const r = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+  });
+  let json: any = null;
+  try { json = await r.json(); } catch { /* not JSON */ }
+  return { status: r.status, json, replay: r.headers.get('x-idempotent-replay') };
+}
+
+async function hardeningScenarios(kit: Kit): Promise<void> {
+  console.log('\nS61 — sandbox isolation, attempt identity, unknown-billing cost, public quota policy');
+  const PR = await import('../backend/paidAi/pricing');
+  const M  = await import('../backend/ai/analyzeSentenceWithModel');
+
+  // ── Sandbox: own quota, own budget, never a Production record ─────────────
+  const sbDb = freshDb('sandbox');
+  const sb = await startApi(kit.env({
+    PAID_AI_DB_PATH: sbDb, APPLE_ALLOWED_ENVIRONMENTS: 'Production,Sandbox',
+    PREMIUM_DAILY_AI_ANALYSES: '3', SANDBOX_DAILY_AI_ANALYSES: '1',
+  }));
+  try {
+    const sbSub = activeSub(kit, '16001', { environment: 'Sandbox' });
+    const vSb = await verifyEntitlement(sb.port, 'install-sbx', [signJws(kit.pki.good, sbSub.tx)]);
+    check('S61 a Sandbox purchase is Premium where Sandbox is allowed', vSb.json?.premium === true && typeof vSb.json?.token === 'string', JSON.stringify(vSb.json));
+    check('S61 the Sandbox answer reports the Sandbox quota (1), not the Production one (3)',
+      vSb.json?.quota?.sentenceAnalysis?.limit === 1, JSON.stringify(vSb.json?.quota));
+    const tokPr = await premiumToken(kit, sb.port, '16002', 'install-prd');
+    model.hits = 0;
+    const s1 = await analyze(sb, vSb.json?.token);
+    const s2 = await analyze(sb, vSb.json?.token);
+    const p1 = await analyze(sb, tokPr);
+    check('S61 the Sandbox subscription stops at its own daily quota (1) → 429', s1.status === 200 && s2.status === 429 && s2.json?.code === 'quota_exhausted',
+      `${s1.status} ${s2.status} ${JSON.stringify(s2.json)}`);
+    check('S61 …while a Production subscription on the same server is unaffected', p1.status === 200 && model.hits === 2, `${p1.status} hits=${model.hits}`);
+    const periods = readDb(sbDb, `SELECT period, micro_usd FROM spend`);
+    const prodDay = periods.filter(r => /^d:/.test(r.period)).reduce((a, r) => a + r.micro_usd, 0);
+    const sbxDay  = periods.filter(r => /^sbx:d:/.test(r.period)).reduce((a, r) => a + r.micro_usd, 0);
+    check('S61 Sandbox spend is booked to the Sandbox budget, Production spend to the Production budget',
+      prodDay > 0 && sbxDay > 0 && prodDay === sbxDay, JSON.stringify(periods));
+
+    // A Sandbox transaction that carries the id of a Production subscription
+    // (ids are not documented as unique across environments) must neither
+    // overwrite the Production record nor get a Production session.
+    const clash = activeSub(kit, '16002', { environment: 'Sandbox' });
+    const vClash = await verifyEntitlement(sb.port, 'install-clash', [signJws(kit.pki.good, clash.tx)]);
+    const envNow = readDb(sbDb, `SELECT environment FROM entitlements WHERE otid = '16002'`)[0]?.environment;
+    check('S61 a Sandbox transaction with a Production subscription\'s id gets no session', vClash.json?.premium !== true && !vClash.json?.token, JSON.stringify(vClash.json));
+    check('S61 …and does not overwrite the Production record', envNow === 'Production', String(envNow));
+    activeSub(kit, '16002');                             // restore Apple's Production answer
+  } finally { await sb.stop(); }
+
+  const sbOff = await startApi(kit.env({
+    PAID_AI_DB_PATH: freshDb('sbxoff'), APPLE_ALLOWED_ENVIRONMENTS: 'Production,Sandbox', SANDBOX_AI_DAILY_BUDGET_USD: '0',
+  }));
+  try {
+    model.hits = 0;
+    const sbSub = activeSub(kit, '16101', { environment: 'Sandbox' });
+    const vSb = await verifyEntitlement(sbOff.port, 'install-sbx0', [signJws(kit.pki.good, sbSub.tx)]);
+    const tokPr = await premiumToken(kit, sbOff.port, '16102', 'install-prd0');
+    const s = await analyze(sbOff, vSb.json?.token);
+    const p = await analyze(sbOff, tokPr);
+    check('S61 a Sandbox budget of 0 refuses Sandbox analyses (503) — and only them', s.status === 503 && p.status === 200 && model.hits === 1,
+      `${s.status} ${p.status} hits=${model.hits}`);
+  } finally { await sbOff.stop(); }
+
+  // ── Attempt identity, unknown-billing cost, public policy ─────────────────
+  const db = freshDb('hard');
+  const api = await startApi(kit.env({ PAID_AI_DB_PATH: db, PREMIUM_DAILY_AI_ANALYSES: '7' }));
+  try {
+    const pol = await getJson(api.port, '/api/entitlement/policy');
+    check('S61 public policy endpoint reports the server\'s daily analysis limit', pol.status === 200 && pol.json?.sentenceAnalysisDailyLimit === 7 && pol.json?.paidAiAvailable === true,
+      `${pol.status} ${JSON.stringify(pol.json)}`);
+    check('S61 the policy endpoint needs no credential and reveals nothing else', pol.json && Object.keys(pol.json).sort().join(',') === 'paidAiAvailable,sentenceAnalysisDailyLimit',
+      JSON.stringify(pol.json));
+
+    const tok = await premiumToken(kit, api.port, '17001', 'install-att');
+    const sentence = freshSentence();
+    model.hits = 0;
+    const a1 = await analyzeRaw(api, tok, analysisBody(sentence, { attemptId: 'attempt-aaaaaaaa' }));
+    const a1r = await analyzeRaw(api, tok, analysisBody(sentence, { attemptId: 'attempt-aaaaaaaa' }));
+    const a2 = await analyzeRaw(api, tok, analysisBody(sentence, { attemptId: 'attempt-bbbbbbbb' }));
+    check('S61 a retry of the same attempt is a replay (one model call, marked as replay)',
+      a1.status === 200 && a1r.status === 200 && a1r.replay === 'true' && a1.replay !== 'true', `${a1.status} ${a1r.status} replay=${a1r.replay}`);
+    check('S61 a NEW attempt with the same sentence is a new evaluation, not a cached replay (no XP from a replay)',
+      a2.status === 200 && a2.replay !== 'true' && model.hits === 2, `replay=${a2.replay} hits=${model.hits}`);
+    const badAttempt = await analyze(api, tok, analysisBody(freshSentence(), { attemptId: 'x' }));
+    check('S61 a malformed attemptId is rejected before any paid call', badAttempt.status === 400 && model.hits === 2, `${badAttempt.status} hits=${model.hits}`);
+    const sentToModel = model.lastBody ?? '';
+    check('S61 the attempt id never reaches the model prompt', !sentToModel.includes('attempt-bbbbbbbb'));
+
+    // Cross-subscription isolation: the stored result belongs to the
+    // subscription that paid for it — a byte-identical request from another
+    // subscription is evaluated on its own, never served from that cache.
+    const tokOther = await premiumToken(kit, api.port, '17002', 'install-att2');
+    const hitsBefore = model.hits;
+    const other = await analyzeRaw(api, tokOther, analysisBody(sentence, { attemptId: 'attempt-aaaaaaaa' }));
+    check('S61 another subscription sending the identical request is not served the first one\'s cached result',
+      other.status === 200 && other.replay !== 'true' && model.hits === hitsBefore + 1, `replay=${other.replay} hits=${model.hits - hitsBefore}`);
+
+    // SDK retry: the failed first attempt may have been billed; the booking
+    // must keep one worst-case attempt for it.
+    const usage = { prompt_tokens: 7400, completion_tokens: 350, prompt_tokens_details: { cached_tokens: 7000 } };
+    const actual = PR.actualMicroUsd('gpt-6-luna', usage)!;
+    const perAttempt = Math.floor(PR.worstCaseMicroUsd('gpt-6-luna')! / (1 + M.MAX_RETRIES));
+    const day = () => Number(readDb(db, `SELECT micro_usd FROM spend WHERE period LIKE 'd:%'`)[0]?.micro_usd ?? 0);
+    const before = day();
+    model.hits = 0; model.mode = 'error500once';
+    const rr = await analyze(api, tok);
+    const booked = day() - before;
+    check('S61 an SDK retry happened (two model requests, one answer)', rr.status === 200 && model.hits === 2, `${rr.status} hits=${model.hits}`);
+    check('S61 after an SDK retry the budget keeps a worst-case booking for the failed attempt',
+      booked >= actual + perAttempt, `booked=${booked} actual=${actual} perAttempt=${perAttempt}`);
+    model.mode = 'ok';
+
+    // DeepL: an answer that never arrives may still have been billed.
+    deepl.hits = 0; deepl.mode = 'hold';
+    const before2 = day();
+    const text = 'patience';
+    const tr = await postJson(api.port, '/api/translate', { text, from: 'en', to: 'tr' }, { authorization: `Bearer ${tok}` });
+    const bookedTr = day() - before2;
+    check('S61 a DeepL request that timed out falls back to the free provider', tr.status === 200 && deepl.hits === 1, `${tr.status} deepl=${deepl.hits}`);
+    check('S61 …and keeps its cost booked (billing unknown), not 0', bookedTr === PR.deeplMicroUsd(text.length), `booked=${bookedTr} expected=${PR.deeplMicroUsd(text.length)}`);
+    deepl.mode = 'ok';
+    for (const r of deepl.held.splice(0)) r.destroy();
+
+    // Grace period: the client needs the date access really ends.
+    const grace = { status: 4, tx: txPayload({ otid: '17002', expiresDate: Date.now() - 3600_000 }), renewal: renewalPayload({ otid: '17002', gracePeriodExpiresDate: Date.now() + 3 * 86_400_000 }) };
+    kit.apple.set(grace);
+    const vG = await verifyEntitlement(api.port, 'install-17002', [signJws(kit.pki.good, grace.tx)]);
+    const until = Date.parse(vG.json?.entitlement?.accessUntil ?? '');
+    check('S61 verify reports accessUntil = the grace period end while in grace', vG.json?.premium === true && Math.abs(until - (Date.now() + 3 * 86_400_000)) < 120_000,
+      JSON.stringify(vG.json?.entitlement));
+  } finally {
+    model.mode = 'ok'; deepl.mode = 'ok';
+    await api.stop();
+  }
+
+  // ── Offline Premium on the device: last server answer + bounded grace ─────
+  let OP: any = null;
+  try { OP = await import('../src/config/premiumPolicy'); } catch (e) { check('S61 premiumPolicy loads', false, String(e).slice(0, 160)); }
+  const lapsed = OP?.offlinePremiumLapsed as ((accessUntilMs: number | null, now: number) => boolean) | undefined;
+  const now = Date.now();
+  const g = OP?.OFFLINE_PREMIUM_GRACE_MS as number | undefined;
+  check('S61 offline: paid period still running → keep local Premium', typeof lapsed === 'function' && lapsed(now + 86_400_000, now) === false);
+  check('S61 offline: just past the period, inside the offline grace → keep (renewal may be unknown offline)',
+    typeof lapsed === 'function' && typeof g === 'number' && g > 0 && lapsed(now - 1000, now) === false);
+  check('S61 offline: past the period by more than the grace → local Premium ends',
+    typeof lapsed === 'function' && typeof g === 'number' && lapsed(now - g - 1000, now) === true);
+  check('S61 offline: no server date known → undecided, keep the last answer', typeof lapsed === 'function' && lapsed(null, now) === false);
+}
+
 // P — production mode trusts nothing test-shaped
 async function productionScenarios(kit: Kit): Promise<void> {
   console.log('\nP — production mode');
@@ -880,13 +1056,19 @@ async function main(): Promise<void> {
   await startFake(model, (_req, res) => {
     if (model.mode === 'hold') { model.held.push(res); return; }
     if (model.mode === 'error500') { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":{"message":"x"}}'); return; }
+    // One failed attempt, then success: the OpenAI SDK retries once by itself.
+    if (model.mode === 'error500once') { model.mode = 'ok'; res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":{"message":"x"}}'); return; }
     // A billed completion whose content is unusable — what a prompt-steered
     // model returns to force the fallback path.
     if (model.mode === 'unusable') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion('{"status":"partial","issues":[]}')); return; }
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion());
   });
   await startFake(lt, (_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"matches":[]}'); });
-  await startFake(deepl, (_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"translations":[{"text":"sakin"}]}'); });
+  await startFake(deepl, (_req, res) => {
+    // 'hold' never answers: the server's own timeout must decide.
+    if (deepl.mode === 'hold') { deepl.held.push(res); return; }
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"translations":[{"text":"sakin"}]}');
+  });
   await startFake(mymem, (_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"responseData":{"translatedText":"cesur","match":1},"responseStatus":200}'); });
   const kit = await createKit();
 
@@ -895,6 +1077,7 @@ async function main(): Promise<void> {
     await envUnits();
     await httpScenarios(kit);
     await httpPolicyScenarios(kit);
+    await hardeningScenarios(kit);
     await productionScenarios(kit);
     logHygiene(kit);
   } catch (e) {

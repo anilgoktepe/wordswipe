@@ -3,13 +3,17 @@
  *
  *   POST /api/entitlement/verify   { installId, transactions: [signed transaction JWS, …] }
  *   GET  /api/entitlement/status   Authorization: Bearer <session token>
+ *   GET  /api/entitlement/policy   public: is paid AI on, and the daily analysis
+ *                                  limit the paywall may quote (no other data)
  *
  * verify is how the app turns a StoreKit purchase into a Premium session:
  *
  *   1. every JWS must verify against Apple's root (jwsVerifier.ts) and be a
  *      subscription to one of OUR products in OUR bundle (signedData.ts);
- *   2. its App Store environment must be allowed on this server (production:
- *      Production only — a sandbox purchase never unlocks production);
+ *   2. its App Store environment must be allowed on this server (production
+ *      default: Production only).  Where Sandbox is allowed (TestFlight, App
+ *      Review) it runs on its own quota and budget (paidAiGate.ts), and a
+ *      Sandbox transaction can never take over a Production record;
  *   3. Apple's App Store Server API is asked for the subscription's CURRENT
  *      status (refund, revocation, expiry, grace) — the device's copy may be old;
  *   4. the record is stored, the policy (entitlementPolicy.ts) decides, and an
@@ -32,7 +36,7 @@ import { AppleApiUnavailable } from '../apple/appStoreServerApi';
 import { parseSubscriptionTransaction, type VerifiedTransaction } from '../apple/signedData';
 import { evaluateEntitlement, usableDuringAppleOutage, type EntitlementRecord } from './entitlementPolicy';
 import { issueSessionToken, verifySessionToken, bearerToken } from './sessionToken';
-import { quotaSubject, subjectRef, utcDay, FEATURES } from '../paidAi/paidAiGate';
+import { quotaSubject, featureLimit, subjectRef, utcDay, FEATURES } from '../paidAi/paidAiGate';
 import { MAX_DEVICES_PER_SUBSCRIPTION, SESSION_TOKEN_TTL_SECONDS, type PaidAiRuntime } from '../paidAi/runtime';
 import { entitlementStatusLimiter, entitlementVerifyLimiter } from '../middleware/rateLimiter';
 import { getRequestId } from '../middleware/requestId';
@@ -51,22 +55,28 @@ const REASON_ORDER = ['revoked', 'expired', 'billing_retry', 'environment_not_al
 const unavailable = (res: Response) =>
   res.status(503).json({ error: 'Premium verification is temporarily unavailable.', code: 'verification_unavailable' });
 
-function quotaView(rt: PaidAiRuntime, otid: string, now: number) {
+function quotaView(rt: PaidAiRuntime, otid: string, environment: string, now: number) {
   const { day, resetAt } = utcDay(now);
+  const feature = FEATURES.sentenceAnalysis.name;
   return {
     sentenceAnalysis: {
-      used:    rt.store!.usage(quotaSubject(otid, FEATURES.sentenceAnalysis.name), day),
-      limit:   rt.config.premiumDailyAnalyses,
+      used:    rt.store!.usage(quotaSubject(otid, feature, environment), day),
+      limit:   featureLimit(rt.gate, feature, environment),
       resetAt,
     },
   };
 }
 
 function entitlementView(rec: EntitlementRecord, inGracePeriod: boolean) {
+  // accessUntil: the end of what the server granted — the grace period's end
+  // while in grace.  The app keeps it to end offline Premium perks once it is
+  // well past (src/config/premiumPolicy.ts).
+  const accessUntil = inGracePeriod && rec.graceExpiresAt !== null ? rec.graceExpiresAt : rec.expiresAt;
   return {
     productId:     rec.productId,
     environment:   rec.environment,
     expiresAt:     new Date(rec.expiresAt).toISOString(),
+    accessUntil:   new Date(accessUntil).toISOString(),
     autoRenew:     rec.autoRenew,
     inGracePeriod,
   };
@@ -81,6 +91,14 @@ export function createEntitlementRouter(rt: PaidAiRuntime): Router {
     });
   });
   router.get('/status', entitlementStatusLimiter, (req, res) => _status(rt, req, res));
+  // What the paywall may promise.  Without this answer it quotes no number.
+  router.get('/policy', entitlementStatusLimiter, (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({
+      paidAiAvailable:            rt.unavailableReason === null && rt.store !== null,
+      sentenceAnalysisDailyLimit: rt.config.premiumDailyAnalyses,
+    });
+  });
   return router;
 }
 
@@ -148,6 +166,9 @@ async function _verify(rt: PaidAiRuntime, req: Request, res: Response): Promise<
 
     const rec = store.getEntitlement(otid);
     if (!rec) { couldNotDecide = true; continue; }
+    // The stored record belongs to another App Store environment (the upsert
+    // refuses to switch it): this transaction does not speak for that record.
+    if (rec.environment !== tx.environment) { reasons.push('invalid_transaction'); continue; }
     const decision = evaluateEntitlement(rec, now, cfg.allowedEnvironments);
     if ('reason' in decision) { reasons.push(decision.reason); continue; }
     if (!best || rec.expiresAt > best.rec.expiresAt) best = { rec, inGracePeriod: decision.inGracePeriod };
@@ -165,7 +186,7 @@ async function _verify(rt: PaidAiRuntime, req: Request, res: Response): Promise<
       token,
       tokenExpiresAt: new Date(exp * 1000).toISOString(),
       entitlement:    entitlementView(best.rec, best.inGracePeriod),
-      quota:          quotaView(rt, otid, now),
+      quota:          quotaView(rt, otid, best.rec.environment, now),
     });
     return;
   }
@@ -205,7 +226,7 @@ function _status(rt: PaidAiRuntime, req: Request, res: Response): void {
     res.json({
       premium:     true,
       entitlement: entitlementView(rec, decision.inGracePeriod),
-      quota:       quotaView(rt, claims.sub, now),
+      quota:       quotaView(rt, claims.sub, rec.environment, now),
     });
   } catch {
     log.error('paid_ai_store_unavailable', getRequestId(res), { route: 'status' });

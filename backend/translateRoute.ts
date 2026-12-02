@@ -80,13 +80,20 @@ const LANG_MAP: Record<string, string> = { en: 'EN', tr: 'TR' };
 
 // ─── Provider helpers ─────────────────────────────────────────────────────────
 
+/**
+ * billing: whether DeepL charged for the request.  An HTTP error answer is not
+ * billed; a request that timed out, broke off or returned an unreadable body
+ * may have been — the caller keeps its cost booked.
+ */
+type DeepLOutcome = { text: string | null; billing: 'billed' | 'not_billed' | 'unknown' };
+
 async function _translateWithDeepL(
   endpoint: string,
   text: string,
   from: string,
   to: string,
   apiKey: string,
-): Promise<string | null> {
+): Promise<DeepLOutcome> {
   const controller = new AbortController();
   const timeout    = setTimeout(() => controller.abort(), 5000);
 
@@ -105,12 +112,13 @@ async function _translateWithDeepL(
       signal: controller.signal,
     });
     clearTimeout(timeout);
-    if (!res.ok) return null;
+    if (!res.ok) return { text: null, billing: 'not_billed' };
     const data = await res.json() as { translations?: { text: string }[] };
-    return data.translations?.[0]?.text?.trim() ?? null;
+    const translated = data.translations?.[0]?.text?.trim() || null;
+    return { text: translated, billing: translated ? 'billed' : 'unknown' };
   } catch {
     clearTimeout(timeout);
-    return null;
+    return { text: null, billing: 'unknown' };
   }
 }
 
@@ -232,14 +240,19 @@ async function _handle(rt: PaidAiRuntime, req: Request, res: Response): Promise<
   try {
     let deeplResult: string | null = null;
     if (reserved) {
+      let billing: DeepLOutcome['billing'] = 'unknown';
       try {
-        deeplResult = await _translateWithDeepL(rt.config.deeplApiUrl ?? DEEPL_URL, text.trim(), from, to, deeplKey);
+        const out = await _translateWithDeepL(rt.config.deeplApiUrl ?? DEEPL_URL, text.trim(), from, to, deeplKey);
+        deeplResult = out.text;
+        billing = out.billing;
       } finally {
-        // DeepL bills characters it translated; a failed request costs nothing
-        // and gives the unit of quota back.
+        // DeepL bills characters it translated.  The quota unit is used only
+        // when the learner got a DeepL translation.  The global budget keeps
+        // the cost unless DeepL answered with an error (not billed): a timed
+        // out or broken request may still have been billed.
         reserved.settle({
           userCharged:    deeplResult !== null,
-          actualMicroUsd: deeplResult !== null ? deeplMicroUsd(text.trim().length) : 0,
+          actualMicroUsd: billing === 'not_billed' ? 0 : deeplMicroUsd(text.trim().length),
           result:         null,
         });
       }

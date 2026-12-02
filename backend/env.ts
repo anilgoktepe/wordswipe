@@ -84,6 +84,14 @@ export interface PaidAiConfig {
   premiumDailyTranslations: number;
   dailyBudgetMicroUsd: number;
   monthlyBudgetMicroUsd: number;
+  /**
+   * Sandbox purchases (TestFlight, App Review — free for the buyer) when
+   * allowedEnvironments includes Sandbox: their own per-subscription quota and
+   * their own USD budget, so test traffic never spends the Production budget.
+   */
+  sandboxDailyAnalyses: number;
+  sandboxDailyBudgetMicroUsd: number;
+  sandboxMonthlyBudgetMicroUsd: number;
 }
 
 // ─── Defaults ──────────────────────────────────────────────────────────────────
@@ -126,6 +134,11 @@ const DEFAULT_PREMIUM_DAILY_TRANSLATIONS = 200;
 // (backend/paidAi/pricing.ts).  Launch values — size them from your budget.
 const DEFAULT_AI_DAILY_BUDGET_USD   = 2;
 const DEFAULT_AI_MONTHLY_BUDGET_USD = 30;
+// Sandbox (TestFlight / App Review) — separate and deliberately small: anyone
+// with a TestFlight build buys Premium there for free.
+const DEFAULT_SANDBOX_DAILY_AI_ANALYSES = 10;
+const DEFAULT_SANDBOX_DAILY_BUDGET_USD   = 0.25;
+const DEFAULT_SANDBOX_MONTHLY_BUDGET_USD = 3;
 const MIN_TOKEN_SECRET_LENGTH = 32;
 const LOOPBACK_URL_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
 /** A loopback URL with a path (the translation providers' full endpoint). */
@@ -217,7 +230,7 @@ export function readPaidAiConfig(nodeEnv: string, isProduction: boolean, warning
     if (parsed.length === 0) off.push('APPLE_ALLOWED_ENVIRONMENTS names no valid environment.');
   }
   if (strict && allowedEnvironments.includes('Sandbox')) {
-    warnings.push('APPLE_ALLOWED_ENVIRONMENTS includes Sandbox — sandbox (free test) purchases grant Premium on this server.');
+    warnings.push('APPLE_ALLOWED_ENVIRONMENTS includes Sandbox — sandbox (free test) purchases grant Premium on this server, within the separate SANDBOX_* quota and budget.');
   }
 
   // ── App Store Server API credentials (values never read here) ──────────────
@@ -272,11 +285,15 @@ export function readPaidAiConfig(nodeEnv: string, isProduction: boolean, warning
   if (dailyBudgetMicroUsd === 0 || monthlyBudgetMicroUsd === 0) {
     warnings.push('A paid-AI USD budget is 0 — every paid call will be refused (kill switch).');
   }
+  const sandboxDailyAnalyses         = _intEnv('SANDBOX_DAILY_AI_ANALYSES', DEFAULT_SANDBOX_DAILY_AI_ANALYSES, 0, warnings, 0);
+  const sandboxDailyBudgetMicroUsd   = _usdEnv('SANDBOX_AI_DAILY_BUDGET_USD',   DEFAULT_SANDBOX_DAILY_BUDGET_USD,   warnings);
+  const sandboxMonthlyBudgetMicroUsd = _usdEnv('SANDBOX_AI_MONTHLY_BUDGET_USD', DEFAULT_SANDBOX_MONTHLY_BUDGET_USD, warnings);
 
   return {
     strict, testMode, disabledReasons: off, bundleId, appAppleId, allowedEnvironments,
     testRootCaFile, appleApiBaseUrl, deeplApiUrl, myMemoryApiUrl, appleApiConfigured, tokenSecretConfigured, dbPath,
     premiumDailyAnalyses, premiumDailyTranslations, dailyBudgetMicroUsd, monthlyBudgetMicroUsd,
+    sandboxDailyAnalyses, sandboxDailyBudgetMicroUsd, sandboxMonthlyBudgetMicroUsd,
   };
 }
 

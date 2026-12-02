@@ -61,7 +61,7 @@ import { log, safeErrorSummary }                    from './logger';
 import { getRequestId }                             from './middleware/requestId';
 import { clientKey, detailedAnalysisLimiter }       from './middleware/rateLimiter';
 import { authorizePaidCall, FEATURES, subjectRef }  from './paidAi/paidAiGate';
-import { actualMicroUsd }                           from './paidAi/pricing';
+import { bookedAnalysisMicroUsd }                   from './paidAi/pricing';
 import type { PaidAiRuntime }                       from './paidAi/runtime';
 import type { AiBudget }                            from './aiBudget';
 import type { ModelUsage }                          from './ai/analyzeSentenceWithModel';
@@ -102,6 +102,10 @@ const RequestBodySchema = z.object({
   sentence:      z.string().trim().min(1).max(MAX_SENTENCE_LEN),
   userLevel:     z.string().trim().max(MAX_USER_LEVEL_LEN).optional(),
   localAnalysis: LocalAnalysisSchema,
+  // One Sentence Builder attempt (one word card).  Never reaches the prompt;
+  // it is part of the duplicate key so a cached result only answers a retry
+  // of the SAME attempt — a new attempt is a new evaluation, not a replay.
+  attemptId:     z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
 });
 
 // ─── Router ───────────────────────────────────────────────────────────────────
@@ -230,7 +234,8 @@ async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: Pa
     } else {
       // An unexpected throw (outcome null) is treated like a fallback: the
       // provider may have been called.  Unknown usage (timeout, provider
-      // error) keeps the worst-case booking.
+      // error) keeps the worst-case booking; an SDK retry before a reported
+      // completion keeps a one-request worst case per extra attempt.
       //
       // The quota unit is given back only when the provider billed no
       // completion (timeout, network, 5xx).  A billed completion is charged
@@ -238,7 +243,7 @@ async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: Pa
       // so a refund there would let one subscription steer the model into
       // the fallback and spend the global budget without using its quota.
       const verified = outcome?.kind === 'served' && outcome.verified;
-      const actual = meter.usage ? actualMicroUsd(meter.usage.model, meter.usage) : null;
+      const actual = meter.usage ? bookedAnalysisMicroUsd(meter.usage.model, meter.usage) : null;
       paid.settle({
         userCharged:    verified || meter.usage !== null,
         actualMicroUsd: actual ?? paidAi.analysisEstimateMicroUsd,

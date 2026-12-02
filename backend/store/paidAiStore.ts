@@ -82,7 +82,11 @@ export interface PaidAiStore {
   spend(period: string): number;
 
   getEntitlement(originalTransactionId: string): EntitlementRecord | null;
-  /** Applies `rec` unless the stored record was built from newer App Store data. */
+  /**
+   * Applies `rec` unless the stored record was built from newer App Store
+   * data, or belongs to the other App Store environment (a Sandbox record
+   * never replaces a Production one, nor the reverse).
+   */
   upsertEntitlement(rec: EntitlementRecord): boolean;
 
   /** Records a verification from `installId`; keeps the `maxDevices` most recent. */
@@ -322,7 +326,7 @@ class SqlitePaidAiStore implements PaidAiStore {
            environment = excluded.environment, product_id = excluded.product_id, expires_at = excluded.expires_at,
            grace_expires_at = excluded.grace_expires_at, revoked_at = excluded.revoked_at, auto_renew = excluded.auto_renew,
            status = excluded.status, source = excluded.source, signed_at = excluded.signed_at, updated_at = excluded.updated_at
-         WHERE excluded.signed_at >= entitlements.signed_at`,
+         WHERE excluded.signed_at >= entitlements.signed_at AND excluded.environment = entitlements.environment`,
       ).run(rec.originalTransactionId, rec.environment, rec.productId, rec.expiresAt, rec.graceExpiresAt, rec.revokedAt,
         rec.autoRenew ? 1 : 0, rec.status, rec.source, rec.signedAt, rec.updatedAt);
       return Number(r.changes) > 0;

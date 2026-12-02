@@ -50,13 +50,31 @@ function _price(model: string): Price | null {
     (model.startsWith(p.prefix) && SNAPSHOT_SUFFIX_RE.test(model.slice(p.prefix.length)))) ?? null;
 }
 
-/** Worst-case cost of one detailed analysis with `model`, or null if unpriced. */
-export function worstCaseMicroUsd(model: string): number | null {
+/** Worst-case cost of ONE upstream request for a detailed analysis, or null if unpriced. */
+export function worstCaseAttemptMicroUsd(model: string): number | null {
   const p = _price(model);
   if (!p) return null;
   const inputTokens  = Math.ceil((SENTENCE_ANALYSIS_SYSTEM_PROMPT.length + MAX_USER_MESSAGE_CHARS) / CHARS_PER_TOKEN);
   const outputTokens = Math.max(REASONING_MAX_TOKENS, MAX_TOKENS);
-  return Math.ceil((inputTokens * p.input + outputTokens * p.output) * (1 + MAX_RETRIES));
+  return Math.ceil(inputTokens * p.input + outputTokens * p.output);
+}
+
+/** Worst-case cost of one detailed analysis with `model` (every SDK retry billed), or null if unpriced. */
+export function worstCaseMicroUsd(model: string): number | null {
+  const one = worstCaseAttemptMicroUsd(model);
+  return one === null ? null : one * (1 + MAX_RETRIES);
+}
+
+/**
+ * Cost to book for a call whose last request reported `usage`.  Each earlier
+ * attempt (an SDK retry) has no reported usage and may have been billed, so
+ * it is booked at the one-request worst case.
+ */
+export function bookedAnalysisMicroUsd(model: string, usage: Omit<ModelUsage, 'model'>): number | null {
+  const actual = actualMicroUsd(model, usage);
+  const perAttempt = worstCaseAttemptMicroUsd(model);
+  if (actual === null || perAttempt === null) return null;
+  return actual + Math.max(0, (usage.attempts ?? 1) - 1) * perAttempt;
 }
 
 /** Cost of reported usage, or null if the model is unpriced. */

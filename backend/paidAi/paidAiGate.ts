@@ -12,12 +12,19 @@
  *   5. device still registered      → else 401 device_not_registered
  *   6. subscription active now      → else 402 entitlement_inactive
  *                                        / 403 environment_not_allowed
+ *      (the token's environment must be the record's: a Sandbox session never
+ *      draws on a Production subscription, nor the reverse)
  *   7. atomic reservation (one SQLite transaction):
  *        duplicate of a running call    → 409 analysis_in_progress
  *        duplicate of a finished call   → its stored result, no charge
  *        daily quota spent              → 429 quota_exhausted
  *        daily / monthly USD budget     → 503 budget_exhausted
  *   Store failure anywhere in 5–7     → 503 store_unavailable
+ *
+ * Sandbox purchases (TestFlight, App Review) cost the buyer nothing, so they
+ * use their own quota subject, their own daily limit and their own USD budget
+ * periods ("sbx:…"): test traffic can neither spend nor be refused by the
+ * Production budget.
  *
  * The client's own claims (isPremium, user id, transaction id in the body or
  * headers) are never read.  Identity comes only from the server-signed
@@ -48,6 +55,10 @@ export interface GateDeps {
   limits:                Record<FeatureName, number>;
   dailyBudgetMicroUsd:   number;
   monthlyBudgetMicroUsd: number;
+  /** The same three for Sandbox purchases. */
+  sandboxLimits:                Record<FeatureName, number>;
+  sandboxDailyBudgetMicroUsd:   number;
+  sandboxMonthlyBudgetMicroUsd: number;
   /** Non-null → paid features are off (configuration); never a secret. */
   unavailableReason:     string | null;
 }
@@ -83,8 +94,15 @@ export function subjectRef(originalTransactionId: string): string {
   return createHash('sha256').update(`wordswipe-sub:${originalTransactionId}`).digest('hex').slice(0, 12);
 }
 
-export function quotaSubject(originalTransactionId: string, feature: FeatureName): string {
-  return `sub:${originalTransactionId}:${feature}`;
+const isSandbox = (environment: string) => environment === 'Sandbox';
+
+export function quotaSubject(originalTransactionId: string, feature: FeatureName, environment: string): string {
+  return `${isSandbox(environment) ? 'sbx' : 'sub'}:${originalTransactionId}:${feature}`;
+}
+
+/** The daily quota of `feature` for a purchase from `environment`. */
+export function featureLimit(deps: GateDeps, feature: FeatureName, environment: string): number {
+  return (isSandbox(environment) ? deps.sandboxLimits : deps.limits)[feature];
 }
 
 function deny(status: number, code: string, message: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}): GateResult {
@@ -117,13 +135,15 @@ export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult 
 
   const store = deps.store;
   const { day, month, resetAt } = utcDay(now);
-  const limit = deps.limits[req.feature.name];
   try {
     if (!store.hasDevice(claims.sub, claims.dev)) {
       return deny(401, 'device_not_registered', 'This device was signed out of Premium. Please refresh.');
     }
     const rec = store.getEntitlement(claims.sub);
     if (!rec) return deny(402, 'entitlement_inactive', 'Premium is not active.');
+    if (rec.environment !== claims.env) {
+      return deny(403, 'environment_not_allowed', 'This purchase is not valid on this server.');
+    }
     const decision = evaluateEntitlement(rec, now, deps.allowedEnvironments);
     if ('reason' in decision) {
       return decision.reason === 'environment_not_allowed'
@@ -131,14 +151,18 @@ export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult 
         : deny(402, 'entitlement_inactive', 'Premium is not active.', { reason: decision.reason });
     }
 
-    const subject = quotaSubject(claims.sub, req.feature.name);
+    const sandbox = isSandbox(rec.environment);
+    const limit   = featureLimit(deps, req.feature.name, rec.environment);
+    const subject = quotaSubject(claims.sub, req.feature.name, rec.environment);
+    const periodPrefix = sandbox ? 'sbx:' : '';
     const dedupeKey = req.dedupeMaterial === null ? null
       : createHash('sha256').update(`${subject}\n${req.dedupeMaterial}`).digest('hex');
     const outcome = store.reserve({
       subject, day, limit,
-      dailyPeriod: `d:${day}`, monthlyPeriod: `m:${month}`,
+      dailyPeriod: `${periodPrefix}d:${day}`, monthlyPeriod: `${periodPrefix}m:${month}`,
       estimateMicroUsd: req.estimateMicroUsd,
-      dailyBudgetMicroUsd: deps.dailyBudgetMicroUsd, monthlyBudgetMicroUsd: deps.monthlyBudgetMicroUsd,
+      dailyBudgetMicroUsd:   sandbox ? deps.sandboxDailyBudgetMicroUsd   : deps.dailyBudgetMicroUsd,
+      monthlyBudgetMicroUsd: sandbox ? deps.sandboxMonthlyBudgetMicroUsd : deps.monthlyBudgetMicroUsd,
       dedupeKey, now,
     });
 
@@ -152,7 +176,7 @@ export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult 
         return deny(429, 'quota_exhausted', 'Daily Premium limit reached.', { limit, used: outcome.used, resetAt }, quotaHeaders(q));
       }
       case 'budget':
-        log.warn('paid_ai_budget_exhausted', null, { feature: req.feature.name });
+        log.warn('paid_ai_budget_exhausted', null, { feature: req.feature.name, sandbox });
         return deny(503, 'budget_exhausted', 'Premium analysis is temporarily unavailable.');
       case 'reserved': {
         const id = outcome.id;

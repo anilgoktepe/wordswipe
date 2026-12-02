@@ -175,7 +175,7 @@ export function txPayload(o: {
     type:                  o.type ?? 'Auto-Renewable Subscription',
     inAppOwnershipType:    'PURCHASED',
     signedDate:            o.signedDate ?? now,
-    environment:           o.environment ?? 'Sandbox',
+    environment:           o.environment ?? 'Production',
     ...(o.revocationDate ? { revocationDate: o.revocationDate, revocationReason: 0 } : {}),
   };
 }
@@ -190,7 +190,7 @@ export function renewalPayload(o: {
     productId:             o.productId ?? MONTHLY,
     autoRenewStatus:       o.autoRenewStatus ?? 1,
     signedDate:            o.signedDate ?? Date.now(),
-    environment:           o.environment ?? 'Sandbox',
+    environment:           o.environment ?? 'Production',
     ...(o.gracePeriodExpiresDate ? { gracePeriodExpiresDate: o.gracePeriodExpiresDate, isInBillingRetryPeriod: true } : {}),
   };
 }

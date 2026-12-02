@@ -109,6 +109,11 @@ export function createPaidAiRuntime(cfg: PaidAiConfig, model: string): PaidAiRun
     premiumDailyAnalyses: cfg.premiumDailyAnalyses,
     dailyBudgetUsd:       cfg.dailyBudgetMicroUsd / 1e6,
     monthlyBudgetUsd:     cfg.monthlyBudgetMicroUsd / 1e6,
+    ...(cfg.allowedEnvironments.includes('Sandbox') ? {
+      sandboxDailyAnalyses:    cfg.sandboxDailyAnalyses,
+      sandboxDailyBudgetUsd:   cfg.sandboxDailyBudgetMicroUsd / 1e6,
+      sandboxMonthlyBudgetUsd: cfg.sandboxMonthlyBudgetMicroUsd / 1e6,
+    } : {}),
   });
 
   return {
@@ -126,6 +131,9 @@ export function createPaidAiRuntime(cfg: PaidAiConfig, model: string): PaidAiRun
       limits:                { 'sentence-analysis': cfg.premiumDailyAnalyses, translation: cfg.premiumDailyTranslations },
       dailyBudgetMicroUsd:   cfg.dailyBudgetMicroUsd,
       monthlyBudgetMicroUsd: cfg.monthlyBudgetMicroUsd,
+      sandboxLimits:                { 'sentence-analysis': cfg.sandboxDailyAnalyses, translation: cfg.premiumDailyTranslations },
+      sandboxDailyBudgetMicroUsd:   cfg.sandboxDailyBudgetMicroUsd,
+      sandboxMonthlyBudgetMicroUsd: cfg.sandboxMonthlyBudgetMicroUsd,
       unavailableReason,
     },
   };
