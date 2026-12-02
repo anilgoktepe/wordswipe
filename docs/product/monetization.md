@@ -39,6 +39,8 @@ Premium, Free'deki her şeyi içerir. Ek olarak:
 - **Kontrollü günlük AI kotası:** varsayılan **50 ayrıntılı analiz/gün**
   (`src/config/premiumPolicy.ts` → `PREMIUM_DAILY_AI_ANALYSES_DEFAULT`).
   - Sunucudan değiştirilebilir (`PREMIUM_DAILY_AI_ANALYSES`).
+  - Paywall bu sayıyı sunucudan (`GET /api/entitlement/policy`) alır; alamazsa sayı
+    göstermez (Sprint 6.1).
   - **Nihai ticari limit değildir**; maliyet ölçüldükçe gözden geçirilir.
   - Kota abonelik başınadır, cihaz başına değil.
 - Premium çeviri, sunucuda DeepL anahtarı tanımlıysa DeepL kullanır.

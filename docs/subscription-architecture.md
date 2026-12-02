@@ -66,7 +66,7 @@ Hız sınırı IP başına 15 dakikada 20 istek.
 
 | Yanıt | Anlamı |
 |---|---|
-| 200 `{premium:true, token, tokenExpiresAt, entitlement, quota}` | Doğrulandı |
+| 200 `{premium:true, token, tokenExpiresAt, entitlement, quota}` | Doğrulandı. `entitlement.accessUntil`: sunucunun verdiği erişimin sonu (grace içindeyse grace bitişi); istemci çevrimdışı ayrıcalıklar için saklar (§ 14) |
 | 200 `{premium:false, reason}` | `revoked`, `expired`, `billing_retry`, `environment_not_allowed`, `not_found`, `invalid_transaction` |
 | 400 `invalid_request` | Gövde hatalı |
 | 503 `verification_unavailable` | Apple'a ulaşılamadı veya ücretli AI kapalı (fail-closed) |
@@ -75,6 +75,14 @@ Hız sınırı IP başına 15 dakikada 20 istek.
 
 Bearer token ile çağrılır. Dönen yanıt `{premium, entitlement, quota}` olur; token
 reddedilirse 401 `auth_required` / `invalid_token` / `device_not_registered`.
+
+### `GET /api/entitlement/policy` (herkese açık, Sprint 6.1)
+
+`{ paidAiAvailable, sentenceAnalysisDailyLimit }` — başka alan yok, kimlik gerekmez,
+`Cache-Control: public, max-age=300`, status ile aynı hız sınırı. Paywall günlük analiz
+sayısını **yalnızca** bu yanıttan gösterir; yanıt alınamazsa sayı vermeden "günlük adil
+kullanım sınırına tabidir" der. Böylece sunucudaki `PREMIUM_DAILY_AI_ANALYSES` ile
+paywall metni ayrışamaz.
 
 ### `POST /api/sentence-analysis/detailed` (Premium)
 
@@ -88,8 +96,13 @@ reddedilirse 401 `auth_required` / `invalid_token` / `device_not_registered`.
 | 503 | `paid_ai_unavailable`, `budget_exhausted`, `store_unavailable` |
 | 200 | Sonuç. `X-Quota-Limit`, `X-Quota-Remaining`, `X-Quota-Reset`; tekrar isteğinde `X-Idempotent-Replay` |
 
-Doğrulanmamış (fallback) bir sonuç kullanıcının kotasından **düşmez**. Gerçek sağlayıcı
-maliyeti yine de global harcamaya yazılır.
+İsteğe bağlı `attemptId` (`/^[A-Za-z0-9_-]{8,64}$/`, Sprint 6.1): uygulama her kelime
+kartı için yeni bir kimlik üretir, aynı kartta "Tekrar Dene" aynı kimliği kullanır. Kimlik
+tekrar önbelleği anahtarının parçasıdır, prompt'a girmez. Sonuç: önbellekten dönen yanıt
+yalnızca **aynı denemenin** tekrarını cevaplar; yeni bir kartta aynı cümle yeni bir
+değerlendirmedir (kota düşer). XP kart başına bir kez, `handleNext`'te verilir.
+
+Kota ve maliyetin hangi sonuçta düştüğü § 5'teki tabloda.
 
 ### `POST /api/translate`
 
@@ -143,7 +156,10 @@ Rezervasyondan sonraki yollar:
 |---|---|---|
 | Doğrulanmış sonuç | Düşer | Gerçek token kullanımıyla mutabakat |
 | Sağlayıcı yanıt verdi ama içerik kullanılamadı (fallback) | **Düşer** | Gerçek token kullanımıyla mutabakat |
+| SDK yeniden denemesinden sonra yanıt (Sprint 6.1) | Düşer | Son isteğin gerçek kullanımı **+ her ek deneme için tek-istek en kötü durumu** |
 | Sağlayıcı yanıt vermedi: timeout, ağ, 5xx (fallback) | Kullanıcıya iade edilir | En kötü durum maliyeti harcamada kalır |
+| DeepL HTTP hata yanıtı | İade | 0 (faturalanmaz) |
+| DeepL timeout, bağlantı kopması, okunamayan yanıt (Sprint 6.1) | İade | **Tahmin harcamada kalır** (faturalanmış olabilir) |
 | Hiç çağrı yapılmadı | İptal: ikisi de geri | İptal: ikisi de geri |
 
 İçerik kaynaklı fallback'te kotanın düşmesi bilinçli bir karardır. Kullanıcının metni
@@ -153,13 +169,33 @@ Bedeli: dürüst bir kullanıcı, nadir bir model hatasında bir analiz hakkın�
 
 - **Paralellik:** Dört ayrı süreç aynı limite yarıştığında bile limit aşılmaz (`U4b`).
 - **Tekrar önbelleği:**
-  - Aynı aboneliğin aynı isteği 1 saat içinde tekrar gelirse saklanan sonuç döner.
+  - Anahtar `sha256(abonelik konusu + istek gövdesi)`; gövde `attemptId`'yi içerir.
+    Başka bir abonelik aynı baytları gönderse de bu önbellekten cevap almaz (S61 testi,
+    anahtardan abonelik çıkarılınca kırmızıya düştüğü mutasyonla görüldü).
+  - Aynı aboneliğin aynı denemesi 1 saat içinde tekrar gelirse saklanan sonuç döner.
   - Bu durumda ücret alınmaz.
   - İşlenirken gelen kopya 409 alır.
 - **Saklama:**
   - Önbellekteki sonuç bir saatten sonra silinir.
   - Budama sunucu açılışında ve 10 dakikada bir çalışır; yeni trafik gerekmez.
   - Kullanım satırları 40 gün, bildirim kimlikleri 60 gün tutulur.
+
+**Global maliyet korumasının kapsamı (Sprint 6.1 denetimi):**
+
+| Durum | Davranış | Kanıt |
+|---|---|---|
+| SDK yeniden denemesi | `analyzeSentenceWithModel` OpenAI istemcisine sayaçlı bir `fetch` verir (`AsyncLocalStorage`); her ek deneme tek-istek en kötü durumuyla yazılır | S61, kırmızı: `booked=285`, yeşil: `≥ 285 + 2103` |
+| Timeout (12 s) | Kullanım bilinmez → rezervasyonun en kötü durumu kalır | mevcut K testleri |
+| Süreç çökmesi | `pending` satır mutabakat görmez → en kötü durum kalıcı olarak harcamada kalır (güvenli taraf; satır budanmaz, küçük bir sızıntı) | kod incelemesi |
+| Faturası bilinmeyen sağlayıcı isteği | OpenAI: en kötü durum kalır. DeepL: tahmin kalır | S61, kırmızı: `booked=0` |
+| DeepL | Global bütçeden geçer (`translation` özelliği, aynı rezervasyon) | mevcut K testleri |
+| MyMemory | Ücretsiz uç; global USD bütçesine girmez, yalnızca IP hız sınırı | — |
+| LanguageTool (sunucu) | Public API, ücretsiz; bütçeye girmez. Lisans sorunu § 15 | — |
+| LanguageTool (istemci doğrudan) | Sunucuya hiç uğramaz; ücretsiz ama lisans ve gizlilik sorunu § 15 | — |
+
+Ücretli olup bütçenin dışından geçen bir yol bulunmadı: OpenAI ve DeepL'e giden tek kod
+yolu `authorizePaidCall`'dan geçiyor (`grep -rln "from 'openai'\|deepl.com" backend server.ts src`
+→ yalnızca `analyzeSentenceWithModel.ts`, `pricing.ts` (fiyat tablosu), `translateRoute.ts`).
 
 Önceki koruma katmanı (`AiBudget`) da yerinde kalır, ücretli kapının **arkasında** çalışır:
 - IP başına günlük sayaç ve eşzamanlılık sınırı,
@@ -202,6 +238,8 @@ Bedeli: dürüst bir kullanıcı, nadir bir model hatasında bir analiz hakkın�
 | `PAID_AI_DB_PATH` | Railway'de hayır | Railway'de volume içinde olmalı; verilmezse `<volume>/paid-ai.db` |
 | `PREMIUM_DAILY_AI_ANALYSES` | hayır | Varsayılan 50 |
 | `PREMIUM_DAILY_TRANSLATIONS` | hayır | Varsayılan 200 |
+| `SANDBOX_DAILY_AI_ANALYSES` | hayır | Sandbox aboneliği başına günlük analiz. Varsayılan 10. Bkz. § 10 |
+| `SANDBOX_AI_DAILY_BUDGET_USD` / `SANDBOX_AI_MONTHLY_BUDGET_USD` | hayır | Sandbox'ın **ayrı** USD bütçesi. Varsayılan 0.25 / 3. 0 = Sandbox analizleri kapalı |
 | `AI_DAILY_BUDGET_USD` / `AI_MONTHLY_BUDGET_USD` | hayır | Varsayılan 2 / 30. Geçersiz değer 0 olur, yani her şey kapanır |
 | `AI_DAILY_GLOBAL_LIMIT`, `AI_DAILY_CLIENT_LIMIT`, `AI_MAX_CONCURRENT`, `AI_MAX_CONCURRENT_PER_CLIENT` | hayır | Eski sayaçlar, bkz. § 9 |
 
@@ -242,23 +280,55 @@ Bedeli: dürüst bir kullanıcı, nadir bir model hatasında bir analiz hakkın�
      güvenle yükseltilebilir. Önerilen başlangıç: 1000 / 10.
 5. USD bütçeleri abone sayısına göre ayarlanır (bkz. § 11).
 
-## 10. Açık karar: Sandbox, TestFlight ve App Review
+## 10. Sandbox, TestFlight ve App Review (Sprint 6.1)
 
-- App Review ve TestFlight satın alımları **Sandbox** ortamındadır.
-- Strict varsayılan (`Production`) bu satın alımlara Premium **vermez**.
-  - Sonuç: inceleme ekibi Premium AI'ı deneyemez.
-  - Bu durum reddedilme sebebi olabilir.
-- Sandbox açılırsa (`APPLE_ALLOWED_ENVIRONMENTS=Production,Sandbox`), ücretsiz test
-  abonelikleri production sunucusunda gerçek AI maliyeti üretir. Sunucu bunu açılışta uyarı
-  olarak loglar.
+### Apple'ın resmî belgeleri ne diyor
 
-Seçenekler (ürün sahibi kararı):
-- **(a)** İnceleme süresince Sandbox'ı açmak, ardından kapatmak.
-- **(b)** Ayrı bir inceleme sunucusu. Ancak inceleme production build'ini kullanır, bu da
-  build'de farklı API adresi demektir.
-- **(c)** Sandbox'ı kalıcı açıp düşük USD bütçesine güvenmek.
+Kaynak: `developer.apple.com` belge JSON'ları, 2026-12-02'de okundu.
 
-Bu bir **lansman engelidir**; kod hazır, karar bekliyor.
+- TestFlight: *"Apps that you download from TestFlight always run in the sandbox
+  environment."* ve *"TestFlight uses the sandbox environment for Apple In-App Purchases.
+  Transactions and purchases that occur in the sandbox don't incur charges."*
+- App Review: *"Use the test environment URL … when testing your app in the sandbox and
+  while your app is in review"*; *"Verify your receipt first with the production URL; then
+  verify with the sandbox URL if you receive a 21007 status code. This approach ensures you
+  don't have to switch between URLs while your app is in testing, in review by App Review,
+  or live in the App Store."* (Validating receipts with the App Store)
+- App Store Server API: *"Call the endpoint using the production URL… If you receive an
+  error code 4040010, call the endpoint using the sandbox environment."*
+- App Review Guideline 2.1(b): *"If you offer in-app purchases in your app, make sure they
+  are complete, up-to-date, visible to the reviewer and functional."*
+
+**Sonuç:** İnceleme ekibi production build'i **Sandbox** satın alımıyla kullanır. Strict
+varsayılan (`Production`) bu satın alıma Premium vermez; inceleme ekibi satın aldığı
+Premium AI'ı çalışır göremez. Bu 2.1(b) ile çelişir ve red riski taşır. Dolayısıyla
+lansman sunucusunda Sandbox açık olmalı — ama gerçek Premium'dan yalıtılmış olarak.
+
+### Uygulanan yalıtım
+
+`APPLE_ALLOWED_ENVIRONMENTS=Production,Sandbox` açıldığında:
+
+| | Production aboneliği | Sandbox aboneliği |
+|---|---|---|
+| Kota konusu | `sub:<otid>:<özellik>` | `sbx:<otid>:<özellik>` |
+| Günlük analiz | `PREMIUM_DAILY_AI_ANALYSES` (50) | `SANDBOX_DAILY_AI_ANALYSES` (10) |
+| USD bütçe dönemi | `d:YYYY-MM-DD`, `m:YYYY-MM` | `sbx:d:…`, `sbx:m:…` |
+| Bütçe | `AI_DAILY/MONTHLY_BUDGET_USD` (2 / 30) | `SANDBOX_AI_DAILY/MONTHLY_BUDGET_USD` (0.25 / 3) |
+
+- Sandbox harcaması Production bütçesini **tüketemez**; Sandbox bütçesi dolunca yalnızca
+  Sandbox analizleri 503 alır (S61 testi).
+- Ortam, istemcinin iddiasından değil Apple imzalı işlemden ve App Store Server API'den
+  gelir. Oturum token'ındaki ortam ile kayıttaki ortam uyuşmazsa ücretli çağrı 403.
+- **Kimlik çakışması:** Apple, `originalTransactionId`'nin ortamlar arasında tekil olduğunu
+  belgelemiyor. Sandbox bir işlem, Production kaydının kimliğini taşısa bile kaydın
+  ortamını değiştiremez (`upsertEntitlement` ortam koruması) ve oturum alamaz (S61).
+- Bütçe tavanı: Sandbox günlük $0.25, analiz başına en kötü durum ~$0.0042 ile günde en
+  fazla ~59 analiz; ölçülen ortalamayla (~$0.00027) ~900.
+- Varsayılan değişmedi: strict modda `Production`. Sandbox'ı açmak **operatör kararıdır**
+  ve lansman yapılandırmasının parçasıdır (bkz. § 14 lansman engelleri).
+
+**Doğrulama seviyesi:** yalnızca mock/yerel (sahte Apple PKI, sahte App Store Server API).
+Gerçek Sandbox hesabıyla doğrulanmadı.
 
 ## 11. Maliyet
 
@@ -314,14 +384,36 @@ Her madde gerçek cihazda ve Sandbox test hesabıyla. Sunucuda § 10'daki karara
 
 ## 14. Kalan riskler
 
-- **Abonelik paylaşımı:** JWS'sini dışa aktaran bir abone erişimini paylaşabilir. Sınır:
-  5 cihaz ve tek kota.
-- **LanguageTool public API ticari olmayan kullanım şartlarına tabidir.** Lansman engeli:
-  self-host veya ücretli plan gerekir.
-- **Kota metni:** Paywall metnindeki 50, istemcide derlenmiş sabittir. Sunucu değeri
-  değişirse uygulama güncellemesi gerekir.
-- **İstemci önbelleği:** İstemcinin `isPremium` bayrağı yalnızca ücretsiz yerel ayrıcalıkları
-  (reklamsızlık, ders boyu) etkiler. Ücretli AI'ı açamaz.
+- **Abonelik paylaşımı (Sprint 6.1 değerlendirmesi):** Apple imzalı bir JWS taşınabilir
+  bir belgedir; onu dışa aktaran abone erişimini paylaşabilir. 5 cihaz sınırı sahiplik
+  kanıtı değildir.
+  - **Maliyet etkisi sınırlı:** kota aboneliğe bağlı; paylaşım ücretli kullanımı
+    çoğaltamaz, yalnızca aynı kotayı böler.
+  - **Gelir etkisi:** en fazla 5 eşzamanlı cihaz; LRU nedeniyle sahibin cihazı düşebilir,
+    uygulama `device_not_registered`'da kendiliğinden yeniden doğrular.
+  - **Gerçek sahiplik bağları ve bedelleri:**
+    - `appAccountToken` — Apple: *"A UUID that associates the transaction with a user on
+      your own service."* Hesap sistemi gerektirir (bugün yok; Sign in with Apple = yeni
+      bağımlılık ve mimari değişiklik).
+    - `deviceVerification` — Apple: *"…verify whether the transaction belongs to the
+      device"*, SHA-384(nonce + `AppStore.deviceVerificationID`). Tek başına kanıt
+      **değildir**: paylaşan kişi kendi cihazının `deviceVerificationID`'sini de iletebilir;
+      cihaz attestasyonu (App Attest) olmadan sunucu değerin gerçek cihazdan geldiğini
+      bilemez. App Attest yeni native modül = onay kapısı.
+  - **Karar:** mimariyi gereksiz büyütmemek için kod değişikliği yapılmadı. Ölçülen
+    kötüye kullanım olursa sıradaki adım App Attest + `deviceVerification` (onay ister).
+- **LanguageTool public API ticari olmayan kullanım şartlarına tabidir.** Lansman engeli;
+  değerlendirme § 15.
+- **Kota metni — düzeltildi (Sprint 6.1):** paywall sayıyı `GET /api/entitlement/policy`'den
+  alır; alamazsa sayı göstermez.
+- **Çevrimdışı ayrıcalıklar — düzeltildi (Sprint 6.1):** istemcinin `isPremium` bayrağı
+  yalnızca ücretsiz yerel ayrıcalıkları (reklamsızlık, ders boyu) etkiler, ücretli AI'ı
+  açamaz. Sunucunun son `accessUntil` değeri cihazda saklanır; mağaza veya sunucuya
+  ulaşılamadığında bu tarih **3 günden** (`OFFLINE_PREMIUM_GRACE_MS`, ürün parametresi)
+  fazla geçmişse yerel ayrıcalıklar kapanır. Tarih bilinmiyorsa son cevap korunur;
+  çevrimdışı yenilenmiş geçerli bir abonelik kısa bir kesintide ayrıcalık kaybetmez,
+  ağ dönünce sunucu yeniden karar verir.
+- **Aynı önbellek sonucundan tekrar XP — düzeltildi (Sprint 6.1):** `attemptId`, § 3.
 
 ### Bağımsız güvenlik incelemesinden kalanlar (Sprint 6)
 
@@ -346,9 +438,10 @@ Açık kalanlar:
 - **L4 — Bildirim işaretleme ile uygulama aynı transaction'da değil.** Aradaki pencere
   senkron koddur, SIGTERM bölemez; yalnızca SIGKILL veya donanım arızası bir REFUND'u
   kaybettirebilir.
-- **L6 — Çeviri muhasebesi.** DeepL timeout'u 0 maliyet yazar; çökme sonrası kalan
-  çeviri rezervasyonları budanmaz (bütçe tarafında muhafazakâr); DeepL sonucu paylaşılan
-  önbellekten Free kullanıcıya da dönebilir (maliyetsiz).
+- **L6 — Çeviri muhasebesi.** DeepL timeout'unun 0 maliyet yazması **Sprint 6.1'de
+  düzeltildi** (faturası bilinmeyen istek tahminle kalır). Açık kalan: çökme sonrası kalan
+  rezervasyonlar budanmaz (bütçe tarafında muhafazakâr); DeepL sonucu paylaşılan bellek
+  önbelleğinden Free kullanıcıya da dönebilir (maliyetsiz, kullanıcıya bağlı değil).
 - **`DISABLE_RATE_LIMIT=true` üretimde de geçerlidir.** Operatör ayarıdır, istemciden
   değiştirilemez; üretimde tanımlanmamalıdır.
 - **T1 —** "imzada reddedildi, Apple API çağrılmadı" testinin `hits` yarısı üretim modunda
@@ -362,8 +455,73 @@ Açık kalanlar:
   gösterebilir. Yeni satın alma doğrulanınca Premium yine açılır; zarar yanlış durum
   mesajıdır, kayıp satın alma değil. Önerilen düzeltme (ürün ve tarih eşleştirme) StoreKit
   ortamında test edilemediği için uygulanmadı; Sandbox doğrulamasında kontrol edilmeli.
-- **Bilgi:** çevrimdışı kalan, aboneliği bitmiş bir kullanıcı son bilinen `isPremium` ile
-  yerel ayrıcalıkları (ders boyu, reklamsızlık) korur; ücretli AI etkilenmez. Aynı kelime
-  ve aynı cümle bir saat içinde yeniden gönderilirse önbellekteki doğrulanmış sonuç yerel
-  XP'yi tekrar verebilir (maliyetsiz; XP zaten cihazda tutulur). Bildirim rotasında 80 KB'lık
-  gövde, hız sınırından önce ayrıştırılır.
+- **Bilgi:** çevrimdışı ayrıcalıklar ve önbellekten tekrar XP Sprint 6.1'de düzeltildi
+  (yukarıda). Açık kalan: bildirim rotasında 80 KB'lık gövde, hız sınırından önce
+  ayrıştırılır.
+
+## 15. LanguageTool değerlendirmesi (Sprint 6.1)
+
+**Sorun:** Public `api.languagetool.org` ticari olmayan kullanım içindir; production için
+uygun değil. İki yerde kullanılıyor:
+1. **Sunucu**, her Premium analizinde (`LT_API_URL` tanımsızsa public API).
+2. **İstemci**, sunucuya ulaşılamadığında doğrudan public API'ye
+   (`src/services/languageToolService.ts:58`, derlenmiş sabit).
+
+**Ölçüm — kayıtlı yanıtlarla ablasyon, $0, ağ yok:**
+`scripts/ai-eval-replay-test.ts`, depo dışında bir kopyada, 88 kayıtlı gerçek yanıtla iki kez
+koşturuldu: kayıtlı LT yanıtlarıyla ve LT bulguları boşaltılmış hâlde.
+
+| | Sonuç |
+|---|---|
+| LT bulgusu olan kayıt | 15 / 88 (GRAMMAR 11, STYLE 2, TYPOS 2) |
+| LT çıkarılınca **verdict veya XP'si değişen** kayıt | **0** |
+| LT çıkarılınca **gösterilen düzeltmesi değişen** kayıt | 2 (aynı vaka, `d13` "depend **of** the weather", iki gpt-4o-mini koşusu): verdict FLAWED, XP 0 kaldı; LT'nin düzeltmesi yerine düzeltme gösterilmedi (güvenli yön) |
+| `gpt-6-luna` kayıtlarında fark | **0** |
+| Ölçüm yan etkisi | `d07`'de düzeltme kontrolü kayıtsız bir LT isteği yaptı; nihai sonuç değişmedi ama yol tam ölçülmedi |
+
+**Yorum:** Bu sette LT'nin öğrenme kalitesine ölçülen katkısı tek bir düzeltme metnidir;
+hiçbir verdict, XP ya da güvenlik kararı LT'ye bağlı değil. **Sınır:** set küçük (88 kayıt,
+49 farklı cümle) ve geliştirme sırasında seçildi; bu bir kanıt, genelleme değil.
+
+**Seçenekler** (fiyatlar doğrulanmadı; hiçbir hizmet satın alınmadı):
+
+| | Kalite | Maliyet | Bakım |
+|---|---|---|---|
+| **Self-host LT** (açık kaynak sunucu, LGPL) | Bugünkü ile aynı kurallar | Ek sürekli çalışan JVM servisi; tutarı Railway tarifesine bağlı, ölçülmedi | Sürüm güncellemesi, bellek ayarı, ikinci bir servis |
+| **Ücretli LT API** | Aynı veya daha fazla kural (premium kurallar) | Plan fiyatı doğrulanmadı | Düşük; lisans ve veri işleme şartları incelenmeli |
+| **Local + GPT-6 Luna** (sunucuda `LT_API_URL=''`) | Bu sette fark 0 (luna) | $0 ek | En düşük; ama mimari yön (`CLAUDE.md`: LT katmanı) değişir |
+
+**Karar ürün sahibinde** (mimari değişiklik onay ister). Hangi seçenek seçilirse seçilsin
+istemcinin doğrudan public API çağrısı da kapatılmalı veya self-host adrese yönlendirilmeli;
+yalnızca sunucuyu değiştirmek public API kullanımını bitirmez. İstemci yolunun sonucu zaten
+doğrulanmamış sayılır (XP yok), yani kapatılması yalnızca o durumdaki geri bildirim metnini
+etkiler.
+
+## 16. Gizlilik ve onay metinleri — veri akışı denetimi (Sprint 6.1)
+
+| Akış | Ne gider | Nereye | Metin |
+|---|---|---|---|
+| Premium analiz | cümle, hedef kelime, yerel kontrol özeti, `attemptId` | sunucu → OpenAI (`attemptId` prompt'a girmez) | `privacy.html` § 2.4 ve onay modali: doğru |
+| Premium analiz | cümle | sunucu → LanguageTool | doğru |
+| Sunucuya ulaşılamazsa | cümle (+ cihaz IP'si) | cihaz → LanguageTool | onay modalı doğru; IP notu `privacy.html` § 5'e **eklendi** |
+| Kelime çevirisi | kelime/ifade | sunucu → MyMemory veya (Premium) DeepL | doğru; sunucunun 24 saatlik bellek önbelleği § 2.5'e **eklendi** |
+| Abonelik | Apple imzalı işlem, kurulum kimliği | sunucu → App Store Server API | § 2.1: doğru |
+| Free cümle kontrolü | hiçbir şey | — | doğru |
+
+**Analiz sonucu önbelleği:**
+- **Ne tutuluyor:** sonuç JSON'u (cümleden türetilmiş düzeltme ve açıklama içerebilir) ve
+  `sha256(abonelik + gövde)` anahtarı. Cümlenin kendisi anahtar olarak saklanmaz.
+- **Ne kadar:** 1 saatten sonra servis edilmez; disk üzerinde en fazla ~70 dakika durur
+  (budama 10 dakikada bir). Metindeki "yaklaşık bir saat" bununla uyumlu.
+- **Çökmeden kalan `pending` satırlar** sonuç içermez.
+- **Kullanıcılar arası yalıtım:** anahtar aboneliği içerir; başka bir abonelik aynı baytları
+  gönderse de önbellekten cevap almaz. S61 testi bunu koruyor; mutasyonla doğrulandı.
+- **Loglar:** `L` testleri cümle, token, JWS, anahtar ve gizli değerlerin hiçbir logda
+  olmadığını doğruluyor.
+
+**Açık kalan:**
+- `privacy.html`'deki "Effective Date: March 16, 2025" Sprint 6 değişikliklerinden önceki
+  tarih; politika yayına girdiği gün güncellenmeli.
+- dictionaryapi.dev için "no personal data" ifadesi cihaz IP'sini saymıyor (Sprint 6
+  öncesinden kalma); düzeltme önerilir.
+

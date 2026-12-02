@@ -103,6 +103,8 @@ Tam kayıt: `docs/product/monetization.md`. Teknik karşılığı:
 - **Premium:** Free + AI ayrıntılı analiz + reklamsız + kontrollü kota.
   - Kota varsayılanı 50/gün, abonelik başına (`src/config/premiumPolicy.ts`).
   - Sunucudan değiştirilebilir; nihai ticari limit değildir.
+  - Paywall sayıyı yalnızca `GET /api/entitlement/policy`'den gösterir; alamazsa sayı
+    vermez. İstemcide derlenmiş bir limit pazarlanmaz.
 - **Geçersiz politikalar:** Free günlük AI hakkı ve sınırsız Premium AI. "Sınırsız AI"
   denmez.
 - **Yetki kaynağı:** Premium yetkisi **yalnızca sunucuda** belirlenir. Sunucu App Store
@@ -110,7 +112,9 @@ Tam kayıt: `docs/product/monetization.md`. Teknik karşılığı:
   - İstemcinin `isPremium`'u, kullanıcı ID'si veya çıplak transaction ID'si hiçbir ücretli
     çağrıyı açmaz.
   - Kimlik bilgisi, store veya fiyat eksikse ücretli AI **kapalı** kalır (fail-closed).
-  - Sandbox satın alımı production yetkisi vermez.
+  - Sandbox satın alımı production yetkisi vermez: strict varsayılan yalnızca
+    `Production`. Sandbox açılırsa (App Review/TestFlight için operatör kararı) ayrı kota
+    ve ayrı USD bütçesi (`sbx:`, `SANDBOX_*`) kullanır; Production kaydını ezemez.
 - **Pazarlama dili:**
   - Planlanan özellikler (Conversation, Roleplay, Voice…) mevcut fayda gibi pazarlanmaz.
   - Fiyat yalnızca StoreKit'ten gelir; uydurma fiyat veya indirim yok.
