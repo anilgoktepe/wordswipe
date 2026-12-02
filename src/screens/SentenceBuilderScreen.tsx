@@ -25,6 +25,7 @@ import {
   analyzeSentenceDetailed,
   DetailedAnalysisResult,
   LocalAnalysisSummary,
+  newAttemptId,
   PaidAiDenial,
   PaidAiDeniedError,
 } from '../services/detailedAnalysisService';
@@ -138,6 +139,10 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   const [aiConsent, setAiConsent]           = useState<boolean | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
   const consentAutoAsked = useRef(false);
+  // One id per word card: a retry on the same card may be answered from the
+  // server's short cache, a new card is always a new evaluation.  XP is still
+  // awarded once per card, in handleNext.
+  const attemptIdRef = useRef(newAttemptId());
 
   useEffect(() => {
     AsyncStorage.getItem(AI_CONSENT_KEY)
@@ -314,6 +319,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
         sentence,
         userLevel:  currentWord.level,
         localAnalysis,
+        attemptId:  attemptIdRef.current,
       }, paidAiSession);
       setDetailedResult(analysis);
     } catch (err) {
@@ -405,6 +411,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setDetailedResult(null);
     setAiError(false);
     setAiDenial(null);
+    attemptIdRef.current = newAttemptId();
     setCurrentIndex(prev => prev + 1);
   }, [result, detailedResult, currentWord, dispatch]);
 
@@ -414,6 +421,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setDetailedResult(null);
     setAiError(false);
     setAiDenial(null);
+    attemptIdRef.current = newAttemptId();
     setCurrentIndex(prev => prev + 1);
   }, []);
 

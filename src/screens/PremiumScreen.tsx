@@ -23,7 +23,7 @@ import {
   PLAN_META,
   type PlanMeta,
 } from '../config/subscriptionProducts';
-import { PREMIUM_DAILY_AI_ANALYSES_DEFAULT } from '../config/premiumPolicy';
+import { fetchDailyAnalysisLimit } from '../services/entitlementService';
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL, MANAGE_SUBSCRIPTIONS_URL } from '../config/legalLinks';
 
 interface Props {
@@ -43,7 +43,10 @@ const BENEFITS = [
     icon: 'sparkles' as const,
     iconLib: 'ion' as const,
     title: 'Ayrıntılı yapay zekâ analizi',
-    desc: `Cümlelerin için dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler. Ayrıntılı analiz: günde ${PREMIUM_DAILY_AI_ANALYSES_DEFAULT} cümleye kadar (adil kullanım)`,
+    desc: 'Cümlelerin için dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler.',
+    // The number comes from the server (GET /api/entitlement/policy); without
+    // an answer the line states that a limit exists but quotes none.
+    quotaNote: true,
   },
   {
     icon: 'book-open-variant' as const,
@@ -89,6 +92,14 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   } = useSubscription();
 
   const [selectedPlan, setSelectedPlan] = useState<Plan>('yearly');
+  const [dailyAnalysisLimit, setDailyAnalysisLimit] = useState<number | null>(null);
+
+  // ── Daily analysis limit as the server enforces it ─────────────────────────
+  useEffect(() => {
+    let alive = true;
+    fetchDailyAnalysisLimit().then(limit => { if (alive) setDailyAnalysisLimit(limit); });
+    return () => { alive = false; };
+  }, []);
 
   // ── Show purchase errors as alerts ─────────────────────────────────────────
   useEffect(() => {
@@ -273,7 +284,13 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.benefitTitle, { color: theme.text }]}>{item.title}</Text>
-                  <Text style={[styles.benefitDesc, { color: theme.textSecondary }]}>{item.desc}</Text>
+                  <Text style={[styles.benefitDesc, { color: theme.textSecondary }]}>
+                    {'quotaNote' in item
+                      ? `${item.desc} ${dailyAnalysisLimit !== null
+                          ? `Ayrıntılı analiz: günde ${dailyAnalysisLimit} cümleye kadar (adil kullanım)`
+                          : 'Ayrıntılı analiz günlük adil kullanım sınırına tabidir.'}`
+                      : item.desc}
+                  </Text>
                 </View>
                 <Ionicons name="checkmark-circle" size={20} color="#7C3AED" />
               </View>

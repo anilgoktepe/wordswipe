@@ -50,7 +50,8 @@ import {
 } from 'react-native-iap';
 import type { Purchase, EventSubscription } from 'react-native-iap';
 import { ALL_PRODUCT_IDS } from '../config/subscriptionProducts';
-import { clearSession, setTransactionSource, verifyTransactions } from './entitlementService';
+import { clearSession, lastKnownAccessUntil, setTransactionSource, verifyTransactions } from './entitlementService';
+import { offlinePremiumLapsed } from '../config/premiumPolicy';
 
 // ─── Public types ──────────────────────────────────────────────────────────────
 
@@ -359,7 +360,7 @@ export async function purchaseSubscription(
  */
 export async function refreshEntitlement(): Promise<boolean | null> {
   const purchases = await _ourActivePurchases();
-  if (purchases === null) return null;
+  if (purchases === null) return _undecided();
 
   const jws = _newestJws(purchases);
   if (jws.length === 0) {
@@ -369,13 +370,24 @@ export async function refreshEntitlement(): Promise<boolean | null> {
   }
 
   const answer = await verifyTransactions(jws);
-  if (answer.kind === 'unavailable') return null;
+  if (answer.kind === 'unavailable') return _undecided();
 
   const isPremium = answer.kind === 'premium';
   _onEntitlementChanged?.(isPremium);
   // The server has answered: anything StoreKit still holds open can be finished.
   await _finish(purchases);
   return isPremium;
+}
+
+/**
+ * The check could not be completed (store or server unreachable).  The last
+ * answer stands — unless the server's last access date is long past, so an
+ * expired subscription does not keep local Premium perks forever offline.
+ * Still returns null (undecided) to the caller.
+ */
+async function _undecided(): Promise<null> {
+  if (offlinePremiumLapsed(await lastKnownAccessUntil(), Date.now())) _onEntitlementChanged?.(false);
+  return null;
 }
 
 /**

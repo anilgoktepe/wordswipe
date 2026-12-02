@@ -135,6 +135,21 @@ export interface DetailedAnalysisInput {
   userLevel?: string;
   /** Layer-1 results, forwarded so the AI can focus on incremental value. */
   localAnalysis: LocalAnalysisSummary;
+  /**
+   * One Sentence Builder attempt (one word card) — see newAttemptId().  The
+   * server answers a repeat of the same attempt from its short cache; a new
+   * attempt is evaluated afresh.  Never sent to the model.
+   */
+  attemptId?: string;
+}
+
+const ATTEMPT_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/** A fresh attempt id (24 characters, matches the server's ^[A-Za-z0-9_-]{8,64}$). */
+export function newAttemptId(): string {
+  let id = '';
+  for (let i = 0; i < 24; i++) id += ATTEMPT_ID_ALPHABET[Math.floor(Math.random() * ATTEMPT_ID_ALPHABET.length)];
+  return id;
 }
 
 // ─── Response contract ─────────────────────────────────────────────────────────

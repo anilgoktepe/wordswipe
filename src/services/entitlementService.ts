@@ -24,7 +24,10 @@ import { API_BASE_URL } from '../config/apiConfig';
 import type { PaidAiSession, SessionTokenResult } from './detailedAnalysisService';
 
 const INSTALL_ID_KEY = '@wordswipe_install_id';
+/** The server's last access date for this device's subscription (epoch ms). */
+const ACCESS_UNTIL_KEY = '@wordswipe_premium_access_until';
 const VERIFY_URL = `${API_BASE_URL}/api/entitlement/verify`;
+const POLICY_URL = `${API_BASE_URL}/api/entitlement/policy`;
 const VERIFY_TIMEOUT_MS = 15_000;
 /** A token this close to expiry is renewed before use. */
 const TOKEN_RENEW_MARGIN_MS = 5 * 60_000;
@@ -79,6 +82,50 @@ function _getInstallId(): Promise<string> {
   return _installId;
 }
 
+// ─── Public policy ─────────────────────────────────────────────────────────────
+
+/**
+ * The server's daily detailed-analysis limit per Premium subscription, or
+ * null when the server could not be asked.  The paywall quotes a number only
+ * from this answer.
+ */
+export async function fetchDailyAnalysisLimit(): Promise<number | null> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), VERIFY_TIMEOUT_MS);
+  try {
+    const res = await fetch(POLICY_URL, { signal: controller.signal });
+    if (res.status !== 200) return null;
+    const limit = (await res.json() as Record<string, unknown>).sentenceAnalysisDailyLimit;
+    return typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+// ─── Last known access date ────────────────────────────────────────────────────
+
+/**
+ * The accessUntil the server reported on its last Premium answer, or null when
+ * unknown (never verified, or the last answer was not Premium).  Used only to
+ * end local Premium perks after a long offline lapse — never to grant them.
+ */
+export async function lastKnownAccessUntil(): Promise<number | null> {
+  try {
+    const saved = await AsyncStorage.getItem(ACCESS_UNTIL_KEY);
+    const ms = saved === null ? NaN : Number(saved);
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
+function _rememberAccessUntil(ms: number | null): void {
+  (ms === null ? AsyncStorage.removeItem(ACCESS_UNTIL_KEY) : AsyncStorage.setItem(ACCESS_UNTIL_KEY, String(ms)))
+    .catch(() => {});
+}
+
 // ─── Session token ─────────────────────────────────────────────────────────────
 
 export function clearSession(): void {
@@ -116,10 +163,13 @@ export async function verifyTransactions(transactions: string[]): Promise<Verify
     if (body.premium === true && typeof body.token === 'string') {
       const expiresAtMs = Date.parse(String(body.tokenExpiresAt));
       _session = { token: body.token, expiresAtMs: Number.isFinite(expiresAtMs) ? expiresAtMs : 0 };
+      const accessUntil = Date.parse(String((body.entitlement as Record<string, unknown> | undefined)?.accessUntil));
+      _rememberAccessUntil(Number.isFinite(accessUntil) ? accessUntil : null);
       return { kind: 'premium' };
     }
     if (body.premium === false) {
       _session = null;
+      _rememberAccessUntil(null);
       return { kind: 'not_premium', reason: typeof body.reason === 'string' ? body.reason : 'not_found' };
     }
     return { kind: 'unavailable' };
