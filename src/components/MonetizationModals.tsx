@@ -6,15 +6,13 @@
  *   PremiumGateModal   — shown when a free user taps a premium-locked feature.
  *                        Has a clear upgrade CTA and a dismiss option.
  *
- *   AiAnalysisGateModal — shown when a free user taps "Detaylı AI Analizi Al".
- *                         Offers two paths: watch a rewarded ad (up to daily limit) or
- *                         upgrade to Premium.  Internally shows a loading state
- *                         while the ad plays.
+ *   AiConsentModal     — shown to a Premium user before the first detailed AI
+ *                        analysis: what is sent where.  Acceptance is stored
+ *                        by the parent.
  *
  * Neither modal implements payment or ad SDKs directly.
- * The `onUpgrade` and `onWatchAd` callbacks are the integration points:
+ * The `onUpgrade` callback is the integration point:
  *   • onUpgrade   → navigate to paywall / subscription screen
- *   • onWatchAd   → call showRewardedAd() from monetization.ts in the parent
  */
 
 import React from 'react';
@@ -24,12 +22,10 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { spacing, radius } from '../utils/theme';
-import { REWARDED_AD_AI_BONUS } from '../utils/monetization';
 
 // ─── Shared token type (subset of the full theme, avoids circular imports) ────
 export interface ModalTheme {
@@ -117,138 +113,64 @@ export const PremiumGateModal: React.FC<PremiumGateModalProps> = ({
   </Modal>
 );
 
-// ─── AiAnalysisGateModal ──────────────────────────────────────────────────────
+// ─── AiConsentModal ───────────────────────────────────────────────────────────
 
-interface AiAnalysisGateModalProps {
+interface AiConsentModalProps {
   visible: boolean;
-  /** True when the user has exhausted their daily free analyses */
-  isLimitReached: boolean;
-  /** True while the rewarded ad is loading / playing (shows spinner) */
-  isWatchingAd: boolean;
-  /** How many free analyses the user still has today (shown in copy) */
-  analysesRemaining: number;
   theme: ModalTheme;
-  onClose: () => void;
-  /** Parent should call showRewardedAd() then notify this component via isWatchingAd */
-  onWatchAd: () => void;
-  /** Navigate to paywall / subscription flow */
-  onUpgrade: () => void;
+  onAccept: () => void;
+  onDecline: () => void;
+  onOpenPrivacyPolicy: () => void;
 }
 
-export const AiAnalysisGateModal: React.FC<AiAnalysisGateModalProps> = ({
+/**
+ * Shown to a Premium user before the first detailed analysis: the sentence
+ * leaves the device for third-party AI (App Review 5.1.2(i)).
+ */
+export const AiConsentModal: React.FC<AiConsentModalProps> = ({
   visible,
-  isLimitReached,
-  isWatchingAd,
-  analysesRemaining,
   theme,
-  onClose,
-  onWatchAd,
-  onUpgrade,
+  onAccept,
+  onDecline,
+  onOpenPrivacyPolicy,
 }) => (
   <Modal
     visible={visible}
     transparent
     animationType="fade"
-    onRequestClose={isWatchingAd ? undefined : onClose}
+    onRequestClose={onDecline}
   >
-    <TouchableOpacity
-      style={styles.overlay}
-      activeOpacity={1}
-      onPress={isWatchingAd ? undefined : onClose}
-    >
-      <TouchableOpacity
-        activeOpacity={1}
-        style={[styles.card, { backgroundColor: theme.surface }]}
-      >
-        {/* Sparkle icon */}
-        <View style={[styles.iconCircle, { backgroundColor: '#EDE9FE' }]}>
-          <Ionicons name="sparkles" size={28} color="#7C3AED" />
-        </View>
-
+    <View style={styles.overlay}>
+      <View style={[styles.card, { backgroundColor: theme.surface }]}>
         <Text style={[styles.cardTitle, { color: theme.text }]}>
-          Detaylı AI Analizi
+          Yapay zekâ analizi için onay
+        </Text>
+        <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
+          Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye ve dilbilgisi kontrolü için LanguageTool'a gönderilir.{'\n\n'}
+          Cümlen adınla ilişkilendirilmez ve kayıtlara yazılmaz; aynı isteğin iki kez ücretlendirilmemesi için analiz sonucu, aboneliğinle birlikte sunucuda yaklaşık bir saat tutulur ve sonra silinir.
         </Text>
 
-        {/* ── Content depends on state ── */}
-        {isWatchingAd ? (
-          /* Loading state while ad plays */
-          <View style={styles.adLoadingBox}>
-            <ActivityIndicator size="large" color="#7C3AED" />
-            <Text style={[styles.adLoadingText, { color: theme.textSecondary }]}>
-              Reklam yükleniyor…
-            </Text>
-            <Text style={[styles.adLoadingSubText, { color: theme.textTertiary }]}>
-              Lütfen bekle, reklam bittikten sonra analiz başlayacak.
-            </Text>
-          </View>
-        ) : isLimitReached ? (
-          /* Limit reached state */
-          <>
-            <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-              Detaylı AI analizine sınırsız erişmek için Premium'a geç.
-            </Text>
+        <TouchableOpacity onPress={onOpenPrivacyPolicy} style={styles.dismissLink}>
+          <Text style={[styles.dismissText, { color: theme.primary, textDecorationLine: 'underline' }]}>
+            Gizlilik Politikası
+          </Text>
+        </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={onUpgrade}
-              style={styles.upgradeBtn}
-              activeOpacity={0.85}
-            >
-              <MaterialCommunityIcons name="crown" size={16} color="#fff" style={{ marginRight: 6 }} />
-              <Text style={styles.upgradeBtnText}>Premium'a Geç — Sınırsız Analiz</Text>
-            </TouchableOpacity>
+        <TouchableOpacity
+          onPress={onAccept}
+          style={styles.upgradeBtn}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.upgradeBtnText}>Kabul ediyorum</Text>
+        </TouchableOpacity>
 
-            <TouchableOpacity onPress={onClose} style={styles.dismissLink}>
-              <Text style={[styles.dismissText, { color: theme.textTertiary }]}>
-                Kapat
-              </Text>
-            </TouchableOpacity>
-          </>
-        ) : (
-          /* Normal state — offer ad or upgrade */
-          <>
-            <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-              Cümlenin dilbilgisini, netliğini ve doğallığını öğren — AI sana özelleştirilmiş öneriler sunar.{'\n\n'}
-              Bugün <Text style={{ fontWeight: '700', color: '#7C3AED' }}>{analysesRemaining}</Text> ücretsiz analizin kaldı. Her reklam {REWARDED_AD_AI_BONUS} analiz açar.
-            </Text>
-
-            {/* Watch Ad option */}
-            <TouchableOpacity
-              onPress={onWatchAd}
-              style={[styles.watchAdBtn, { borderColor: '#7C3AED', backgroundColor: '#EDE9FE' }]}
-              activeOpacity={0.85}
-            >
-              <Ionicons name="play-circle" size={18} color="#7C3AED" style={{ marginRight: 6 }} />
-              <Text style={[styles.watchAdBtnText, { color: '#7C3AED' }]}>
-                Reklam izle ve {REWARDED_AD_AI_BONUS} analiz aç
-              </Text>
-            </TouchableOpacity>
-
-            {/* Upgrade divider */}
-            <View style={styles.orRow}>
-              <View style={[styles.orLine, { backgroundColor: theme.border }]} />
-              <Text style={[styles.orText, { color: theme.textTertiary }]}>veya</Text>
-              <View style={[styles.orLine, { backgroundColor: theme.border }]} />
-            </View>
-
-            {/* Premium upgrade */}
-            <TouchableOpacity
-              onPress={onUpgrade}
-              style={styles.upgradeBtn}
-              activeOpacity={0.85}
-            >
-              <MaterialCommunityIcons name="crown" size={16} color="#fff" style={{ marginRight: 6 }} />
-              <Text style={styles.upgradeBtnText}>Premium'a Geç — Sınırsız Analiz</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity onPress={onClose} style={styles.dismissLink}>
-              <Text style={[styles.dismissText, { color: theme.textTertiary }]}>
-                Şimdi değil
-              </Text>
-            </TouchableOpacity>
-          </>
-        )}
-      </TouchableOpacity>
-    </TouchableOpacity>
+        <TouchableOpacity onPress={onDecline} style={styles.dismissLink}>
+          <Text style={[styles.dismissText, { color: theme.textTertiary }]}>
+            Şimdi değil
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
   </Modal>
 );
 
@@ -317,28 +239,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
   },
-  watchAdBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.full,
-    borderWidth: 2,
-    paddingVertical: 13,
-    paddingHorizontal: spacing.xl,
-    width: '100%',
-  },
-  watchAdBtnText: {
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  orRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    width: '100%',
-  },
-  orLine: { flex: 1, height: 1 },
-  orText: { fontSize: 12, fontWeight: '600' },
   dismissLink: {
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.md,
@@ -346,19 +246,5 @@ const styles = StyleSheet.create({
   dismissText: {
     fontSize: 13,
     fontWeight: '600',
-  },
-  adLoadingBox: {
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.lg,
-  },
-  adLoadingText: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  adLoadingSubText: {
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 18,
   },
 });

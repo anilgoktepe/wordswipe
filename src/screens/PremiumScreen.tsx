@@ -9,7 +9,9 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  Linking,
 } from 'react-native';
+import { deepLinkToSubscriptions } from 'react-native-iap';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
@@ -21,6 +23,8 @@ import {
   PLAN_META,
   type PlanMeta,
 } from '../config/subscriptionProducts';
+import { PREMIUM_DAILY_AI_ANALYSES_DEFAULT } from '../config/premiumPolicy';
+import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL, MANAGE_SUBSCRIPTIONS_URL } from '../config/legalLinks';
 
 interface Props {
   navigation: any;
@@ -29,43 +33,41 @@ interface Props {
 type Plan = 'monthly' | 'yearly';
 
 // ─── Benefits list ────────────────────────────────────────────────────────────
+//
+// Only what the app gates on Premium today (see the paywall section of the
+// Sprint 6 report for the code behind each line).  Planned features are not
+// listed.
 
 const BENEFITS = [
   {
-    icon: 'book-open-variant' as const,
-    iconLib: 'mci' as const,
-    title: 'Sınırsız ders uzunluğu',
-    desc: '15 ve 20 kelimelik oturumlarla daha hızlı ilerle',
-  },
-  {
     icon: 'sparkles' as const,
     iconLib: 'ion' as const,
-    title: 'Sınırsız AI analizi',
-    desc: 'Her cümlen için detaylı dilbilgisi geri bildirimi al',
+    title: 'Ayrıntılı yapay zekâ analizi',
+    desc: `Cümlelerin için dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler. Ayrıntılı analiz: günde ${PREMIUM_DAILY_AI_ANALYSES_DEFAULT} cümleye kadar (adil kullanım)`,
   },
   {
-    icon: 'infinity' as const,
+    icon: 'book-open-variant' as const,
     iconLib: 'mci' as const,
-    title: 'Sınırsız tekrar seansları',
-    desc: '8, 10, 15 ve 20 kelimelik tekrar seansları — daha hızlı pekiştir',
+    title: 'Daha uzun dersler',
+    desc: '8, 10, 15 ve 20 kelimelik dersler — ücretsiz sürümde dersler 5 kelime',
+  },
+  {
+    icon: 'calendar-check' as const,
+    iconLib: 'mci' as const,
+    title: 'Günlük ders sınırı yok',
+    desc: 'Ücretsiz sürümde günde bir ders (reklamla +5 kelime); Premium\'da istediğin kadar',
   },
   {
     icon: 'dumbbell' as const,
     iconLib: 'mci' as const,
-    title: 'Sınırsız pratik modu',
-    desc: 'Cümle kurmayı tüm kelimelerle sınırsız antrenman yap',
+    title: 'Daha uzun tekrar ve pratik oturumları',
+    desc: 'Tekrar, zorlandığın kelimeler ve cümle kurma oturumları 5 kelimeyle sınırlı değil',
   },
   {
     icon: 'ban' as const,
     iconLib: 'ion' as const,
     title: 'Reklamsız deneyim',
     desc: 'Hiçbir kesinti olmadan odaklanarak çalış',
-  },
-  {
-    icon: 'trending-up' as const,
-    iconLib: 'ion' as const,
-    title: 'Öncelikli yeni özellikler',
-    desc: 'Premium üyeler yeni özellikler ve içeriklere ilk erişir',
   },
 ];
 
@@ -78,7 +80,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   const {
     products,
     isLoadingProducts,
-    isPurchasing,
+    purchaseStatus,
     isRestoring,
     purchaseError,
     restoreMessage,
@@ -91,7 +93,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   // ── Show purchase errors as alerts ─────────────────────────────────────────
   useEffect(() => {
     if (purchaseError) {
-      Alert.alert('Satın alma başarısız', purchaseError, [{ text: 'Tamam' }]);
+      Alert.alert('Satın alma başarısız', 'Satın alma tamamlanamadı. Lütfen tekrar dene.', [{ text: 'Tamam' }]);
     }
   }, [purchaseError]);
 
@@ -102,10 +104,9 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
     }
   }, [restoreMessage]);
 
-  // ── Resolve store price for a plan (falls back to hardcoded if unavailable) ─
-  function getDisplayPrice(planMeta: PlanMeta): string {
-    const storeProduct = products.find(p => p.id === planMeta.productId);
-    return storeProduct?.localizedPrice ?? planMeta.fallbackPrice;
+  // ── Store price for a plan — null when the store did not return it ────────
+  function getDisplayPrice(planMeta: PlanMeta): string | null {
+    return products.find(p => p.id === planMeta.productId)?.localizedPrice ?? null;
   }
 
   // ── Kick off purchase for the currently selected plan ─────────────────────
@@ -116,9 +117,34 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
     await purchase(sku);
   }
 
+  // ── Manage subscription (App Store sheet, web page as fallback) ───────────
+  function handleManageSubscription() {
+    deepLinkToSubscriptions().catch(() => {
+      Linking.openURL(MANAGE_SUBSCRIPTIONS_URL).catch(() => {});
+    });
+  }
+
+  function openLink(url: string) {
+    Linking.openURL(url).catch(() => {});
+  }
+
   // ── Convenience flags ─────────────────────────────────────────────────────
+  const isPurchasing = purchaseStatus === 'purchasing' || purchaseStatus === 'verifying';
   const isBusy    = isPurchasing || isRestoring;
   const isPremium = state.isPremium;
+  const selectedPlanMeta = ORDERED_PLANS.find(p => p.key === selectedPlan)!;
+  const selectedPrice    = getDisplayPrice(selectedPlanMeta);
+  const canBuy = !isBusy && !isLoadingProducts && selectedPrice !== null;
+
+  // Purchase status line under the button (cancelled / idle: nothing).
+  const purchaseStatusText: string | null =
+    purchaseStatus === 'verifying'   ? 'Satın alma App Store ile doğrulanıyor…' :
+    purchaseStatus === 'pending'     ? 'Satın alma onay bekliyor (Satın Almak İçin Sor). Onaylandığında ve doğrulandığında Premium açılır.' :
+    purchaseStatus === 'unverified'  ? 'Satın alman alındı ancak henüz doğrulanamadı. Premium doğrulandığında açılır; uygulama bir sonraki açılışta yeniden deneyecek.' :
+    purchaseStatus === 'not_premium' ? 'Bu satın alma etkin bir abonelik olarak doğrulanamadı. Satın alımları geri yüklemeyi deneyebilirsin.' :
+    purchaseStatus === 'failed'      ? 'Satın alma tamamlanamadı.' :
+    purchaseStatus === 'verified'    ? 'Premium etkin. Teşekkürler!' :
+    null;
 
   // ─── Sub-component: benefit row icon ───────────────────────────────────────
   const BenefitIcon: React.FC<{ item: typeof BENEFITS[0] }> = ({ item }) => {
@@ -153,11 +179,6 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           <View style={{ flex: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
               <Text style={[styles.planName, { color: theme.text }]}>{plan.displayName}</Text>
-              {plan.isPopular && (
-                <View style={styles.popularBadge}>
-                  <Text style={styles.popularText}>En Popüler</Text>
-                </View>
-              )}
             </View>
             {isLoadingProducts ? (
               <ActivityIndicator
@@ -165,10 +186,12 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                 color="#7C3AED"
                 style={{ marginVertical: 4, alignSelf: 'flex-start' }}
               />
-            ) : (
+            ) : price !== null ? (
               <Text style={[styles.planPrice, { color: '#7C3AED' }]}>{price}</Text>
+            ) : (
+              <Text style={[styles.planNote, { color: theme.incorrect, marginVertical: 4 }]}>Fiyat yüklenemedi</Text>
             )}
-            <Text style={[styles.planNote, { color: theme.textSecondary }]}>{plan.note}</Text>
+            <Text style={[styles.planNote, { color: theme.textSecondary }]}>{plan.periodLabel}</Text>
           </View>
           <View style={[
             styles.radio,
@@ -209,7 +232,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           <Text style={styles.headerTitle}>WordSwipe Premium</Text>
           <Text style={styles.headerSub}>Kelime ezberleme, İngilizceyi kullan</Text>
           <Text style={styles.headerDesc}>
-            Sınırsız pratik, detaylı AI analizleri ve reklamsız deneyimle daha doğru cümleler kur.
+            Ayrıntılı yapay zekâ analizi, daha uzun dersler ve reklamsız deneyimle daha doğru cümleler kur.
           </Text>
         </LinearGradient>
 
@@ -293,12 +316,12 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
             <>
               <TouchableOpacity
                 activeOpacity={0.85}
-                style={[styles.primaryCta, isBusy && styles.primaryCtaDisabled]}
+                style={[styles.primaryCta, !canBuy && styles.primaryCtaDisabled]}
                 onPress={handlePurchase}
-                disabled={isBusy}
+                disabled={!canBuy}
               >
                 <LinearGradient
-                  colors={isBusy ? ['#A8A4E8', '#C4B5FD'] : ['#7C3AED', '#9B5CF6']}
+                  colors={!canBuy ? ['#A8A4E8', '#C4B5FD'] : ['#7C3AED', '#9B5CF6']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={styles.primaryCtaGradient}
@@ -309,10 +332,26 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                     <MaterialCommunityIcons name="crown" size={20} color="#FCD34D" style={{ marginRight: 8 }} />
                   )}
                   <Text style={styles.primaryCtaText}>
-                    {isPurchasing ? 'İşleniyor…' : 'Premium\'a Geç'}
+                    {purchaseStatus === 'verifying' ? 'Doğrulanıyor…' : isPurchasing ? 'İşleniyor…' : 'Premium\'a Geç'}
                   </Text>
                 </LinearGradient>
               </TouchableOpacity>
+
+              {!isLoadingProducts && selectedPrice === null && (
+                <Text style={[styles.statusText, { color: theme.textSecondary }]}>
+                  Fiyat App Store'dan yüklenemedi. İnternet bağlantını kontrol edip daha sonra tekrar dene.
+                </Text>
+              )}
+
+              {purchaseStatusText && (
+                <Text style={[styles.statusText, { color: theme.textSecondary }]}>{purchaseStatusText}</Text>
+              )}
+
+              {/* Auto-renewal disclosure */}
+              <Text style={[styles.disclosureText, { color: theme.textTertiary }]}>
+                {selectedPlanMeta.displayName}: {selectedPrice ?? 'fiyat yüklenemedi'} · {selectedPlanMeta.periodLabel}.{' '}
+                Ödeme, satın alma onaylandığında Apple ID hesabından alınır. Abonelik, dönem bitmeden en az 24 saat önce iptal edilmezse aynı süre için otomatik olarak yenilenir ve yenileme ücreti dönem bitmeden önceki 24 saat içinde Apple ID hesabından tahsil edilir. Aboneliğini App Store hesap ayarlarından yönetebilir veya iptal edebilirsin.
+              </Text>
 
               {/* Restore button */}
               <TouchableOpacity
@@ -343,6 +382,45 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               </TouchableOpacity>
             </>
           )}
+
+          {isPremium && (
+            <>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={handleManageSubscription}
+                style={styles.restoreBtn}
+              >
+                <Text style={[styles.restoreBtnText, { color: theme.textSecondary }]}>
+                  Aboneliği yönet
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={restorePurchases}
+                disabled={isBusy}
+                style={[styles.restoreBtn, isBusy && { opacity: 0.5 }]}
+              >
+                {isRestoring ? (
+                  <ActivityIndicator size="small" color={theme.textSecondary} />
+                ) : (
+                  <Text style={[styles.restoreBtnText, { color: theme.textSecondary }]}>
+                    Satın alımları geri yükle
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </>
+          )}
+
+          {/* ── Legal links ───────────────────────────────────────────────── */}
+          <View style={styles.legalRow}>
+            <TouchableOpacity onPress={() => openLink(PRIVACY_POLICY_URL)}>
+              <Text style={[styles.legalLink, { color: theme.textSecondary }]}>Gizlilik Politikası</Text>
+            </TouchableOpacity>
+            <Text style={[styles.legalLink, { color: theme.textTertiary, textDecorationLine: 'none' }]}>·</Text>
+            <TouchableOpacity onPress={() => openLink(TERMS_OF_USE_URL)}>
+              <Text style={[styles.legalLink, { color: theme.textSecondary }]}>Kullanım Koşulları (EULA)</Text>
+            </TouchableOpacity>
+          </View>
 
           {/* ── Trust copy ────────────────────────────────────────────────── */}
           {!isPremium && (
@@ -537,18 +615,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'Inter_400Regular',
   },
-  popularBadge: {
-    backgroundColor: '#7C3AED',
-    borderRadius: radius.full,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  popularText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-  },
   radio: {
     width: 28,
     height: 28,
@@ -602,6 +668,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     fontFamily: 'Inter_600SemiBold',
+  },
+
+  statusText: {
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 19,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+  },
+  disclosureText: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 16,
+    marginTop: spacing.sm,
+  },
+  legalRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  legalLink: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    textDecorationLine: 'underline',
   },
 
   /* Trust */

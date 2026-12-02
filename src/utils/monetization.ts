@@ -5,7 +5,7 @@
 //   • Native (iOS/Android) → real AdMob RewardedAd via react-native-google-mobile-ads
 //   • Web                  → safe no-op stub (always returns false)
 //
-// Callers (HomeScreen, SentenceBuilderScreen) import showRewardedAd and
+// Callers (HomeScreen, ResultsScreen) import showRewardedAd and
 // isRewardedAdReady from here — the platform split is invisible to them.
 
 // ─── Free-tier caps ──────────────────────────────────────────────────────────
@@ -22,12 +22,6 @@ export const FREE_SESSION_CAP = 5;
 
 /** Max words in a Sentence Builder queue for free users. */
 export const FREE_SENTENCE_SESSION_CAP = 5;
-
-/** Max automatic detailed AI analyses a free user may receive per calendar day. */
-export const FREE_DAILY_AI_ANALYSES = 5;
-
-/** Extra AI analysis uses granted to a free user when they watch a rewarded ad. */
-export const REWARDED_AD_AI_BONUS = 5;
 
 // ─── Feature flags ────────────────────────────────────────────────────────────
 
@@ -46,14 +40,6 @@ export const DEBUG_FORCE_PREMIUM = false;
  * INTERNAL TESTING ONLY — must be set back to false before external beta / TestFlight.
  */
 export const DEBUG_BYPASS_DAILY_LESSON_GATE = false;
-
-/**
- * When true, free users bypass the rewarded-ad / premium gate for detailed AI
- * analysis in SentenceBuilderScreen. Lets QA run the full AI verdict flow in
- * TestFlight without requiring ads or IAP.
- * INTERNAL TESTING ONLY — set to false before App Store release.
- */
-export const DEBUG_BYPASS_AI_ANALYSIS_GATE = false;
 
 // ─── Rewarded Ad ─────────────────────────────────────────────────────────────
 //

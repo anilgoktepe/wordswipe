@@ -14,15 +14,20 @@
  *     1. Set up purchaseUpdatedListener + purchaseErrorListener at init
  *     2. Call requestPurchase() — this opens the StoreKit sheet
  *     3. When the user completes/cancels, listeners fire
- *     4. The pending Promise resolves and entitlement is granted
+ *     4. A completed purchase's signed transaction (JWS) is sent to the server
+ *        (entitlementService.verifyTransactions); only its answer grants Premium
  *
  * ─── Security note ────────────────────────────────────────────────────────────
  *
- *   Receipt validation should be done server-side before granting entitlement
- *   in a production app with high fraud risk.  For a learning app like WordSwipe,
- *   client-side entitlement (via getAvailablePurchases / purchaseUpdatedListener)
- *   is a practical first step.  Wiring in server-side receipt validation via
- *   the existing backend (backend/analyzeSentence.ts pattern) is straightforward.
+ *   Entitlement is decided server-side (POST /api/entitlement/verify: App Store
+ *   signature, current status from the App Store Server API).  A StoreKit
+ *   event, getAvailablePurchases() or any other client-side signal never sets
+ *   Premium on its own.  Paid features are gated on the server regardless of
+ *   what the app believes.
+ *
+ *   A transaction is finished only after the server answered (Premium or
+ *   not).  If the server could not be reached it stays unfinished, so StoreKit
+ *   delivers it again and the app re-verifies on the next launch.
  *
  * ─── iOS setup needed ─────────────────────────────────────────────────────────
  *
@@ -45,7 +50,7 @@ import {
 } from 'react-native-iap';
 import type { Purchase, EventSubscription } from 'react-native-iap';
 import { ALL_PRODUCT_IDS } from '../config/subscriptionProducts';
-import type { ProductId } from '../config/subscriptionProducts';
+import { clearSession, setTransactionSource, verifyTransactions } from './entitlementService';
 
 // ─── Public types ──────────────────────────────────────────────────────────────
 
@@ -60,12 +65,21 @@ export interface SubscriptionProduct {
 }
 
 export type PurchaseResult =
-  | { success: true;  productId: string }
-  | { success: false; userCancelled?: boolean; error?: string };
+  /** The server verified the purchase: Premium is on. */
+  | { status: 'verified' }
+  /** Waiting for approval (Ask to Buy / deferred payment).  Not Premium. */
+  | { status: 'pending' }
+  | { status: 'cancelled' }
+  /** StoreKit completed the purchase but the server could not be reached yet. */
+  | { status: 'unverified' }
+  /** The server answered: this purchase is not an active subscription. */
+  | { status: 'not_premium'; reason: string }
+  | { status: 'failed'; error: string };
 
 export type RestoreResult =
-  | { found: true;  productId: string }
-  | { found: false; error?: string };
+  | { status: 'restored' }
+  | { status: 'none' }
+  | { status: 'unavailable' };
 
 // ─── Module-level state ────────────────────────────────────────────────────────
 //
@@ -84,67 +98,136 @@ let _errorSub:     EventSubscription | null = null;
  * Only one purchase can be pending at a time.
  */
 let _pendingResolve: ((result: PurchaseResult) => void) | null = null;
+/** Told when StoreKit has completed and the server verification starts. */
+let _onVerifying: (() => void) | null = null;
 
 /**
- * Called whenever a valid subscription purchase is confirmed.
- * Wired to `dispatch({ type: 'SET_PREMIUM', isPremium: true })` by the hook.
+ * Called with the server's answer whenever one arrives (purchase, restore,
+ * refresh, a transaction redelivered by StoreKit).  Wired to
+ * `dispatch({ type: 'SET_PREMIUM', isPremium })` by useEntitlementSync.
  */
-let _onEntitlementGranted: ((productId: string) => void) | null = null;
-
-// ─── Internal: listeners ──────────────────────────────────────────────────────
+let _onEntitlementChanged: ((isPremium: boolean) => void) | null = null;
 
 /** Set of our product IDs as strings for fast membership checks. */
 const _ourProductIds = new Set<string>(ALL_PRODUCT_IDS as string[]);
+
+// ─── Internal: signed transactions ────────────────────────────────────────────
+
+const _JWS_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+/** The App Store signed transaction (JWS) of a purchase, if it has one. */
+function _jwsOf(purchase: Purchase): string | null {
+  const token = purchase.purchaseToken;
+  // On iOS v14 puts the JWS in purchaseToken, falling back to the bare
+  // transaction id when there is none — which the server cannot verify.
+  return typeof token === 'string' && _JWS_SHAPE.test(token) ? token : null;
+}
+
+/** Our active purchases on this Apple ID, newest first; null if the store failed. */
+async function _ourActivePurchases(): Promise<Purchase[] | null> {
+  if (!_connected) return null;
+  try {
+    const purchases = await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+    return purchases
+      .filter(p => _ourProductIds.has(p.productId))
+      .sort((a, b) => b.transactionDate - a.transactionDate);
+  } catch {
+    return null;
+  }
+}
+
+function _newestJws(purchases: Purchase[]): string[] {
+  const out: string[] = [];
+  for (const p of purchases) {
+    const jws = _jwsOf(p);
+    if (jws && !out.includes(jws)) out.push(jws);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+async function _collectOurTransactions(): Promise<string[] | null> {
+  const purchases = await _ourActivePurchases();
+  return purchases === null ? null : _newestJws(purchases);
+}
+
+async function _finish(purchases: Purchase[]): Promise<void> {
+  for (const purchase of purchases) {
+    try {
+      await finishTransaction({ purchase, isConsumable: false });
+    } catch {
+      // Non-fatal: StoreKit redelivers an unfinished transaction later.
+    }
+  }
+}
+
+function _resolvePurchase(result: PurchaseResult): void {
+  const resolve = _pendingResolve;
+  _pendingResolve = null;
+  _onVerifying = null;
+  resolve?.(result);
+}
+
+// ─── Internal: listeners ──────────────────────────────────────────────────────
 
 function _attachListeners(): void {
   // Remove any existing listeners first (guards against double-attach).
   _purchaseSub?.remove();
   _errorSub?.remove();
 
-  // ── Purchase success listener ──────────────────────────────────────────────
+  // ── Purchase update listener ───────────────────────────────────────────────
   //
   // Fires on:
-  //   • Successful new purchase
-  //   • Pending transactions from a previous app session (delivered on
-  //     initConnection if they weren't finished last time)
+  //   • A new purchase (or one waiting for approval: purchaseState 'pending')
+  //   • Unfinished transactions from a previous session, renewals and
+  //     approved Ask to Buy requests — with or without a purchase in flight
   //
   _purchaseSub = purchaseUpdatedListener(async (purchase: Purchase) => {
     if (!_ourProductIds.has(purchase.productId)) return; // ignore unrelated products
 
-    // 1. Grant entitlement immediately (before finishing transaction, so the
-    //    user isn't left in a limbo state if finishTransaction throws).
-    _onEntitlementGranted?.(purchase.productId);
-
-    // 2. Resolve the pending purchase promise, if one exists.
-    if (_pendingResolve) {
-      const resolve = _pendingResolve;
-      _pendingResolve = null;
-      resolve({ success: true, productId: purchase.productId });
+    if (purchase.purchaseState === 'pending') {
+      _resolvePurchase({ status: 'pending' });
+      return; // not Premium, not finished
     }
 
-    // 3. Acknowledge the transaction to Apple so it isn't cancelled/refunded.
-    try {
-      await finishTransaction({ purchase, isConsumable: false });
-    } catch (err) {
-      // finishTransaction failure is non-fatal — entitlement is already granted.
-      // The transaction will be re-delivered by StoreKit on next launch.
-      console.warn('[subscriptionService] finishTransaction error (non-fatal):', err);
+    const jws = _jwsOf(purchase);
+    if (!jws) {
+      _resolvePurchase({ status: 'unverified' });
+      return;
+    }
+
+    _onVerifying?.();
+    const answer = await verifyTransactions([jws]);
+
+    if (answer.kind === 'premium') {
+      _onEntitlementChanged?.(true);
+      await _finish([purchase]);
+      _resolvePurchase({ status: 'verified' });
+    } else if (answer.kind === 'not_premium') {
+      // The server answered: acknowledge the transaction, grant nothing.
+      await _finish([purchase]);
+      _resolvePurchase({ status: 'not_premium', reason: answer.reason });
+    } else {
+      // Server unreachable: leave the transaction unfinished so StoreKit
+      // redelivers it and the next launch verifies again.
+      _resolvePurchase({ status: 'unverified' });
     }
   });
 
   // ── Purchase error listener ────────────────────────────────────────────────
   //
-  // Fires when the user cancels, payment is declined, or an IAP error occurs.
+  // Fires when the user cancels, payment is declined or deferred, or an IAP
+  // error occurs.
   //
   _errorSub = purchaseErrorListener((error) => {
     if (!_pendingResolve) return; // no purchase in flight — discard
-    const resolve = _pendingResolve;
-    _pendingResolve = null;
 
     if (error.code === ErrorCode.UserCancelled) {
-      resolve({ success: false, userCancelled: true });
+      _resolvePurchase({ status: 'cancelled' });
+    } else if (error.code === ErrorCode.DeferredPayment || error.code === ErrorCode.Pending) {
+      _resolvePurchase({ status: 'pending' });
     } else {
-      resolve({ success: false, error: error.message ?? 'Purchase failed' });
+      _resolvePurchase({ status: 'failed', error: error.message ?? 'Purchase failed' });
     }
   });
 }
@@ -154,18 +237,18 @@ function _attachListeners(): void {
 /**
  * Initialize the IAP connection and attach purchase listeners.
  *
- * Call once at app startup (or lazily when the Premium screen is first shown).
- * Safe to call multiple times — subsequent calls are no-ops.
+ * Called once at app start (useEntitlementSync) and again, as a no-op, by the
+ * Premium screen.  Safe to call multiple times.
  *
- * @param onEntitlementGranted - Called whenever a valid subscription is confirmed.
- *   Wire this to `dispatch({ type: 'SET_PREMIUM', isPremium: true })`.
+ * @param onEntitlementChanged - Receives every server answer.  Only the
+ *   app-level caller passes it; a later call without it keeps the existing one.
  *
  * @returns true on success, false if the store is unavailable.
  */
 export async function initSubscriptions(
-  onEntitlementGranted: (productId: string) => void,
+  onEntitlementChanged?: (isPremium: boolean) => void,
 ): Promise<boolean> {
-  _onEntitlementGranted = onEntitlementGranted; // always update, even if already connected
+  if (onEntitlementChanged) _onEntitlementChanged = onEntitlementChanged;
 
   if (_connected) return true;
 
@@ -175,6 +258,7 @@ export async function initSubscriptions(
     _attachListeners();
     await initConnection();
     _connected = true;
+    setTransactionSource(_collectOurTransactions);
     return true;
   } catch (err) {
     console.warn('[subscriptionService] initConnection failed:', err);
@@ -190,8 +274,8 @@ export async function initSubscriptions(
  * Returns store-localized prices and titles, so the paywall always shows the
  * correct currency/amount for the user's region.
  *
- * Falls back to an empty array if the store is unreachable — the UI should
- * show hardcoded fallback prices in that case.
+ * Falls back to an empty array if the store is unreachable — the paywall then
+ * says the price could not be loaded and does not offer the purchase.
  */
 export async function loadSubscriptionProducts(): Promise<SubscriptionProduct[]> {
   try {
@@ -207,7 +291,7 @@ export async function loadSubscriptionProducts(): Promise<SubscriptionProduct[]>
         localizedPrice: String(product.displayPrice ?? product.localizedPrice ?? ''),
         title:          String(product.displayNameIOS ?? product.title ?? product.id ?? ''),
       };
-    });
+    }).filter(p => p.localizedPrice.length > 0);
   } catch (err) {
     console.warn('[subscriptionService] fetchProducts failed:', err);
     return [];
@@ -218,26 +302,28 @@ export async function loadSubscriptionProducts(): Promise<SubscriptionProduct[]>
  * Initiate a subscription purchase.
  *
  * Opens the native StoreKit purchase sheet for the given product ID.
- * Returns a Promise that resolves once the purchase is confirmed or fails.
+ * Resolves once the server has answered about the purchase, or the purchase
+ * was cancelled, deferred or failed.  `onVerifying` is called when StoreKit
+ * has completed and the server verification starts.
  *
  * Only one purchase can be in flight at a time — concurrent calls return an
  * error immediately.
- *
- * Entitlement is granted via `onEntitlementGranted` BEFORE the Promise resolves,
- * so the UI never shows a "purchase successful" state while the user is still
- * without access.
  */
-export async function purchaseSubscription(sku: string): Promise<PurchaseResult> {
+export async function purchaseSubscription(
+  sku: string,
+  onVerifying?: () => void,
+): Promise<PurchaseResult> {
   if (_pendingResolve) {
-    return { success: false, error: 'A purchase is already in progress.' };
+    return { status: 'failed', error: 'A purchase is already in progress.' };
   }
 
   if (!_connected) {
-    return { success: false, error: 'Store connection not available. Please try again.' };
+    return { status: 'failed', error: 'Store connection not available.' };
   }
 
   return new Promise<PurchaseResult>((resolve) => {
     _pendingResolve = resolve;
+    _onVerifying = onVerifying ?? null;
 
     // requestPurchase opens the StoreKit sheet.  On iOS, the actual result
     // (success or error) arrives asynchronously via the listeners registered
@@ -249,72 +335,68 @@ export async function purchaseSubscription(sku: string): Promise<PurchaseResult>
       // This catch fires on immediate/synchronous failures (e.g. invalid SKU,
       // store not available) — NOT on user cancellation via the StoreKit sheet.
       if (_pendingResolve !== resolve) return; // already resolved by listener
-      _pendingResolve = null;
 
       const errorCode = (err as { code?: string })?.code;
       if (errorCode === ErrorCode.UserCancelled) {
-        resolve({ success: false, userCancelled: true });
+        _resolvePurchase({ status: 'cancelled' });
       } else {
         const msg = (err as { message?: string })?.message ?? 'Purchase failed';
-        resolve({ success: false, error: msg });
+        _resolvePurchase({ status: 'failed', error: msg });
       }
     });
   });
 }
 
 /**
- * Restore previous purchases.
+ * Ask the server about this Apple ID's current subscription.
  *
- * Fetches the user's currently active subscriptions from the store.
- * If a matching subscription is found, entitlement is granted and `found: true`
- * is returned.
+ *   true  — the server verified an active subscription (token stored)
+ *   false — no subscription of ours on this Apple ID, or the server said it
+ *           is not active (token dropped)
+ *   null  — unknown: the store or the server could not be reached
  *
- * Use this for the "Satın alımları geri yükle" button.
+ * Every decided answer is reported through onEntitlementChanged.
  */
-export async function restoreSubscriptions(): Promise<RestoreResult> {
-  try {
-    const purchases = await getAvailablePurchases({
-      onlyIncludeActiveItemsIOS: true,
-    });
+export async function refreshEntitlement(): Promise<boolean | null> {
+  const purchases = await _ourActivePurchases();
+  if (purchases === null) return null;
 
-    const active = purchases.find(p => _ourProductIds.has(p.productId));
-
-    if (active) {
-      _onEntitlementGranted?.(active.productId);
-      // Acknowledge any unfinished restore transactions.
-      try {
-        await finishTransaction({ purchase: active, isConsumable: false });
-      } catch { /* non-fatal */ }
-      return { found: true, productId: active.productId };
-    }
-
-    return { found: false };
-  } catch (err) {
-    console.warn('[subscriptionService] restoreSubscriptions failed:', err);
-    return {
-      found:  false,
-      error:  (err as { message?: string })?.message ?? 'Restore failed',
-    };
+  const jws = _newestJws(purchases);
+  if (jws.length === 0) {
+    clearSession();
+    _onEntitlementChanged?.(false);
+    return false;
   }
+
+  const answer = await verifyTransactions(jws);
+  if (answer.kind === 'unavailable') return null;
+
+  const isPremium = answer.kind === 'premium';
+  _onEntitlementChanged?.(isPremium);
+  // The server has answered: anything StoreKit still holds open can be finished.
+  await _finish(purchases);
+  return isPremium;
 }
 
 /**
- * Silently check whether the user has an active subscription.
- *
- * Used during app startup to refresh the entitlement state from the store,
- * in case it was granted on another device or after a reinstall.
- *
- * Returns false on any error (fail safe — don't revoke access on network blips).
+ * Restore previous purchases ("Satın alımları geri yükle"): the same server
+ * check as refreshEntitlement, with a result for the UI.
  */
-export async function checkActiveSubscription(): Promise<boolean> {
-  try {
-    const purchases = await getAvailablePurchases({
-      onlyIncludeActiveItemsIOS: true,
-    });
-    return purchases.some(p => _ourProductIds.has(p.productId));
-  } catch {
-    return false;
-  }
+export async function restoreSubscriptions(): Promise<RestoreResult> {
+  const isPremium = await refreshEntitlement();
+  if (isPremium === null) return { status: 'unavailable' };
+  return isPremium ? { status: 'restored' } : { status: 'none' };
+}
+
+/**
+ * Whether the store lists an active subscription of ours on this Apple ID:
+ * true / false, or null when the store could not be asked.
+ *
+ * Store-side only — NOT an entitlement.  Premium comes from refreshEntitlement.
+ */
+export async function checkActiveSubscription(): Promise<boolean | null> {
+  const purchases = await _ourActivePurchases();
+  return purchases === null ? null : purchases.length > 0;
 }
 
 /**
@@ -329,7 +411,8 @@ export function destroySubscriptions(): void {
   _purchaseSub      = null;
   _errorSub         = null;
   _pendingResolve   = null;
-  _onEntitlementGranted = null;
+  _onVerifying      = null;
+  _onEntitlementChanged = null;
 
   if (_connected) {
     _connected = false;
