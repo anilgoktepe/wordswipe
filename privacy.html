@@ -12,7 +12,7 @@
 WordSwipe
 Privacy Policy
 Effective Date: March 16, 2025
-Last Updated: March 2025
+Last Updated: December 2026
 
 1. Introduction
 Welcome to WordSwipe (the “App”). WordSwipe is a mobile vocabulary learning application that helps users learn English words through swipe-based flashcards, spaced repetition, daily goals, and push notification reminders.
@@ -22,14 +22,22 @@ By downloading or using WordSwipe, you agree to the practices described in this 
 2. Information We Collect
 2.1 Information You Provide
 WordSwipe does not require you to create an account or log in. We do not collect any personally identifiable information (PII) such as your name, email address, or phone number.
+Premium subscription verification: if you subscribe to Premium or restore a purchase, the App sends the purchase information signed by Apple to our server so that the server can confirm the subscription. Our server stores the subscription status it needs to grant access (Apple's original transaction identifier, product, expiry date, renewal and refund status, and whether it is a sandbox or a real purchase), a random installation identifier for each device that uses the subscription (at most five), and daily usage counts for the Premium AI quota. This information contains no name, email address or payment details; Apple does not share those with us.
 2.2 Information Stored Locally on Your Device
 WordSwipe stores the following data locally on your device only:
 Your learning progress (learned words, difficult words, quiz results)
 Daily learning streak and experience points (XP)
 App preferences and settings (e.g., dark mode, daily goal size)
-This data never leaves your device and is not transmitted to our servers.
+This learning data never leaves your device and is not transmitted to our servers.
 2.3 Information Collected Automatically
 The App itself does not automatically collect usage analytics or crash reports. However, certain third-party services integrated into the App may collect limited technical data as described below.
+When the App contacts our server, the server processes your IP address to protect the service from abuse (rate limiting). Our server's logs may contain your IP address and technical details of requests (such as time, status and duration). They never contain the sentences you write or access tokens, and a subscription appears in them only as a short one-way hash.
+2.4 Sentence Builder AI Analysis (Premium only)
+Premium subscribers can request a detailed AI analysis of a sentence they write in Sentence Builder. Before the first analysis, the App asks for your consent. When you request an analysis, the sentence, the target word and the result of the on-device check are sent to our server, and from there to OpenAI (to analyse the sentence) and to LanguageTool (to check grammar). The App may also send the sentence directly to LanguageTool when our server cannot be reached.
+Your sentence is not linked to your name and is not written to our logs. To avoid charging the same request twice, the analysis result is kept on our server, together with the subscription it was requested for, for about one hour and then deleted.
+Free users' sentences are checked on the device only and are not sent anywhere.
+2.5 Word Translation (Add Word)
+When you add a word and ask for a translation, the word or phrase you typed is sent to our server and from there to a translation service: MyMemory, or DeepL for Premium subscribers when it is enabled.
 
 3. Advertising (Google AdMob)
 Free users of WordSwipe may see advertisements served by Google AdMob, a third-party advertising service provided by Google LLC.
@@ -62,6 +70,25 @@ Privacy Policy: https://policies.google.com/privacy
 Expo (by Expo, Inc.)
 Purpose: App build infrastructure and push notification delivery
 Privacy Policy: https://expo.dev/privacy
+OpenAI
+Purpose: Detailed AI analysis of sentences for Premium subscribers who have given consent
+Data sent: The sentence, the target word and the on-device check result (no personal data)
+Privacy Policy: https://openai.com/policies/privacy-policy/
+LanguageTool
+Purpose: Grammar checking of sentences sent for Premium AI analysis
+Data sent: The sentence (no personal data)
+Privacy Policy: https://languagetool.org/legal/privacy
+MyMemory (Translated)
+Purpose: Translating words you add
+Data sent: The word or phrase to translate (no personal data)
+Service info: https://mymemory.translated.net/
+DeepL
+Purpose: Translating words you add, for Premium subscribers, when enabled
+Data sent: The word or phrase to translate (no personal data)
+Privacy Policy: https://www.deepl.com/privacy
+Apple (App Store)
+Purpose: Processing subscription purchases and providing the signed purchase information our server verifies
+Privacy Policy: https://www.apple.com/legal/privacy/
 Free Dictionary API (dictionaryapi.dev)
 Purpose: Optionally fetching word definitions, phonetics, and usage examples
 Data sent: Only the English word being looked up (no personal data)
@@ -89,7 +116,7 @@ Access: You can view all of your learning data directly within the App.
 Deletion: You can reset all progress data at any time via Settings → Reset Progress. Uninstalling the App also deletes all locally stored data.
 Opt-out of personalized ads: You can opt out of personalized advertising at any time using your device’s settings (see Section 3.2).
 Notification control: You can enable or disable push notifications at any time via your device’s system settings.
-Since WordSwipe does not collect personal data on its own servers, there is no account or server-side profile for us to retrieve or delete on your behalf.
+WordSwipe has no accounts and keeps no profile of you on its servers. The only server-side records are the Premium subscription records described in Section 2.1. To request deletion of the record linked to your purchase, contact us at the email address below; Premium access on your devices ends until the purchase is verified again.
 
 9. Policy Updates
 We may update this Privacy Policy from time to time to reflect changes in the App, third-party services, or applicable law. When we make changes, we will:

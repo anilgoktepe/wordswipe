@@ -92,6 +92,33 @@ Düzeltme yapılacağında: test tasarımı ve kırmızı-yeşil planı
 `src/utils/quizScoring.ts` + `computeAnswerXp({ isFirstAttempt, streak, streakBonusEnabled })`
 ve `src/` dokunduğu için **açık onay** ister.
 
+### İş modeli ve ücretli AI — KARAR VERİLDİ (2026-12-01), Sprint 6'da uygulandı
+
+Tam kayıt: `docs/product/monetization.md`. Teknik karşılığı:
+`docs/subscription-architecture.md`.
+
+- **Free:**
+  - Flashcard, Quiz, SRS, **yerel** Sentence Builder kontrolü ve hazır (statik) AI örnekleri.
+  - **Hiçbir koşulda** ücretli OpenAI/DeepL çağrısı üretmez.
+- **Premium:** Free + AI ayrıntılı analiz + reklamsız + kontrollü kota.
+  - Kota varsayılanı 50/gün, abonelik başına (`src/config/premiumPolicy.ts`).
+  - Sunucudan değiştirilebilir; nihai ticari limit değildir.
+- **Geçersiz politikalar:** Free günlük AI hakkı ve sınırsız Premium AI. "Sınırsız AI"
+  denmez.
+- **Yetki kaynağı:** Premium yetkisi **yalnızca sunucuda** belirlenir. Sunucu App Store
+  imzalı işlemi ve App Store Server API'yi doğrular.
+  - İstemcinin `isPremium`'u, kullanıcı ID'si veya çıplak transaction ID'si hiçbir ücretli
+    çağrıyı açmaz.
+  - Kimlik bilgisi, store veya fiyat eksikse ücretli AI **kapalı** kalır (fail-closed).
+  - Sandbox satın alımı production yetkisi vermez.
+- **Pazarlama dili:**
+  - Planlanan özellikler (Conversation, Roleplay, Voice…) mevcut fayda gibi pazarlanmaz.
+  - Fiyat yalnızca StoreKit'ten gelir; uydurma fiyat veya indirim yok.
+- **Veri:** Cümle, token, JWS ve transaction verisi loglara ve analitiğe yazılmaz.
+- **Regresyon kapısı:** `npm run test:entitlement`.
+  - Bu süitteki case'leri silmek veya gevşetmek `src/` değişikliğiyle aynı onay kapısına
+    tabidir.
+
 ## Architecture Direction
 Sentence Builder için tercih edilen sıra:
 1. local pre-validation
