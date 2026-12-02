@@ -353,3 +353,17 @@ Açık kalanlar:
   değiştirilemez; üretimde tanımlanmamalıdır.
 - **T1 —** "imzada reddedildi, Apple API çağrılmadı" testinin `hits` yarısı üretim modunda
   bir şey kanıtlamaz; kanıtı `invalid_transaction` yarısı taşır.
+
+İstemci incelemesinden (aynı ajan, ikinci tur):
+- **C-L2 düzeltildi:** onay metni artık sunucuya ulaşılamadığında cümlenin cihazdan doğrudan
+  LanguageTool'a gidebileceğini söylüyor (`privacy.html` ile aynı).
+- **C-L1 açık:** satın alma sırasında StoreKit eski, bitmemiş bir işlemi araya sokarsa
+  paywall bekleyen satın almayı ilk gelen işlemle sonuçlandırır ve "doğrulanamadı"
+  gösterebilir. Yeni satın alma doğrulanınca Premium yine açılır; zarar yanlış durum
+  mesajıdır, kayıp satın alma değil. Önerilen düzeltme (ürün ve tarih eşleştirme) StoreKit
+  ortamında test edilemediği için uygulanmadı; Sandbox doğrulamasında kontrol edilmeli.
+- **Bilgi:** çevrimdışı kalan, aboneliği bitmiş bir kullanıcı son bilinen `isPremium` ile
+  yerel ayrıcalıkları (ders boyu, reklamsızlık) korur; ücretli AI etkilenmez. Aynı kelime
+  ve aynı cümle bir saat içinde yeniden gönderilirse önbellekteki doğrulanmış sonuç yerel
+  XP'yi tekrar verebilir (maliyetsiz; XP zaten cihazda tutulur). Bildirim rotasında 80 KB'lık
+  gövde, hız sınırından önce ayrıştırılır.
