@@ -24,7 +24,8 @@ POST /api/entitlement/verify ──────────→ 1. JWS imzası: x
 POST /api/sentence-analysis/detailed ──→ paid gate:
   Authorization: Bearer <token>             token → cihaz → abonelik kaydı (her çağrıda)
                                             → kota ve USD bütçesi rezervasyonu (atomik)
-                                         → LanguageTool + model → strict merge
+                                         → model → strict merge → yerel düzeltme kapısı
+                                           (LanguageTool yalnızca lisanslı uç nokta varsa, § 15)
                                          → gerçek token kullanımıyla mutabakat
                                                                                    App Store Server
 POST /api/apple/notifications ←─────────────────────────────────────────────────── Notifications V2
@@ -76,13 +77,34 @@ Hız sınırı IP başına 15 dakikada 20 istek.
 Bearer token ile çağrılır. Dönen yanıt `{premium, entitlement, quota}` olur; token
 reddedilirse 401 `auth_required` / `invalid_token` / `device_not_registered`.
 
-### `GET /api/entitlement/policy` (herkese açık, Sprint 6.1)
+### `GET /api/entitlement/policy` (herkese açık, Sprint 6.1 / 6.2)
 
 `{ paidAiAvailable, sentenceAnalysisDailyLimit }` — başka alan yok, kimlik gerekmez,
-`Cache-Control: public, max-age=300`, status ile aynı hız sınırı. Paywall günlük analiz
+`Cache-Control: no-store` (Sprint 6.2; önce `public, max-age=300` idi — iOS URL önbelleği bunu uyguluyor ve satın alma anındaki yeniden kontrolü 5 dakika eski cevapla yanıtlıyordu, simülatörde gözlendi), status ile aynı hız sınırı. Paywall günlük analiz
 sayısını **yalnızca** bu yanıttan gösterir; yanıt alınamazsa sayı vermeden "günlük adil
 kullanım sınırına tabidir" der. Böylece sunucudaki `PREMIUM_DAILY_AI_ANALYSES` ile
 paywall metni ayrışamaz.
+
+**Satış kapısı (Sprint 6.2).** `paidAiAvailable` (`premiumForSale`,
+`backend/entitlement/entitlementRoutes.ts`) = Premium'un sunduğu şey yapılandırılmış mı:
+ücretli AI çalışma zamanı ve deposu hazır, `OPENAI_API_KEY` var, `AI_DAILY_BUDGET_USD`,
+`AI_MONTHLY_BUDGET_USD` ve `AI_DAILY_GLOBAL_LIMIT` sıfırdan büyük. **Yalnızca
+yapılandırma:** bugünün bütçesinin bitmesi, sağlayıcı kesintisi veya yoğunluk geçicidir ve
+satışı durdurmaz (S62 testi: harcanmış bütçe → analiz 503, politika `true`).
+
+İstemci (`readPremiumPolicy`, `src/config/premiumPolicy.ts`) üç duruma ayırır:
+
+| Yanıt | Durum | Paywall | Satın alma |
+|---|---|---|---|
+| 200, `paidAiAvailable: true` | `for_sale` | normal | başlar |
+| 200, `paidAiAvailable: false` | `not_for_sale` (kalıcı) | "Premium şu anda satışta değil" + geri yükle / yönet yönlendirmesi | **başlamaz** |
+| yanıt yok, 5xx, bozuk gövde | `unknown` (geçici) | "sunucuya ulaşılamadı — tekrar denemek için dokun" | **başlamaz** |
+
+Kapı iki yerde: düğme (`PremiumScreen`) ve `purchaseSubscription`, StoreKit sayfası
+açılmadan önce politikayı yeniden sorar (`not_for_sale` / `sales_unavailable`). **Geri
+yükleme, yenilemeler ve "Aboneliği yönet" politikayı hiç sormaz**; `verify` mevcut aboneler
+için çalışmaya devam eder (S62: dört "satışta değil" yapılandırmasının her birinde verify 200,
+istemci restore'u `restored`).
 
 ### `POST /api/sentence-analysis/detailed` (Premium)
 
@@ -190,8 +212,7 @@ Bedeli: dürüst bir kullanıcı, nadir bir model hatasında bir analiz hakkın�
 | Faturası bilinmeyen sağlayıcı isteği | OpenAI: en kötü durum kalır. DeepL: tahmin kalır | S61, kırmızı: `booked=0` |
 | DeepL | Global bütçeden geçer (`translation` özelliği, aynı rezervasyon) | mevcut K testleri |
 | MyMemory | Ücretsiz uç; global USD bütçesine girmez, yalnızca IP hız sınırı | — |
-| LanguageTool (sunucu) | Public API, ücretsiz; bütçeye girmez. Lisans sorunu § 15 | — |
-| LanguageTool (istemci doğrudan) | Sunucuya hiç uğramaz; ücretsiz ama lisans ve gizlilik sorunu § 15 | — |
+| LanguageTool | **Varsayılan kapalı (Sprint 6.2).** Public API hiçbir yoldan çağrılmaz; lisanslı uç nokta yapılandırılırsa bütçeye girmez, maliyeti o sözleşmeye bağlı. § 15 | N2–N8 |
 
 Ücretli olup bütçenin dışından geçen bir yol bulunmadı: OpenAI ve DeepL'e giden tek kod
 yolu `authorizePaidCall`'dan geçiyor (`grep -rln "from 'openai'\|deepl.com" backend server.ts src`
@@ -212,6 +233,7 @@ yolu `authorizePaidCall`'dan geçiyor (`grep -rln "from 'openai'\|deepl.com" bac
 | Store çağrısı hata veriyor | 503 `store_unavailable` |
 | USD bütçesi 0 veya geçersiz | Her ücretli çağrı reddedilir (kill switch) |
 | `AI_DAILY_GLOBAL_LIMIT=0` | Her analiz reddedilir (kill switch) |
+| `OPENAI_API_KEY` yok, USD bütçesi 0, `AI_DAILY_GLOBAL_LIMIT=0` | `paidAiAvailable: false` → yeni satın alma başlamaz; `verify` / geri yükleme çalışır (§ 3) |
 
 **Strict mod:**
 - `NODE_ENV=production` olduğunda **veya** Railway'de çalışıldığında (her `NODE_ENV` ile)
@@ -242,6 +264,7 @@ yolu `authorizePaidCall`'dan geçiyor (`grep -rln "from 'openai'\|deepl.com" bac
 | `SANDBOX_AI_DAILY_BUDGET_USD` / `SANDBOX_AI_MONTHLY_BUDGET_USD` | hayır | Sandbox'ın **ayrı** USD bütçesi. Varsayılan 0.25 / 3. 0 = Sandbox analizleri kapalı |
 | `AI_DAILY_BUDGET_USD` / `AI_MONTHLY_BUDGET_USD` | hayır | Varsayılan 2 / 30. Geçersiz değer 0 olur, yani her şey kapanır |
 | `AI_DAILY_GLOBAL_LIMIT`, `AI_DAILY_CLIENT_LIMIT`, `AI_MAX_CONCURRENT`, `AI_MAX_CONCURRENT_PER_CLIENT` | hayır | Eski sayaçlar, bkz. § 9 |
+| `LT_API_URL` | **hayır — tanımlamayın** | Tanımsız = LanguageTool kapalı (varsayılan mimari). Public API (`*.languagetool.org`) verilirse yok sayılır. Yalnızca lisanslı / self-hosted uç nokta için; önce onay metni ve `privacy.html` değişmeli (§ 15) |
 
 ## 8. Apple tarafında yapılacaklar (yapılmadı — onay gerektirir)
 
@@ -410,8 +433,8 @@ Her madde gerçek cihazda ve Sandbox test hesabıyla. Sunucuda § 10'daki karara
       bilemez. App Attest yeni native modül = onay kapısı.
   - **Karar:** mimariyi gereksiz büyütmemek için kod değişikliği yapılmadı. Ölçülen
     kötüye kullanım olursa sıradaki adım App Attest + `deviceVerification` (onay ister).
-- **LanguageTool public API ticari olmayan kullanım şartlarına tabidir.** Lansman engeli;
-  değerlendirme § 15.
+- **LanguageTool public API — kapatıldı (Sprint 6.2).** Sunucu ve istemci public API'ye
+  hiçbir yoldan istek göndermiyor; § 15.
 - **Kota metni — düzeltildi (Sprint 6.1):** paywall sayıyı `GET /api/entitlement/policy`'den
   alır; alamazsa sayı göstermez.
 - **Çevrimdışı ayrıcalıklar — düzeltildi (Sprint 6.1):** istemcinin `isPremium` bayrağı
@@ -472,8 +495,8 @@ Sprint 6.1 bağımsız incelemesi (`cd9b190..07244f9`, Kritik/Yüksek yok):
     tasarım `(environment, otid)` anahtarı.
   - `/status`, token ortamını kayıtla karşılaştırmıyor (kapı karşılaştırıyor). Upsert
     ortam değişimini reddettiği için bugün ayrışamazlar.
-  - Paywall `paidAiAvailable`'ı okumuyor: ücretli AI kapalıyken de AI analizi faydası
-    listelenir. AI kapalıyken Premium satılmaması lansman yapılandırmasının parçasıdır.
+  - Paywall `paidAiAvailable`'ı okumuyordu — **Sprint 6.2'de düzeltildi:** politika
+    `false` veya okunamıyorsa yeni satın alma başlamaz (§ 3).
   - `privacy.html`'deki "yalnızca aynı denemenin tekrarı" ifadesi `attemptId` göndermeyen
     istemciler için tam doğru değil; böyle bir istemci yayımlanmadı (Sprint 6 istemcisi
     birleştirilmedi).
@@ -481,7 +504,8 @@ Sprint 6.1 bağımsız incelemesi (`cd9b190..07244f9`, Kritik/Yüksek yok):
 
 İstemci incelemesinden (aynı ajan, ikinci tur):
 - **C-L2 düzeltildi:** onay metni artık sunucuya ulaşılamadığında cümlenin cihazdan doğrudan
-  LanguageTool'a gidebileceğini söylüyor (`privacy.html` ile aynı).
+  LanguageTool'a gidebileceğini söylüyor (`privacy.html` ile aynı). *Sprint 6.2: o yol
+  kapatıldı; iki metin de LanguageTool'u artık anmıyor.*
 - **C-L1 açık:** satın alma sırasında StoreKit eski, bitmemiş bir işlemi araya sokarsa
   paywall bekleyen satın almayı ilk gelen işlemle sonuçlandırır ve "doğrulanamadı"
   gösterebilir. Yeni satın alma doğrulanınca Premium yine açılır; zarar yanlış durum
@@ -491,7 +515,7 @@ Sprint 6.1 bağımsız incelemesi (`cd9b190..07244f9`, Kritik/Yüksek yok):
   (yukarıda). Açık kalan: bildirim rotasında 80 KB'lık gövde, hız sınırından önce
   ayrıştırılır.
 
-## 15. LanguageTool değerlendirmesi (Sprint 6.1)
+## 15. LanguageTool değerlendirmesi (Sprint 6.1) ve karar (Sprint 6.2)
 
 **Sorun:** Public `api.languagetool.org` ticari olmayan kullanım içindir; production için
 uygun değil. İki yerde kullanılıyor:
@@ -523,19 +547,61 @@ hiçbir verdict, XP ya da güvenlik kararı LT'ye bağlı değil. **Sınır:** s
 | **Ücretli LT API** | Aynı veya daha fazla kural (premium kurallar) | Plan fiyatı doğrulanmadı | Düşük; lisans ve veri işleme şartları incelenmeli |
 | **Local + GPT-6 Luna** (sunucuda `LT_API_URL=''`) | Bu sette fark 0 (luna) | $0 ek | En düşük; ama mimari yön (`CLAUDE.md`: LT katmanı) değişir |
 
-**Karar ürün sahibinde** (mimari değişiklik onay ister). Hangi seçenek seçilirse seçilsin
-istemcinin doğrudan public API çağrısı da kapatılmalı veya self-host adrese yönlendirilmeli;
-yalnızca sunucuyu değiştirmek public API kullanımını bitirmez. İstemci yolunun sonucu zaten
-doğrulanmamış sayılır (XP yok), yani kapatılması yalnızca o durumdaki geri bildirim metnini
-etkiler.
+### Karar ve uygulama (Sprint 6.2, 2026-12-03)
+
+Ürün sahibi **Local + GPT-6 Luna**'yı onayladı. LanguageTool varsayılan mimaride kapalı:
+
+| Yol | Önce | Şimdi |
+|---|---|---|
+| Sunucu, `LT_API_URL` tanımsız | public API | kapalı, istek yok |
+| Sunucu, `LT_API_URL` = public API (eski bir deploy değeri) | public API | yok sayılır, istek yok (`resolveLanguageToolUrl`) |
+| Sunucu, lisanslı / self-hosted uç nokta | o uç nokta | aynı (kod korundu) |
+| İstemci, sunucuya ulaşılamadı / zaman aşımı | cihazdan public API | istek yok (`LT_API_URL = ''`) |
+| Düzeltilmiş cümle kontrolü (sunucu) | LT; LT yoksa düzeltme **gizlenir** | yerel `assessCorrection` her zaman; LT yalnızca yapılandırılmışsa ek kontrol |
+
+Kapalı LT **arıza değildir**: log'a `lt_call_failed` yazılmaz, sonuç fallback sayılmaz,
+analiz `verified` kalır (N7).
+
+**Kök neden — neden yalnızca kapatmak yetmezdi:** sunucunun düzeltme kapısı LT `null`
+dönünce düzeltmeyi gizliyordu. 6.1 koduyla `LT_API_URL=''` ölçüldü: 88 kaydın **19'unda**
+doğru düzeltme kayboluyordu (verdict/XP değişmeden). Çözüm: kapı artık istemcideki ile aynı
+yerel `assessCorrection`'ı (hedef kelime, dilbilgisi, anlam ve olumsuzluk korunumu, kural
+kaynaklı düzeltmelerde tek cümlecik sınırı) sunucuda çalıştırıyor — sunucunun cevabı her
+istemci sürümü için tek başına güvenli (N9: olumsuzluğu çeviren bir model düzeltmesi
+sunucuda gizleniyor; kapıyı devre dışı bırakan mutasyonda N9 kırmızı).
+
+**Ölçüm — 88 kayıtlı gerçek yanıt, iki gerçek `server.ts` geçişi, $0, dış ağ yok**
+(`npm run test:ai`, `R` = varsayılan, `R-LT` = loopback'te lisanslı LT, `C` = karşılaştırma):
+
+| | Sonuç |
+|---|---|
+| XP, verdict, `verified`, ödül türü, **SRS etkisi** farklı olan kayıt | **0 / 88** |
+| Gösterilen düzeltmesi farklı olan kayıt | **2 / 88** — `d13` "depend **of** the weather", iki gpt-4o-mini koşusu. Model düzeltme vermemişti (`correctedSentence: null`); gösterilen düzeltme LT'dendi. Şimdi: FLAWED, 0 XP, tercih sorunu ve güvenli örnek cümle |
+| LT kapalıyken **yeni** gösterilen düzeltme | **0** (LT'nin engellediği hiçbir düzeltme açığa çıkmadı) |
+| `gpt-6-luna` kayıtlarında fark | **0** |
+| Dışarı giden istek (varsayılan sunucu, public URL'li sunucu) | **0** — `external-fetch-guard.cjs` loopback dışı her `fetch`'i reddedip raporluyor; koruyucunun kendisi N0'da kırmızıya düşebildiği gösterildi |
+
+**Kalite kaybı, açıkça:** LT'nin tek ölçülen katkısı, modelin düzeltme vermediği bir
+edat hatasında düzeltme metniydi; o metin artık yok. Hiçbir güvenlik kararı LT'ye bağlı
+değil. Sınır 6.1 ile aynı: set küçük (88 kayıt, 49 cümle) ve geliştirme sırasında seçildi.
+LT'nin trust-gate'i (yerel + LT temiz → AI'nın yapısal hatası öneriye düşürülür) artık
+çalışmıyor; bu sette etkisi 0, ama doğru cümlelerde AI'nın aşırı katı yapısal hatası
+FLAWED'a yol açabilir (yanlış XP vermez, eksik XP verir — güvenli yön).
+
+**Eski sürümler:** depodaki son sürüm etiketi `v1.1.0` (2026-03-14) LanguageTool
+istemci kodundan önce (`src/services/languageToolService.ts` 2026-04-08'de eklendi); o
+sürümde cihazdan LT çağrısı yok. Sonrasında dağıtılmış bir build (TestFlight) olup olmadığını
+depo göstermiyor — varsa o build'in çevrimdışı yolu public API'yi çağırabilir ve sunucudan
+kapatılamaz; App Store Connect geçmişinde kontrol edilmeli. Sunucu, eski istek biçimleri
+(`attemptId`'siz) için de LT'ye gitmiyor (R geçişi bu biçimle koşuyor).
 
 ## 16. Gizlilik ve onay metinleri — veri akışı denetimi (Sprint 6.1)
 
 | Akış | Ne gider | Nereye | Metin |
 |---|---|---|---|
 | Premium analiz | cümle, hedef kelime, yerel kontrol özeti, `attemptId` | sunucu → OpenAI (`attemptId` prompt'a girmez) | `privacy.html` § 2.4 ve onay modali: doğru |
-| Premium analiz | cümle | sunucu → LanguageTool | doğru |
-| Sunucuya ulaşılamazsa | cümle (+ cihaz IP'si) | cihaz → LanguageTool | onay modalı doğru; IP notu `privacy.html` § 5'e **eklendi** |
+| ~~Premium analiz~~ | ~~cümle~~ | ~~sunucu → LanguageTool~~ | **Sprint 6.2: kapatıldı**; metinlerden çıkarıldı |
+| ~~Sunucuya ulaşılamazsa~~ | ~~cümle (+ cihaz IP'si)~~ | ~~cihaz → LanguageTool~~ | **Sprint 6.2: kapatıldı**; cümle cihazda kalır. `privacy.html` § 2.4 ve § 5, onay modalı güncellendi |
 | Kelime çevirisi | kelime/ifade | sunucu → MyMemory veya (Premium) DeepL | doğru; sunucunun 24 saatlik bellek önbelleği § 2.5'e **eklendi** |
 | Abonelik | Apple imzalı işlem, kurulum kimliği | sunucu → App Store Server API | § 2.1: doğru |
 | Free cümle kontrolü | hiçbir şey | — | doğru |
@@ -557,3 +623,28 @@ etkiler.
 - dictionaryapi.dev için "no personal data" ifadesi cihaz IP'sini saymıyor (Sprint 6
   öncesinden kalma); düzeltme önerilir.
 
+**Onay anahtarı (Sprint 6.2):** onay metni değişti ama `@wordswipe_ai_consent_v1`
+**yükseltilmedi**: veri akışı daraldı (alıcılar OpenAI + LanguageTool → yalnızca OpenAI).
+Eski onay yeni akışın üst kümesini kapsıyor; herkese yeniden sormak gereksiz sürtünme olur.
+Akış genişlerse (ör. lisanslı LT açılırsa) anahtar yükseltilmeli.
+
+## 17. Lansman kontrol listesi (Sprint 6.2 itibarıyla açık)
+
+Hiçbiri bu sprintte yapılmadı; her biri ya onay ya gerçek Apple/Railway ortamı ister.
+
+- [ ] **M2 — Node sürümü:** Railway'de `NIXPACKS_NODE_VERSION=22` (≥ 22.13) — § 9, § 14.
+- [ ] **M3 — Apple API yükseltmesi:** verify başına App Store Server API çağrısı; kısa
+      süreli yeniden kullanım veya abonelik başına sınır — § 14.
+- [ ] **L4 — bildirim işaretleme / uygulama aynı transaction'da değil** — § 14.
+- [ ] **C-L1 — satın alma sırasında eski bitmemiş işlem** yanlış durum mesajı; Sandbox'ta
+      kontrol — § 14.
+- [ ] **Abonelik sahipliği:** imzalı işlem taşınabilir bir belge; 5 cihaz sınırı tek
+      önlem. Ölçülen kötüye kullanım olursa App Attest + `deviceVerification` (onay ister) — § 14.
+- [ ] **Gerçek Apple Sandbox doğrulaması:** § 13'ün 12 maddesi, TestFlight + Sandbox test
+      hesabı. Bu sprintteki simülatör kontrolleri **mock'tur**, Apple doğrulaması değildir.
+- [ ] **Railway yapılandırması:** § 9 (volume, `PAID_AI_DB_PATH`, Apple anahtarları, token
+      secret, bütçeler). **`LT_API_URL` tanımlanmamalı** (§ 7).
+- [ ] **Production doğrulaması:** deploy sonrası `GET /health` commit'i ve
+      `GET /api/entitlement/policy` → `paidAiAvailable: true` (değilse uygulama satış
+      yapmaz — § 3); ilk gerçek satın alma ve geri yükleme.
+- [ ] `privacy.html` "Effective Date" yayın günü güncellenmeli; dictionaryapi.dev IP notu — § 16.
