@@ -23,39 +23,28 @@
  *   • Never throws.
  *   • Adds `lt-analyzed` tag to the final result so the UI can optionally badge it.
  *
- * ─── Activation ────────────────────────────────────────────────────────────────
+ * ─── Activation — OFF (Sprint 6.2) ─────────────────────────────────────────────
  *
- *   LT_API_URL non-empty  →  real HTTP call to LanguageTool (free public API or
- *                             self-hosted instance).
- *   LT_API_URL empty      →  callLanguageTool() immediately returns null.
+ *   LT_API_URL empty      →  callLanguageTool() immediately returns null; no
+ *                             sentence leaves the device for LanguageTool.
+ *   LT_API_URL non-empty  →  real HTTP call.  Only a licensed or self-hosted
+ *                             endpoint may be set here, never the public API
+ *                             (api.languagetool.org) — the consent text and
+ *                             privacy.html would have to change with it.
  *
- *   Free public API: https://api.languagetool.org/v2/check
- *     • No API key needed for basic use.
- *     • Rate limit: 20 requests/minute, 75,000 characters/month.
- *     • For higher volume: self-host LT or subscribe to LT Premium.
- *
- * ─── Security model ───────────────────────────────────────────────────────────
- *
- *   The free public LanguageTool API does not require authentication.
- *   User sentences are sent to languagetool.org for analysis.
- *   For privacy-sensitive deployments, replace LT_API_URL with a self-hosted
- *   instance URL.
+ *   The default architecture is local rules + the AI backend; on the offline
+ *   fallback the local rules alone decide (they always did — LanguageTool
+ *   only added a structural floor).
  */
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
 /**
- * LanguageTool API endpoint.
- *
- * Public free API (rate-limited):
- *   'https://api.languagetool.org/v2/check'
- *
- * Self-hosted / premium:
- *   'https://lt.yourserver.com/v2/check'
- *
- * Empty string → LT disabled (callLanguageTool always returns null).
+ * LanguageTool API endpoint.  Empty → LT disabled (callLanguageTool always
+ * returns null).  A future licensed / self-hosted endpoint goes here, e.g.
+ * 'https://lt.yourserver.com/v2/check' — never the public API.
  */
-export const LT_API_URL = 'https://api.languagetool.org/v2/check';
+export const LT_API_URL: string = '';
 
 /** Request timeout. Keeps LT from blocking the UI if the server is slow. */
 const LT_TIMEOUT_MS = 6_000;
@@ -250,6 +239,66 @@ function _applyLTCorrections(sentence: string, matches: LTMatch[]): string | nul
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/**
+ * Normalises a LanguageTool /v2/check response body.  Null when the body is
+ * not a LanguageTool response.  Pure: no network.
+ */
+export function parseLanguageToolResponse(data: unknown, sentence: string): LTCallResult | null {
+  const raw = data as { matches?: unknown } | null;
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.matches)) return null;
+
+  // ── Normalise each raw match ───────────────────────────────────────────
+  const matches: LTMatch[] = [];
+
+  for (const entry of raw.matches) {
+    if (!entry || typeof entry !== 'object') continue;
+    const m = entry as Record<string, unknown>;
+
+    // Safely dig into the nested `rule` object.
+    const rule       = (m.rule as Record<string, unknown> | undefined) ?? {};
+    const ruleId     = typeof rule.id         === 'string' ? rule.id         : '';
+    const rawType    = typeof rule.issueType  === 'string' ? rule.issueType  : 'other';
+    // LanguageTool reports spelling as the ITS type 'misspelling'; this chain calls it 'spelling'.
+    const issueType  = rawType === 'misspelling' ? 'spelling' : rawType;
+
+    const cat        = (rule.category as Record<string, unknown> | undefined) ?? {};
+    const categoryId = typeof cat.id === 'string' ? cat.id : '';
+
+    const offset     = typeof m.offset === 'number' ? m.offset : 0;
+    const length     = typeof m.length === 'number' ? m.length : 0;
+
+    // Extract up to 3 suggestions.
+    const suggestions: string[] = Array.isArray(m.replacements)
+      ? (m.replacements as unknown[])
+          .map(r => {
+            const rv = (r as Record<string, unknown> | null)?.value;
+            return typeof rv === 'string' ? rv : '';
+          })
+          .filter(Boolean)
+          .slice(0, 3)
+      : [];
+
+    if (!ruleId) continue; // skip malformed entries
+
+    matches.push({
+      ruleId,
+      categoryId,
+      issueType,
+      offset,
+      length,
+      suggestions,
+      feedbackTr:  _feedbackTr(ruleId, issueType),
+      isStructural: _isStructural(categoryId),
+    });
+  }
+
+  const hasStructuralError = matches.some(m => m.isStructural);
+  const hasSpellingError   = matches.some(m => m.issueType === 'spelling');
+  const correctedSentence  = _applyLTCorrections(sentence, matches);
+
+  return { matches, hasStructuralError, hasSpellingError, correctedSentence };
+}
+
 // ─── Main API call ───────────────────────────────────────────────────────────
 
 /**
@@ -290,59 +339,7 @@ export async function callLanguageTool(
 
     if (!response.ok) return null;
 
-    const data = await response.json() as { matches?: unknown };
-    if (!Array.isArray(data.matches)) return null;
-
-    // ── Normalise each raw match ───────────────────────────────────────────
-    const matches: LTMatch[] = [];
-
-    for (const raw of data.matches) {
-      if (!raw || typeof raw !== 'object') continue;
-      const m = raw as Record<string, unknown>;
-
-      // Safely dig into the nested `rule` object.
-      const rule       = (m.rule as Record<string, unknown> | undefined) ?? {};
-      const ruleId     = typeof rule.id         === 'string' ? rule.id         : '';
-      const rawType    = typeof rule.issueType  === 'string' ? rule.issueType  : 'other';
-      // LanguageTool reports spelling as the ITS type 'misspelling'; this chain calls it 'spelling'.
-      const issueType  = rawType === 'misspelling' ? 'spelling' : rawType;
-
-      const cat        = (rule.category as Record<string, unknown> | undefined) ?? {};
-      const categoryId = typeof cat.id === 'string' ? cat.id : '';
-
-      const offset     = typeof m.offset === 'number' ? m.offset : 0;
-      const length     = typeof m.length === 'number' ? m.length : 0;
-
-      // Extract up to 3 suggestions.
-      const suggestions: string[] = Array.isArray(m.replacements)
-        ? (m.replacements as unknown[])
-            .map(r => {
-              const rv = (r as Record<string, unknown> | null)?.value;
-              return typeof rv === 'string' ? rv : '';
-            })
-            .filter(Boolean)
-            .slice(0, 3)
-        : [];
-
-      if (!ruleId) continue; // skip malformed entries
-
-      matches.push({
-        ruleId,
-        categoryId,
-        issueType,
-        offset,
-        length,
-        suggestions,
-        feedbackTr:  _feedbackTr(ruleId, issueType),
-        isStructural: _isStructural(categoryId),
-      });
-    }
-
-    const hasStructuralError = matches.some(m => m.isStructural);
-    const hasSpellingError   = matches.some(m => m.issueType === 'spelling');
-    const correctedSentence  = _applyLTCorrections(sentence, matches);
-
-    return { matches, hasStructuralError, hasSpellingError, correctedSentence };
+    return parseLanguageToolResponse(await response.json() as unknown, sentence);
 
   } catch {
     clearTimeout(timeoutId);

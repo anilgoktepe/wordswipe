@@ -1,68 +1,121 @@
 /**
  * src/hooks/useSubscription.ts
  *
- * React hook that bridges subscriptionService (IAP singleton) with the
+ * React hooks that bridge subscriptionService (IAP singleton) with the
  * AppContext premium state.
  *
- * ─── Responsibilities ──────────────────────────────────────────────────────────
+ * ─── useEntitlementSync (once, at the app root) ────────────────────────────────
  *
- *   • Initialize the IAP connection once on first render
- *   • Fetch real store prices from the App Store
- *   • Expose purchase() and restorePurchases() actions
- *   • Dispatch SET_PREMIUM to AppContext on every confirmed entitlement
- *   • Expose UI-friendly loading / error / message state
+ *   • Initializes the IAP connection once
+ *   • Asks the server about the subscription on launch and whenever the app
+ *     returns to the foreground (at most once per REFRESH_THROTTLE_MS)
+ *   • Dispatches SET_PREMIUM with every server answer — and only then
  *
- * ─── Usage ─────────────────────────────────────────────────────────────────────
+ * ─── useSubscription (paywall) ─────────────────────────────────────────────────
  *
  *   const {
  *     products,           // SubscriptionProduct[] from the store
  *     isLoadingProducts,  // true while fetchProducts is in flight
- *     isPurchasing,       // true while StoreKit sheet is open
- *     isRestoring,        // true while getAvailablePurchases is in flight
- *     purchaseError,      // string | null — last purchase/restore error
- *     restoreMessage,     // string | null — success/failure after restore
+ *     purchaseStatus,     // see PurchaseStatus
+ *     isRestoring,        // true while a restore is in flight
+ *     purchaseError,      // string | null — last purchase error
+ *     restoreMessage,     // string | null — result after restore
  *     purchase,           // (sku: string) => Promise<void>
  *     restorePurchases,   // () => Promise<void>
  *   } = useSubscription();
  *
  * ─── Thread-safety ─────────────────────────────────────────────────────────────
  *
- *   isPurchasing / isRestoring guard against concurrent calls.
+ *   A purchase in flight or a restore blocks the other action.
  *   subscriptionService itself also guards at the module level.
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { AppState, Platform } from 'react-native';
 import {
   initSubscriptions,
   loadSubscriptionProducts,
   purchaseSubscription,
+  refreshEntitlement,
   restoreSubscriptions,
   type SubscriptionProduct,
 } from '../services/subscriptionService';
 import { useApp } from '../context/AppContext';
 
+const REFRESH_THROTTLE_MS = 60_000;
+
+// ─── App-level entitlement sync ───────────────────────────────────────────────
+
+/**
+ * Call once, below AppProvider.  Waits for the persisted state to load so
+ * LOAD_STATE cannot overwrite a fresher server answer.  When the server or
+ * the store cannot be reached the last known isPremium stays (it only drives
+ * free local perks; paid AI is gated on the server) — except when the store
+ * cannot be asked and the server's last access date is more than
+ * OFFLINE_PREMIUM_GRACE_MS past (subscriptionService.refreshEntitlement).
+ */
+export function useEntitlementSync(isLoaded: boolean): void {
+  const { dispatch } = useApp();
+  const lastRefreshAt = useRef(0);
+
+  useEffect(() => {
+    if (!isLoaded || Platform.OS === 'web') return;
+    let active = true;
+
+    const refresh = () => {
+      const now = Date.now();
+      if (now - lastRefreshAt.current < REFRESH_THROTTLE_MS) return;
+      lastRefreshAt.current = now;
+      refreshEntitlement().catch(() => {});
+    };
+
+    initSubscriptions(isPremium => {
+      if (active) dispatch({ type: 'SET_PREMIUM', isPremium });
+    }).then(ok => {
+      if (ok && active) refresh();
+    });
+
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active') refresh();
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [isLoaded, dispatch]);
+}
+
 // ─── Hook return type ──────────────────────────────────────────────────────────
+
+/**
+ *   idle        — nothing in flight
+ *   purchasing  — StoreKit sheet open
+ *   verifying   — StoreKit completed, waiting for the server
+ *   verified    — the server confirmed: Premium is on
+ *   pending     — waiting for approval (Ask to Buy); not Premium
+ *   unverified  — purchase received, server not reachable yet; not Premium
+ *   not_premium — the server says this purchase is not an active subscription
+ *   not_for_sale      — not started: the server says Premium is not for sale
+ *   sales_unavailable — not started: the sales policy could not be read (retry)
+ *   failed      — StoreKit error (purchaseError has the message)
+ * A cancelled purchase goes back to idle without a message.
+ */
+export type PurchaseStatus =
+  | 'idle' | 'purchasing' | 'verifying' | 'verified'
+  | 'pending' | 'unverified' | 'not_premium' | 'not_for_sale' | 'sales_unavailable' | 'failed';
 
 export interface UseSubscriptionReturn {
   /** Store-localized product metadata.  Empty array while loading or on error. */
   products: SubscriptionProduct[];
   /** True while the initial fetchProducts call is in flight. */
   isLoadingProducts: boolean;
-  /**
-   * True while the StoreKit sheet is open / a purchase request is in flight.
-   * Disable the CTA button and show a spinner when true.
-   */
-  isPurchasing: boolean;
+  purchaseStatus: PurchaseStatus;
   /**
    * True while restorePurchases() is in flight.
    * Disable the restore button when true.
    */
   isRestoring: boolean;
-  /**
-   * Non-null when the most recent purchase attempt failed (excluding user
-   * cancellations — those are silently ignored in the UI).
-   * Cleared automatically when a new purchase or restore is started.
-   */
+  /** Non-null when the most recent purchase failed (not on cancellation). */
   purchaseError: string | null;
   /**
    * Non-null after restorePurchases() completes.
@@ -70,17 +123,9 @@ export interface UseSubscriptionReturn {
    * Cleared automatically when a new purchase or restore is started.
    */
   restoreMessage: string | null;
-  /**
-   * Initiate a purchase for the given SKU.
-   * Grants entitlement via AppContext on success.
-   * Sets purchaseError on failure (not on user cancellation).
-   */
+  /** Initiate a purchase for the given SKU; Premium only from the server's answer. */
   purchase: (sku: string) => Promise<void>;
-  /**
-   * Restore previously purchased subscriptions.
-   * Grants entitlement via AppContext if a matching active subscription is found.
-   * Sets restoreMessage with an appropriate success or failure string.
-   */
+  /** Restore: ask the server about this Apple ID's subscriptions. */
   restorePurchases: () => Promise<void>;
 }
 
@@ -91,7 +136,7 @@ export function useSubscription(): UseSubscriptionReturn {
 
   const [products,          setProducts]          = useState<SubscriptionProduct[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
-  const [isPurchasing,      setIsPurchasing]      = useState(false);
+  const [purchaseStatus,    setPurchaseStatus]    = useState<PurchaseStatus>('idle');
   const [isRestoring,       setIsRestoring]       = useState(false);
   const [purchaseError,     setPurchaseError]     = useState<string | null>(null);
   const [restoreMessage,    setRestoreMessage]    = useState<string | null>(null);
@@ -110,15 +155,9 @@ export function useSubscription(): UseSubscriptionReturn {
     let cancelled = false;
 
     async function init() {
-      // The entitlement callback is called by the service whenever a purchase
-      // or a pending transaction (from a previous session) is confirmed by
-      // StoreKit.  We dispatch here so the context stays updated even for
-      // transactions delivered outside of an active purchase flow.
-      const ok = await initSubscriptions((productId) => {
-        if (!cancelled) {
-          dispatch({ type: 'SET_PREMIUM', isPremium: true });
-        }
-      });
+      // Already connected by useEntitlementSync in the normal case; the
+      // entitlement callback registered there stays in place.
+      const ok = await initSubscriptions();
 
       if (cancelled) return;
 
@@ -136,81 +175,72 @@ export function useSubscription(): UseSubscriptionReturn {
 
     init();
     return () => { cancelled = true; };
-  }, [dispatch]);
+  }, []);
+
+  const isPurchaseInFlight = purchaseStatus === 'purchasing' || purchaseStatus === 'verifying';
 
   // ── purchase ────────────────────────────────────────────────────────────────
 
   const purchase = useCallback(async (sku: string) => {
-    if (isPurchasing || isRestoring) return;
+    if (isPurchaseInFlight || isRestoring) return;
 
     setPurchaseError(null);
     setRestoreMessage(null);
-    setIsPurchasing(true);
+    setPurchaseStatus('purchasing');
 
-    try {
-      const result = await purchaseSubscription(sku);
+    const result = await purchaseSubscription(sku, () => {
+      if (_mounted.current) setPurchaseStatus('verifying');
+    });
 
-      if (!_mounted.current) return;
+    // The service already reported a verified purchase through the app-level
+    // callback; dispatching again is idempotent and covers an early unmount.
+    if (result.status === 'verified') dispatch({ type: 'SET_PREMIUM', isPremium: true });
 
-      if (result.success) {
-        // Entitlement is already granted via the onEntitlementGranted callback
-        // fired inside the service's purchaseUpdatedListener.  Dispatching here
-        // again is a no-op (idempotent SET_PREMIUM) and ensures correctness even
-        // if the callback fires after component unmount.
-        dispatch({ type: 'SET_PREMIUM', isPremium: true });
-      } else {
-        // User cancellations are silent — no error message shown.
-        // Explicit cast because TS doesn't narrow discriminated unions inside
-        // async useCallback try blocks reliably.
-        const failResult = result as { success: false; userCancelled?: boolean; error?: string };
-        if (!failResult.userCancelled && failResult.error) {
-          setPurchaseError(failResult.error);
-        }
-      }
-    } finally {
-      if (_mounted.current) {
-        setIsPurchasing(false);
-      }
+    if (!_mounted.current) return;
+
+    if (result.status === 'cancelled') {
+      setPurchaseStatus('idle');
+    } else if (result.status === 'failed') {
+      setPurchaseError(result.error);
+      setPurchaseStatus('failed');
+    } else {
+      setPurchaseStatus(result.status);
     }
-  }, [isPurchasing, isRestoring, dispatch]);
+  }, [isPurchaseInFlight, isRestoring, dispatch]);
 
   // ── restorePurchases ────────────────────────────────────────────────────────
 
   const restorePurchases = useCallback(async () => {
-    if (isPurchasing || isRestoring) return;
+    if (isPurchaseInFlight || isRestoring) return;
 
     setPurchaseError(null);
     setRestoreMessage(null);
     setIsRestoring(true);
 
     try {
+      // SET_PREMIUM is dispatched by the app-level callback with the answer.
       const result = await restoreSubscriptions();
 
       if (!_mounted.current) return;
 
-      if (result.found) {
-        dispatch({ type: 'SET_PREMIUM', isPremium: true });
+      if (result.status === 'restored') {
         setRestoreMessage('Aboneliğiniz başarıyla geri yüklendi!');
+      } else if (result.status === 'none') {
+        setRestoreMessage('Aktif abonelik bulunamadı.');
       } else {
-        // Explicit cast — same TS narrowing limitation as above.
-        const failResult = result as { found: false; error?: string };
-        if (failResult.error) {
-          setRestoreMessage(`Geri yükleme başarısız: ${failResult.error}`);
-        } else {
-          setRestoreMessage('Aktif abonelik bulunamadı.');
-        }
+        setRestoreMessage('Abonelik şu anda doğrulanamıyor. Lütfen biraz sonra tekrar dene.');
       }
     } finally {
       if (_mounted.current) {
         setIsRestoring(false);
       }
     }
-  }, [isPurchasing, isRestoring, dispatch]);
+  }, [isPurchaseInFlight, isRestoring]);
 
   return {
     products,
     isLoadingProducts,
-    isPurchasing,
+    purchaseStatus,
     isRestoring,
     purchaseError,
     restoreMessage,

@@ -63,7 +63,8 @@
  *       the exact corrections expected instead; wrong "Doğrusu" fix hints too
  *   E3  panel display: AI / LanguageTool corrections, the natural alternative
  *       and example sentences, from verified and unverified results
- *   E4  the real client chain with a canned LanguageTool response (no network)
+ *   E4  the real client chain, backend down: LanguageTool is off (Sprint 6.2) —
+ *       no LanguageTool request even when one would answer, no LT correction
  *   E5  backend normalisation: an AI correction that drops the target word
  *
  * Exit code 1 on any violation.
@@ -434,15 +435,18 @@ async function sectionE(): Promise<void> {
   );
   for (const [name, ok] of e3) if (!ok) violations.push(`E3 ${name}`);
 
-  // E4 — real client chain: backend down, client LanguageTool returns a canned answer.
+  // E4 — real client chain: backend down.  Until Sprint 6.2 the client then
+  // asked the public LanguageTool API and offered its fix; LanguageTool is now
+  // off, so a canned LanguageTool answer must never be requested or offered.
   const realFetch = globalThis.fetch;
+  let ltRequests = 0;
   const ltReply = (sentence: string, from: string, to: string) => ({
     matches: [{ rule: { id: 'TEST_RULE', issueType: 'grammar', category: { id: 'GRAMMAR' } },
                 offset: sentence.indexOf(from), length: from.length, replacements: [{ value: to }] }],
   });
   const runChain = async (sentence: string, w: string, from: string, to: string) => {
     globalThis.fetch = (async (url: unknown) => {
-      if (String(url).includes('languagetool')) return { ok: true, json: async () => ltReply(sentence, from, to) } as unknown as Response;
+      if (String(url).includes('languagetool')) { ltRequests++; return { ok: true, json: async () => ltReply(sentence, from, to) } as unknown as Response; }
       throw new TypeError('offline (test)');
     }) as typeof fetch;
     try {
@@ -453,9 +457,10 @@ async function sectionE(): Promise<void> {
     }
   };
   const good = await runChain('She take the bus to work every morning.', 'work', 'take', 'takes');
-  if (good.correctedSentence !== 'She takes the bus to work every morning.') violations.push(`E4 valid LanguageTool fix not offered: ${good.correctedSentence}`);
+  if (good.correctedSentence !== null) violations.push(`E4 a LanguageTool fix was offered although LanguageTool is off: ${good.correctedSentence}`);
   const bad = await runChain('She take the bus to work every morning.', 'work', 'work', 'works');
   if (bad.correctedSentence !== null) violations.push(`E4 LanguageTool "to works" offered: ${bad.correctedSentence}`);
+  if (ltRequests !== 0) violations.push(`E4 the offline client chain sent ${ltRequests} LanguageTool request(s)`);
 
   // E5 — backend: a high-confidence AI correction that drops the target word.
   const s5 = 'My sister want to buy a new car.';

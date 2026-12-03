@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,32 +11,42 @@ import {
   Platform,
   Animated,
   ActivityIndicator,
-  Alert,
+  Linking,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
 import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary } from '../services/sentenceAnalysisService';
-import { decideCorrectionDisplay } from '../utils/correctionDisplay';
+import { decideCorrectionDisplay, CorrectionDisplay } from '../utils/correctionDisplay';
 import { decideSentenceReward } from '../utils/sentenceReward';
 import {
   analyzeSentenceDetailed,
   DetailedAnalysisResult,
   LocalAnalysisSummary,
+  newAttemptId,
+  PaidAiDenial,
+  PaidAiDeniedError,
 } from '../services/detailedAnalysisService';
+import { clearSession, paidAiSession } from '../services/entitlementService';
+import { PREMIUM_DEMO_EXAMPLES } from '../data/premiumDemoExamples';
+import { PRIVACY_POLICY_URL } from '../config/legalLinks';
 import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
-import {
-  FREE_SENTENCE_SESSION_CAP,
-  FREE_DAILY_AI_ANALYSES,
-  REWARDED_AD_AI_BONUS,
-  showRewardedAd,
-  isRewardedAdReady,
-  DEBUG_BYPASS_AI_ANALYSIS_GATE,
-} from '../utils/monetization';
-import { AiAnalysisGateModal } from '../components/MonetizationModals';
+import { FREE_SENTENCE_SESSION_CAP } from '../utils/monetization';
+import { AiConsentModal } from '../components/MonetizationModals';
 
 const vocabulary = getLocalWords();
+
+/** Versioned: a new consent text needs a new key so it is asked again. */
+const AI_CONSENT_KEY = '@wordswipe_ai_consent_v1';
+
+/** Local date/time the daily Premium quota resets (server sends UTC ISO). */
+function formatResetTime(resetAt: string | null): string | null {
+  const ms = resetAt ? Date.parse(resetAt) : NaN;
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+}
 
 // Premium users get the entire learned-word pool — no cap applied.
 
@@ -112,20 +122,45 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   const [completed, setCompleted]       = useState(0); // words answered (valid)
 
   // ── Premium AI layer ─────────────────────────────────────────────────────────
-  // Layer 1 (local) always runs first. Premium is opt-in, user-triggered.
+  // Layer 1 (local) always runs first.  The detailed (paid) analysis is
+  // Premium-only and gated on the server; a Free user never calls it.
   const [detailedResult, setDetailedResult]       = useState<DetailedAnalysisResult | null>(null);
   const [isDetailedAnalyzing, setIsDetailedAnalyzing] = useState(false);
   const [aiError, setAiError]                     = useState(false);
+  // A coded server refusal for the current word (no fallback analysis shown).
+  const [aiDenial, setAiDenial]                   = useState<PaidAiDenial | null>(null);
+  // Daily Premium quota reached — kept for the rest of the session.
+  const [quotaHit, setQuotaHit] = useState<{ limit: number | null; resetAt: string | null } | null>(null);
+  const quotaActive = !!quotaHit && (!quotaHit.resetAt || Date.now() < Date.parse(quotaHit.resetAt));
 
-  // ── AI analysis gate (free users) ────────────────────────────────────────────
-  // Free users see a modal with two paths: watch a rewarded ad (1/day) or
-  // upgrade.  Premium users bypass the gate entirely.
-  const [aiGateVisible,  setAiGateVisible]  = useState(false);
-  const [isWatchingAd,   setIsWatchingAd]   = useState(false);
-  // Has the daily free rewarded analysis already been used?
-  const effectiveAiLimit  = FREE_DAILY_AI_ANALYSES + (state.extraAiAnalyses ?? 0);
-  const aiLimitReached    = !isPremium && state.dailyAiAnalysesUsed >= effectiveAiLimit;
-  const analysesRemaining = Math.max(0, effectiveAiLimit - state.dailyAiAnalysesUsed);
+  // ── AI consent (App Review 5.1.2(i)) ─────────────────────────────────────────
+  // null while loading.  Asked automatically at most once per visit; after
+  // "Şimdi değil" the analysis button asks again.
+  const [aiConsent, setAiConsent]           = useState<boolean | null>(null);
+  const [consentVisible, setConsentVisible] = useState(false);
+  const consentAutoAsked = useRef(false);
+  // One id per word card: a retry on the same card may be answered from the
+  // server's short cache, a new card is always a new evaluation.  XP is still
+  // awarded once per card, in handleNext.
+  const attemptIdRef = useRef(newAttemptId());
+
+  useEffect(() => {
+    AsyncStorage.getItem(AI_CONSENT_KEY)
+      .then(v => setAiConsent(v === 'accepted'))
+      .catch(() => setAiConsent(false));
+  }, []);
+
+  // ── Free users: static example analysis ──────────────────────────────────────
+  const [showDemo, setShowDemo]   = useState(false);
+  const [demoIndex, setDemoIndex] = useState(0);
+  const demo = PREMIUM_DEMO_EXAMPLES[demoIndex % PREMIUM_DEMO_EXAMPLES.length];
+  // The example goes through the same correction gate as a real analysis.
+  const demoCorrection = useMemo(() => {
+    if (!showDemo) return null;
+    const local = analyzeSentenceLocal({ targetWord: demo.targetWord, sentence: demo.sentence });
+    const d = decideCorrectionDisplay({ sentence: demo.sentence, targetWord: demo.targetWord, local, detailed: demo.result });
+    return { ...d, panelCorrected: d.panelCorrected ?? d.localCorrected };
+  }, [showDemo, demo]);
 
   const currentWord = queue[currentIndex] ?? null;
   const isFinished  = currentIndex >= queue.length;
@@ -269,12 +304,11 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // ── Actions ─────────────────────────────────────────────────────────────────
 
   // Core AI runner — called by both auto-trigger (handleSubmit) and manual tap.
-  // `countsTowardQuota`: a free user's daily analysis is used up only when a
-  // verified evaluation actually came back — a failed or fallback attempt
-  // costs nothing.
-  const _runDetailedAnalysis = useCallback(async (localResult: LocalAnalysisResult, countsTowardQuota = false) => {
-    if (isDetailedAnalyzing || !currentWord) return;
+  // Premium only; the server enforces it again (entitlement + daily quota).
+  const _runDetailedAnalysis = useCallback(async (localResult: LocalAnalysisResult) => {
+    if (!isPremium || isDetailedAnalyzing || !currentWord) return;
     setAiError(false);
+    setAiDenial(null);
     setIsDetailedAnalyzing(true);
 
     const localAnalysis: LocalAnalysisSummary = toLocalAnalysisSummary(localResult);
@@ -285,15 +319,26 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
         sentence,
         userLevel:  currentWord.level,
         localAnalysis,
-      });
+        attemptId:  attemptIdRef.current,
+      }, paidAiSession);
       setDetailedResult(analysis);
-      if (countsTowardQuota && analysis.verified) dispatch({ type: 'RECORD_AI_ANALYSIS_USED' });
-    } catch {
-      setAiError(true);
+    } catch (err) {
+      if (err instanceof PaidAiDeniedError) {
+        const denial = err.denial;
+        if (denial.kind === 'not_premium') {
+          clearSession();
+          dispatch({ type: 'SET_PREMIUM', isPremium: false });
+        } else if (denial.kind === 'quota_exhausted') {
+          setQuotaHit({ limit: denial.limit, resetAt: denial.resetAt });
+        }
+        setAiDenial(denial);
+      } else {
+        setAiError(true);
+      }
     } finally {
       setIsDetailedAnalyzing(false);
     }
-  }, [currentWord, sentence, isDetailedAnalyzing, dispatch]);
+  }, [isPremium, currentWord, sentence, isDetailedAnalyzing, dispatch]);
 
   const handleSubmit = useCallback(() => {
     if (!sentence.trim() || isAnalyzing || !currentWord) return;
@@ -306,58 +351,33 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     // analysis (if the user triggers it) can influence the final grade first.
     setIsAnalyzing(false);
 
-    const canAutoAnalyze = isPremium || !aiLimitReached || DEBUG_BYPASS_AI_ANALYSIS_GATE;
-    if (shouldAutoAnalyze(analysis, sentence) && canAutoAnalyze) {
-      _runDetailedAnalysis(analysis, !isPremium);
-    }
-  }, [sentence, currentWord, isAnalyzing, isPremium, aiLimitReached, dispatch, _runDetailedAnalysis]);
-
-  const handleDetailedAnalysis = useCallback(async () => {
-    if (!result || isDetailedAnalyzing) return;
-    _runDetailedAnalysis(result);
-  }, [result, isDetailedAnalyzing, _runDetailedAnalysis]);
-
-  // ── "Detaylı AI Analizi Al" tap handler ──────────────────────────────────
-  // Premium: run analysis directly.
-  // Free + limit not reached: open gate modal (ad or upgrade).
-  // Free + limit reached: open gate modal (upgrade only).
-  const handleAiAnalysisTap = useCallback(() => {
-    if (isPremium || DEBUG_BYPASS_AI_ANALYSIS_GATE) {
-      handleDetailedAnalysis();
-    } else {
-      setAiGateVisible(true);
-    }
-  }, [isPremium, handleDetailedAnalysis]);
-
-  // Called from the gate modal when user opts to watch an ad.
-  const handleWatchAdForAi = useCallback(() => {
-    // Guard: check readiness before entering the spinner state.
-    // Without this, an unavailable ad would cause an instant false result
-    // and the modal would flicker back to its normal state with no feedback.
-    if (!isRewardedAdReady()) {
-      Alert.alert(
-        'Reklam Hazır Değil',
-        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip tekrar dene.',
-        [{ text: 'Tamam' }],
-      );
-      return;
-    }
-
-    setIsWatchingAd(true);
-    showRewardedAd((rewarded) => {
-      setIsWatchingAd(false);
-      if (rewarded) {
-        dispatch({ type: 'RECORD_AD_SHOWN' });
-        dispatch({ type: 'GRANT_AI_ANALYSIS_BONUS', amount: REWARDED_AD_AI_BONUS });
-        dispatch({ type: 'RECORD_AI_ANALYSIS_USED' });
-        setAiGateVisible(false);
-        // Slight delay so the modal closes before analysis spinner appears
-        setTimeout(() => handleDetailedAnalysis(), 100);
+    // Free: local quick check only — no paid call.
+    if (isPremium && !quotaActive && shouldAutoAnalyze(analysis, sentence)) {
+      if (aiConsent === true) {
+        _runDetailedAnalysis(analysis);
+      } else if (aiConsent === false && !consentAutoAsked.current) {
+        consentAutoAsked.current = true;
+        setConsentVisible(true);
       }
-      // rewarded = false: user dismissed without watching full ad.
-      // The modal stays open — user can try again or choose to upgrade.
-    });
-  }, [dispatch, handleDetailedAnalysis]);
+    }
+  }, [sentence, currentWord, isAnalyzing, isPremium, quotaActive, aiConsent, _runDetailedAnalysis]);
+
+  // ── "Detaylı AI Analizi Al" tap handler (Premium) ──────────────────────────
+  const handleAiAnalysisTap = useCallback(() => {
+    if (!result || isDetailedAnalyzing) return;
+    if (aiConsent === true) {
+      _runDetailedAnalysis(result);
+    } else {
+      setConsentVisible(true);
+    }
+  }, [result, isDetailedAnalyzing, aiConsent, _runDetailedAnalysis]);
+
+  const handleConsentAccept = useCallback(() => {
+    AsyncStorage.setItem(AI_CONSENT_KEY, 'accepted').catch(() => {});
+    setAiConsent(true);
+    setConsentVisible(false);
+    if (result) _runDetailedAnalysis(result);
+  }, [result, _runDetailedAnalysis]);
 
   const handleNext = useCallback(() => {
     // ── Award XP from the VERIFIED evaluation only ───────────────────────────
@@ -390,6 +410,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setResult(null);
     setDetailedResult(null);
     setAiError(false);
+    setAiDenial(null);
+    attemptIdRef.current = newAttemptId();
     setCurrentIndex(prev => prev + 1);
   }, [result, detailedResult, currentWord, dispatch]);
 
@@ -398,6 +420,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setResult(null);
     setDetailedResult(null);
     setAiError(false);
+    setAiDenial(null);
+    attemptIdRef.current = newAttemptId();
     setCurrentIndex(prev => prev + 1);
   }, []);
 
@@ -405,7 +429,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setResult(null);
     setDetailedResult(null);
     setAiError(false);
-    setAiGateVisible(false);
+    setAiDenial(null);
   }, []);
 
   const handleRestart = useCallback(() => {
@@ -640,7 +664,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                       reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
                                                             ? { ...bad, text: '0 puan — hedef kelime kullanılmadı' } :
                       reward.kind === 'local-fail'          ? { ...bad, text: '0 puan — dilbilgisi hatası düzeltilmeli' } :
-                      { icon: 'information-circle-outline', fg: theme.textSecondary, bg: theme.textSecondary + '15', text: 'Puan yok — cümle AI ile doğrulanamadı' };
+                      { icon: 'information-circle-outline', fg: theme.textSecondary, bg: theme.textSecondary + '15',
+                        text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' };
                     return (
                       <View style={[styles.xpEarned, { backgroundColor: badge.bg }]}>
                         <Ionicons name={badge.icon as any} size={14} color={badge.fg} style={{ marginRight: 4 }} />
@@ -697,47 +722,110 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     </View>
                   )}
 
-                  {/* ── Günlük AI quota dolu mesajı ── */}
-                  {!detailedResult && !isDetailedAnalyzing && !aiError && aiLimitReached && result && shouldAutoAnalyze(result, sentence) && (
+                  {/* ── Günlük Premium kotası dolu ── */}
+                  {isPremium && quotaActive && !detailedResult && !isDetailedAnalyzing && shouldAutoAnalyze(result, sentence) && (
                     <View style={styles.aiInfoRow}>
                       <Ionicons name="information-circle-outline" size={14} color={theme.textSecondary} />
                       <Text style={[styles.aiInfoText, { color: theme.textSecondary }]}>
-                        Bugünkü detaylı analiz hakkın doldu. Bu sonuç sınırlı bir hızlı kontrol; doğrulanmadığı için puan verilmez. Pratik yapmaya devam edebilirsin.
+                        {`Bugünkü ayrıntılı analiz sınırına ulaştın${quotaHit?.limit ? ` (${quotaHit.limit} cümle)` : ''}.`}
+                        {formatResetTime(quotaHit?.resetAt ?? null) ? ` Sınır ${formatResetTime(quotaHit?.resetAt ?? null)} itibarıyla yenilenir.` : ''}
+                        {' Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez.'}
                       </Text>
                     </View>
                   )}
 
-                  {/* ── Premium AI analysis panel ── */}
-                  {!verifiedDetail && !isDetailedAnalyzing && (
+                  {/* ── Ayrıntılı analiz geçici olarak kullanılamıyor (503) ── */}
+                  {aiDenial?.kind === 'unavailable' && !isDetailedAnalyzing && (
+                    <View style={styles.aiInfoRow}>
+                      <Ionicons name="cloud-offline-outline" size={14} color="#B45309" />
+                      <Text style={[styles.aiInfoText, { color: '#B45309' }]}>
+                        Ayrıntılı analiz şu anda geçici olarak kullanılamıyor. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Biraz sonra tekrar deneyebilirsin.
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* ── Premium artık etkin değil (402 / 403) ── */}
+                  {aiDenial?.kind === 'not_premium' && (
+                    <View style={styles.aiInfoRow}>
+                      <Ionicons name="alert-circle-outline" size={14} color="#B45309" />
+                      <Text style={[styles.aiInfoText, { color: '#B45309' }]}>
+                        Premium aboneliğin şu anda etkin görünmüyor, bu yüzden ayrıntılı analiz yapılamadı. Bu sonuç yalnızca hızlı kontrol.
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* ── Premium: detailed AI analysis button ── */}
+                  {isPremium && !verifiedDetail && !isDetailedAnalyzing && !quotaActive && (
                     <TouchableOpacity
                       onPress={handleAiAnalysisTap}
-                      style={[
-                        styles.premiumBtn,
-                        {
-                          borderColor: aiLimitReached ? '#9CA3AF' : '#7C3AED',
-                          backgroundColor: aiLimitReached ? '#F9FAFB' : '#EDE9FE',
-                        },
-                      ]}
+                      style={[styles.premiumBtn, { borderColor: '#7C3AED', backgroundColor: '#EDE9FE' }]}
                     >
                       <Ionicons
-                        name={
-                          aiLimitReached              ? 'lock-closed-outline' :
-                          aiError || detailedResult   ? 'refresh'             : 'sparkles'
-                        }
+                        name={aiError || aiDenial || detailedResult ? 'refresh' : 'sparkles'}
                         size={15}
-                        color={aiLimitReached ? '#9CA3AF' : '#7C3AED'}
+                        color="#7C3AED"
                       />
-                      <Text style={[
-                        styles.premiumBtnText,
-                        { color: aiLimitReached ? '#9CA3AF' : '#7C3AED' },
-                      ]}>
-                        {aiLimitReached
-                          ? 'AI Analizi — Günlük limit doldu'
-                          : aiError || detailedResult
+                      <Text style={[styles.premiumBtnText, { color: '#7C3AED' }]}>
+                        {aiError || aiDenial || detailedResult
                           ? 'AI Analizini Tekrar Dene'
                           : 'Detaylı AI Analizi Al'}
                       </Text>
                     </TouchableOpacity>
+                  )}
+
+                  {/* ── Free: compact upsell + static example analysis ── */}
+                  {!isPremium && (
+                    <View style={[styles.correctedBox, { backgroundColor: '#EDE9FE', borderColor: '#7C3AED40' }]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <MaterialCommunityIcons name="crown" size={13} color="#7C3AED" />
+                        <Text style={[styles.boxLabel, { color: '#7C3AED' }]}>Ayrıntılı yapay zekâ analizi Premium ile</Text>
+                      </View>
+                      <Text style={[styles.aiInfoText, { color: theme.textSecondary }]}>
+                        Dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler. Puan yalnızca bu analizle verilir.
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: 4 }}>
+                        <TouchableOpacity
+                          onPress={() => navigation.navigate('Premium')}
+                          style={[styles.premiumBtn, { flex: 1, borderColor: '#7C3AED', backgroundColor: '#7C3AED' }]}
+                        >
+                          <Text style={[styles.premiumBtnText, { color: '#fff' }]}>Premium'u incele</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => setShowDemo(v => !v)}
+                          style={[styles.premiumBtn, { flex: 1, borderColor: '#7C3AED', backgroundColor: 'transparent' }]}
+                        >
+                          <Text style={[styles.premiumBtnText, { color: '#7C3AED' }]}>
+                            {showDemo ? 'Örneği gizle' : 'Örnek analizi gör'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
+
+                  {!isPremium && showDemo && (
+                    <View style={{ gap: spacing.sm }}>
+                      <View style={[styles.sentenceDisplay, { backgroundColor: theme.surface + 'CC' }]}>
+                        <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>
+                          Örnek analiz — bu senin cümlen değil, Premium analizinin nasıl göründüğünü gösteren hazır bir örnek.
+                        </Text>
+                        <Text style={{ color: theme.text, fontSize: 14 }}>
+                          Hedef kelime: <Text style={{ fontWeight: '700' }}>{demo.targetWord}</Text>
+                        </Text>
+                        <Text style={{ color: theme.text, fontSize: 15, fontStyle: 'italic' }}>"{demo.sentence}"</Text>
+                      </View>
+                      <AnalysisPanel
+                        detailed={demo.result}
+                        title="Örnek analiz"
+                        theme={theme}
+                        effectiveStatus={demo.result.status}
+                        displayFeedback={demo.result.shortFeedbackTr}
+                        correction={demoCorrection}
+                      />
+                      <TouchableOpacity onPress={() => setDemoIndex(i => i + 1)} style={styles.skipLink}>
+                        <Text style={[styles.skipLinkText, { color: '#7C3AED' }]}>Sonraki örnek</Text>
+                        <Ionicons name="chevron-forward" size={14} color="#7C3AED" />
+                      </TouchableOpacity>
+                    </View>
                   )}
 
                   {isDetailedAnalyzing && (
@@ -750,147 +838,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   )}
 
                   {detailedResult && (
-                    <View style={[styles.premiumPanel, { backgroundColor: theme.surface, borderColor: '#7C3AED40' }]}>
-                      {/* Panel header + score */}
-                      <View style={styles.premiumHeader}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Ionicons name={detailedResult.verified ? 'sparkles' : 'flash-outline'} size={15} color={detailedResult.verified ? '#7C3AED' : theme.textSecondary} />
-                          <Text style={[styles.premiumHeaderTitle, { color: detailedResult.verified ? '#7C3AED' : theme.textSecondary }]}>
-                            {detailedResult.verified ? 'AI Analizi' : 'Hızlı kontrol — AI değerlendirmesi alınamadı'}
-                          </Text>
-                        </View>
-                        {/* A score is shown only for a verified evaluation. */}
-                        {detailedResult.verified && <View style={[
-                          styles.scoreBadge,
-                          {
-                            backgroundColor:
-                              detailedResult.score >= 85 ? theme.correct  + '25' :
-                              detailedResult.score >= 65 ? '#F59E0B25' : theme.incorrect + '25',
-                          },
-                        ]}>
-                          <Text style={[
-                            styles.scoreBadgeText,
-                            {
-                              color:
-                                detailedResult.score >= 85 ? theme.correct :
-                                detailedResult.score >= 65 ? '#B45309'  : theme.incorrect,
-                            },
-                          ]}>
-                            Kalite: {detailedResult.score}/100
-                          </Text>
-                        </View>}
-                      </View>
-
-                      {/* Turkish feedback — with false-praise guard:
-                          never show positive message when the verdict is bad. */}
-                      <Text style={[styles.premiumFeedback, { color: theme.text }]}>
-                        {(() => {
-                          if (!detailedResult.verified) {
-                            return 'Cümlen şu an AI ile değerlendirilemedi. Aşağıdakiler yalnızca otomatik kontrollerin bulguları; cümle doğrulanmadığı için puan verilmez.';
-                          }
-                          const fb = detailedResult.shortFeedbackTr;
-                          const isDowngraded = effectiveStatus === 'partial' || effectiveStatus === 'fail';
-                          if (isDowngraded && /great|perfect|excellent|awesome|well done|harika|mükemmel/i.test(fb)) {
-                            return effectiveStatus === 'partial'
-                              ? 'Cümlende yapısal sorun var. Aşağıdaki geri bildirimi kontrol et.'
-                              : 'Cümle önemli değişiklikler gerektiriyor. Tekrar dene.';
-                          }
-                          return fb;
-                        })()}
-                      </Text>
-
-                      {/* AI / LT corrected sentence — shown BEFORE the issue list
-                          so the user sees "what's correct" before "why it's wrong".
-                          CORRECTION RELIABILITY GATE: validate before display. */}
-                      {correctionDisplay?.panelCorrected && (
-                        <View style={[styles.premiumBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '30' }]}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Ionicons
-                              name={detailedResult.correctionType === 'rewrite' ? 'refresh-outline' : 'create-outline'}
-                              size={13}
-                              color={theme.primary}
-                            />
-                            <Text style={[styles.boxLabel, { color: theme.primary }]}>
-                              {detailedResult.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
-                            </Text>
-                          </View>
-                          <Text style={{ color: theme.text, fontSize: 14 }}>{correctionDisplay.panelCorrected}</Text>
-                        </View>
-                      )}
-
-                      {/* More natural alternative — shown before issues so the
-                          user sees the better phrasing before the explanation. */}
-                      {correctionDisplay?.alternative && (
-                        <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Ionicons name="bulb-outline" size={13} color="#B45309" />
-                            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Alternatif — daha doğal bir ifade:</Text>
-                          </View>
-                          <Text style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>
-                            {correctionDisplay.alternative}
-                          </Text>
-                        </View>
-                      )}
-
-                      {/* Correct-usage examples — shown when the sentence has an
-                          error and no safe correction exists (REJECTED or FLAWED).
-                          Labelled: an example is not the learner's sentence
-                          corrected.  AI examples are used only from a verified
-                          evaluation and only if they pass the same grammar gate. */}
-                      {(correctionDisplay?.examples.length ?? 0) > 0 && (
-                        <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Ionicons name="bulb-outline" size={13} color="#B45309" />
-                            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
-                          </View>
-                          {correctionDisplay!.examples.map((ex, i) => (
-                            <Text key={i} style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>• {ex}</Text>
-                          ))}
-                        </View>
-                      )}
-
-                      {/* Grammar issues — sorted by severity (error → warning → suggestion)
-                          so structural errors always appear before punctuation hints.
-                          Deduplicated: skip issues whose text matches displayFeedback
-                          or is an exact duplicate within the list. */}
-                      {(() => {
-                        const SEVERITY_RANK: Record<string, number> = { error: 0, warning: 1, suggestion: 2 };
-                        const visibleIssues = detailedResult.issues
-                          .filter((iss, idx, arr) =>
-                            arr.findIndex(o => o.messageTr === iss.messageTr) === idx &&
-                            iss.messageTr !== displayFeedback
-                          )
-                          .sort((a, b) =>
-                            (SEVERITY_RANK[a.severity] ?? 2) - (SEVERITY_RANK[b.severity] ?? 2)
-                          );
-                        if (visibleIssues.length === 0) return null;
-                        return (
-                          <View style={styles.issueList}>
-                            {visibleIssues.map((issue, i) => (
-                              <View key={i} style={styles.issueRow}>
-                                <Ionicons
-                                  name={
-                                    issue.severity === 'error'   ? 'close-circle' :
-                                    issue.severity === 'warning' ? 'warning'      : 'bulb-outline'
-                                  }
-                                  size={14}
-                                  color={
-                                    issue.severity === 'error'   ? theme.incorrect :
-                                    issue.severity === 'warning' ? '#B45309'       : theme.primary
-                                  }
-                                />
-                                <Text style={[styles.issueText, {
-                                  color: issue.severity === 'error'   ? theme.incorrect :
-                                         issue.severity === 'warning' ? '#B45309'       : theme.textSecondary,
-                                }]}>
-                                  {issue.messageTr}
-                                </Text>
-                              </View>
-                            ))}
-                          </View>
-                        );
-                      })()}
-                    </View>
+                    <AnalysisPanel
+                      detailed={detailedResult}
+                      theme={theme}
+                      effectiveStatus={effectiveStatus}
+                      displayFeedback={displayFeedback}
+                      correction={correctionDisplay}
+                    />
                   )}
 
                   {/* Actions */}
@@ -931,24 +885,178 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
           </ScrollView>
         </SafeAreaView>
 
-        {/* ── AI analysis gate modal (free users) ── */}
-        <AiAnalysisGateModal
-          visible={aiGateVisible}
-          isLimitReached={aiLimitReached}
-          isWatchingAd={isWatchingAd}
-          analysesRemaining={analysesRemaining}
+        {/* ── AI consent (Premium, before the first detailed analysis) ── */}
+        <AiConsentModal
+          visible={consentVisible}
           theme={theme}
-          onClose={() => { if (!isWatchingAd) setAiGateVisible(false); }}
-          onWatchAd={handleWatchAdForAi}
-          onUpgrade={() => {
-            setAiGateVisible(false);
-            navigation.navigate('Premium');
-          }}
+          onAccept={handleConsentAccept}
+          onDecline={() => setConsentVisible(false)}
+          onOpenPrivacyPolicy={() => { Linking.openURL(PRIVACY_POLICY_URL).catch(() => {}); }}
         />
       </View>
     </KeyboardAvoidingView>
   );
 };
+
+// ─── Detailed analysis panel ───────────────────────────────────────────────────
+//
+// Renders a detailed analysis — the learner's real one, or the static
+// "Örnek analiz" shown to Free users.  Corrections come only through
+// decideCorrectionDisplay (the correction gate).
+
+function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedback, correction }: {
+  detailed:        DetailedAnalysisResult;
+  /** Header for a verified result (default "AI Analizi"). */
+  title?:          string;
+  theme:           ReturnType<typeof getTheme>;
+  effectiveStatus: 'perfect' | 'partial' | 'fail';
+  displayFeedback: string;
+  correction:      Pick<CorrectionDisplay, 'panelCorrected' | 'alternative' | 'examples'> | null;
+}) {
+  return (
+    <View style={[styles.premiumPanel, { backgroundColor: theme.surface, borderColor: '#7C3AED40' }]}>
+      {/* Panel header + score */}
+      <View style={styles.premiumHeader}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Ionicons name={detailed.verified ? 'sparkles' : 'flash-outline'} size={15} color={detailed.verified ? '#7C3AED' : theme.textSecondary} />
+          <Text style={[styles.premiumHeaderTitle, { color: detailed.verified ? '#7C3AED' : theme.textSecondary }]}>
+            {detailed.verified ? (title ?? 'AI Analizi') : 'Hızlı kontrol — AI değerlendirmesi alınamadı'}
+          </Text>
+        </View>
+        {/* A score is shown only for a verified evaluation. */}
+        {detailed.verified && <View style={[
+          styles.scoreBadge,
+          {
+            backgroundColor:
+              detailed.score >= 85 ? theme.correct  + '25' :
+              detailed.score >= 65 ? '#F59E0B25' : theme.incorrect + '25',
+          },
+        ]}>
+          <Text style={[
+            styles.scoreBadgeText,
+            {
+              color:
+                detailed.score >= 85 ? theme.correct :
+                detailed.score >= 65 ? '#B45309'  : theme.incorrect,
+            },
+          ]}>
+            Kalite: {detailed.score}/100
+          </Text>
+        </View>}
+      </View>
+
+      {/* Turkish feedback — with false-praise guard:
+          never show positive message when the verdict is bad. */}
+      <Text style={[styles.premiumFeedback, { color: theme.text }]}>
+        {(() => {
+          if (!detailed.verified) {
+            return 'Cümlen şu an AI ile değerlendirilemedi. Aşağıdakiler yalnızca otomatik kontrollerin bulguları; cümle doğrulanmadığı için puan verilmez.';
+          }
+          const fb = detailed.shortFeedbackTr;
+          const isDowngraded = effectiveStatus === 'partial' || effectiveStatus === 'fail';
+          if (isDowngraded && /great|perfect|excellent|awesome|well done|harika|mükemmel/i.test(fb)) {
+            return effectiveStatus === 'partial'
+              ? 'Cümlende yapısal sorun var. Aşağıdaki geri bildirimi kontrol et.'
+              : 'Cümle önemli değişiklikler gerektiriyor. Tekrar dene.';
+          }
+          return fb;
+        })()}
+      </Text>
+
+      {/* AI / LT corrected sentence — shown BEFORE the issue list
+          so the user sees "what's correct" before "why it's wrong".
+          CORRECTION RELIABILITY GATE: validate before display. */}
+      {correction?.panelCorrected && (
+        <View style={[styles.premiumBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '30' }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Ionicons
+              name={detailed.correctionType === 'rewrite' ? 'refresh-outline' : 'create-outline'}
+              size={13}
+              color={theme.primary}
+            />
+            <Text style={[styles.boxLabel, { color: theme.primary }]}>
+              {detailed.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
+            </Text>
+          </View>
+          <Text style={{ color: theme.text, fontSize: 14 }}>{correction.panelCorrected}</Text>
+        </View>
+      )}
+
+      {/* More natural alternative — shown before issues so the
+          user sees the better phrasing before the explanation. */}
+      {correction?.alternative && (
+        <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Ionicons name="bulb-outline" size={13} color="#B45309" />
+            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Alternatif — daha doğal bir ifade:</Text>
+          </View>
+          <Text style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>
+            {correction.alternative}
+          </Text>
+        </View>
+      )}
+
+      {/* Correct-usage examples — shown when the sentence has an
+          error and no safe correction exists (REJECTED or FLAWED).
+          Labelled: an example is not the learner's sentence
+          corrected.  AI examples are used only from a verified
+          evaluation and only if they pass the same grammar gate. */}
+      {(correction?.examples.length ?? 0) > 0 && (
+        <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Ionicons name="bulb-outline" size={13} color="#B45309" />
+            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
+          </View>
+          {correction!.examples.map((ex, i) => (
+            <Text key={i} style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>• {ex}</Text>
+          ))}
+        </View>
+      )}
+
+      {/* Grammar issues — sorted by severity (error → warning → suggestion)
+          so structural errors always appear before punctuation hints.
+          Deduplicated: skip issues whose text matches displayFeedback
+          or is an exact duplicate within the list. */}
+      {(() => {
+        const SEVERITY_RANK: Record<string, number> = { error: 0, warning: 1, suggestion: 2 };
+        const visibleIssues = detailed.issues
+          .filter((iss, idx, arr) =>
+            arr.findIndex(o => o.messageTr === iss.messageTr) === idx &&
+            iss.messageTr !== displayFeedback
+          )
+          .sort((a, b) =>
+            (SEVERITY_RANK[a.severity] ?? 2) - (SEVERITY_RANK[b.severity] ?? 2)
+          );
+        if (visibleIssues.length === 0) return null;
+        return (
+          <View style={styles.issueList}>
+            {visibleIssues.map((issue, i) => (
+              <View key={i} style={styles.issueRow}>
+                <Ionicons
+                  name={
+                    issue.severity === 'error'   ? 'close-circle' :
+                    issue.severity === 'warning' ? 'warning'      : 'bulb-outline'
+                  }
+                  size={14}
+                  color={
+                    issue.severity === 'error'   ? theme.incorrect :
+                    issue.severity === 'warning' ? '#B45309'       : theme.primary
+                  }
+                />
+                <Text style={[styles.issueText, {
+                  color: issue.severity === 'error'   ? theme.incorrect :
+                         issue.severity === 'warning' ? '#B45309'       : theme.textSecondary,
+                }]}>
+                  {issue.messageTr}
+                </Text>
+              </View>
+            ))}
+          </View>
+        );
+      })()}
+    </View>
+  );
+}
 
 // ─── Styles ────────────────────────────────────────────────────────────────────
 

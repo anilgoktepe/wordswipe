@@ -8,6 +8,9 @@
  *
  * Returns null on any failure — the caller falls back to manual entry.
  *
+ * A Premium session token, when one is held, is sent so the server may use
+ * DeepL; without it the server uses its free provider.  Free users need none.
+ *
  * ─── URL resolution ───────────────────────────────────────────────────────────
  *
  *   Backend URL comes from API_BASE_URL in src/config/apiConfig.ts.
@@ -16,6 +19,7 @@
  */
 
 import { API_BASE_URL } from '../config/apiConfig';
+import { currentSessionToken } from './entitlementService';
 
 let _activeController: AbortController | null = null;
 
@@ -35,9 +39,12 @@ export async function translateWord(
   try {
     const timeout = setTimeout(() => controller.abort(), 6000);
 
+    const token = currentSessionToken();
     const res = await fetch(`${API_BASE_URL}/api/translate`, {
       method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: token
+        ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+        : { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ text: trimmed, from, to }),
       signal,
     });

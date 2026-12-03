@@ -916,6 +916,13 @@
         "verified": true,
         "correctionShown": "Our plans for tomorrow depend on the weather.",
         "why": "depend of; LanguageTool correction."
+      },
+      "expectFinalNoLt": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "depend of. The model gave no correction (correctedSentence null); the shown one came from LanguageTool. Without LanguageTool the learner gets the FLAWED verdict, the preposition issue and a safe example sentence instead."
       }
     },
     {
@@ -2100,6 +2107,13 @@
         "verified": true,
         "correctionShown": "Our plans for tomorrow depend on the weather.",
         "why": "depend of."
+      },
+      "expectFinalNoLt": {
+        "xp": 0,
+        "verdict": "FLAWED",
+        "verified": true,
+        "correctionShown": null,
+        "why": "depend of. The model gave no correction (correctedSentence null); the shown one came from LanguageTool. Without LanguageTool the learner gets the FLAWED verdict, the preposition issue and a safe example sentence instead."
       }
     },
     {

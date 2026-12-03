@@ -22,7 +22,7 @@
 export const PRODUCT_IDS = {
   /** Monthly rolling subscription. */
   MONTHLY: 'com.wordswipe.premium.monthly',
-  /** Annual subscription — best value. */
+  /** Annual subscription. */
   YEARLY:  'com.wordswipe.premium.yearly',
 } as const;
 
@@ -33,8 +33,8 @@ export const ALL_PRODUCT_IDS: readonly ProductId[] = Object.values(PRODUCT_IDS);
 
 // ─── Plan metadata ─────────────────────────────────────────────────────────────
 //
-// `fallbackPrice` is shown while store products are loading or if the store is
-// unavailable.  Always keep it in sync with the prices set in App Store Connect.
+// Prices are NEVER hard-coded: the paywall shows only the store's localized
+// price, and offers no purchase when it could not be loaded.
 
 export interface PlanMeta {
   /** Matches one of the PRODUCT_IDS values. */
@@ -43,29 +43,22 @@ export interface PlanMeta {
   key: 'monthly' | 'yearly';
   /** Turkish display name shown in the plan card. */
   displayName: string;
-  /** Price string shown until a real localizedPrice is fetched from the store. */
-  fallbackPrice: string;
-  /** Supporting note (e.g. cancellation policy). */
-  note: string;
-  /** Whether to show the "En Popüler" badge. */
-  isPopular?: boolean;
+  /** Subscription length, shown next to the price (required disclosure). */
+  periodLabel: string;
 }
 
 export const PLAN_META: Record<ProductId, PlanMeta> = {
   [PRODUCT_IDS.YEARLY]: {
-    productId: PRODUCT_IDS.YEARLY,
-    key:          'yearly',
-    displayName:  'Yıllık Premium',
-    fallbackPrice: '999 TL / yıl',
-    note:         'Uzun vadede daha avantajlı.',
-    isPopular:    true,
+    productId:   PRODUCT_IDS.YEARLY,
+    key:         'yearly',
+    displayName: 'Yıllık Premium',
+    periodLabel: '1 yıllık abonelik, otomatik yenilenir',
   },
   [PRODUCT_IDS.MONTHLY]: {
-    productId: PRODUCT_IDS.MONTHLY,
-    key:          'monthly',
-    displayName:  'Aylık Premium',
-    fallbackPrice: '149 TL / ay',
-    note:         'İstediğin zaman iptal et.',
+    productId:   PRODUCT_IDS.MONTHLY,
+    key:         'monthly',
+    displayName: 'Aylık Premium',
+    periodLabel: '1 aylık abonelik, otomatik yenilenir',
   },
 };
 

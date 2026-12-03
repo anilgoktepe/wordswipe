@@ -12,7 +12,13 @@
  * backend actually depends on.
  */
 
+import fs   from 'fs';
+import os   from 'os';
+import path from 'path';
 import type { AiBudgetLimits } from './aiBudget';
+import type { AppStoreEnvironment } from './entitlement/entitlementPolicy';
+import { PREMIUM_DAILY_AI_ANALYSES_DEFAULT } from '../src/config/premiumPolicy';
+import { resolveLanguageToolUrl } from './ai/languageToolService';
 
 // ─── Validated config shape ────────────────────────────────────────────────────
 
@@ -33,11 +39,60 @@ export interface AppConfig {
   aiBudget: AiBudgetLimits;
   /** Commit the running build was deployed from (hex), or null. */
   commitSha: string | null;
+  /** Premium verification, quota and budget — see PaidAiConfig. */
+  paidAi: PaidAiConfig;
   /**
    * The raw API key is intentionally NOT included here.
    * It is read directly by analyzeSentenceWithModel to keep it out of
    * any accidental serialisation / logging of this config object.
    */
+}
+
+/**
+ * Paid features (GPT analysis, DeepL) are Premium-only and decided on the
+ * server.  Secrets (App Store Server API key, token secret) are NOT in this
+ * object: backend/paidAi/runtime.ts reads them from process.env once.
+ */
+export interface PaidAiConfig {
+  /**
+   * Production rules: NODE_ENV=production, or running on Railway (any
+   * RAILWAY_ENVIRONMENT_NAME / RAILWAY_PROJECT_ID) whatever NODE_ENV says.
+   */
+  strict: boolean;
+  /** NODE_ENV=test and not deployed: the test-only knobs below are honoured. */
+  testMode: boolean;
+  /** Empty → paid features may run.  Otherwise they answer 503.  Never secret. */
+  disabledReasons: string[];
+  bundleId: string;
+  /** App Store app id (Apple ID of the app); required in strict mode. */
+  appAppleId: number | null;
+  /** App Store environments whose purchases grant Premium here. */
+  allowedEnvironments: AppStoreEnvironment[];
+  /** Test mode only: an extra trusted root for signed App Store data. */
+  testRootCaFile: string | null;
+  /** Test mode only: a loopback stand-in for the App Store Server API. */
+  appleApiBaseUrl: string | null;
+  /** Test mode only: loopback stand-ins for the translation providers. */
+  deeplApiUrl: string | null;
+  myMemoryApiUrl: string | null;
+  /** APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID and APPLE_IAP_PRIVATE_KEY are all set. */
+  appleApiConfigured: boolean;
+  /** ENTITLEMENT_TOKEN_SECRET is set (≥ 32 characters). */
+  tokenSecretConfigured: boolean;
+  /** SQLite file for quota, budget, subscriptions (must be persistent storage). */
+  dbPath: string | null;
+  premiumDailyAnalyses: number;
+  premiumDailyTranslations: number;
+  dailyBudgetMicroUsd: number;
+  monthlyBudgetMicroUsd: number;
+  /**
+   * Sandbox purchases (TestFlight, App Review — free for the buyer) when
+   * allowedEnvironments includes Sandbox: their own per-subscription quota and
+   * their own USD budget, so test traffic never spends the Production budget.
+   */
+  sandboxDailyAnalyses: number;
+  sandboxDailyBudgetMicroUsd: number;
+  sandboxMonthlyBudgetMicroUsd: number;
 }
 
 // ─── Defaults ──────────────────────────────────────────────────────────────────
@@ -72,6 +127,26 @@ const DEFAULT_TRUST_PROXY_HOPS = 1;
 const DEV_CORS_ORIGINS = ['http://localhost:8081', 'http://localhost:19006'];
 
 const ORIGIN_RE     = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i;
+
+const DEFAULT_APPLE_BUNDLE_ID = 'com.anilgoktepe.wordswipe';
+const DEFAULT_PREMIUM_DAILY_TRANSLATIONS = 200;
+// Global spend caps for every paid provider together (OpenAI + DeepL), booked
+// at worst case before each call and corrected to the reported cost after it
+// (backend/paidAi/pricing.ts).  Launch values — size them from your budget.
+const DEFAULT_AI_DAILY_BUDGET_USD   = 2;
+const DEFAULT_AI_MONTHLY_BUDGET_USD = 30;
+// Sandbox (TestFlight / App Review) — its own, deliberately small USD budget:
+// anyone with a TestFlight build buys Premium there for free.  The per-
+// subscription daily analysis limit defaults to the Production one, because
+// the paywall quotes that number (GET /api/entitlement/policy) and App Review
+// must get what the screen promised.
+const DEFAULT_SANDBOX_DAILY_BUDGET_USD   = 0.25;
+const DEFAULT_SANDBOX_MONTHLY_BUDGET_USD = 3;
+const MIN_TOKEN_SECRET_LENGTH = 32;
+const LOOPBACK_URL_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
+/** A loopback URL with a path (the translation providers' full endpoint). */
+const LOOPBACK_ENDPOINT_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?(\/[A-Za-z0-9._~\/-]*)?$/;
+const APP_STORE_ENVIRONMENTS: readonly AppStoreEnvironment[] = ['Production', 'Sandbox'];
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
 /**
@@ -87,6 +162,142 @@ function _intEnv(name: string, fallback: number, min: number, warnings: string[]
     return onInvalid;
   }
   return Number(raw);
+}
+
+/** A USD amount → micro-USD.  Unset → fallback; invalid → 0 (fails closed). */
+function _usdEnv(name: string, fallbackUsd: number, warnings: string[]): number {
+  const raw = (process.env[name] ?? '').trim();
+  if (!raw) return Math.round(fallbackUsd * 1e6);
+  if (!/^\d+(\.\d{1,6})?$/.test(raw)) {
+    warnings.push(`${name} is not a USD amount like "2" or "0.50" — using 0 (paid calls refused).`);
+    return 0;
+  }
+  return Math.round(Number(raw) * 1e6);
+}
+
+/**
+ * Premium verification, quota and budget settings from process.env.  See
+ * PaidAiConfig.  Exported for scripts/entitlement-security-test.ts.
+ */
+export function readPaidAiConfig(nodeEnv: string, isProduction: boolean, warnings: string[]): PaidAiConfig {
+  const env = (n: string) => (process.env[n] ?? '').trim();
+  const deployed = !!(env('RAILWAY_ENVIRONMENT_NAME') || env('RAILWAY_PROJECT_ID'));
+  const strict   = isProduction || deployed;
+  const testMode = nodeEnv === 'test' && !deployed;
+  const off: string[] = [];
+
+  // ── Test-only knobs ─────────────────────────────────────────────────────────
+  // Honoured only in test mode.  Anywhere else they are ignored — loudly — so
+  // a copied .env cannot make production trust a test certificate or talk to a
+  // fake App Store.
+  let testRootCaFile: string | null = null;
+  let appleApiBaseUrl: string | null = null;
+  for (const name of ['APPLE_TEST_ROOT_CA_FILE', 'APPLE_API_BASE_URL', 'DEEPL_API_URL', 'MYMEMORY_API_URL']) {
+    if (env(name) && !testMode) warnings.push(`${name} is ignored outside test mode (NODE_ENV=test, not deployed).`);
+  }
+  if (testMode && env('APPLE_TEST_ROOT_CA_FILE')) {
+    testRootCaFile = env('APPLE_TEST_ROOT_CA_FILE');
+    if (!fs.existsSync(testRootCaFile)) off.push('APPLE_TEST_ROOT_CA_FILE does not exist.');
+  }
+  if (testMode && env('APPLE_API_BASE_URL')) {
+    if (LOOPBACK_URL_RE.test(env('APPLE_API_BASE_URL'))) appleApiBaseUrl = env('APPLE_API_BASE_URL');
+    else warnings.push('APPLE_API_BASE_URL must be a loopback http URL — ignored.');
+  }
+  // A copied .env must not send the DeepL key to another host in production.
+  const loopbackEndpoint = (name: string): string | null => {
+    if (!testMode || !env(name)) return null;
+    if (LOOPBACK_ENDPOINT_RE.test(env(name))) return env(name);
+    warnings.push(`${name} must be a loopback http URL — ignored.`);
+    return null;
+  };
+  const deeplApiUrl    = loopbackEndpoint('DEEPL_API_URL');
+  const myMemoryApiUrl = loopbackEndpoint('MYMEMORY_API_URL');
+
+  // ── App identity ────────────────────────────────────────────────────────────
+  const bundleId = env('APPLE_BUNDLE_ID') || DEFAULT_APPLE_BUNDLE_ID;
+  const rawAppId = env('APPLE_APP_APPLE_ID');
+  const appAppleId = /^\d{1,15}$/.test(rawAppId) ? Number(rawAppId) : null;
+  if (rawAppId && appAppleId === null) warnings.push('APPLE_APP_APPLE_ID is not a numeric App Store app id — ignored.');
+  if (strict && appAppleId === null) off.push('APPLE_APP_APPLE_ID is not set.');
+
+  // ── Which App Store environments grant Premium ──────────────────────────────
+  let allowedEnvironments: AppStoreEnvironment[] = strict ? ['Production'] : ['Production', 'Sandbox'];
+  if (env('APPLE_ALLOWED_ENVIRONMENTS')) {
+    const parsed: AppStoreEnvironment[] = [];
+    for (const raw of env('APPLE_ALLOWED_ENVIRONMENTS').split(',').map(x => x.trim()).filter(Boolean)) {
+      const match = APP_STORE_ENVIRONMENTS.find(e => e.toLowerCase() === raw.toLowerCase());
+      if (match) { if (!parsed.includes(match)) parsed.push(match); }
+      else warnings.push(`APPLE_ALLOWED_ENVIRONMENTS entry "${raw.slice(0, 20)}" is not Production or Sandbox — ignored.`);
+    }
+    allowedEnvironments = parsed;
+    if (parsed.length === 0) off.push('APPLE_ALLOWED_ENVIRONMENTS names no valid environment.');
+  }
+  if (strict && allowedEnvironments.includes('Sandbox')) {
+    warnings.push('APPLE_ALLOWED_ENVIRONMENTS includes Sandbox — sandbox (free test) purchases grant Premium on this server, within the separate SANDBOX_* quota and budget.');
+  }
+
+  // ── App Store Server API credentials (values never read here) ──────────────
+  const apiParts = ['APPLE_IAP_KEY_ID', 'APPLE_IAP_ISSUER_ID', 'APPLE_IAP_PRIVATE_KEY'].filter(n => env(n));
+  const appleApiConfigured = apiParts.length === 3;
+  if (apiParts.length > 0 && !appleApiConfigured) {
+    warnings.push('APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID and APPLE_IAP_PRIVATE_KEY must be set together — App Store Server API disabled.');
+  }
+  if (!appleApiConfigured) {
+    if (strict) off.push('App Store Server API credentials (APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID, APPLE_IAP_PRIVATE_KEY) are not set.');
+    else warnings.push('App Store Server API not configured — development only: Premium is decided from the signed transaction alone (no refund / renewal status).');
+  }
+
+  // ── Session token secret ────────────────────────────────────────────────────
+  const secretLen = env('ENTITLEMENT_TOKEN_SECRET').length;
+  const tokenSecretConfigured = secretLen >= MIN_TOKEN_SECRET_LENGTH;
+  if (!tokenSecretConfigured) {
+    const what = secretLen ? `ENTITLEMENT_TOKEN_SECRET is shorter than ${MIN_TOKEN_SECRET_LENGTH} characters` : 'ENTITLEMENT_TOKEN_SECRET is not set';
+    if (strict) off.push(`${what}.`);
+    else warnings.push(`${what} — using a random per-process secret (sessions end on restart).`);
+  }
+
+  // ── Persistent store ────────────────────────────────────────────────────────
+  // Quota and spend must survive restarts and redeploys: on Railway only a
+  // volume does (the container filesystem is replaced on every deploy).
+  const volume = env('RAILWAY_VOLUME_MOUNT_PATH');
+  let dbPath: string | null = env('PAID_AI_DB_PATH') || null;
+  if (deployed) {
+    if (!volume) {
+      off.push('No Railway volume is attached (RAILWAY_VOLUME_MOUNT_PATH) — quota and spend would reset on every deploy.');
+      dbPath = null;
+    } else if (!dbPath) {
+      dbPath = path.join(volume, 'paid-ai.db');
+    } else if (!path.resolve(dbPath).startsWith(path.resolve(volume) + path.sep)) {
+      off.push('PAID_AI_DB_PATH is not on the Railway volume (RAILWAY_VOLUME_MOUNT_PATH).');
+      dbPath = null;
+    }
+  } else if (!dbPath) {
+    if (strict) off.push('PAID_AI_DB_PATH is not set.');
+    else {
+      dbPath = path.join(os.tmpdir(), 'wordswipe-paid-ai-dev.db');
+      warnings.push('PAID_AI_DB_PATH is not set — development database in the temp directory.');
+    }
+  }
+
+  // ── Quota and budget ────────────────────────────────────────────────────────
+  // 0 is allowed and refuses every call; an invalid value fails closed (0).
+  const premiumDailyAnalyses     = _intEnv('PREMIUM_DAILY_AI_ANALYSES',  PREMIUM_DAILY_AI_ANALYSES_DEFAULT,  0, warnings, 0);
+  const premiumDailyTranslations = _intEnv('PREMIUM_DAILY_TRANSLATIONS', DEFAULT_PREMIUM_DAILY_TRANSLATIONS, 0, warnings, 0);
+  const dailyBudgetMicroUsd   = _usdEnv('AI_DAILY_BUDGET_USD',   DEFAULT_AI_DAILY_BUDGET_USD,   warnings);
+  const monthlyBudgetMicroUsd = _usdEnv('AI_MONTHLY_BUDGET_USD', DEFAULT_AI_MONTHLY_BUDGET_USD, warnings);
+  if (dailyBudgetMicroUsd === 0 || monthlyBudgetMicroUsd === 0) {
+    warnings.push('A paid-AI USD budget is 0 — every paid call will be refused (kill switch).');
+  }
+  const sandboxDailyAnalyses         = _intEnv('SANDBOX_DAILY_AI_ANALYSES', premiumDailyAnalyses, 0, warnings, 0);
+  const sandboxDailyBudgetMicroUsd   = _usdEnv('SANDBOX_AI_DAILY_BUDGET_USD',   DEFAULT_SANDBOX_DAILY_BUDGET_USD,   warnings);
+  const sandboxMonthlyBudgetMicroUsd = _usdEnv('SANDBOX_AI_MONTHLY_BUDGET_USD', DEFAULT_SANDBOX_MONTHLY_BUDGET_USD, warnings);
+
+  return {
+    strict, testMode, disabledReasons: off, bundleId, appAppleId, allowedEnvironments,
+    testRootCaFile, appleApiBaseUrl, deeplApiUrl, myMemoryApiUrl, appleApiConfigured, tokenSecretConfigured, dbPath,
+    premiumDailyAnalyses, premiumDailyTranslations, dailyBudgetMicroUsd, monthlyBudgetMicroUsd,
+    sandboxDailyAnalyses, sandboxDailyBudgetMicroUsd, sandboxMonthlyBudgetMicroUsd,
+  };
 }
 
 // ─── Validation ────────────────────────────────────────────────────────────────
@@ -130,12 +341,22 @@ export function validateEnv(): AppConfig {
     warnings.push('OPENAI_API_KEY detected.');
   }
 
+  // ── LT_API_URL ──────────────────────────────────────────────────────────────
+  // LanguageTool is off by default (local rules + the model).  Unset is the
+  // normal state and says nothing; a value that is ignored is called out.
+  const rawLt = (process.env.LT_API_URL ?? '').trim();
+  if (rawLt) {
+    warnings.push(resolveLanguageToolUrl(rawLt)
+      ? 'LT_API_URL set — LanguageTool runs on the configured (licensed / self-hosted) endpoint.'
+      : 'LT_API_URL is the public LanguageTool API or not an http(s) URL — ignored, LanguageTool stays off.');
+  }
+
   // ── DEEPL_API_KEY ───────────────────────────────────────────────────────────
-  // Translation is a UX enhancement — missing key degrades to manual-entry
-  // fallback, not a server crash.  Warn in all environments, never hard-fail.
+  // DeepL is a paid provider used for Premium only; Free translations and a
+  // missing key use MyMemory (backend/translateRoute.ts).  Never hard-fail.
   const deeplKey = (process.env.DEEPL_API_KEY ?? '').trim();
   if (!deeplKey) {
-    warnings.push('DEEPL_API_KEY is not set. The /api/translate endpoint will return 503.');
+    warnings.push('DEEPL_API_KEY is not set — every translation uses the free provider (MyMemory).');
   } else {
     warnings.push('DEEPL_API_KEY detected.');
   }
@@ -193,6 +414,11 @@ export function validateEnv(): AppConfig {
   const commitSha = COMMIT_SHA_RE.test(rawSha) ? rawSha.toLowerCase() : null;
   if (rawSha && !commitSha) warnings.push('RAILWAY_GIT_COMMIT_SHA is not a hex commit id — /health will report null.');
 
+  // ── Premium / paid AI ───────────────────────────────────────────────────────
+  // Missing Apple credentials do not stop the server: Free features keep
+  // working and every paid endpoint fails closed (503) — see disabledReasons.
+  const paidAi = readPaidAiConfig(process.env.NODE_ENV ?? 'development', isProduction, warnings);
+
   // ── Output warnings ─────────────────────────────────────────────────────────
   for (const w of warnings) {
     // Use process.stderr directly — avoids importing the logger (circular dep).
@@ -225,5 +451,6 @@ export function validateEnv(): AppConfig {
     corsOrigins,
     aiBudget,
     commitSha,
+    paidAi,
   };
 }

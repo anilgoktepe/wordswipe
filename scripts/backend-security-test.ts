@@ -12,6 +12,12 @@
  *                   not exercised (they would reach a public service).
  *   • The child runs with cwd = os.tmpdir(), so dotenv cannot pick up the
  *     developer's real .env.
+ *   • Detailed analysis is Premium-only (Sprint 6).  The server stays in strict
+ *     production mode; every analysis request carries the session token of its
+ *     own seeded subscription (support/paidAiTestKit.ts → seededPremium),
+ *     so the limits below are measured behind a real, passing paid gate.  The
+ *     gate itself — anonymous, forged, expired, refunded, quota — is the subject
+ *     of test:entitlement.
  *
  * The server sits behind a reverse proxy in production (trust proxy = 1 hop).
  * Requests here come from 127.0.0.1 — the "proxy" — so the X-Forwarded-For
@@ -37,6 +43,7 @@ import os from 'os';
 import path from 'path';
 
 import { decideSentenceReward } from '../src/utils/sentenceReward';
+import { seededPremium, TEST_TOKEN_SECRET, type SeededPremium } from './support/paidAiTestKit';
 
 const ROOT = path.resolve(__dirname, '..');
 const TSX  = path.join(ROOT, 'node_modules', '.bin', 'tsx');
@@ -161,7 +168,7 @@ function startFakeLt(): Promise<void> {
 
 // ─── Real server as a child process ───────────────────────────────────────────
 
-interface Api { port: number; child: ChildProcess; logs: () => string; stop: () => Promise<void> }
+interface Api { port: number; child: ChildProcess; premium: SeededPremium; logs: () => string; stop: () => Promise<void> }
 
 function freePort(): Promise<number> {
   return new Promise(resolve => {
@@ -177,6 +184,7 @@ const allLogs: string[] = [];
 
 async function startApi(extraEnv: Record<string, string>): Promise<Api> {
   const port = await freePort();
+  const premium = seededPremium();
   const env: Record<string, string> = {
     PATH:             process.env.PATH ?? '',
     HOME:             process.env.HOME ?? '',
@@ -186,6 +194,7 @@ async function startApi(extraEnv: Record<string, string>): Promise<Api> {
     OPENAI_BASE_URL:  `http://127.0.0.1:${fakeModel.port}/v1`,
     LT_API_URL:       `http://127.0.0.1:${fakeLt.port}/v2/check`,
     DEEPL_API_KEY:    '',
+    ...premium.strictEnv,
     ...extraEnv,
   };
   const child = spawn(TSX, [path.join(ROOT, 'server.ts')], { cwd: os.tmpdir(), env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -196,15 +205,17 @@ async function startApi(extraEnv: Record<string, string>): Promise<Api> {
   const ready = await waitFor(() => buf.includes('API running'), 20_000);
   if (!ready) {
     child.kill('SIGKILL');
+    premium.close();
     throw new Error(`server did not start:\n${buf.slice(-2000)}`);
   }
   return {
-    port, child,
+    port, child, premium,
     logs: () => buf,
     stop: () => new Promise(resolve => {
       allLogs.push(buf);
-      if (child.exitCode !== null) { resolve(); return; }
-      child.once('exit', () => resolve());
+      const done = () => { premium.close(); resolve(); };
+      if (child.exitCode !== null) { done(); return; }
+      child.once('exit', done);
       child.kill('SIGTERM');
     }),
   };
@@ -254,10 +265,11 @@ function validBody(extra: Record<string, unknown> = {}, sentence = `She decided 
 
 const INVALID_BODY = JSON.stringify({ sentence: `missing target ${MARKER}` });
 
+/** A detailed-analysis request from a Premium subscriber (a new subscription per call). */
 function analyze(api: Api, ip: string, body = validBody(), headers: Record<string, string> = {}, abortWhen?: Promise<unknown>) {
   return request(api, {
     method: 'POST', path: '/api/sentence-analysis/detailed', body, abortWhen,
-    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip, ...headers },
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip, Authorization: `Bearer ${api.premium.token()}`, ...headers },
   });
 }
 
@@ -428,8 +440,14 @@ async function scenarioHttp(): Promise<void> {
     // A5 unknown route → 404
     check('A5 unknown route → 404', (await request(api, { path: '/api/nope' })).status === 404);
 
-    // A6 verified path works end to end through the real SDK
+    // A0 the production server really runs the paid gate: no token, no model
     fakeModel.mode = 'ok';
+    const hitsA0 = fakeModel.hits;
+    const anon = await request(api, { method: 'POST', path: '/api/sentence-analysis/detailed',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.19' }, body: validBody() });
+    check('A0 analysis without a Premium session → 401, no model call', anon.status === 401 && fakeModel.hits === hitsA0, `${anon.status}`);
+
+    // A6 verified path works end to end through the real SDK
     const ok = await analyze(api, '198.51.100.20');
     check('A6 model answer is served as verified', ok.status === 200 && ok.json?.verified === true && ok.json?.verdict === 'PERFECT',
       `${ok.status} verified=${ok.json?.verified} verdict=${ok.json?.verdict}`);
@@ -647,6 +665,8 @@ async function main(): Promise<void> {
     // L — log hygiene over every server run
     const logs = allLogs.join('\n');
     check('L2 logs never contain the API key', !logs.includes(FAKE_KEY));
+    check('L2 logs never contain the session secret or a session token',
+      !logs.includes(TEST_TOKEN_SECRET) && !/ws1\.[A-Za-z0-9_-]{16,}/.test(logs));
     check('L3 logs never contain user sentence text', !logs.includes(MARKER),
       logs.split('\n').find(l => l.includes(MARKER))?.slice(0, 160) ?? '');
   } finally {

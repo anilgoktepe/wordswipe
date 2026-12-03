@@ -101,3 +101,12 @@ jobs:
       - name: AI evaluation replay
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:ai
+
+      # Premium entitlement, paid AI quota and budget: App Store JWS chain
+      # checks against a throwaway test PKI, a fake App Store Server API,
+      # SQLite quota races between processes, refunds via notifications, and
+      # production-mode fail-closed behaviour. Nothing leaves 127.0.0.1.
+      # Needs node:sqlite (Node >= 22.13), which node-version '22' provides.
+      - name: Entitlement and paid AI security tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:entitlement

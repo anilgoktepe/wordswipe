@@ -22,7 +22,10 @@ import { requestIdMiddleware }  from './backend/middleware/requestId';
 import { errorHandler }         from './backend/middleware/errorHandler';
 import { AiBudget }             from './backend/aiBudget';
 import { createAnalyzeSentenceRouter } from './backend/analyzeSentence';
-import { translateRouter }       from './backend/translateRoute';
+import { createTranslateRouter }  from './backend/translateRoute';
+import { createPaidAiRuntime }    from './backend/paidAi/runtime';
+import { createEntitlementRouter } from './backend/entitlement/entitlementRoutes';
+import { createAppleNotificationsRouter } from './backend/apple/notificationsRoute';
 
 // ─── 1. Load .env ──────────────────────────────────────────────────────────────
 
@@ -80,6 +83,10 @@ if (process.env.REQUEST_LOG !== 'false') {
 // handler runs.  A valid detailed-analysis request is well under 4 KB.
 // Registered after the request ID and access log so that its 400 / 413
 // rejections are traceable like any other response.
+// App Store Server Notifications nest two signed JWS in one signed payload;
+// that route alone gets room for MAX_NOTIFICATION_JWS_LENGTH.  Registered
+// first: the general parser below then skips the already-parsed body.
+app.use('/api/apple/notifications', express.json({ limit: '80kb' }));
 app.use(express.json({ limit: '32kb' }));
 
 // ─── 4. Routes ─────────────────────────────────────────────────────────────────
@@ -97,24 +104,44 @@ app.get('/health', (_req, res) => {
   });
 });
 
-// ── Detailed sentence analysis (production endpoint) ─────────────────────────
+// ── Premium (Sprint 6) ───────────────────────────────────────────────────────
+//
+//   Paid providers (OpenAI, DeepL) are Premium-only.  Premium is decided here
+//   from App Store-signed data — never from the client's word — and every
+//   paid call passes backend/paidAi/paidAiGate.ts.  Misconfiguration turns
+//   paid features off (503); Free features are unaffected.
+//   Contract and setup: docs/subscription-architecture.md
+//
+//   POST /api/entitlement/verify     signed transaction → Premium session
+//   GET  /api/entitlement/status     session → entitlement + quota
+//   POST /api/apple/notifications    App Store Server Notifications V2
+//
+const paidAi = createPaidAiRuntime(config.paidAi, config.openaiModel);
+app.use('/api/entitlement', createEntitlementRouter(paidAi, {
+  modelConfigured:  (process.env.OPENAI_API_KEY ?? '').trim() !== '',
+  dailyGlobalLimit: config.aiBudget.dailyGlobal,
+}));
+app.use('/api/apple/notifications', createAppleNotificationsRouter(paidAi));
+
+// ── Detailed sentence analysis (Premium) ─────────────────────────────────────
 //
 //   POST /api/sentence-analysis/detailed
 //
 //   Full request/response contract: backend/types.ts
-//   Pipeline: rate-limit → validate → AI budget → AI model → normalize → respond
+//   Pipeline: rate-limit → validate → Premium gate (session, entitlement,
+//   quota, budget, dedupe) → AI concurrency → AI model → normalize → respond
 //
 const aiBudget = new AiBudget(config.aiBudget);
-app.use('/api/sentence-analysis/detailed', createAnalyzeSentenceRouter(aiBudget));
+app.use('/api/sentence-analysis/detailed', createAnalyzeSentenceRouter(aiBudget, paidAi));
 
-// ── Word translation proxy (DeepL backend) ────────────────────────────────────
+// ── Word translation proxy ────────────────────────────────────────────────────
 //
 //   POST /api/translate
 //
-//   Proxies single-word translation requests to DeepL.
-//   Key stays on the server — never exposed to the client.
+//   MyMemory for everyone; DeepL only for a Premium session through the paid
+//   gate.  Keys stay on the server — never exposed to the client.
 //
-app.use('/api/translate', translateRouter);
+app.use('/api/translate', createTranslateRouter(paidAi));
 
 // ── 404 catch-all ─────────────────────────────────────────────────────────────
 app.use((_req, res) => {
@@ -143,6 +170,8 @@ app.listen(config.port, () => {
     `\n🚀  API running on http://localhost:${config.port}\n` +
     `   POST /api/sentence-analysis/detailed\n` +
     `   POST /api/translate\n` +
+    `   POST /api/entitlement/verify · GET /api/entitlement/status\n` +
+    `   POST /api/apple/notifications\n` +
     `   GET  /health\n\n`,
   );
 });

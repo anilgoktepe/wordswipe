@@ -29,15 +29,15 @@
  *
  *   The app calls YOUR backend endpoint  →  backend calls the AI provider.
  *
- *   Recommended backend route:
+ *   Backend route (Premium only):
  *     POST /api/sentence-analysis/detailed
- *     Authorization: Bearer <user-session-token>
+ *     Authorization: Bearer <session token from POST /api/entitlement/verify>
  *     Body:     DetailedAnalysisInput
  *     Response: DetailedAnalysisResult
  *
  *   The backend handles:
- *     • Auth (JWT / session)
- *     • Rate-limiting / per-user quota
+ *     • Premium gate (session token + App Store-verified entitlement)
+ *     • Rate-limiting / per-subscription daily quota
  *     • AI provider call with server-side API key
  *     • Returning `DetailedAnalysisResult`
  *
@@ -135,6 +135,21 @@ export interface DetailedAnalysisInput {
   userLevel?: string;
   /** Layer-1 results, forwarded so the AI can focus on incremental value. */
   localAnalysis: LocalAnalysisSummary;
+  /**
+   * One Sentence Builder attempt (one word card) — see newAttemptId().  The
+   * server answers a repeat of the same attempt from its short cache; a new
+   * attempt is evaluated afresh.  Never sent to the model.
+   */
+  attemptId?: string;
+}
+
+const ATTEMPT_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/** A fresh attempt id (24 characters, matches the server's ^[A-Za-z0-9_-]{8,64}$). */
+export function newAttemptId(): string {
+  let id = '';
+  for (let i = 0; i < 24; i++) id += ATTEMPT_ID_ALPHABET[Math.floor(Math.random() * ATTEMPT_ID_ALPHABET.length)];
+  return id;
 }
 
 // ─── Response contract ─────────────────────────────────────────────────────────
@@ -231,9 +246,9 @@ export interface DetailedAnalysisResult {
 /**
  * Typed error thrown internally when the real backend request fails.
  *
- * `analyzeSentenceDetailed` always resolves (never throws) — it catches this
- * and falls back to the mock.  Consumers that call `_fetchDetailed` directly
- * should handle `DetailedAnalysisError`.
+ * `analyzeSentenceDetailed` catches this and falls back to the mock; it
+ * throws only `PaidAiDeniedError` (below).  Consumers that call
+ * `_fetchDetailed` directly should handle `DetailedAnalysisError`.
  */
 export class DetailedAnalysisError extends Error {
   constructor(
@@ -242,25 +257,70 @@ export class DetailedAnalysisError extends Error {
     public readonly code: 'network' | 'timeout' | 'http' | 'parse' | 'validation',
     /** HTTP status code, when applicable. */
     public readonly httpStatus?: number,
+    /** JSON error body of an HTTP failure, when the server sent one. */
+    public readonly body?: Record<string, unknown>,
+    /** Retry-After header of an HTTP failure, in seconds. */
+    public readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'DetailedAnalysisError';
   }
 }
 
+// ─── Premium session (paid AI) ─────────────────────────────────────────────────
+//
+//   The detailed analysis is a paid call: the server requires a Premium session
+//   token (Authorization: Bearer).  The token comes from the caller's session
+//   provider (services/entitlementService in the app); this module stays free
+//   of storage / IAP imports so the scripts/ suites can run it under Node.
+
+export type SessionTokenResult =
+  | { kind: 'token'; token: string }
+  | { kind: 'not_premium'; reason: string }
+  | { kind: 'unavailable' };
+
+export interface PaidAiSession {
+  /** A session token; `renew` drops the current one and verifies again. */
+  getToken(renew: boolean): Promise<SessionTokenResult>;
+}
+
+/** Why the server (or the session provider) refused the paid analysis. */
+export type PaidAiDenial =
+  | { kind: 'not_premium'; reason: string | null }
+  | { kind: 'quota_exhausted'; limit: number | null; resetAt: string | null }
+  | { kind: 'unavailable' };
+
+/**
+ * Thrown by `analyzeSentenceDetailed` for a coded refusal.  No fallback
+ * analysis is produced for it: the caller shows the state and keeps the local
+ * quick-check result.
+ */
+export class PaidAiDeniedError extends Error {
+  constructor(public readonly denial: PaidAiDenial) {
+    super(`Detailed analysis refused: ${denial.kind}`);
+    this.name = 'PaidAiDeniedError';
+  }
+}
+
+const _AUTH_CODES = new Set(['auth_required', 'invalid_token', 'device_not_registered']);
+const _UNAVAILABLE_CODES = new Set(['paid_ai_unavailable', 'budget_exhausted', 'store_unavailable']);
+
 // ─── Public API ────────────────────────────────────────────────────────────────
 
 /**
  * Calls the detailed AI analysis backend (or mock if URL is unconfigured).
  *
- * Always resolves — never throws.
- *
  *   DETAILED_API_URL set   → POST to backend → normalize response → return
  *   DETAILED_API_URL empty → return deterministic mock instantly
  *   Network/parse failure  → degrade silently to deterministic mock
+ *   Coded refusal          → throws PaidAiDeniedError (no fallback analysis)
+ *
+ * `session` supplies the Premium token.  Without one the request carries no
+ * Authorization header (the server refuses it; the scripts/ suites stub fetch).
  */
 export async function analyzeSentenceDetailed(
   input: DetailedAnalysisInput,
+  session?: PaidAiSession,
 ): Promise<DetailedAnalysisResult> {
   // ── Step 1: Local pre-validation floor ────────────────────────────────────
   //
@@ -289,6 +349,11 @@ export async function analyzeSentenceDetailed(
   //   Mock mode (DETAILED_API_URL empty):
   //     Client-side LT runs from the start, in parallel with the (skipped) backend.
   //
+  //   Sprint 6.2: client-side LT is OFF (languageToolService LT_API_URL is
+  //   empty), so both calls below resolve to null without a request and the
+  //   fallback rests on the local rules alone.  The paths are kept for a
+  //   future licensed endpoint.
+  //
   let ltPromise: Promise<LTCallResult | null> = DETAILED_API_URL
     ? Promise.resolve(null)   // backend handles LT — skip unless backend fails below
     : callLanguageTool(input.sentence).catch(() => null);
@@ -296,9 +361,10 @@ export async function analyzeSentenceDetailed(
   let aiResult: DetailedAnalysisResult | null = null;
   if (DETAILED_API_URL) {
     try {
-      const raw = await _fetchDetailed(input);
+      const raw = await _fetchAuthorized(input, session);
       aiResult  = normalizeDetailedAnalysisResult(raw);
-    } catch {
+    } catch (err) {
+      if (err instanceof PaidAiDeniedError) throw err;
       // Network / timeout / parse failure — backend is offline.
       // Launch client-side LT now so the mock fallback has structural floor coverage.
       ltPromise = callLanguageTool(input.sentence).catch(() => null);
@@ -333,12 +399,80 @@ export async function analyzeSentenceDetailed(
 // ─── Network layer ─────────────────────────────────────────────────────────────
 
 /**
+ * `_fetchDetailed` with the Premium session token and the server's coded
+ * refusals handled:
+ *   401 auth codes          → renew the token once, retry once
+ *   409 analysis_in_progress → wait Retry-After, retry the identical request once
+ *   402 / 403               → not Premium
+ *   429 quota_exhausted     → quota state
+ *   503 coded               → temporarily unavailable
+ * Anything uncoded (network, timeout, plain 5xx, rate limit) is rethrown as a
+ * DetailedAnalysisError and gets the caller's unverified fallback.
+ *
+ * @throws {PaidAiDeniedError} for a coded refusal.
+ */
+async function _fetchAuthorized(input: DetailedAnalysisInput, session?: PaidAiSession): Promise<unknown> {
+  let token = session ? await _tokenOrThrow(session, false) : null;
+  let renewed = false;
+  let waited  = false;
+
+  for (;;) {
+    try {
+      return await _fetchDetailed(input, token);
+    } catch (err) {
+      if (!(err instanceof DetailedAnalysisError) || err.code !== 'http') throw err;
+      const code = typeof err.body?.code === 'string' ? err.body.code : null;
+      if (code === null) throw err;
+
+      if (_AUTH_CODES.has(code)) {
+        if (session && !renewed) {
+          renewed = true;
+          token = await _tokenOrThrow(session, true);
+          continue;
+        }
+        throw new PaidAiDeniedError({ kind: 'unavailable' });
+      }
+      if (code === 'analysis_in_progress') {
+        if (!waited) {
+          waited = true;
+          const seconds = Math.min(Math.max(err.retryAfterSeconds ?? 2, 1), 5);
+          await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+          continue;
+        }
+        throw new PaidAiDeniedError({ kind: 'unavailable' });
+      }
+      if (code === 'entitlement_inactive' || code === 'environment_not_allowed') {
+        const reason = typeof err.body?.reason === 'string' ? err.body.reason : (code === 'environment_not_allowed' ? code : null);
+        throw new PaidAiDeniedError({ kind: 'not_premium', reason });
+      }
+      if (code === 'quota_exhausted') {
+        throw new PaidAiDeniedError({
+          kind:    'quota_exhausted',
+          limit:   typeof err.body?.limit === 'number' ? err.body.limit : null,
+          resetAt: typeof err.body?.resetAt === 'string' ? err.body.resetAt : null,
+        });
+      }
+      if (_UNAVAILABLE_CODES.has(code)) throw new PaidAiDeniedError({ kind: 'unavailable' });
+      throw err;
+    }
+  }
+}
+
+async function _tokenOrThrow(session: PaidAiSession, renew: boolean): Promise<string> {
+  const result = await session.getToken(renew);
+  if (result.kind === 'token') return result.token;
+  throw new PaidAiDeniedError(
+    result.kind === 'not_premium' ? { kind: 'not_premium', reason: result.reason } : { kind: 'unavailable' },
+  );
+}
+
+/**
  * Performs the POST request with a hard timeout.
  * Returns the raw parsed JSON (unknown shape — caller must normalize).
  *
  * @throws {DetailedAnalysisError} on any network, timeout, HTTP, or parse error.
  */
-async function _fetchDetailed(input: DetailedAnalysisInput): Promise<unknown> {
+async function _fetchDetailed(input: DetailedAnalysisInput, token: string | null): Promise<unknown> {
   const controller = new AbortController();
   const timeoutId  = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
@@ -346,7 +480,9 @@ async function _fetchDetailed(input: DetailedAnalysisInput): Promise<unknown> {
   try {
     response = await fetch(DETAILED_API_URL, {
       method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: token
+        ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+        : { 'Content-Type': 'application/json' },
       body:    JSON.stringify(input),
       signal:  controller.signal,
     });
@@ -366,10 +502,19 @@ async function _fetchDetailed(input: DetailedAnalysisInput): Promise<unknown> {
   clearTimeout(timeoutId);
 
   if (!response.ok) {
+    let body: Record<string, unknown> | undefined;
+    try {
+      const parsed: unknown = await response.json();
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+    } catch { /* not JSON — an uncoded failure */ }
+    const retryAfterHeader = response.headers?.get?.('Retry-After');
+    const retryAfter = retryAfterHeader ? Number(retryAfterHeader) : NaN;
     throw new DetailedAnalysisError(
       `Backend returned HTTP ${response.status}`,
       'http',
       response.status,
+      body,
+      Number.isFinite(retryAfter) ? retryAfter : undefined,
     );
   }
 

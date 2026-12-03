@@ -6,7 +6,10 @@
  * ─── Pipeline ──────────────────────────────────────────────────────────────────
  *
  *   1. Validate + sanitize request body (Zod)
- *   1b. Reserve server-side AI budget (backend/aiBudget.ts)
+ *   1a. Premium gate (backend/paidAi/paidAiGate.ts): session token, verified
+ *       App Store subscription, per-subscription daily quota, global USD
+ *       budget, duplicate detection — reserved atomically before any call
+ *   1b. Reserve server-side concurrency (backend/aiBudget.ts)
  *   2. Call AI model (analyzeSentenceWithModel)
  *   3. Normalize model output (normalizeDetailedAnalysisResult)
  *   4. Log outcome
@@ -15,6 +18,11 @@
  * ─── Error handling ────────────────────────────────────────────────────────────
  *
  *   - Invalid request body        → 400  (safe details, no internals)
+ *   - No / invalid Premium session → 401  (auth_required, invalid_token, device_not_registered)
+ *   - Subscription not active      → 402 / 403
+ *   - Same request still running   → 409  (a finished duplicate gets the stored result)
+ *   - Premium daily quota spent    → 429  quota_exhausted (+ X-Quota-* headers)
+ *   - Paid AI off / budget spent   → 503
  *   - Per-client AI budget spent   → 429  (+ Retry-After)
  *   - Global AI budget / capacity  → 503  (+ Retry-After)
  *   - OPENAI_API_KEY not set       → 503  (operational — not a client error)
@@ -24,6 +32,14 @@
  *
  *   The endpoint NEVER returns 500 to the client after request validation passes.
  *   Fallback results are served over crashes so the app stays usable.
+ *
+ * ─── Settlement of the Premium reservation ─────────────────────────────────────
+ *
+ *   Verified result     → quota unit kept, actual cost booked, result stored
+ *                         for duplicates
+ *   Fallback (verified: false) → quota unit given back (the learner got no
+ *                         evaluation), provider cost stays in the global budget
+ *   No call made        → reservation cancelled (config error, concurrency refusal)
  *
  * ─── Security ──────────────────────────────────────────────────────────────────
  *
@@ -40,11 +56,16 @@ import {
   normalizeDetailedAnalysisResult,
   buildFallbackResult,
 }                                                   from './ai/normalizeDetailedAnalysisResult';
-import { callLanguageTool }                         from './ai/languageToolService';
+import { callLanguageTool, isLanguageToolEnabled }  from './ai/languageToolService';
+import { assessCorrection }                         from '../src/services/sentenceAnalysisService';
 import { log, safeErrorSummary }                    from './logger';
 import { getRequestId }                             from './middleware/requestId';
 import { clientKey, detailedAnalysisLimiter }       from './middleware/rateLimiter';
+import { authorizePaidCall, FEATURES, subjectRef }  from './paidAi/paidAiGate';
+import { bookedAnalysisMicroUsd }                   from './paidAi/pricing';
+import type { PaidAiRuntime }                       from './paidAi/runtime';
 import type { AiBudget }                            from './aiBudget';
+import type { ModelUsage }                          from './ai/analyzeSentenceWithModel';
 import type { SentenceAnalysisRequest }             from './types';
 
 // ─── Validation limits ────────────────────────────────────────────────────────
@@ -82,24 +103,33 @@ const RequestBodySchema = z.object({
   sentence:      z.string().trim().min(1).max(MAX_SENTENCE_LEN),
   userLevel:     z.string().trim().max(MAX_USER_LEVEL_LEN).optional(),
   localAnalysis: LocalAnalysisSchema,
+  // One Sentence Builder attempt (one word card).  Never reaches the prompt;
+  // it is part of the duplicate key so a cached result only answers a retry
+  // of the SAME attempt — a new attempt is a new evaluation, not a replay.
+  attemptId:     z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
 });
 
 // ─── Router ───────────────────────────────────────────────────────────────────
 
-export function createAnalyzeSentenceRouter(budget: AiBudget): Router {
+export function createAnalyzeSentenceRouter(budget: AiBudget, paidAi: PaidAiRuntime): Router {
   const router = Router();
 
   // Rate limiting applied before the handler.
   router.use(detailedAnalysisLimiter);
 
-  router.post('/', (req: Request, res: Response) => _handle(req, res, budget));
+  router.post('/', (req: Request, res: Response) => _handle(req, res, budget, paidAi));
 
   return router;
 }
 
+/** What the pipeline produced, for settling the Premium reservation. */
+type AnalysisOutcome =
+  | { kind: 'no_call' }
+  | { kind: 'served'; verified: boolean; resultJson: string | null };
+
 // ─── Route handler ────────────────────────────────────────────────────────────
 
-async function _handle(req: Request, res: Response, budget: AiBudget): Promise<void> {
+async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: PaidAiRuntime): Promise<void> {
   const reqId     = getRequestId(res);
   const startedAt = Date.now();
 
@@ -141,6 +171,33 @@ async function _handle(req: Request, res: Response, budget: AiBudget): Promise<v
     return;
   }
 
+  // ── 1a. Premium gate ────────────────────────────────────────────────────────
+  //
+  //   Paid AI is Premium-only.  Identity and Premium come from the server's
+  //   session token and the App Store-verified record — never from the body.
+  //   The quota unit and the worst-case cost are reserved atomically here;
+  //   every path below ends in exactly one settle() or cancel().
+  //
+  const paid = authorizePaidCall(paidAi.gate, {
+    authorization:    req.headers.authorization,
+    feature:          FEATURES.sentenceAnalysis,
+    dedupeMaterial:   JSON.stringify(body),
+    estimateMicroUsd: paidAi.analysisEstimateMicroUsd,
+  });
+  if (paid.kind === 'denied') {
+    log.info('paid_ai_refused', reqId, { code: String(paid.body.code), status: paid.status });
+    for (const [h, v] of Object.entries(paid.headers)) res.setHeader(h, v);
+    res.status(paid.status).json(paid.body);
+    return;
+  }
+  if (paid.kind === 'cached') {
+    log.info('analysis_duplicate_served', reqId, { subject: subjectRef(paid.claims.sub) });
+    res.setHeader('X-Idempotent-Replay', 'true');
+    res.type('application/json').send(paid.result);
+    return;
+  }
+  for (const [h, v] of Object.entries(paid.headers)) res.setHeader(h, v);
+
   // ── 1b. Reserve AI budget ───────────────────────────────────────────────────
   //
   //   Only valid requests reach this point, so malformed traffic never spends
@@ -151,6 +208,7 @@ async function _handle(req: Request, res: Response, budget: AiBudget): Promise<v
   const key   = clientKey(req);
   const grant = budget.tryAcquire(key);
   if ('reason' in grant) {   // refused (`in` narrows without strictNullChecks)
+    paid.cancel();
     const clientScoped = grant.reason === 'client-daily' || grant.reason === 'client-concurrency';
     log.warn('ai_budget_refused', reqId, { reason: grant.reason, client: key });
     res.setHeader('Retry-After', String(grant.retryAfterSeconds));
@@ -166,10 +224,33 @@ async function _handle(req: Request, res: Response, budget: AiBudget): Promise<v
     return;
   }
 
+  const meter: { usage: ModelUsage | null } = { usage: null };
+  let outcome: AnalysisOutcome | null = null;
   try {
-    await _analyze(body, res, reqId, startedAt);
+    outcome = await _analyze(body, res, reqId, startedAt, u => { meter.usage = u; });
   } finally {
     grant.release();
+    if (outcome?.kind === 'no_call') {
+      paid.cancel();
+    } else {
+      // An unexpected throw (outcome null) is treated like a fallback: the
+      // provider may have been called.  Unknown usage (timeout, provider
+      // error) keeps the worst-case booking; an SDK retry before a reported
+      // completion keeps a one-request worst case per extra attempt.
+      //
+      // The quota unit is given back only when the provider billed no
+      // completion (timeout, network, 5xx).  A billed completion is charged
+      // even if its content was unusable: the user's text is in the prompt,
+      // so a refund there would let one subscription steer the model into
+      // the fallback and spend the global budget without using its quota.
+      const verified = outcome?.kind === 'served' && outcome.verified;
+      const actual = meter.usage ? bookedAnalysisMicroUsd(meter.usage.model, meter.usage) : null;
+      paid.settle({
+        userCharged:    verified || meter.usage !== null,
+        actualMicroUsd: actual ?? paidAi.analysisEstimateMicroUsd,
+        result:         verified && outcome?.kind === 'served' ? outcome.resultJson : null,
+      });
+    }
   }
 }
 
@@ -178,7 +259,8 @@ async function _analyze(
   res:       Response,
   reqId:     string,
   startedAt: number,
-): Promise<void> {
+  onUsage:   (usage: ModelUsage) => void,
+): Promise<AnalysisOutcome> {
   const { targetWord, sentence, localAnalysis } = body;
 
   log.info('analysis_started', reqId, {
@@ -191,15 +273,17 @@ async function _analyze(
 
   // ── 2. Launch LT + model in parallel ───────────────────────────────────────
   //
-  //   LanguageTool is launched immediately alongside the model call so that
-  //   both network round-trips happen concurrently.  LT findings are fed into
-  //   the normalizer to enforce a structural-grammar floor the AI cannot override.
+  //   LanguageTool (only when a licensed endpoint is configured — off by
+  //   default, then this resolves to null at once) is launched alongside the
+  //   model call so both round-trips happen concurrently.  LT findings are fed
+  //   into the normalizer to enforce a structural-grammar floor the AI cannot
+  //   override; the local rules' floor (localAnalysis) applies either way.
   //
   const ltPromise = callLanguageTool(sentence, reqId).catch(() => null);
 
   let rawOutput: unknown;
   try {
-    rawOutput = await analyzeSentenceWithModel(body);
+    rawOutput = await analyzeSentenceWithModel(body, onUsage);
   } catch (err) {
     const { code, message } = safeErrorSummary(err);
 
@@ -210,7 +294,7 @@ async function _analyze(
         error:   'Service temporarily unavailable',
         message: 'The analysis service is not configured. Please try again later.',
       });
-      return;
+      return { kind: 'no_call' };
     }
 
     // Timeout / provider / empty response → fallback 200.
@@ -227,7 +311,7 @@ async function _analyze(
       durationMs: Date.now() - startedAt,
     });
     res.json(fallback);
-    return;
+    return { kind: 'served', verified: false, resultJson: null };
   }
 
   // ── 3. Await LT + normalize ─────────────────────────────────────────────────
@@ -254,26 +338,32 @@ async function _analyze(
       durationMs: Date.now() - startedAt,
     });
     res.json(fallback);
-    return;
+    return { kind: 'served', verified: false, resultJson: null };
   }
 
   // ── 4. Correction integrity gate ────────────────────────────────────────────
   //
-  //   The normalizer's _isCorrectionTrusted() checks confidence, error count, and
-  //   structural patterns but never runs LT on the corrected text itself.
-  //   This gate validates the corrected sentence with LT before sending it to the
-  //   client. If LT finds a structural error — or is unavailable — the correction
-  //   is suppressed. naturalAlternative is not validated (it is a suggestion, not
-  //   a direct fix, and may intentionally use different vocabulary).
+  //   The normalizer's _isCorrectionTrusted() checks confidence, error count and
+  //   structural patterns, but not the corrected sentence as a whole.  This gate
+  //   does, before the correction reaches the client:
+  //     a. always — the deterministic local check (assessCorrection: target
+  //        word kept, no grammar problem the local rules see, meaning and
+  //        polarity kept, rule-made fixes limited to single-clause sentences).
+  //        The client applies the same check; running it here makes the
+  //        server's answer safe on its own, for every client version.
+  //     b. only when a licensed LanguageTool endpoint is configured — LT on the
+  //        corrected sentence; a structural error, or LT failing, suppresses it.
+  //   LanguageTool off (the default) is not a failure: (a) alone decides.
+  //   naturalAlternative is not validated here (it is a suggestion, not a
+  //   direct fix, and may intentionally use different vocabulary).
   //
   if (result.correctedSentence !== null) {
-    let correctionPassed = false;
-    try {
-      const correctionLt = await callLanguageTool(result.correctedSentence, reqId);
+    const source = result.verified && result.correctionSource === 'ai' ? 'ai' : 'languagetool';
+    let correctionPassed = assessCorrection(sentence, result.correctedSentence, targetWord, source).safe;
+    if (correctionPassed && isLanguageToolEnabled()) {
+      // callLanguageTool never rejects; null (LT failed) → no correction.
+      const correctionLt = await callLanguageTool(result.correctedSentence, reqId).catch(() => null);
       correctionPassed = correctionLt !== null && !correctionLt.hasStructuralError;
-    } catch {
-      // callLanguageTool never rejects, but safe default is no correction.
-      correctionPassed = false;
     }
     if (!correctionPassed) {
       log.info('correction_integrity_failed', reqId, {
@@ -299,5 +389,7 @@ async function _analyze(
   });
 
   // ── 6. Return ────────────────────────────────────────────────────────────────
-  res.json(result);
+  const resultJson = JSON.stringify(result);
+  res.type('application/json').send(resultJson);
+  return { kind: 'served', verified: result.verified === true, resultJson };
 }

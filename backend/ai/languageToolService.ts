@@ -15,13 +15,19 @@
  *     • LT findings can be used in normalization even before AI responds
  *     • A single LT call per user request (no client+server duplication)
  *
- * ─── Activation ────────────────────────────────────────────────────────────────
+ * ─── Activation — OFF by default ───────────────────────────────────────────────
  *
- *   LT_API_URL env var → custom endpoint (self-hosted LT for privacy/scale)
- *   LT_API_URL absent  → public free API: https://api.languagetool.org/v2/check
- *   LT_API_URL = ''    → set to empty string to disable LT entirely
+ *   The default architecture is local rules + the model (Sprint 6.2).
+ *   LanguageTool runs only when LT_API_URL names a licensed or self-hosted
+ *   endpoint (resolveLanguageToolUrl):
  *
- *   Free public API limits: 20 req/min, 75k chars/month.
+ *   LT_API_URL absent / ''              → off: no request, callLanguageTool → null
+ *   LT_API_URL = the public API          → off: the public API (*.languagetool.org)
+ *                                          is never called (an old deployment
+ *                                          value cannot turn it back on)
+ *   LT_API_URL = other http(s) endpoint  → on
+ *
+ *   Off is the normal state, not an outage: nothing is logged as a failure.
  *   Self-host instructions: https://dev.languagetool.org/http-server
  *
  * ─── Always safe ───────────────────────────────────────────────────────────────
@@ -34,16 +40,25 @@ import { log } from '../logger';
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
-/**
- * Override with process.env.LT_API_URL to point at a self-hosted instance.
- * Set LT_API_URL='' to disable LT entirely.
- */
-const LT_API_URL =
-  process.env.LT_API_URL !== undefined
-    ? process.env.LT_API_URL
-    : 'https://api.languagetool.org/v2/check';
-
 export const LT_TIMEOUT_MS = 5_000;
+
+const PUBLIC_LT_HOST = /(^|\.)languagetool\.org$/;
+
+/** The LanguageTool endpoint to call, or null when LanguageTool is off. */
+export function resolveLanguageToolUrl(raw: string | undefined): string | null {
+  const value = (raw ?? '').trim();
+  if (!value) return null;
+  let url: URL;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  if (PUBLIC_LT_HOST.test(url.hostname.replace(/\.$/, ''))) return null;
+  return value;
+}
+
+/** True when a licensed or self-hosted LanguageTool endpoint is configured. */
+export function isLanguageToolEnabled(): boolean {
+  return resolveLanguageToolUrl(process.env.LT_API_URL) !== null;
+}
 
 /**
  * Rules to suppress.
@@ -202,6 +217,63 @@ function _applyCorrections(sentence: string, matches: LTMatch[]): string | null 
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/**
+ * Normalises a LanguageTool /v2/check response body.  Null when the body is
+ * not a LanguageTool response.  Pure: no network.
+ */
+export function parseLanguageToolResponse(data: unknown, sentence: string): LTResult | null {
+  const raw = data as { matches?: unknown } | null;
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.matches)) return null;
+
+  const matches: LTMatch[] = [];
+
+  for (const entry of raw.matches) {
+    if (!entry || typeof entry !== 'object') continue;
+    const m = entry as Record<string, unknown>;
+
+    const rule       = (m.rule as Record<string, unknown> | undefined) ?? {};
+    const ruleId     = typeof rule.id        === 'string' ? rule.id        : '';
+    const rawType    = typeof rule.issueType === 'string' ? rule.issueType : 'other';
+    // LanguageTool reports spelling as the ITS type 'misspelling'; this chain calls it 'spelling'.
+    const issueType  = rawType === 'misspelling' ? 'spelling' : rawType;
+    const cat        = (rule.category as Record<string, unknown> | undefined) ?? {};
+    const categoryId = typeof cat.id === 'string' ? cat.id : '';
+
+    const offset      = typeof m.offset === 'number' ? m.offset : 0;
+    const length      = typeof m.length === 'number' ? m.length : 0;
+
+    const suggestions: string[] = Array.isArray(m.replacements)
+      ? (m.replacements as unknown[])
+          .map(r => {
+            const v = (r as Record<string, unknown> | null)?.value;
+            return typeof v === 'string' ? v : '';
+          })
+          .filter(Boolean)
+          .slice(0, 3)
+      : [];
+
+    if (!ruleId) continue;
+
+    matches.push({
+      ruleId,
+      categoryId,
+      issueType,
+      offset,
+      length,
+      suggestions,
+      feedbackTr:   _feedbackTr(ruleId, issueType),
+      isStructural: _isStructural(categoryId),
+    });
+  }
+
+  return {
+    matches,
+    hasStructuralError:  matches.some(m => m.isStructural),
+    hasSpellingError:    matches.some(m => m.issueType === 'spelling'),
+    correctedSentence:   _applyCorrections(sentence, matches),
+  };
+}
+
 // ─── Main export ─────────────────────────────────────────────────────────────
 
 /**
@@ -217,7 +289,8 @@ export async function callLanguageTool(
   sentence: string,
   reqId?: string,
 ): Promise<LTResult | null> {
-  if (!LT_API_URL || !sentence.trim()) return null;
+  const url = resolveLanguageToolUrl(process.env.LT_API_URL);
+  if (!url || !sentence.trim()) return null;
 
   const controller = new AbortController();
   const timeoutId  = setTimeout(() => controller.abort(), LT_TIMEOUT_MS);
@@ -228,7 +301,7 @@ export async function callLanguageTool(
       '&language=en-US' +
       '&disabledRules=' + encodeURIComponent(DISABLED_LT_RULES);
 
-    const response = await fetch(LT_API_URL, {
+    const response = await fetch(url, {
       method:  'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -246,62 +319,17 @@ export async function callLanguageTool(
 
     // The timeout covers reading the body too: a server that sends headers
     // and then stalls would otherwise hold the whole analysis open.
-    const data = await response.json() as { matches?: unknown };
+    const data = await response.json() as unknown;
     clearTimeout(timeoutId);
-    if (!Array.isArray(data.matches)) return null;
-
-    const matches: LTMatch[] = [];
-
-    for (const raw of data.matches) {
-      if (!raw || typeof raw !== 'object') continue;
-      const m = raw as Record<string, unknown>;
-
-      const rule       = (m.rule as Record<string, unknown> | undefined) ?? {};
-      const ruleId     = typeof rule.id        === 'string' ? rule.id        : '';
-      const rawType    = typeof rule.issueType === 'string' ? rule.issueType : 'other';
-      // LanguageTool reports spelling as the ITS type 'misspelling'; this chain calls it 'spelling'.
-      const issueType  = rawType === 'misspelling' ? 'spelling' : rawType;
-      const cat        = (rule.category as Record<string, unknown> | undefined) ?? {};
-      const categoryId = typeof cat.id === 'string' ? cat.id : '';
-
-      const offset      = typeof m.offset === 'number' ? m.offset : 0;
-      const length      = typeof m.length === 'number' ? m.length : 0;
-
-      const suggestions: string[] = Array.isArray(m.replacements)
-        ? (m.replacements as unknown[])
-            .map(r => {
-              const v = (r as Record<string, unknown> | null)?.value;
-              return typeof v === 'string' ? v : '';
-            })
-            .filter(Boolean)
-            .slice(0, 3)
-        : [];
-
-      if (!ruleId) continue;
-
-      matches.push({
-        ruleId,
-        categoryId,
-        issueType,
-        offset,
-        length,
-        suggestions,
-        feedbackTr:   _feedbackTr(ruleId, issueType),
-        isStructural: _isStructural(categoryId),
-      });
-    }
+    const result = parseLanguageToolResponse(data, sentence);
+    if (!result) return null;
 
     log.info('lt_complete', reqId, {
-      matchCount:      matches.length,
-      structuralCount: matches.filter(m => m.isStructural).length,
+      matchCount:      result.matches.length,
+      structuralCount: result.matches.filter(m => m.isStructural).length,
     });
 
-    return {
-      matches,
-      hasStructuralError:  matches.some(m => m.isStructural),
-      hasSpellingError:    matches.some(m => m.issueType === 'spelling'),
-      correctedSentence:   _applyCorrections(sentence, matches),
-    };
+    return result;
 
   } catch {
     clearTimeout(timeoutId);

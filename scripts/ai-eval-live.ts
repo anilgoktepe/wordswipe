@@ -43,7 +43,14 @@
  *            --total-requests 60  --total-usd 1   (caps over the whole ledger)
  *            --serve 8787   no cases: keep the backend up on that port for the
  *                           Simulator until SIGINT/SIGTERM; its model requests go
- *                           through the same proxy, caps and ledger
+ *                           through the same proxy, caps and ledger.  Detailed
+ *                           analysis is Premium-only since Sprint 6: the app
+ *                           needs a verified Sandbox purchase, and the Apple
+ *                           credentials for that come from .env, not from here
+ *
+ *   Premium: each case's request carries the token of its own seeded
+ *   subscription (support/paidAiTestKit.ts → seededPremium; secret and database
+ *   owned by this process), so the server's paid gate is passed, not removed.
  *
  *   Output: <out>/<phase>.json — per-case records (local result, backend
  *   response, every OpenAI and LT exchange with tokens, cost and latency,
@@ -57,6 +64,7 @@ import * as path  from 'path';
 import { spawn }  from 'child_process';
 import type { AddressInfo } from 'net';
 import { prepare, finalOutcome, CLIENT_TIMEOUT_MS } from './support/ai-eval-chain';
+import { seededPremium } from './support/paidAiTestKit';
 
 if (process.env.AI_EVAL_LIVE !== '1') {
   console.error('ai-eval-live: refusing to run without AI_EVAL_LIVE=1 (this script makes PAID API calls).');
@@ -266,6 +274,8 @@ async function main(): Promise<void> {
   const proxyPort = (proxy.address() as AddressInfo).port;
 
   const apiPort = SERVE ? Number(SERVE) : 18000 + Math.floor(Math.random() * 1000);
+  // Cases only; --serve leaves the paid gate to the app's own Premium session.
+  const premium = SERVE ? null : seededPremium();
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, HOME: process.env.HOME,
     NODE_ENV:              'development',
@@ -277,6 +287,7 @@ async function main(): Promise<void> {
     AI_DAILY_GLOBAL_LIMIT: String(requestCap),
     AI_DAILY_CLIENT_LIMIT: String(requestCap),
     ...(MODEL ? { OPENAI_MODEL: MODEL } : {}),
+    ...(premium ? premium.env : {}),
   };
   const serverLog = fs.createWriteStream(path.join(OUT!, `${PHASE}.server.log`));
   const server = spawn(path.join(process.cwd(), 'node_modules/.bin/tsx'), ['server.ts'], {
@@ -334,7 +345,7 @@ async function main(): Promise<void> {
           const before = ledger.requests;
           const t0 = Date.now();
           const r = await realFetch(`${base}/api/sentence-analysis/detailed`, {
-            method: 'POST', headers: { 'content-type': 'application/json' },
+            method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${premium!.token()}` },
             body: JSON.stringify(prepared.request),
           });
           backendLatencyMs = Date.now() - t0;
@@ -365,6 +376,7 @@ async function main(): Promise<void> {
     }
   } finally {
     server.kill('SIGTERM');
+    premium?.close();
     proxy.close();
     serverLog.end();
     ledger.runs.push({ phase: PHASE!, requests: ledger.requests - runStart.requests, usd: ledger.usd - runStart.usd, at: new Date().toISOString() });

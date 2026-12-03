@@ -62,7 +62,9 @@ export async function finalOutcome(
   const clientTimedOut = backendLatencyMs !== null && backendLatencyMs > FETCH_TIMEOUT_MS;
 
   const realFetch = globalThis.fetch;
+  const requestedUrls: string[] = [];
   globalThis.fetch = (async (url: unknown) => {
+    requestedUrls.push(String(url));
     if (String(url).includes('/api/sentence-analysis/detailed') && backendJson && !clientTimedOut) {
       return new Response(JSON.stringify(backendJson), { status: 200, headers: { 'content-type': 'application/json' } });
     }
@@ -84,6 +86,7 @@ export async function finalOutcome(
 
   return {
     clientTimedOut,
+    requestedUrls,
     verdict:          detailed?.verdict ?? null,
     verified:         detailed?.verified ?? false,
     xp:               reward.xp,

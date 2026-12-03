@@ -7,6 +7,7 @@
  * The route handler and normalization logic are provider-agnostic.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import OpenAI from 'openai';
 import {
   SENTENCE_ANALYSIS_SYSTEM_PROMPT,
@@ -30,7 +31,7 @@ import { DEFAULT_OPENAI_MODEL } from '../env';
 export const MODEL_TIMEOUT_MS = 12_000;
 const MODEL_NAME        = process.env.OPENAI_MODEL ?? DEFAULT_OPENAI_MODEL;
 const MODEL_TEMPERATURE = 0.1;
-const MAX_TOKENS        = 1000;
+export const MAX_TOKENS = 1000;
 // Reasoning models (o-series, gpt-5 / gpt-6 families — the default gpt-6-luna
 // is one) take max_completion_tokens, which also counts their reasoning
 // tokens, and a reasoning effort instead of a temperature.  Effort 'low' is
@@ -38,10 +39,10 @@ const MAX_TOKENS        = 1000;
 // a non-reasoning model such as gpt-4o-mini.
 const IS_REASONING_MODEL   = /^(o\d|gpt-5|gpt-6)(?!.*-chat)/.test(MODEL_NAME);   // *-chat ids are not reasoning models
 const REASONING_EFFORT     = 'low' as const;
-const REASONING_MAX_TOKENS = 2000;
+export const REASONING_MAX_TOKENS = 2000;
 // The SDK default (2) made one admitted analysis up to 3 upstream requests.
 // One retry still rides out a transient blip; anything worse falls back.
-const MAX_RETRIES       = 1;
+export const MAX_RETRIES = 1;
 
 // ─── Typed error ──────────────────────────────────────────────────────────────
 
@@ -58,10 +59,34 @@ export class ModelCallError extends Error {
 
 export type RawModelOutput = string | object;
 
+/** Token usage the provider reported for a completed call (for cost accounting). */
+export interface ModelUsage {
+  model:             string;
+  prompt_tokens:     number;
+  completion_tokens: number;
+  prompt_tokens_details?: { cached_tokens?: number } | null;
+  /**
+   * HTTP requests the SDK made for this one call (1 + its retries).  The
+   * provider reports usage for the last one only; an earlier attempt that
+   * failed may still have been billed (pricing.ts books a worst case for it).
+   */
+  attempts?: number;
+}
+
+// Counts every request the SDK sends inside one analyzeSentenceWithModel call,
+// including its own retries, which the caller cannot otherwise see.
+const _attemptCounter = new AsyncLocalStorage<{ n: number }>();
+const _countingFetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  const counter = _attemptCounter.getStore();
+  if (counter) counter.n++;
+  return fetch(input, init);
+};
+
 // ─── Main export ──────────────────────────────────────────────────────────────
 
 export async function analyzeSentenceWithModel(
   req: SentenceAnalysisRequest,
+  onUsage?: (usage: ModelUsage) => void,
 ): Promise<RawModelOutput> {
   const client      = _getOpenAIClient();
   const userMessage = buildUserMessage(req);
@@ -77,7 +102,8 @@ export async function analyzeSentenceWithModel(
 
   let completion: Awaited<ReturnType<typeof client.chat.completions.create>>;
 
-  const call = client.chat.completions.create(
+  const attempts = { n: 0 };
+  const call = _attemptCounter.run(attempts, () => client.chat.completions.create(
     {
       model:           MODEL_NAME,
       ...(IS_REASONING_MODEL
@@ -90,7 +116,7 @@ export async function analyzeSentenceWithModel(
       ],
     },
     { signal: controller.signal },
-  );
+  ));
   // The losing side of the race still settles later (after the SDK's
   // back-off); keep that from surfacing as an unhandled rejection.
   call.catch(() => undefined);
@@ -108,6 +134,16 @@ export async function analyzeSentenceWithModel(
   }
 
   clearTimeout(timeoutId);
+
+  if (onUsage && completion.usage) {
+    onUsage({
+      model:                 completion.model ?? MODEL_NAME,
+      prompt_tokens:         completion.usage.prompt_tokens ?? 0,
+      completion_tokens:     completion.usage.completion_tokens ?? 0,
+      prompt_tokens_details: completion.usage.prompt_tokens_details ?? null,
+      attempts:              Math.max(1, attempts.n),
+    });
+  }
 
   const content = completion.choices[0]?.message?.content;
 
@@ -137,6 +173,6 @@ function _getOpenAIClient(): OpenAI {
     );
   }
 
-  _openAIClient = new OpenAI({ apiKey, maxRetries: MAX_RETRIES });
+  _openAIClient = new OpenAI({ apiKey, maxRetries: MAX_RETRIES, fetch: _countingFetch });
   return _openAIClient;
 }
