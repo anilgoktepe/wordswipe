@@ -252,6 +252,16 @@ Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtla
   ~386 KB, her cevapta bir kez yazılıyor. Ölçüm Node'da yapıldı, cihazda ölçülmedi.
 - **Retry ağırlığı.** Retry ile doğru, ilk denemeyle aynı ağırlıkta sayılmaz. Tekrarı öne
   çeker, başarı sayılmaz. Bunun öğrenme etkisi ölçülmedi.
+- **Sentence Builder XP defteri yok.** Quiz XP'si kelime başına günde bir kez ödenir;
+  Sentence Builder XP'sinde böyle bir defter yok. XP ekonomisine bilerek dokunulmadı.
+- **Free yerel Sentence Builder etkinlik sayılmıyor.** Free kullanıcının yerel kontrolü ne
+  SRS'e ne günlük etkinliğe işleniyor. Etkinlik olarak sayılması Sprint 8 ürün kararı.
+- **Sprint 7 öncesinden kalan iki küçük yarış.** (1) Son soruda aynı karede yanlış→doğru
+  dokunulursa sonuç ekranına bir eksik "yanlış" sayısı gidebilir. Bu yalnızca o sayıyı
+  etkiler, çünkü SRS ve XP her cevapta ayrı ayrı işleniyor (koddan çıkarım; cihazda
+  tetiklenmedi).
+  (2) İlk açılışta bildirim izni istemi ile AppNavigator'ın hatırlatıcı planlaması
+  arasındaki sıra garanti değil.
 
 ## Kaynaklar
 
