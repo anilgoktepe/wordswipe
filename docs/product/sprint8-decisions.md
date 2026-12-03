@@ -1,0 +1,131 @@
+# Sprint 8 — açık ürün kararları ve bildirim stratejisi
+
+Sprint 8 bir tasarım ve deneyim sprintiydi; ürün ekonomisine (XP, seri, günlük kapılar, SRS
+kuralları) bilerek dokunulmadı. Bu belge, ekranlar düzenlenirken görünür hâle gelen ama
+karar gerektiren konuları toplar. Her madde için **bugünkü davranış** kodla doğrulanmıştır,
+**öneri** yalnızca öneridir; uygulanması kullanıcı kararı ister.
+
+## A. Ürün ekonomisi
+
+### A1. Aynı gün yanlış bilinen kelime, "Yanlış Kelimeleri Tekrar Et"te puan kazanıyor
+
+- **Bugün:** Quiz XP'si kelime başına günde bir kez ödenir (`quizXpWordIds`). Derste yanlış
+  bilinen kelime o gün ödenmemiş olduğundan, Results'tan açılan "Yanlış Kelimeleri Tekrar
+  Et" oturumunda ilk denemede doğru cevap tam puan alır.
+- **Gerilim:** Policy A "aynı sorunun retry cevabı puan kazandırmaz" der. Tekrar oturumu
+  teknik olarak yeni bir test, ama kullanıcı açısından aynı dersin tekrarıdır.
+- **Seçenekler:**
+  1. Olduğu gibi kalsın: yeni oturum bağımsız sayılır.
+  2. Yanlış bilindiği gün o kelimeye puan ödenmesin: yanlışta kelimeyi günün defterine yaz.
+- **Öneri:** 2. Policy A'nın amacıyla tutarlı, kod değişikliği küçük; Results'taki "Bu
+  kelimelerin puanı bugün zaten alındı" açıklaması da her durumda doğru kalır.
+
+### A2. Free yerel Sentence Builder kontrolü etkinlik sayılmıyor
+
+- **Bugün:** Free kullanıcının yerel kontrolü ne SRS'e, ne günlük hedefe, ne seriye işlenir.
+- **Seçenekler:**
+  1. Olduğu gibi kalsın.
+  2. Seriye "bugün çalıştı" olarak işlensin, puan ve SRS etkisi olmadan.
+- **Öneri:** 2, ama yalnızca A5'teki ayrım kabul edilirse. Seri "uygulamaya geldin ve
+  çalıştın" demektir, doğruluk iddiası değildir. Yerel kontrol doğrulanmış kullanım
+  sayılmaz, bu yüzden puan ve SRS etkisi olmamalı.
+
+### A3. Sentence Builder puanının günlük kelime defteri yok
+
+- **Bugün:** Doğrulanmış PERFECT 10, ACCEPTABLE 5 puan verir. Aynı kelimeyle aynı gün art
+  arda cümle kurmak her seferinde puan verir. Üst sınır yalnızca sunucudaki AI kotasıdır.
+- **Öneri:** Quiz'deki gibi kelime başına günde bir kez ödeme. Puan uygunluğunun
+  (XP eligibility) asıl kaynağı backend olmalı (`CLAUDE.md` → Source of Truth); istemci
+  tarafı defter yalnızca görüntü içindir.
+
+### A4. Doğrulanmış yanlış kullanım "Pekişti"yi geri almıyor
+
+- **Bugün:** Kusurlu (FLAWED/REJECTED, doğrulanmış) cümle yalnızca tekrarı yarına çeker;
+  aşama o tekrardaki sonuca göre değişir.
+- **Öneri:** Olduğu gibi kalsın. Tek bir cümle hatası tanımayı geri almaz; tekrar zaten
+  gerçek sınavdır. Kelime Havuzu'ndaki aşama açıklaması bu davranışla uyumlu.
+
+### A5. Öneri: "etkinlik" ile "puan"ı ayır
+
+İki kavram bugün iç içe:
+- **Etkinlik:** seri ve günlük hedef. Kullanıcının dürüstçe pratik yapması: ders, tekrar,
+  ekstra pratik, (A2 kabul edilirse) Free yerel cümle kontrolü.
+- **Puan (XP):** yalnızca ilk denemede doğru quiz cevabı ve doğrulanmış cümle. AI kesintisi,
+  kota, Free yerel kontrol ve retry hiçbir zaman puan vermez.
+
+Bu ayrım kabul edilirse A1–A3 tek bir kuralla açıklanır ve arayüzdeki "puan İngilizce
+seviyesi değildir" notu daha kolay anlaşılır.
+
+### A6. Tekrar sorusunda yanlış cevap, test içi bonus serisini sıfırlıyor
+
+- **Bugün:** Tekrar sorusu puan ve seri kazandırmaz (Policy A). Ama tekrar sorusunda yanlış
+  cevap test içi bonus serisini (her 3 doğruda +3) sıfırlar (`QuizScreen.tsx`
+  `handleSelect`, `setStreak(0)`).
+- Arayüz metni buna göre yazıldı: "Tekrar sorusu — puan ve seri kazandırmaz". "Etkilenmez"
+  denmedi, çünkü doğru değil.
+- **Öneri:** Olduğu gibi kalsın; karar kullanıcının.
+
+### A7. Seviye etiketlerinde CEFR aralığı
+
+- "Başlangıç (A1-A2)" gibi etiketler kelime listesinin seviyesini anlatır, kullanıcının
+  seviyesi hakkında iddia değildir. Değiştirilmedi.
+- **Öneri:** Pazarlama metinlerinde ve İstatistik'te CEFR iddiası kullanılmasın; seviye
+  seçiminde içerik etiketi olarak kalabilir.
+
+## B. Bildirim stratejisi
+
+### B1. Bugünkü durum (koddan okundu; cihazda bildirim teslimi test edilmedi)
+
+- **İzin.** Uygulamanın ilk açılışında, onboarding'den önce, bağlam olmadan istenir
+  (`App.js` `setUpNotifications`).
+- **Planlama.** Dört hatırlatıcı var. Hepsi tek seferlik, saniye cinsinden zamanlayıcıdır ve
+  yalnızca **uygulama soğuk açıldığında** planlanır (`AppNavigator.tsx`, `[isLoaded]`):
+
+  | Saat | Kimlik | Koşul |
+  |---|---|---|
+  | 09:00 | `ws_daily_challenge` | Bir sonraki 09:00; dokununca o kelimenin testine gider |
+  | 11:00 | `ws_sentence_reminder` | En az 3 öğrenilmiş kelime ve saat 11'den önce açılış |
+  | 14:00 | `ws_add_word_reminder` | Saat 14'ten önce açılış |
+  | 20:00 / 21:00 | `ws_streak_reminder` | Açılış anında bugün çalışılmamışsa |
+
+- **Sonuçları:**
+  - **Gelmeyen gün.** Uygulama bir gün hiç açılmazsa, o gün en fazla önceki açılıştan kalan
+    09:00 bildirimi gelir. İkinci günden sonra hiçbir hatırlatıcı yoktur. Yani seri
+    hatırlatıcısı, seriyi asıl kaybetmek üzere olan kullanıcıya ulaşmaz.
+  - **Yanlış seri uyarısı.** Kullanıcı sabah uygulamayı açıp ders yaparsa, açılışta kurulan
+    20:00 bildirimi iptal edilmez. Uygulama arka planda kalırsa akşam "serin tehlikede"
+    bildirimi gelir, oysa kullanıcı o gün çalışmıştır. İptal yalnızca bir sonraki soğuk
+    açılışta olur.
+  - **Ayar yok.** Hatırlatıcıları açıp kapatacak veya saatini seçecek bir ayar yoktur.
+    Ayarlar'da yalnızca "Test Bildirimi" var.
+- **Metin.** Doğrulanmamış iddialar Sprint 8'de çıkarıldı: "%70 hızlandırır", "21 gün sürer",
+  Free kullanıcıya "AI seni değerlendirsin". Hitap da "sen"e birleştirildi. Yalnızca metin
+  değişti; zamanlama değişmedi.
+
+### B2. Öneri (uygulanmadı)
+
+1. **Yanlış seri uyarısını kapat.** Seri güncellendiğinde (`lastStudyDate` değişince)
+   `scheduleStreakReminder` yeniden çağrılsın; fonksiyon bugün çalışıldıysa bildirimi zaten
+   iptal ediyor. Küçük, düşük riskli; ilk yapılması gereken bu.
+2. **Bağlamlı izin.** İzni ilk açılışta değil, ilk ders bittikten sonra Results'ta, ne
+   geleceğini anlatan bir cümleyle iste ("Tekrar zamanı gelen kelimeler için günde bir
+   hatırlatma"). Reddedilirse bir daha sorma; Ayarlar'da sistem ayarına giden satır göster.
+3. **Daha az, daha anlamlı bildirim.** Günde en fazla bir hatırlatma:
+   - Tekrar zamanı gelen kelime varsa "N kelimenin tekrar zamanı geldi".
+   - Yoksa ve bugün çalışılmadıysa seri hatırlatması.
+   - 11:00 ve 14:00 kanalları kaldırılsın veya bu tek bildirime katılsın.
+4. **Gelmeyen günleri kapsa.** Her açılışta yalnızca bugünü değil, önümüzdeki birkaç günü
+   planla (ör. 3 gün, takvim tetikleyicisi). Ertesi gün açılırsa yeniden planlanır.
+   iOS'un uygulama başına 64 bekleyen bildirim sınırı bunun için yeterli.
+5. **Ayar.** "Hatırlatıcılar" aç/kapat ve saat seçimi. Kullanıcıya çalışmayan bir
+   hatırlatıcı vaat edilmesin: ayar yalnızca 1–4 uygulandıktan sonra eklensin.
+6. **Doğrulama.** Bildirim teslimi simülatörde güvenilir test edilemez. Planlanan
+   bildirimler (`getAllScheduledNotificationsAsync`) bir test ekranından veya log'dan
+   kontrol edilir, teslim ise gerçek cihazda/TestFlight'ta doğrulanır.
+
+### B3. Bildirim metni kuralları
+
+- Sahte istatistik, bilimsel iddia, aciliyet yok; utandırmak yok.
+- Free kullanıcıya AI vaadi yok.
+- Seri uyarısı yalnızca seri gerçekten tehlikedeyse gönderilir (B2.1).
+- Bildirimdeki sayı gerçek veriden gelir (tekrar sayısı, seri günü).

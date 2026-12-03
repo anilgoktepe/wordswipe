@@ -23,13 +23,13 @@ function buildStreakContent(streak: number): { title: string; body: string } {
   if (streak >= 14) {
     return {
       title: `🔥 ${streak} günlük serin tehlikede!`,
-      body: 'Bugün çalışmazsan uzun seriniz sıfırlanır. Hemen başla!',
+      body: 'Bugün çalışmazsan uzun serin sıfırlanır. Hemen başla!',
     };
   }
   if (streak >= 7) {
     return {
       title: `⚡ ${streak} günlük muhteşem serin var!`,
-      body: 'Bugün de devam et, alışkanlık oluşturmak 21 gün sürer.',
+      body: 'Bugün de devam et; birkaç dakika yeter.',
     };
   }
   if (streak >= 3) {
@@ -41,7 +41,7 @@ function buildStreakContent(streak: number): { title: string; body: string } {
   if (streak === 1) {
     return {
       title: '📚 Dün başladın, bugün devam et!',
-      body: 'Serinizi oluşturmak için bugün de çalışman gerekiyor.',
+      body: 'Serini sürdürmek için bugün de çalış.',
     };
   }
   return {
@@ -182,11 +182,11 @@ const SENTENCE_TEMPLATES = [
   },
   {
     title: '💬 Bugün bir cümle yaz!',
-    body: 'Kelimelerini cümlede kullanmak öğrenmeyi %70 hızlandırır.',
+    body: 'Öğrendiğin bir kelimeyi kendi cümlende kullan.',
   },
   {
     title: '🧠 Bilgiyi pratiğe dök!',
-    body: 'Öğrendiğin kelimelerle kısa bir cümle yaz — AI seni değerlendirsin.',
+    body: 'Öğrendiğin kelimelerle kısa bir cümle yaz ve kontrol et.',
   },
 ];
 
