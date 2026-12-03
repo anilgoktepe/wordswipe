@@ -1,0 +1,145 @@
+// ─── Persisted state migration ────────────────────────────────────────────────
+//
+// Pure: turns whatever AsyncStorage returned (already JSON.parsed) into a
+// shape LOAD_STATE can trust.  It never throws, never invents history and
+// never drops a valid value:
+//
+//   • schema < 2 (pre-Sprint 7): each wordProgress entry gains the scheduler
+//     fields — intervalDays from the old engine's own ladder, everything the
+//     old engine never recorded left at 0 / unknown (see sanitizeWordProgress);
+//   • the oldest format (learnedWordIds / difficultWords arrays, no
+//     wordProgress) is converted as before;
+//   • a field of the wrong type is reported and left out, so LOAD_STATE falls
+//     back to its default; a wordProgress entry that is not an object, or is
+//     keyed by a non-integer id, is reported and dropped.
+//
+// Running it again on its own output changes nothing (idempotent).
+
+import { sanitizeWordProgress, emptyProgress, legacyIntervalDays, MS_PER_DAY, type WordProgress } from './srs';
+
+export const SCHEMA_VERSION = 2;
+
+export interface MigrationReport {
+  fromSchema: number;
+  /** wordProgress / customWords entries that could not be used. */
+  droppedEntries: number;
+  /** Top-level fields present with an unusable type. */
+  invalidFields: string[];
+}
+
+const LEVELS = new Set(['easy', 'medium', 'hard']);
+
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/** Pre-wordProgress saves kept only two id arrays. */
+function migrateFromLegacy(learned: number[], difficult: number[], now: number): Record<number, WordProgress> {
+  const wp: Record<number, WordProgress> = {};
+  for (const id of new Set([...learned, ...difficult])) {
+    const isLearned = learned.includes(id);
+    const isDifficult = difficult.includes(id);
+    const correctCount = isLearned ? 1 : 0;
+    const intervalDays = isDifficult ? 0 : legacyIntervalDays(correctCount);
+    wp[id] = {
+      ...emptyProgress(),
+      seenCount: 1,
+      correctCount,
+      wrongCount: isDifficult ? 1 : 0,
+      firstAttemptWrong: isDifficult,
+      isLearned,
+      isDifficult,
+      intervalDays,
+      // Difficult words are due immediately; learned-only words get their
+      // 1-day interval so they don't all flood the very next lesson.
+      nextReviewAt: isDifficult ? now : now + intervalDays * MS_PER_DAY,
+    };
+  }
+  return wp;
+}
+
+export function migratePersistedState(
+  raw: unknown,
+  now: number,
+): { loaded: Record<string, unknown>; report: MigrationReport } {
+  const report: MigrationReport = { fromSchema: 1, droppedEntries: 0, invalidFields: [] };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    report.invalidFields.push('(root)');
+    return { loaded: {}, report };
+  }
+  const src = raw as Record<string, unknown>;
+  const fromSchema = isCount(src.schemaVersion) ? Math.floor(src.schemaVersion) : 1;
+  report.fromSchema = fromSchema;
+  const out: Record<string, unknown> = {};
+
+  const keep = (key: string, ok: (v: unknown) => boolean) => {
+    if (!(key in src) || src[key] === undefined) return;
+    if (ok(src[key])) out[key] = src[key];
+    else report.invalidFields.push(key);
+  };
+  const idArray = (key: string) => {
+    if (!(key in src) || src[key] === undefined) return;
+    const v = src[key];
+    if (!Array.isArray(v)) { report.invalidFields.push(key); return; }
+    out[key] = v.filter(id => Number.isInteger(id));
+  };
+
+  keep('level', v => v === null || (typeof v === 'string' && LEVELS.has(v)));
+  keep('xp', isCount);
+  keep('streak', isCount);
+  keep('lastStudyDate', v => v === null || typeof v === 'string');
+  keep('darkMode', v => typeof v === 'boolean');
+  keep('lessonSize', v => isCount(v) && v >= 1);
+  keep('dailyProgress', isCount);
+  keep('todayDate', v => typeof v === 'string');
+  keep('isPremium', v => typeof v === 'boolean');
+  keep('dailyAdsShown', isCount);
+  keep('adsDate', v => typeof v === 'string');
+  keep('hasSeenKnowHint', v => typeof v === 'boolean');
+  keep('hasSeenSwipeHint', v => typeof v === 'boolean');
+  keep('profileName', v => typeof v === 'string');
+  keep('dailyBaseSessionStarted', v => typeof v === 'boolean');
+  keep('dailyLessonBonusClaimed', v => typeof v === 'boolean');
+  keep('dailyBonusSessionStarted', v => typeof v === 'boolean');
+  for (const key of ['lastLessonWordIds', 'lastReviewWordIds', 'dailyLearnedIds', 'practiceSeenIds', 'quizXpWordIds']) {
+    idArray(key);
+  }
+
+  // Custom words: the user's own list — keep every entry the app can render.
+  if ('customWords' in src && src.customWords !== undefined) {
+    if (!Array.isArray(src.customWords)) {
+      report.invalidFields.push('customWords');
+    } else {
+      const words = src.customWords.filter(w => {
+        const ok = !!w && typeof w === 'object' &&
+          Number.isInteger((w as any).id) &&
+          typeof (w as any).word === 'string' && (w as any).word.trim() !== '' &&
+          typeof (w as any).translation === 'string' && (w as any).translation.trim() !== '' &&
+          LEVELS.has((w as any).level);
+        if (!ok) report.droppedEntries++;
+        return ok;
+      });
+      out.customWords = words;
+    }
+  }
+
+  // Word progress — the learning history.
+  const rawWp = src.wordProgress;
+  const wpIsObject = !!rawWp && typeof rawWp === 'object' && !Array.isArray(rawWp);
+  if (rawWp !== undefined && !wpIsObject) report.invalidFields.push('wordProgress');
+  if (wpIsObject && Object.keys(rawWp as object).length > 0) {
+    const wp: Record<number, WordProgress> = {};
+    for (const [key, entry] of Object.entries(rawWp as Record<string, unknown>)) {
+      const id = Number(key);
+      const clean = Number.isInteger(id) ? sanitizeWordProgress(entry, fromSchema) : null;
+      if (clean) wp[id] = clean;
+      else report.droppedEntries++;
+    }
+    out.wordProgress = wp;
+  } else {
+    const learned = Array.isArray(src.learnedWordIds) ? src.learnedWordIds.filter(Number.isInteger) : [];
+    const difficult = Array.isArray(src.difficultWords) ? src.difficultWords.filter(Number.isInteger) : [];
+    out.wordProgress = migrateFromLegacy(learned as number[], difficult as number[], now);
+  }
+
+  out.schemaVersion = SCHEMA_VERSION;
+  return { loaded: out, report };
+}

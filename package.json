@@ -9,7 +9,7 @@
     "web": "expo start --web",
     "start:api": "tsx server.ts",
     "dev:api": "tsx server.ts",
-    "test:srs": "tsx scripts/srs-test.ts",
+    "test:srs": "tsx --require ./scripts/support/store-fakes.cjs scripts/srs-test.ts",
     "test:grammar": "tsx scripts/grammar-stress-test.ts",
     "test:corpus": "tsx --require ./scripts/support/react-native-shim.cjs scripts/grammar-corpus-test.ts",
     "test:quiz": "tsx scripts/quiz-test.ts",

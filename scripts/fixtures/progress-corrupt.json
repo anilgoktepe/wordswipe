@@ -1,0 +1,25 @@
+{
+  "_comment": "Partially damaged save: a null entry, a string entry, bad numbers, a non-integer key, wrong top-level types, a broken custom word. Valid parts must survive.",
+  "level": "expert",
+  "xp": "lots",
+  "streak": -3,
+  "lastStudyDate": 42,
+  "lessonSize": 0,
+  "todayDate": null,
+  "dailyLearnedIds": "1,2",
+  "practiceSeenIds": [1, "2", null, 3.5, 4],
+  "customWords": [
+    { "id": 9100, "word": "kept", "translation": "tutuldu", "example": "", "level": "easy" },
+    { "id": "x", "word": "broken" },
+    null
+  ],
+  "profileName": "Ada",
+  "wordProgress": {
+    "1":   { "seenCount": 1, "correctCount": 3, "wrongCount": 0, "firstAttemptWrong": false, "isLearned": true, "isDifficult": false, "consecutiveCorrect": 0, "nextReviewAt": 1764806400000 },
+    "2":   null,
+    "3":   "corrupted",
+    "4":   { "correctCount": "NaN", "wrongCount": 1, "isDifficult": "yes", "nextReviewAt": -5 },
+    "abc": { "seenCount": 1, "correctCount": 1, "wrongCount": 0, "isLearned": true, "nextReviewAt": 1 },
+    "5":   { "seenCount": 1, "correctCount": 1, "wrongCount": 0, "isLearned": true, "nextReviewAt": 1e400 }
+  }
+}

@@ -180,7 +180,7 @@ npm run validate:vocab  # kelime veri seti
 
 Referans desen: `generateQuiz`, `src/utils/quizGenerator.ts` içinde `react-native` bağımlılığı olmadan durur; hem ekran hem `scripts/quiz-test.ts` aynı fonksiyonu import eder. Test edilecek mantık `react-native` importu arkasında kalmışsa **çıkar**, kopyalama.
 
-Bilinen borç: `scripts/srs-test.ts` hâlâ SRS reducer'ını kopyalıyor, çünkü `AppContext.tsx` AsyncStorage import ediyor.
+Ödendi (Sprint 7): `scripts/srs-test.ts` artık reducer'ı kopyalamıyor; gerçek `AppContext` reducer'ını `scripts/support/store-fakes.cjs` ile Node altında, kontrollü saatle çalıştırıyor.
 
 ### CI — `.github/workflows/ci.yml`
 
@@ -1125,6 +1125,12 @@ koymuyor, yalnızca sayaç ve dispatch yükü olarak kullanıyor. Fark bu. Depo 
 dispatch etmeden Flashcard'a giderse canlanır; bugün sıfır etkili.
 
 ### Pilot 2 — `test-driven-development`: Quiz XP / seri regresyon testi tasarımı
+
+> **Uygulandı (Sprint 7).** Bu plan aynen izlendi: `computeAnswerXp` önce mevcut davranışın
+> birebir çıkarımı olarak yazıldı, `scripts/quiz-test.ts` P1–P4 ona karşı **6 başarısız**
+> verdi, Policy A ile yeşile döndü. Aşağıda adı geçen erişilebilirlik açıkları (kapatma
+> düğmesi, isimsiz skor sayaçları, etiketsiz seçenekler) da `QuizScreen`'de kapatıldı.
+> Aşağıdaki metin tasarım anının kaydıdır.
 
 Çağrı kanıtı: `test-engineer` → `Skill(skill="test-driven-development")` →
 `Launching skill: test-driven-development`. Test dosyası yazılmadı, bağımlılık eklenmedi.

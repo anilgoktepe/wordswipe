@@ -64,33 +64,43 @@ Temel kullanıcı akışı:
 - Typo / punctuation ile structural grammar hataları aynı şekilde ele alınmamalı
 - Structural grammar errors must not receive XP
 
-### Quiz scoring politikası — KARAR VERİLDİ, HENÜZ UYGULANMADI
-
-Kullanıcı 2026-11-28'de karara bağladı. Bu, mevcut davranışın **tarifi değil**, hedefidir;
-kod bugün bu kuralı ihlal ediyor ve düzeltme ayrı bir görevde yapılacak.
+### Quiz scoring politikası — KARAR VERİLDİ (2026-11-28), Sprint 7'de uygulandı
 
 | Durum | XP | Seri (streak) |
 |---|---|---|
-| İlk denemede doğru | **Kazandırır** | **Kazandırır** |
+| İlk denemede doğru | **Kazandırır** (+5, seri bonusu yalnızca lesson'da) | **Kazandırır** |
 | İlk denemede yanlış | — | **Sıfırlanır** |
 | Aynı sorunun retry cevabı (yanlış sonra doğru) | **Kazandırmaz** | **Kazandırmaz** |
 
 Sonraki **bağımsız SRS tekrarları** bu kuralın dışındadır; kendi öğrenme ve ödül politikasına
-tabidir.
+tabidir. Bu, Phase 2–3'te belgelenen üç okumadan **A okumasıdır**.
 
-Bu, Phase 2–3'te belgelenen üç okumadan **A okumasıdır** (retry'de XP yok, seri yok).
+Uygulama (Sprint 7, `docs/automation-workflow.md` § 7d Pilot 2 planıyla):
+- Kural tek yerde: `src/utils/quizScoring.ts` → `computeAnswerXp`; testleri
+  `scripts/quiz-test.ts` P1–P4 (kırmızı: 6 başarısız, mevcut davranışın birebir
+  çıkarımına karşı).
+- XP yalnızca `AWARD_QUIZ_XP` ile ödenir; reducer bir kelimeyi **günde bir kez** öder
+  (`quizXpWordIds`, yeniden açılışta korunur). Results "tekrar" ve aynı gün yeniden quiz
+  ikinci kez XP getirmez.
+- `QuizScreen` cevabı `attemptRef` ile senkron kilitler: çift dokunma veya aynı karede
+  yanlış→doğru, ilk deneme sayılamaz ve soruyu iki kez ilerletemez.
+- Oturum içi tekrar soru (`reask`) pratiktir: XP, SRS ve skor yok.
 
-**Mevcut ihlaller — ölçüldü, dokunulmadı:**
-- `src/screens/QuizScreen.tsx:155` → `ADD_XP`, `if (isFirstAttempt)` dalının (satır 162)
-  **dışında**; retry tam base XP alıyor.
-- `src/screens/QuizScreen.tsx:148` → `setStreak(newStreak)` koşulsuz; retry seriyi 1'e
-  taşıyor. Bonus o cevapta değil, sonraki iki doğruda **bir soru erken** geliyor
-  (`:184`'teki `setStreak(0)` her yanlışta çalıştığı için).
+### Öğrenme motoru — Sprint 7'de uygulandı
 
-Düzeltme yapılacağında: test tasarımı ve kırmızı-yeşil planı
-`docs/automation-workflow.md` § 7d Pilot 2'de hazır; önerilen seam
-`src/utils/quizScoring.ts` + `computeAnswerXp({ isFirstAttempt, streak, streakBonusEnabled })`
-ve `src/` dokunduğu için **açık onay** ister.
+Tam kayıt: `docs/learning-engine.md`. Bozulmaması gereken kurallar:
+- Tek doğru cevap ≠ öğrenildi. Mastery `masteryOf` ile **türetilir**, saklanmaz;
+  sonraki hata onu geri alır.
+- Takvimi yalnızca **due (veya new)** bir başarı ilerletir; erken başarı sadece sayaç ve
+  kanıt ekler.
+- AI kesintisi, kota veya fallback **SRS hatası değildir** (`sentenceSrsAction` → `null`).
+  Doğrulanmış SB başarısı `use` kanıtıdır.
+- Tekrar kuyruğunun kapasitesi hiçbir due kelimeyi düşürmez veya "yapıldı" saymaz.
+- Gün hesabı takvim günüyle (`dayString(now, offset)`) yapılır, `now − 24 saat` ile değil.
+  Saklanan gün geri gitmez. Günlük bir bayrağı veya sayacı yazan her reducer önce
+  `rollDay` çalıştırır; yoksa gece yarısından sonra konan bayrak bir sonraki cevapta silinir.
+- Kalıcı şema `SCHEMA_VERSION`'dır. Migrasyon idempotenttir, sahte geçmiş üretmez ve
+  yükseltmede bir kez yedek alır.
 
 ### İş modeli ve ücretli AI — KARAR VERİLDİ (2026-12-01), Sprint 6'da uygulandı
 
@@ -163,8 +173,9 @@ Kod yazmadan önce:
 
 Hata düzeltiyorsan önce hatayı gösteren testi yaz, sonra geçir. Testin düzeltmeden önce
 gerçekten **başarısız olduğunu gör** — yoksa neyi koruduğunu bilmiyorsun. `scripts/srs-test.ts`
-bunun canlı örneği: 57 testi başarısız olabilir, ama üretim reducer'ından kopyalandıkları için
-oradaki sapmayı yakalayamıyorlar (ayrıntı: `.claude/agents/test-engineer.md`).
+bunun canlı örneği: Sprint 7'ye kadar 57 testi üretim reducer'ının **kopyasını** test ediyordu ve
+sapmayı yakalayamıyordu (silinmiş bir action'ı test etmeye devam etti). Sprint 7'de yalnızca
+üretim koduna karşı yeniden yazıldı; değişmemiş reducer'a karşı 115 testten 42'si kırmızıydı.
 
 Kod yazarken:
 - hangi dosyaların değiştiğini net söyle
@@ -441,7 +452,7 @@ Bu ikisi **öneri metnidir, yetki değildir**. Somut olarak:
   genellikle `scripts/srs-test.ts` veya `scripts/grammar-stress-test.ts`'e case eklemek
   demek. O dosyalar kendi `test()`/`assert()` yardımcılarıyla `tsx` altında çalışır ve
   **global `expect` yoktur**: skill'in kurallarını oraya uygulamak ilk yeni case'te dosyayı
-  patlatır, yani `npm run test:srs` 57 passing'den sert hataya döner. Bir regresyon kapısını
+  patlatır, yani `npm run test:srs` yeşil süitten sert hataya döner. Bir regresyon kapısını
   bozmuş olursunuz.
 
 Bu sınırlar ajan tanımlarına da yazıldı (`app-developer`, `test-engineer`, `mobile-qa`,

@@ -1,781 +1,1225 @@
 /**
- * srs-test.ts
+ * WordSwipe — SRS / learning-engine regression suite.
  *
- * Standalone SRS reducer unit tests for WordSwipe.
- * Runner: tsx scripts/srs-test.ts
+ * Run:  npm run test:srs                 (summary per section, failures in full)
+ *       npm run test:srs -- --verbose    (every case)
  *
- * NOTE: AppContext.tsx imports react-native and AsyncStorage which cannot load
- * in a plain Node.js process. The pure SRS logic is therefore inlined here and
- * must be kept in sync with AppContext.tsx manually whenever SRS policy changes.
- * The exports added to AppContext (reducer, initialState, emptyProgress, Action)
- * are available for future use with a proper React Native test environment.
+ * PRODUCTION CODE ONLY.  Until Sprint 7 this file re-implemented the reducer
+ * cases and HomeScreen's selection by hand ("mirrors AppContext.tsx exactly"),
+ * so it could not see production drift — it kept testing
+ * GRANT_AI_ANALYSIS_BONUS after that action had been deleted.  Every case
+ * below calls the real reducer (src/context/AppContext.tsx), the engine
+ * (src/utils/srs.ts), the migration (src/utils/progressMigration.ts) and the
+ * selection module (src/utils/reviewQueue.ts).  react-native, react-native-iap
+ * and AsyncStorage are replaced by scripts/support/store-fakes.cjs.
+ *
+ * Time is controlled: Date is replaced by a subclass whose "now" the runner
+ * sets before each case (default 2026-12-03 10:00, Europe/Istanbul); cases
+ * that need another zone switch process.env.TZ and the runner restores it.
+ *
+ * ─── What happened to the pre-Sprint 7 cases ────────────────────────────────
+ *   kept (same intent, now against production): A1–A5, B1–B6, C2–C5, D1–D5,
+ *     E1, E2, E4, E5, G1–G3, G5, G6, H1–H11, H16–H19 (now Q7–Q9)
+ *   changed, because the policy changed on purpose:
+ *     A7/A8  "2nd correct → 3 days, 5th → 30 days (max)" counted answers at
+ *            any time.  Now only a success on a DUE word moves the schedule
+ *            (cramming one word five times in a day earned a 30-day gap), and
+ *            graduated intervals grow by ease: 1, 3, 7, 16, 37, 85, cap 90.
+ *     C1     still "≈ now + 1 day" for a word that is not due; a word that is
+ *            already due now stays due instead of being postponed (C6).
+ *     E3     "3 consecutive corrects clear difficult" → 3 successes on 3
+ *            distinct days (E6: same-day repeats are short-term memory).
+ *     H12–H15 "Tekrar Et offers every learned word, due or not, ordered due →
+ *            difficult → correctCount" → due words only while any are due,
+ *            most overdue (relative to interval) first, difficult words capped
+ *            and interleaved; extra practice only when nothing is due (Q1–Q12).
+ *            H12's "a wrong-never-correct word is not in Tekrar Et" is
+ *            reversed: a due word must not be hidden from review (Q10).
+ *   dropped: F1–F3, G4 — GRANT_AI_ANALYSIS_BONUS / extraAiAnalyses no longer
+ *     exist in production; the cases only exercised their own copy.
  */
 
-// ─── SRS constants (mirrors AppContext.tsx) ────────────────────────────────────
+import type { AppState, Action } from '../src/context/AppContext';
+import type { Word } from '../src/data/vocabulary';
+import type { WordProgress } from '../src/utils/srs';
+import * as fs from 'fs';
+import * as path from 'path';
 
-const MS_PER_DAY      = 86_400_000;
-const INTERVAL_WRONG  = 1 * MS_PER_DAY;
-const SRS_INTERVALS   = [1, 3, 7, 14, 30].map(d => d * MS_PER_DAY);
-
-function srsInterval(newCorrectCount: number): number {
-  const idx = Math.min(newCorrectCount, SRS_INTERVALS.length) - 1;
-  return SRS_INTERVALS[Math.max(0, idx)];
-}
-
-// ─── Types (subset of AppState / WordProgress) ────────────────────────────────
-
-interface WordProgress {
-  seenCount:          number;
-  correctCount:       number;
-  wrongCount:         number;
-  firstAttemptWrong:  boolean;
-  isLearned:          boolean;
-  isDifficult:        boolean;
-  consecutiveCorrect: number;
-  nextReviewAt:       number;
-}
-
-type WP = Record<number, WordProgress>;
-
-interface DailyState {
-  extraAiAnalyses:          number;
-  aiAnalysisDate:           string;
-  dailyProgress:            number;
-  dailyLearnedIds:          number[];
-  dailyAdsShown:            number;
-  adsDate:                  string;
-  dailyAiAnalysesUsed:      number;
-  todayDate:                string;
-  dailyBaseSessionStarted:  boolean;
-  dailyLessonBonusClaimed:  boolean;
-  dailyBonusSessionStarted: boolean;
-}
-
-function emptyProgress(): WordProgress {
-  return {
-    seenCount: 0, correctCount: 0, wrongCount: 0,
-    firstAttemptWrong: false, isLearned: false, isDifficult: false,
-    consecutiveCorrect: 0, nextReviewAt: 0,
-  };
-}
-
-function freshDailyState(): DailyState {
-  const today = new Date().toDateString();
-  return {
-    extraAiAnalyses: 0, aiAnalysisDate: today,
-    dailyProgress: 0, dailyLearnedIds: [],
-    dailyAdsShown: 0, adsDate: today,
-    dailyAiAnalysesUsed: 0,
-    todayDate: today,
-    dailyBaseSessionStarted: false,
-    dailyLessonBonusClaimed: false,
-    dailyBonusSessionStarted: false,
-  };
-}
-
-// ─── Reducer case helpers (mirrors AppContext.tsx exactly) ────────────────────
-
-function applyMarkWordLearned(wp: WP, wordId: number): WP {
-  const existing        = wp[wordId] ?? emptyProgress();
-  const newCorrectCount = existing.correctCount + 1;
-  const newConsecutive  = existing.isDifficult
-    ? existing.consecutiveCorrect + 1
-    : existing.consecutiveCorrect;
-  const newIsDifficult  = existing.isDifficult && newConsecutive < 3;
-  return {
-    ...wp,
-    [wordId]: {
-      ...existing,
-      correctCount:       newCorrectCount,
-      isLearned:          true,
-      isDifficult:        newIsDifficult,
-      consecutiveCorrect: newIsDifficult ? newConsecutive : 0,
-      nextReviewAt:       Date.now() + srsInterval(newCorrectCount),
-    },
-  };
-}
-
-function applyAddDifficultWord(wp: WP, wordId: number): WP {
-  const existing   = wp[wordId] ?? emptyProgress();
-  const isFirstEver = existing.wrongCount === 0 && existing.correctCount === 0;
-  return {
-    ...wp,
-    [wordId]: {
-      ...existing,
-      wrongCount:         existing.wrongCount + 1,
-      firstAttemptWrong:  isFirstEver ? true : existing.firstAttemptWrong,
-      isDifficult:        true,
-      consecutiveCorrect: 0,
-      isLearned:          isFirstEver ? false : existing.isLearned,
-      nextReviewAt:       Date.now() + INTERVAL_WRONG,
-      seenCount:          isFirstEver ? existing.seenCount + 1 : existing.seenCount,
-    },
-  };
-}
-
-function applyScheduleWordReview(wp: WP, wordId: number): WP {
-  const existing = wp[wordId] ?? emptyProgress();
-  return {
-    ...wp,
-    [wordId]: { ...existing, nextReviewAt: Date.now() + INTERVAL_WRONG },
-  };
-}
-
-function applyGrantAiAnalysisBonus(s: DailyState, amount: number): DailyState {
-  const today = new Date().toDateString();
-  const base  = s.aiAnalysisDate === today ? s.extraAiAnalyses : 0;
-  return { ...s, extraAiAnalyses: base + amount, aiAnalysisDate: today };
-}
-
-function applyCheckNewDay(s: DailyState, simulatedYesterday?: string): DailyState {
-  const today    = new Date().toDateString();
-  const dateInState = simulatedYesterday ?? s.todayDate;
-  if (dateInState === today) return s;
-  return {
-    ...s,
-    todayDate:                today,
-    dailyProgress:            0,
-    dailyLearnedIds:          [],
-    dailyBaseSessionStarted:  false,
-    dailyLessonBonusClaimed:  false,
-    dailyBonusSessionStarted: false,
-    dailyAdsShown:            0,
-    adsDate:                  today,
-    dailyAiAnalysesUsed:      0,
-    aiAnalysisDate:           today,
-    extraAiAnalyses:          0,
-  };
-}
-
-// ─── Assertion helpers ─────────────────────────────────────────────────────────
-
-function assert(condition: boolean, message: string): void {
-  if (!condition) throw new Error(message);
-}
-
-// nextReviewAt is set at dispatch time; test runs <100ms later.
-// 2-second window is more than enough.
-const TIMING_TOLERANCE = 2_000;
-
-function assertNear(actual: number, expected: number, label: string): void {
-  const diff = Math.abs(actual - expected);
-  if (diff > TIMING_TOLERANCE) {
-    throw new Error(
-      `${label}: expected ≈${expected} (±${TIMING_TOLERANCE}ms) but diff was ${diff}ms`,
-    );
+// ─── Controlled clock (installed before any production module loads) ─────────
+const RealDate = Date;
+let fakeNow: number | null = null;
+class FakeDate extends RealDate {
+  constructor(...args: unknown[]) {
+    // @ts-ignore — forwards whatever the caller passed to the real Date
+    super(...(args.length ? args : [fakeNow ?? RealDate.now()]));
   }
+  static now(): number { return fakeNow ?? RealDate.now(); }
+}
+(globalThis as any).Date = FakeDate;
+const DEFAULT_TZ = 'Europe/Istanbul';
+process.env.TZ = DEFAULT_TZ;
+
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const T0 = RealDate.parse('2026-12-03T10:00:00+03:00'); // Thu 3 Dec 2026, Istanbul
+
+function setNow(ms: number): void { fakeNow = ms; }
+function advance(ms: number): void { fakeNow = (fakeNow ?? T0) + ms; }
+function now(): number { return Date.now(); }
+
+// ─── Production modules ──────────────────────────────────────────────────────
+// required (not imported) so they load after the fake clock is installed.
+const App = require('../src/context/AppContext') as typeof import('../src/context/AppContext');
+const Srs = require('../src/utils/srs') as typeof import('../src/utils/srs');
+const Mig = require('../src/utils/progressMigration') as typeof import('../src/utils/progressMigration');
+const Queue = require('../src/utils/reviewQueue') as typeof import('../src/utils/reviewQueue');
+const Reward = require('../src/utils/sentenceReward') as typeof import('../src/utils/sentenceReward');
+const AsyncStorage = require('@react-native-async-storage/async-storage').default as {
+  getItem(k: string): Promise<string | null>;
+  setItem(k: string, v: string): Promise<void>;
+  removeItem(k: string): Promise<void>;
+};
+
+const { reducer, initialState } = App;
+const { emptyProgress, dayString, masteryOf, isDue } = Srs;
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function fresh(): AppState {
+  const today = dayString(now());
+  return { ...initialState, todayDate: today, adsDate: today, isPremium: false };
 }
 
-// ─── Test runner ───────────────────────────────────────────────────────────────
+function run(s: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, s);
+}
 
-const RESET = '\x1b[0m';
-const RED   = '\x1b[31m';
-const GREEN = '\x1b[32m';
-const CYAN  = '\x1b[36m';
-const BOLD  = '\x1b[1m';
-const DIM   = '\x1b[2m';
+/** Cast for actions this suite sends that older reducers do not declare. */
+const act = (a: Record<string, unknown>) => a as unknown as Action;
 
-interface TestResult { name: string; passed: boolean; failure?: string }
-const results: TestResult[] = [];
+const learn = (wordId: number, evidence?: string) => act({ type: 'MARK_WORD_LEARNED', wordId, ...(evidence ? { evidence } : {}) });
+const wrong = (wordId: number): Action => ({ type: 'ADD_DIFFICULT_WORD', wordId });
+const review = (wordId: number): Action => ({ type: 'SCHEDULE_WORD_REVIEW', wordId });
+const quizXp = (wordId: number, amount = 5) => act({ type: 'AWARD_QUIZ_XP', wordId, amount });
 
-function test(name: string, fn: () => void): void {
-  try {
-    fn();
-    results.push({ name, passed: true });
-  } catch (e: any) {
-    results.push({ name, passed: false, failure: String(e.message ?? e) });
+function withWp(s: AppState, id: number, p: Partial<WordProgress>): AppState {
+  return { ...s, wordProgress: { ...s.wordProgress, [id]: { ...emptyProgress(), ...p } } };
+}
+
+function wp(s: AppState, id: number): WordProgress {
+  const p = s.wordProgress[id];
+  if (!p) throw new Error(`no progress for word ${id}`);
+  return p;
+}
+
+function word(id: number, extra: Record<string, unknown> = {}): Word {
+  return { id, word: `w${id}`, translation: `t${id}`, example: '', level: 'easy', ...extra } as Word;
+}
+const words = (...ids: number[]) => ids.map(id => word(id));
+const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+function fixture(name: string): any {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8'));
+}
+
+function assert(cond: unknown, msg: string): void {
+  if (!cond) throw new Error(msg);
+}
+function eq<T>(actual: T, expected: T, label: string): void {
+  if (actual !== expected) throw new Error(`${label}: expected ${String(expected)}, got ${String(actual)}`);
+}
+function sorted(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.keys(v as object).sort().map(k => [k, sorted((v as any)[k])]));
   }
+  return v;
+}
+function sameJSON(a: unknown, b: unknown, label: string): void {
+  const ja = JSON.stringify(sorted(a)), jb = JSON.stringify(sorted(b));
+  if (ja !== jb) throw new Error(`${label}:\n      got      ${String(ja).slice(0, 400)}\n      expected ${String(jb).slice(0, 400)}`);
 }
 
-// ─── Test cases ────────────────────────────────────────────────────────────────
+// ─── Runner ──────────────────────────────────────────────────────────────────
 
-// ── A. MARK_WORD_LEARNED ──────────────────────────────────────────────────────
+interface Case { name: string; fn: () => void | Promise<void> }
+const cases: Case[] = [];
+function test(name: string, fn: () => void | Promise<void>): void { cases.push({ name, fn }); }
 
-test('A1: MARK_WORD_LEARNED → isLearned=true', () => {
-  const wp = applyMarkWordLearned({}, 1);
-  assert(wp[1].isLearned === true, 'isLearned should be true');
+// ═══ A. First-attempt success (MARK_WORD_LEARNED) ════════════════════════════
+
+test('A1: success → isLearned, correctCount 1, seenCount 1', () => {
+  const s = run(fresh(), learn(1));
+  eq(wp(s, 1).isLearned, true, 'isLearned');
+  eq(wp(s, 1).correctCount, 1, 'correctCount');
+  eq(wp(s, 1).seenCount, 1, 'seenCount');
 });
 
-test('A2: MARK_WORD_LEARNED → correctCount increments', () => {
-  const wp = applyMarkWordLearned({}, 1);
-  assert(wp[1].correctCount === 1, `correctCount should be 1, got ${wp[1].correctCount}`);
+test('A2: two successes → correctCount 2 (counts always update)', () => {
+  eq(wp(run(fresh(), learn(1), learn(1)), 1).correctCount, 2, 'correctCount');
 });
 
-test('A3: MARK_WORD_LEARNED twice → correctCount=2', () => {
-  let wp = applyMarkWordLearned({}, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  assert(wp[1].correctCount === 2, `correctCount should be 2, got ${wp[1].correctCount}`);
+test('A3: success on a non-difficult word leaves consecutiveCorrect at 0', () => {
+  eq(wp(run(fresh(), learn(1)), 1).consecutiveCorrect, 0, 'consecutiveCorrect');
 });
 
-test('A4: MARK_WORD_LEARNED (not difficult) → consecutiveCorrect unchanged at 0', () => {
-  const wp = applyMarkWordLearned({}, 1);
-  assert(wp[1].consecutiveCorrect === 0, `consecutiveCorrect should be 0, got ${wp[1].consecutiveCorrect}`);
+test('A4: success → nextReviewAt is in the future', () => {
+  assert(wp(run(fresh(), learn(1)), 1).nextReviewAt > now(), 'nextReviewAt must be in the future');
 });
 
-test('A5: MARK_WORD_LEARNED → nextReviewAt is in the future', () => {
-  const before = Date.now();
-  const wp     = applyMarkWordLearned({}, 1);
-  assert(wp[1].nextReviewAt > before, 'nextReviewAt should be in the future');
+test('A5 [criterion 2]: first success → interval 1 day, due exactly now + 1 day', () => {
+  const p = wp(run(fresh(), learn(1)), 1);
+  eq(p.intervalDays, 1, 'intervalDays');
+  eq(p.nextReviewAt, now() + DAY, 'nextReviewAt');
 });
 
-test('A6: MARK_WORD_LEARNED (1st correct) → nextReviewAt ≈ now + 1 day', () => {
-  const wp = applyMarkWordLearned({}, 1);
-  assertNear(wp[1].nextReviewAt, Date.now() + 1 * MS_PER_DAY, 'nextReviewAt after 1st correct');
+test('A6: second success when due → 3 days', () => {
+  let s = run(fresh(), learn(1));
+  setNow(wp(s, 1).nextReviewAt);
+  s = run(s, learn(1));
+  eq(wp(s, 1).intervalDays, 3, 'intervalDays');
+  eq(wp(s, 1).nextReviewAt, now() + 3 * DAY, 'nextReviewAt');
 });
 
-test('A7: MARK_WORD_LEARNED (2nd correct) → nextReviewAt ≈ now + 3 days', () => {
-  let wp = applyMarkWordLearned({}, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  assertNear(wp[1].nextReviewAt, Date.now() + 3 * MS_PER_DAY, 'nextReviewAt after 2nd correct');
+test('A7: on-time successes climb 1, 3, 7, 16, 37, 85, 90 (cap)', () => {
+  let s = fresh();
+  const seen: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    if (i > 0) setNow(wp(s, 1).nextReviewAt);
+    s = run(s, learn(1));
+    seen.push(wp(s, 1).intervalDays);
+  }
+  eq(seen.join(','), '1,3,7,16,37,85,90,90', 'interval ladder');
 });
 
-test('A8: MARK_WORD_LEARNED (5th correct) → nextReviewAt ≈ now + 30 days (max interval)', () => {
-  let wp: WP = {};
-  for (let i = 0; i < 5; i++) wp = applyMarkWordLearned(wp, 1);
-  assertNear(wp[1].nextReviewAt, Date.now() + 30 * MS_PER_DAY, 'nextReviewAt at max interval');
+test('A8: a word counts toward dailyProgress once per day', () => {
+  const s = run(fresh(), learn(1), learn(1), learn(2));
+  eq(s.dailyProgress, 2, 'dailyProgress');
+  eq(s.dailyLearnedIds.join(','), '1,2', 'dailyLearnedIds');
 });
 
-// ── B. ADD_DIFFICULT_WORD ─────────────────────────────────────────────────────
-
-test('B1: ADD_DIFFICULT_WORD → isDifficult=true', () => {
-  const wp = applyAddDifficultWord({}, 1);
-  assert(wp[1].isDifficult === true, 'isDifficult should be true');
+test('A9 [criterion 1]: a word seeded by a lesson starts new — not due, not in review, in the lesson pool', () => {
+  const s = run(fresh(), { type: 'SET_SESSION_WORDS', words: words(1) });
+  const p = wp(s, 1);
+  eq(masteryOf(p, now()), 'new', 'mastery');
+  eq(p.intervalDays, 0, 'intervalDays');
+  eq(p.ease, Srs.DEFAULT_EASE, 'ease');
+  eq(isDue(p, now()), false, 'isDue');
+  eq(Queue.buildReviewQueue(words(1), s.wordProgress, { now: now(), cap: 5 }).words.length, 0, 'review queue');
+  eq(Queue.selectNewLessonWords(words(1), { level: 'easy', wordProgress: s.wordProgress, lastLessonWordIds: [], lessonSize: 5 }).length, 1, 'lesson pool');
 });
 
-test('B2: ADD_DIFFICULT_WORD → wrongCount increments', () => {
-  const wp = applyAddDifficultWord({}, 1);
-  assert(wp[1].wrongCount === 1, `wrongCount should be 1, got ${wp[1].wrongCount}`);
+// ═══ I. Interval integrity — early answers do not inflate the schedule ════════
+
+test('I1: success on a word that is not due yet → schedule unchanged, counts updated', () => {
+  let s = run(fresh(), learn(1));
+  const before = wp(s, 1);
+  advance(2 * HOUR);
+  s = run(s, learn(1));
+  eq(wp(s, 1).nextReviewAt, before.nextReviewAt, 'nextReviewAt');
+  eq(wp(s, 1).intervalDays, 1, 'intervalDays');
+  eq(wp(s, 1).correctCount, 2, 'correctCount');
 });
 
-test('B3: ADD_DIFFICULT_WORD → consecutiveCorrect resets to 0', () => {
-  // Give word some consecutive correct first
-  let wp = applyMarkWordLearned({}, 1);
-  wp = applyAddDifficultWord(wp, 1);
-  assert(wp[1].consecutiveCorrect === 0, `consecutiveCorrect should be 0, got ${wp[1].consecutiveCorrect}`);
+test('I2: five successes in one day (cramming) → still a 1-day interval, not 30', () => {
+  let s = fresh();
+  for (let i = 0; i < 5; i++) { s = run(s, learn(1)); advance(10 * 60_000); }
+  eq(wp(s, 1).intervalDays, 1, 'intervalDays');
+  eq(wp(s, 1).nextReviewAt, T0 + DAY, 'nextReviewAt');
 });
 
-test('B4: ADD_DIFFICULT_WORD → nextReviewAt ≈ now + 1 day', () => {
-  const wp = applyAddDifficultWord({}, 1);
-  assertNear(wp[1].nextReviewAt, Date.now() + INTERVAL_WRONG, 'nextReviewAt after difficult');
+test('I3: success after an overdue gap credits half the extra time', () => {
+  // 7-day interval, reviewed 14 days late: round((7 + 14/2) × 2.3) = 32
+  let s = withWp(fresh(), 1, { correctCount: 3, isLearned: true, intervalDays: 7, lastReviewedAt: T0 - 21 * DAY, nextReviewAt: T0 - 14 * DAY });
+  s = run(s, learn(1));
+  eq(wp(s, 1).intervalDays, 32, 'intervalDays');
 });
 
-test('B5: ADD_DIFFICULT_WORD on virgin word → isLearned stays false', () => {
-  const wp = applyAddDifficultWord({}, 1);
-  assert(wp[1].isLearned === false, 'isLearned should be false for virgin word');
+test('I4: remembering after a very long break is not punished — interval capped at 90', () => {
+  let s = withWp(fresh(), 1, { correctCount: 2, isLearned: true, intervalDays: 3, lastReviewedAt: T0 - 203 * DAY, nextReviewAt: T0 - 200 * DAY });
+  s = run(s, learn(1));
+  eq(wp(s, 1).intervalDays, Srs.MAX_INTERVAL_DAYS, 'intervalDays');
 });
 
-test('B6: ADD_DIFFICULT_WORD on already-learned word → isLearned preserved', () => {
-  let wp = applyMarkWordLearned({}, 1);
-  wp = applyAddDifficultWord(wp, 1);
-  assert(wp[1].isLearned === true, 'isLearned should stay true on non-first encounter');
+test('I5: spacedSuccesses counts due reviews only — not the first exposure, not early answers', () => {
+  let s = run(fresh(), learn(1));
+  eq(wp(s, 1).spacedSuccesses, 0, 'after first exposure');
+  s = run(s, learn(1));
+  eq(wp(s, 1).spacedSuccesses, 0, 'after an early answer');
+  setNow(wp(s, 1).nextReviewAt);
+  s = run(s, learn(1));
+  eq(wp(s, 1).spacedSuccesses, 1, 'after a due review');
 });
 
-// ── C. SCHEDULE_WORD_REVIEW ───────────────────────────────────────────────────
-
-test('C1: SCHEDULE_WORD_REVIEW → nextReviewAt ≈ now + 1 day', () => {
-  const wp = applyScheduleWordReview({}, 1);
-  assertNear(wp[1].nextReviewAt, Date.now() + INTERVAL_WRONG, 'nextReviewAt after schedule review');
+test('I6: a clock that went backwards (last review "in the future") does not inflate the interval', () => {
+  let s = withWp(fresh(), 1, { correctCount: 3, isLearned: true, intervalDays: 7, lastReviewedAt: T0 + 5 * DAY, nextReviewAt: T0 - 1 });
+  s = run(s, learn(1));
+  eq(wp(s, 1).intervalDays, 16, 'intervalDays (on-time growth, round(7 × 2.3))');
 });
 
-test('C2: SCHEDULE_WORD_REVIEW does not change correctCount', () => {
-  let wp = applyMarkWordLearned({}, 1); // correctCount=1
-  wp = applyScheduleWordReview(wp, 1);
-  assert(wp[1].correctCount === 1, `correctCount should remain 1, got ${wp[1].correctCount}`);
+test('I7: before / at / after the due moment', () => {
+  const base = withWp(fresh(), 1, { correctCount: 1, isLearned: true, intervalDays: 1, lastReviewedAt: T0 - DAY, nextReviewAt: T0 });
+  setNow(T0 - 1);
+  eq(isDue(wp(base, 1), now()), false, '1 ms before: due');
+  eq(wp(run(base, learn(1)), 1).intervalDays, 1, '1 ms before: interval');
+  setNow(T0);
+  eq(isDue(wp(base, 1), now()), true, 'at: due');
+  eq(wp(run(base, learn(1)), 1).intervalDays, 3, 'at: interval');
+  setNow(T0 + 5 * HOUR);
+  eq(wp(run(base, learn(1)), 1).intervalDays, 3, 'after: interval');
 });
 
-test('C3: SCHEDULE_WORD_REVIEW does not change wrongCount', () => {
-  const wp = applyScheduleWordReview({}, 1);
-  assert(wp[1].wrongCount === 0, `wrongCount should remain 0, got ${wp[1].wrongCount}`);
+// ═══ B. First-attempt wrong (ADD_DIFFICULT_WORD) ═════════════════════════════
+
+test('B1: wrong → isDifficult', () => {
+  eq(wp(run(fresh(), wrong(1)), 1).isDifficult, true, 'isDifficult');
 });
 
-test('C4: SCHEDULE_WORD_REVIEW does not change isDifficult', () => {
-  const wp = applyScheduleWordReview({}, 1);
-  assert(wp[1].isDifficult === false, `isDifficult should remain false, got ${wp[1].isDifficult}`);
+test('B2: wrong → wrongCount 1', () => {
+  eq(wp(run(fresh(), wrong(1)), 1).wrongCount, 1, 'wrongCount');
 });
 
-test('C5: SCHEDULE_WORD_REVIEW does not change isLearned', () => {
-  let wp = applyMarkWordLearned({}, 1);
-  wp = applyScheduleWordReview(wp, 1);
-  assert(wp[1].isLearned === true, 'isLearned should remain true after schedule review');
+test('B3: wrong → consecutiveCorrect resets to 0', () => {
+  const s = withWp(fresh(), 1, { correctCount: 2, wrongCount: 1, isDifficult: true, isLearned: true, consecutiveCorrect: 2, intervalDays: 1, nextReviewAt: T0 });
+  eq(wp(run(s, wrong(1)), 1).consecutiveCorrect, 0, 'consecutiveCorrect');
 });
 
-// ── D. Wrong-then-correct (Option A): ADD_DIFFICULT_WORD + SCHEDULE_WORD_REVIEW
-
-test('D1: wrong-then-correct → word remains difficult', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyScheduleWordReview(wp, 1);
-  assert(wp[1].isDifficult === true, 'word should still be difficult');
+test('B4: wrong → due again exactly now + 1 day', () => {
+  eq(wp(run(fresh(), wrong(1)), 1).nextReviewAt, now() + DAY, 'nextReviewAt');
 });
 
-test('D2: wrong-then-correct → wrongCount remains 1', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyScheduleWordReview(wp, 1);
-  assert(wp[1].wrongCount === 1, `wrongCount should be 1, got ${wp[1].wrongCount}`);
+test('B5: wrong on a never-answered word → isLearned stays false', () => {
+  eq(wp(run(fresh(), wrong(1)), 1).isLearned, false, 'isLearned');
 });
 
-test('D3: wrong-then-correct → correctCount stays 0', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyScheduleWordReview(wp, 1);
-  assert(wp[1].correctCount === 0, `correctCount should be 0, got ${wp[1].correctCount}`);
+test('B6: wrong on a learned word → isLearned preserved', () => {
+  eq(wp(run(fresh(), learn(1), wrong(1)), 1).isLearned, true, 'isLearned');
 });
 
-test('D4: wrong-then-correct → nextReviewAt ≈ now + 1 day (not immediate)', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyScheduleWordReview(wp, 1);
-  assertNear(wp[1].nextReviewAt, Date.now() + INTERVAL_WRONG, 'nextReviewAt after wrong-then-correct');
+test('B7 [criterion 3]: a wrong answer replans — a word due in 10 days is due tomorrow', () => {
+  let s = withWp(fresh(), 1, { correctCount: 4, isLearned: true, intervalDays: 16, lastReviewedAt: T0 - 6 * DAY, nextReviewAt: T0 + 10 * DAY });
+  s = run(s, wrong(1));
+  eq(wp(s, 1).intervalDays, 0, 'intervalDays');
+  eq(wp(s, 1).nextReviewAt, T0 + DAY, 'nextReviewAt');
 });
 
-test('D5: wrong-then-correct → nextReviewAt is in the future (not due immediately)', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyScheduleWordReview(wp, 1);
-  assert(wp[1].nextReviewAt > Date.now(), 'nextReviewAt should be in the future');
+// ═══ L. Lapses and relearning ═════════════════════════════════════════════════
+
+test('L1: forgetting a graduated word is a lapse — ease drops, lapse counted', () => {
+  let s = withWp(fresh(), 1, { correctCount: 4, isLearned: true, intervalDays: 16, lastReviewedAt: T0 - 16 * DAY, nextReviewAt: T0 });
+  s = run(s, wrong(1));
+  eq(wp(s, 1).lapses, 1, 'lapses');
+  eq(Math.round(wp(s, 1).ease * 100) / 100, 2.1, 'ease');
 });
 
-// ── E. isDifficult auto-clears after 3 consecutive first-attempt-correct ──────
-
-test('E1: difficult word after 1 correct → still difficult', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  assert(wp[1].isDifficult === true, 'should still be difficult after 1 correct');
+test('L2: a wrong answer while still learning (interval < 3) is not a lapse', () => {
+  let s = run(fresh(), learn(1));
+  setNow(wp(s, 1).nextReviewAt);
+  s = run(s, wrong(1));
+  eq(wp(s, 1).lapses, 0, 'lapses');
+  eq(wp(s, 1).ease, Srs.DEFAULT_EASE, 'ease');
 });
 
-test('E2: difficult word after 2 corrects → still difficult', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  assert(wp[1].isDifficult === true, 'should still be difficult after 2 corrects');
+test('L3 [criterion 4]: a word forgotten after a long time re-enters relearning: 1 → 3 → ×ease', () => {
+  let s = withWp(fresh(), 1, { correctCount: 5, isLearned: true, intervalDays: 37, spacedSuccesses: 4, recallCorrect: 1, lastReviewedAt: T0 - 157 * DAY, nextReviewAt: T0 - 120 * DAY });
+  s = run(s, wrong(1));
+  eq(masteryOf(wp(s, 1), now()), 'difficult', 'mastery after forgetting');
+  const steps: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    setNow(wp(s, 1).nextReviewAt);
+    s = run(s, learn(1));
+    steps.push(wp(s, 1).intervalDays);
+  }
+  eq(steps.join(','), '1,3,6', 'relearning steps (ease 2.1 after the lapse)');
 });
 
-test('E3: difficult word after 3 consecutive corrects → isDifficult cleared', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  assert(wp[1].isDifficult === false, 'isDifficult should be cleared after 3 consecutive corrects');
+test('L4: ease never drops below the floor', () => {
+  let s = withWp(fresh(), 1, { correctCount: 4, isLearned: true, intervalDays: 16, ease: 1.35, nextReviewAt: T0 });
+  s = run(s, wrong(1));
+  eq(wp(s, 1).ease, Srs.MIN_EASE, 'ease');
 });
 
-test('E4: difficult + 3 corrects → consecutiveCorrect resets to 0 after clear', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  wp = applyMarkWordLearned(wp, 1);
-  assert(wp[1].consecutiveCorrect === 0, `consecutiveCorrect should be 0 after clear, got ${wp[1].consecutiveCorrect}`);
+// ═══ C. Light review signal (SCHEDULE_WORD_REVIEW — Sentence Builder FLAWED/REJECTED) ═
+
+test('C1: a word not due for 10 days comes back within 1 day', () => {
+  let s = withWp(fresh(), 1, { correctCount: 3, isLearned: true, intervalDays: 16, nextReviewAt: T0 + 10 * DAY });
+  s = run(s, review(1));
+  eq(wp(s, 1).nextReviewAt, T0 + DAY, 'nextReviewAt');
 });
 
-test('E5: wrong breaks streak → re-wronging resets consecutiveCorrect to 0', () => {
-  let wp = applyAddDifficultWord({}, 1);
-  wp = applyMarkWordLearned(wp, 1); // consecutiveCorrect=1
-  wp = applyMarkWordLearned(wp, 1); // consecutiveCorrect=2
-  wp = applyAddDifficultWord(wp, 1); // wrong → reset
-  assert(wp[1].consecutiveCorrect === 0, 'wrong should reset consecutiveCorrect');
-  assert(wp[1].isDifficult === true, 'should still be difficult after wrong');
+test('C2: does not change correctCount', () => {
+  eq(wp(run(fresh(), learn(1), review(1)), 1).correctCount, 1, 'correctCount');
 });
 
-// ── F. GRANT_AI_ANALYSIS_BONUS ────────────────────────────────────────────────
-
-test('F1: GRANT_AI_ANALYSIS_BONUS increases extraAiAnalyses by given amount', () => {
-  const s  = freshDailyState();
-  const s2 = applyGrantAiAnalysisBonus(s, 3);
-  assert(s2.extraAiAnalyses === 3, `extraAiAnalyses should be 3, got ${s2.extraAiAnalyses}`);
+test('C3: does not change wrongCount', () => {
+  eq(wp(run(fresh(), learn(1), review(1)), 1).wrongCount, 0, 'wrongCount');
 });
 
-test('F2: GRANT_AI_ANALYSIS_BONUS accumulates within same day', () => {
-  const s  = freshDailyState();
-  const s2 = applyGrantAiAnalysisBonus(s, 2);
-  const s3 = applyGrantAiAnalysisBonus(s2, 2);
-  assert(s3.extraAiAnalyses === 4, `extraAiAnalyses should be 4, got ${s3.extraAiAnalyses}`);
+test('C4: does not change isDifficult', () => {
+  eq(wp(run(fresh(), learn(1), review(1)), 1).isDifficult, false, 'isDifficult');
 });
 
-test('F3: GRANT_AI_ANALYSIS_BONUS resets base to 0 if aiAnalysisDate is stale', () => {
-  const yesterday = new Date(Date.now() - MS_PER_DAY).toDateString();
-  const s  = { ...freshDailyState(), extraAiAnalyses: 99, aiAnalysisDate: yesterday };
-  const s2 = applyGrantAiAnalysisBonus(s, 1);
-  assert(s2.extraAiAnalyses === 1, `extraAiAnalyses should be 1 (not 100), got ${s2.extraAiAnalyses}`);
+test('C5: does not change isLearned', () => {
+  eq(wp(run(fresh(), learn(1), review(1)), 1).isLearned, true, 'isLearned');
 });
 
-// ── G. CHECK_NEW_DAY ──────────────────────────────────────────────────────────
-
-test('G1: CHECK_NEW_DAY resets dailyProgress to 0', () => {
-  const s  = { ...freshDailyState(), dailyProgress: 5 };
-  const s2 = applyCheckNewDay(s, 'Mon Jan 01 2024');
-  assert(s2.dailyProgress === 0, `dailyProgress should be 0, got ${s2.dailyProgress}`);
+test('C6: a word that is already due stays due — the signal never postpones a review', () => {
+  let s = withWp(fresh(), 1, { correctCount: 3, isLearned: true, intervalDays: 7, nextReviewAt: T0 - 2 * DAY });
+  s = run(s, review(1));
+  eq(wp(s, 1).nextReviewAt, T0 - 2 * DAY, 'nextReviewAt');
+  eq(isDue(wp(s, 1), now()), true, 'isDue');
 });
 
-test('G2: CHECK_NEW_DAY resets dailyLearnedIds to []', () => {
-  const s  = { ...freshDailyState(), dailyLearnedIds: [1, 2, 3] };
-  const s2 = applyCheckNewDay(s, 'Mon Jan 01 2024');
-  assert(s2.dailyLearnedIds.length === 0, 'dailyLearnedIds should be empty');
+test('C7: leaves interval and ease alone (lighter than a wrong answer)', () => {
+  let s = withWp(fresh(), 1, { correctCount: 3, isLearned: true, intervalDays: 16, ease: 2.5, nextReviewAt: T0 + 10 * DAY });
+  s = run(s, review(1));
+  eq(wp(s, 1).intervalDays, 16, 'intervalDays');
+  eq(wp(s, 1).ease, 2.5, 'ease');
 });
 
-test('G3: CHECK_NEW_DAY resets dailyAdsShown to 0', () => {
-  const s  = { ...freshDailyState(), dailyAdsShown: 2 };
-  const s2 = applyCheckNewDay(s, 'Mon Jan 01 2024');
-  assert(s2.dailyAdsShown === 0, `dailyAdsShown should be 0, got ${s2.dailyAdsShown}`);
+test('C8: a review the signal pulled forward does not earn a full interval of growth', () => {
+  // 37-day interval reviewed at T0; a failed sentence on day 5 pulls the review to day 6.
+  let s = withWp(fresh(), 1, { correctCount: 5, isLearned: true, intervalDays: 37, ease: 2.3, spacedSuccesses: 2, lastReviewedAt: T0, nextReviewAt: T0 + 37 * DAY });
+  setNow(T0 + 5 * DAY); s = run(s, review(1));
+  setNow(T0 + 6 * DAY); s = run(s, learn(1));
+  eq(wp(s, 1).intervalDays, 37, 'intervalDays (not round(37 × 2.3) = 85)');
+  eq(wp(s, 1).nextReviewAt, T0 + 6 * DAY + 37 * DAY, 'nextReviewAt');
 });
 
-test('G4: CHECK_NEW_DAY resets extraAiAnalyses to 0', () => {
-  const s  = { ...freshDailyState(), extraAiAnalyses: 5 };
-  const s2 = applyCheckNewDay(s, 'Mon Jan 01 2024');
-  assert(s2.extraAiAnalyses === 0, `extraAiAnalyses should be 0, got ${s2.extraAiAnalyses}`);
+test('C9: an early review grows from the time that actually passed', () => {
+  const p = { ...emptyProgress(), correctCount: 5, isLearned: true, intervalDays: 37, ease: 2.3, lastReviewedAt: T0, nextReviewAt: T0 + DAY };
+  eq(Srs.nextIntervalDays(p, T0 + 20 * DAY), 46, '20 days elapsed → round(20 × 2.3)');
+  eq(Srs.nextIntervalDays({ ...p, nextReviewAt: T0 + 37 * DAY }, T0 + 37 * DAY), 85, 'on time → round(37 × 2.3), unchanged');
 });
 
-test('G5: CHECK_NEW_DAY resets session flags', () => {
-  const s = {
-    ...freshDailyState(),
+// ═══ D. Wrong, then right on the retry (same quiz) ════════════════════════════
+// QuizScreen: first attempt wrong → ADD_DIFFICULT_WORD; retry right → SCHEDULE_WORD_REVIEW.
+
+const wrongThenRetry = () => run(fresh(), wrong(1), review(1));
+
+test('D1: word remains difficult', () => {
+  eq(wp(wrongThenRetry(), 1).isDifficult, true, 'isDifficult');
+});
+
+test('D2: wrongCount stays 1', () => {
+  eq(wp(wrongThenRetry(), 1).wrongCount, 1, 'wrongCount');
+});
+
+test('D3: correctCount stays 0 — a retry is not an independent recall', () => {
+  eq(wp(wrongThenRetry(), 1).correctCount, 0, 'correctCount');
+});
+
+test('D4: due again in 1 day (not immediately)', () => {
+  eq(wp(wrongThenRetry(), 1).nextReviewAt, now() + DAY, 'nextReviewAt');
+});
+
+test('D5: not due right now', () => {
+  eq(isDue(wp(wrongThenRetry(), 1), now()), false, 'isDue');
+});
+
+// ═══ E. Recovering a difficult word ══════════════════════════════════════════
+
+/** Fail at T0, then succeed once per day on days 1..n (each time due). */
+function recover(days: number): AppState {
+  let s = run(fresh(), wrong(1));
+  for (let d = 1; d <= days; d++) {
+    setNow(Math.max(wp(s, 1).nextReviewAt, T0 + d * DAY));
+    s = run(s, learn(1));
+  }
+  return s;
+}
+
+test('E1: one success → still difficult', () => {
+  eq(wp(recover(1), 1).isDifficult, true, 'isDifficult');
+});
+
+test('E2: successes on two days → still difficult', () => {
+  eq(wp(recover(2), 1).isDifficult, true, 'isDifficult');
+});
+
+test('E3: successes on three distinct days → difficult cleared', () => {
+  eq(wp(recover(3), 1).isDifficult, false, 'isDifficult');
+});
+
+test('E4: after clearing, consecutiveCorrect resets to 0', () => {
+  eq(wp(recover(3), 1).consecutiveCorrect, 0, 'consecutiveCorrect');
+});
+
+test('E5: a wrong answer during recovery resets the count', () => {
+  let s = recover(2);
+  s = run(s, wrong(1));
+  eq(wp(s, 1).consecutiveCorrect, 0, 'consecutiveCorrect');
+  eq(wp(s, 1).isDifficult, true, 'isDifficult');
+});
+
+test('E6: three successes on the same day do not clear difficult', () => {
+  let s = run(fresh(), wrong(1));
+  setNow(T0 + DAY + HOUR);
+  s = run(s, learn(1), learn(1), learn(1));
+  eq(wp(s, 1).isDifficult, true, 'isDifficult');
+  eq(wp(s, 1).consecutiveCorrect, 1, 'consecutiveCorrect');
+});
+
+test('E7: REMOVE_DIFFICULT_WORD (user choice) clears the flag and keeps history', () => {
+  const s = run(fresh(), learn(1), wrong(1), { type: 'REMOVE_DIFFICULT_WORD', wordId: 1 });
+  eq(wp(s, 1).isDifficult, false, 'isDifficult');
+  eq(wp(s, 1).wrongCount, 1, 'wrongCount');
+});
+
+test('E8: a success on the day of the failure does not count toward recovery', () => {
+  let s = run(fresh(), wrong(1));
+  setNow(T0 + HOUR); s = run(s, learn(1));   // e.g. Results → "Yanlış kelimeleri tekrar et"
+  eq(wp(s, 1).consecutiveCorrect, 0, 'consecutiveCorrect on the failure day');
+  setNow(T0 + DAY + HOUR); s = run(s, learn(1));
+  eq(wp(s, 1).consecutiveCorrect, 1, 'consecutiveCorrect the next day');
+});
+
+// ═══ R. Mastery is derived, needs evidence, and can be lost ═══════════════════
+
+const graduated = (p: Partial<WordProgress>): WordProgress => ({
+  ...emptyProgress(), correctCount: 5, isLearned: true, intervalDays: 37, spacedSuccesses: 4,
+  lastReviewedAt: T0 - DAY, nextReviewAt: T0 + 36 * DAY, ...p,
+});
+
+test('R1: one correct answer is not mastery', () => {
+  eq(masteryOf(wp(run(fresh(), learn(1)), 1), now()), 'learning', 'mastery');
+});
+
+test('R2: long interval + spaced successes but recognition only → reviewing, not mastered', () => {
+  eq(masteryOf(graduated({}), now()), 'reviewing', 'mastery');
+});
+
+test('R3: + one active recall → mastered', () => {
+  eq(masteryOf(graduated({ recallCorrect: 1 }), now()), 'mastered', 'mastery');
+});
+
+test('R4: mastery is revocable — one forgotten review takes it away', () => {
+  let s = withWp(fresh(), 1, graduated({ recallCorrect: 1, nextReviewAt: T0 }));
+  eq(masteryOf(wp(s, 1), now()), 'mastered', 'before');
+  s = run(s, wrong(1));
+  eq(masteryOf(wp(s, 1), now()), 'difficult', 'after');
+});
+
+test('R5: left unreviewed for more than twice its interval → no longer shown as mastered', () => {
+  const p = graduated({ recallCorrect: 1, nextReviewAt: T0 - 40 * DAY });
+  eq(masteryOf(p, now()), 'reviewing', 'mastery');
+});
+
+test('R6: evidence kinds are recorded separately; recognition is the default', () => {
+  const s = run(fresh(), learn(1), learn(2, 'recall'), learn(3, 'use'));
+  eq(wp(s, 1).recallCorrect + wp(s, 1).usedCorrect, 0, 'recognition adds no active evidence');
+  eq(wp(s, 2).recallCorrect, 1, 'recall');
+  eq(wp(s, 3).usedCorrect, 1, 'use');
+});
+
+// ═══ G. Day rollover ═════════════════════════════════════════════════════════
+
+function studiedToday(): AppState {
+  return {
+    ...run(fresh(), learn(1), learn(2), quizXp(1)),
+    dailyAdsShown: 2,
     dailyBaseSessionStarted: true,
     dailyLessonBonusClaimed: true,
     dailyBonusSessionStarted: true,
+    lastReviewWordIds: [1],
   };
-  const s2 = applyCheckNewDay(s, 'Mon Jan 01 2024');
-  assert(s2.dailyBaseSessionStarted  === false, 'dailyBaseSessionStarted should be false');
-  assert(s2.dailyLessonBonusClaimed  === false, 'dailyLessonBonusClaimed should be false');
-  assert(s2.dailyBonusSessionStarted === false, 'dailyBonusSessionStarted should be false');
-});
-
-test('G6: CHECK_NEW_DAY is a no-op when todayDate already matches today', () => {
-  const s  = { ...freshDailyState(), dailyProgress: 7 };
-  const s2 = applyCheckNewDay(s); // no simulatedYesterday → todayDate matches today
-  assert(s2.dailyProgress === 7, 'should be no-op when same day');
-});
-
-// ── H. Lesson selection policy (mirrors simplified getDailyWords) ─────────────
-//
-// getDailyWords now returns ONLY words with correctCount===0 AND wrongCount===0
-// at the user's level, excluding lastLessonWordIds, up to lessonSize.
-// No review-candidate fallback.
-
-interface MockWord { id: number; level: string; }
-
-/**
- * Mirrors the new getDailyWords logic (AppContext.tsx).
- * Takes a flat word list and a wordProgress map and returns new-only words.
- */
-function selectNewLessonWords(
-  allVocab: MockWord[],
-  level: string,
-  wp: WP,
-  lastLessonIds: number[],
-  lessonSize: number,
-): MockWord[] {
-  const lastLesson    = new Set(lastLessonIds);
-  const interactedIds = new Set(
-    Object.entries(wp)
-      .filter(([, p]) => p.correctCount > 0 || p.wrongCount > 0)
-      .map(([id]) => Number(id)),
-  );
-  return allVocab
-    .filter(w => w.level === level && !interactedIds.has(w.id) && !lastLesson.has(w.id))
-    .slice(0, lessonSize);
 }
 
-/**
- * Mirrors the Zorlandıklarım filter (HomeScreen.tsx):
- *   isDifficult === true OR (wrongCount > 0 AND correctCount === 0)
- */
-function selectDifficultWords(allIds: number[], wp: WP): number[] {
-  return allIds.filter(id => {
-    const p = wp[id];
-    return p ? p.isDifficult || (p.wrongCount > 0 && p.correctCount === 0) : false;
-  });
-}
-
-/**
- * Mirrors the Tekrar Et filter (HomeScreen.tsx):
- *   correctCount > 0 AND nextReviewAt <= now
- */
-function selectReviewDueWords(allIds: number[], wp: WP, now: number): number[] {
-  return allIds.filter(id => {
-    const p = wp[id];
-    return p && p.correctCount > 0 && p.nextReviewAt <= now;
-  });
-}
-
-const VOCAB: MockWord[] = [
-  { id: 1, level: 'easy' },
-  { id: 2, level: 'easy' },
-  { id: 3, level: 'easy' },
-  { id: 4, level: 'easy' },
-  { id: 5, level: 'easy' },
-  { id: 6, level: 'medium' }, // different level — should not appear in easy lessons
-];
-const ALL_IDS = VOCAB.map(w => w.id);
-
-test('H1: getDailyWords returns words with correctCount===0 AND wrongCount===0 only', () => {
-  // word 1: learned, word 2: wrong — both should be excluded
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY },
-    2: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: Date.now() + MS_PER_DAY },
-  };
-  const result = selectNewLessonWords(VOCAB, 'easy', wp, [], 10);
-  assert(!result.some(w => w.id === 1), 'learned word (id=1) must not appear');
-  assert(!result.some(w => w.id === 2), 'wrong word (id=2) must not appear');
-  assert(result.some(w => w.id === 3), 'unseen word (id=3) must appear');
+test('G1: CHECK_NEW_DAY on a new day resets dailyProgress', () => {
+  const s = studiedToday(); advance(DAY);
+  eq(run(s, { type: 'CHECK_NEW_DAY' }).dailyProgress, 0, 'dailyProgress');
 });
 
-test('H2: a word with correctCount=1 is excluded from getDailyWords', () => {
-  const wp: WP = { 1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY } };
-  const result = selectNewLessonWords(VOCAB, 'easy', wp, [], 10);
-  assert(!result.some(w => w.id === 1), 'correctCount=1 word must be excluded');
+test('G2: CHECK_NEW_DAY resets dailyLearnedIds', () => {
+  const s = studiedToday(); advance(DAY);
+  eq(run(s, { type: 'CHECK_NEW_DAY' }).dailyLearnedIds.length, 0, 'dailyLearnedIds');
 });
 
-test('H3: a word with wrongCount=1 (isDifficult) is excluded from getDailyWords', () => {
-  const wp: WP = { 1: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: Date.now() + MS_PER_DAY } };
-  const result = selectNewLessonWords(VOCAB, 'easy', wp, [], 10);
-  assert(!result.some(w => w.id === 1), 'wrongCount=1 word must be excluded');
+test('G3: CHECK_NEW_DAY resets dailyAdsShown', () => {
+  const s = studiedToday(); advance(DAY);
+  eq(run(s, { type: 'CHECK_NEW_DAY' }).dailyAdsShown, 0, 'dailyAdsShown');
 });
 
-test('H4: in-recovery word (wrongCount=1, correctCount=1) is excluded from getDailyWords', () => {
-  const wp: WP = { 1: { ...emptyProgress(), wrongCount: 1, correctCount: 1, isDifficult: true, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY } };
-  const result = selectNewLessonWords(VOCAB, 'easy', wp, [], 10);
-  assert(!result.some(w => w.id === 1), 'in-recovery word must be excluded');
+test('G5: CHECK_NEW_DAY resets the session flags', () => {
+  const s = studiedToday(); advance(DAY);
+  const n = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(n.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted');
+  eq(n.dailyLessonBonusClaimed, false, 'dailyLessonBonusClaimed');
+  eq(n.dailyBonusSessionStarted, false, 'dailyBonusSessionStarted');
 });
 
-test('H5: lastLessonWordIds excludes words from getDailyWords', () => {
-  const result = selectNewLessonWords(VOCAB, 'easy', {}, [1, 2], 10);
-  assert(!result.some(w => w.id === 1), 'lastLesson word (id=1) must be excluded');
-  assert(!result.some(w => w.id === 2), 'lastLesson word (id=2) must be excluded');
-  assert(result.some(w => w.id === 3), 'non-lastLesson word (id=3) must appear');
+test('G6: CHECK_NEW_DAY on the same day returns the same state', () => {
+  const s = studiedToday(); advance(HOUR);
+  assert(run(s, { type: 'CHECK_NEW_DAY' }) === s, 'state object must be unchanged');
 });
 
-test('H6: getDailyWords returns at most lessonSize words', () => {
-  const result = selectNewLessonWords(VOCAB, 'easy', {}, [], 3);
-  assert(result.length <= 3, `result length ${result.length} must be ≤ 3`);
+test('G7: answering after midnight without CHECK_NEW_DAY resets the session flags too', () => {
+  const s = studiedToday();
+  setNow(RealDate.parse('2026-12-04T00:05:00+03:00'));
+  const n = run(s, learn(3));
+  eq(n.dailyProgress, 1, 'dailyProgress');
+  eq(n.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted (a Free user must not be locked out of the new day)');
+  eq(n.dailyLessonBonusClaimed, false, 'dailyLessonBonusClaimed');
 });
 
-test('H7: getDailyWords returns fewer than lessonSize when pool is smaller (no padding)', () => {
-  // Only 2 easy words are unseen; lessonSize is 10
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY },
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY },
-    3: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: Date.now() + MS_PER_DAY },
-    4: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: Date.now() + MS_PER_DAY },
-    5: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: Date.now() + MS_PER_DAY },
-  };
-  // Wait — 1-5 are all interacted; but we need at least one unseen. Let's redo:
-  // Use only ids 1-3 as interacted, 4-5 remain new
-  const wp2: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY },
-    2: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: Date.now() + MS_PER_DAY },
-    3: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: Date.now() + MS_PER_DAY },
-  };
-  // 2 unseen easy words remain (id=4, id=5)
-  const result = selectNewLessonWords(VOCAB, 'easy', wp2, [], 10);
-  assert(result.length === 2, `expected 2 words (no padding), got ${result.length}`);
+test('G8: a new day clears the last-review rotation and the quiz-XP ledger', () => {
+  const s = studiedToday(); advance(DAY);
+  const n = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(n.lastReviewWordIds.length, 0, 'lastReviewWordIds');
+  eq(((n as any).quizXpWordIds ?? ['missing']).length, 0, 'quizXpWordIds');
 });
 
-test('H8: getDailyWords returns [] when all words at level are interacted', () => {
-  const wp: WP = {};
-  for (let i = 1; i <= 5; i++) {
-    wp[i] = { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY };
+test('G9: a session started after midnight on a stale state keeps its flags through the first answer', () => {
+  const s = run(fresh(), learn(1));                       // 3 Dec, no session yet
+  setNow(RealDate.parse('2026-12-04T00:05:00+03:00'));   // app stayed open: no CHECK_NEW_DAY
+  // Each setter alone, so each one's own day roll is what is tested.
+  const then = (type: string) => run(s, act({ type }), learn(3));
+  eq(then('MARK_BASE_SESSION_STARTED').todayDate, dayString(now()), 'todayDate');
+  eq(then('MARK_BASE_SESSION_STARTED').dailyBaseSessionStarted, true, 'dailyBaseSessionStarted (no second free base session)');
+  eq(then('CLAIM_LESSON_BONUS').dailyLessonBonusClaimed, true, 'dailyLessonBonusClaimed');
+  eq(then('MARK_BONUS_SESSION_STARTED').dailyBonusSessionStarted, true, 'dailyBonusSessionStarted');
+  eq(then('RECORD_AD_SHOWN').dailyAdsShown, 1, 'dailyAdsShown');
+});
+
+// ═══ K. Time zones, DST, clock changes ════════════════════════════════════════
+
+function inTZ(tz: string): void { process.env.TZ = tz; }
+
+test('K1: streak survives the spring-forward night (New York, 8 → 9 Mar 2026)', () => {
+  inTZ('America/New_York');
+  setNow(RealDate.parse('2026-03-08T12:00:00-04:00'));
+  const s = { ...fresh(), streak: 5, lastStudyDate: dayString(now()) };
+  setNow(RealDate.parse('2026-03-09T00:30:00-04:00'));
+  const n = run(s, { type: 'UPDATE_STREAK' });
+  eq(n.streak, 6, 'streak');
+  eq(n.lastStudyDate, 'Mon Mar 09 2026', 'lastStudyDate');
+});
+
+test('K2: streak survives the fall-back day (New York, 31 Oct → 1 Nov 2026, 25-hour day)', () => {
+  inTZ('America/New_York');
+  const s = { ...fresh(), streak: 5, lastStudyDate: 'Sat Oct 31 2026' };
+  setNow(RealDate.parse('2026-11-01T23:30:00-05:00'));
+  eq(run(s, { type: 'UPDATE_STREAK' }).streak, 6, 'streak');
+});
+
+test('K3: reopening the app after the spring-forward night keeps the streak', () => {
+  inTZ('America/New_York');
+  setNow(RealDate.parse('2026-03-09T00:30:00-04:00'));
+  const n = run(fresh(), { type: 'LOAD_STATE', state: { streak: 5, lastStudyDate: 'Sun Mar 08 2026' } as any });
+  eq(n.streak, 5, 'streak');
+});
+
+test('K4: midnight — study at 23:59, next answer at 00:01 is a new day and extends the streak', () => {
+  setNow(RealDate.parse('2026-12-03T23:59:00+03:00'));
+  let s = run({ ...fresh(), streak: 2, lastStudyDate: 'Wed Dec 02 2026' }, learn(1), { type: 'UPDATE_STREAK' });
+  eq(s.streak, 3, 'streak on day 1');
+  setNow(RealDate.parse('2026-12-04T00:01:00+03:00'));
+  s = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(s.dailyProgress, 0, 'dailyProgress after midnight');
+  s = run(s, learn(2), { type: 'UPDATE_STREAK' });
+  eq(s.streak, 4, 'streak on day 2');
+  eq(s.dailyProgress, 1, 'dailyProgress on day 2');
+});
+
+test('K5: several sessions on one day count the streak once', () => {
+  const s = run({ ...fresh(), streak: 2, lastStudyDate: 'Wed Dec 02 2026' }, { type: 'UPDATE_STREAK' });
+  advance(3 * HOUR);
+  const n = run(s, { type: 'UPDATE_STREAK' });
+  eq(n.streak, 3, 'streak');
+  assert(n === s, 'second UPDATE_STREAK on the same day must be a no-op');
+});
+
+test('K6: flying west (Istanbul → New York) does not start a second "today"', () => {
+  setNow(RealDate.parse('2026-12-03T00:30:00+03:00'));
+  let s = run({ ...fresh(), streak: 3, lastStudyDate: 'Wed Dec 02 2026' }, learn(1), { type: 'UPDATE_STREAK' });
+  eq(s.todayDate, 'Thu Dec 03 2026', 'todayDate in Istanbul');
+  inTZ('America/New_York');
+  advance(HOUR); // 17:30 on Wed 2 Dec in New York
+  s = run(s, { type: 'CHECK_NEW_DAY' }, learn(2), { type: 'UPDATE_STREAK' });
+  eq(s.dailyProgress, 2, 'dailyProgress carried, not reset');
+  eq(s.todayDate, 'Thu Dec 03 2026', 'todayDate never moves backwards');
+  eq(s.streak, 4, 'streak');
+  setNow(RealDate.parse('2026-12-03T00:10:00-05:00')); // New York midnight
+  s = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(s.dailyProgress, 2, 'no second reset at the local midnight');
+  setNow(RealDate.parse('2026-12-04T00:10:00-05:00'));
+  s = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(s.dailyProgress, 0, 'the next real day resets');
+});
+
+test('K7: flying east (Istanbul → Tokyo) reaches the next day early — one normal reset', () => {
+  setNow(RealDate.parse('2026-12-03T20:00:00+03:00'));
+  let s = run({ ...fresh(), streak: 3, lastStudyDate: 'Wed Dec 02 2026' }, learn(1), { type: 'UPDATE_STREAK' });
+  inTZ('Asia/Tokyo');
+  advance(HOUR); // 03:00 on Fri 4 Dec in Tokyo
+  s = run(s, { type: 'CHECK_NEW_DAY' }, { type: 'UPDATE_STREAK' });
+  eq(s.dailyProgress, 0, 'dailyProgress');
+  eq(s.streak, 5, 'streak');
+});
+
+test('K8: clock set back several days → counters reset (no lock-out), todayDate follows the clock', () => {
+  let s = run(fresh(), learn(1));
+  s = { ...s, dailyBaseSessionStarted: true };
+  setNow(T0 - 3 * DAY);
+  s = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(s.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted');
+  eq(s.todayDate, dayString(now()), 'todayDate');
+});
+
+test('K9: due status is absolute time — changing the zone does not make reviews due', () => {
+  const s = run(fresh(), learn(1));
+  for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Kolkata']) {
+    inTZ(tz);
+    eq(isDue(wp(s, 1), now()), false, `isDue in ${tz}`);
+    eq(Queue.buildReviewQueue(words(1), s.wordProgress, { now: now(), cap: 5 }).mode, 'practice', `queue mode in ${tz}`);
   }
-  const result = selectNewLessonWords(VOCAB, 'easy', wp, [], 10);
-  assert(result.length === 0, `expected 0 words, got ${result.length}`);
 });
 
-test('H9: Zorlandıklarım includes isDifficult=true words even with correctCount>0 (in-recovery)', () => {
-  const wp: WP = {
-    1: { ...emptyProgress(), isDifficult: true, wrongCount: 1, correctCount: 1, isLearned: true, nextReviewAt: Date.now() + MS_PER_DAY },
-  };
-  const result = selectDifficultWords([1, 2, 3], wp);
-  assert(result.includes(1), 'in-recovery word (isDifficult=true, correctCount=1) must appear in Zorlandıklarım');
+test('K10 [criterion 19]: a zone change produces no extra quiz XP for the same word', () => {
+  setNow(RealDate.parse('2026-12-03T00:30:00+03:00'));
+  let s = run(fresh(), quizXp(1));
+  inTZ('America/New_York');
+  advance(HOUR);
+  s = run(s, { type: 'CHECK_NEW_DAY' }, quizXp(1));
+  setNow(RealDate.parse('2026-12-03T00:10:00-05:00'));
+  s = run(s, { type: 'CHECK_NEW_DAY' }, quizXp(1));
+  eq(s.xp, 5, 'xp');
 });
 
-test('H10: Zorlandıklarım includes wrongCount>0, correctCount===0 words', () => {
-  const wp: WP = {
-    1: { ...emptyProgress(), wrongCount: 1, isDifficult: true },
-  };
-  const result = selectDifficultWords([1, 2, 3], wp);
-  assert(result.includes(1), 'wrong-never-correct word must appear in Zorlandıklarım');
+test('K11: a long absence (400 days) — streak ends, nothing is lost, every review is waiting', () => {
+  let s = fresh();
+  for (const id of range(1, 30)) s = run(s, learn(id));
+  const saved = JSON.parse(JSON.stringify(App.persistableState({ ...s, streak: 9, lastStudyDate: dayString(now()) })));
+  advance(400 * DAY);
+  const n = run(fresh(), { type: 'LOAD_STATE', state: saved });
+  eq(n.streak, 0, 'streak');
+  eq(Object.keys(n.wordProgress).length, 30, 'words kept');
+  const q = Queue.buildReviewQueue(words(...range(1, 30)), n.wordProgress, { now: now(), cap: 10 });
+  eq(q.dueCount, 30, 'dueCount');
+  eq(q.words.length, 10, 'session capped');
 });
 
-test('H11: Zorlandıklarım excludes unseen words (correctCount===0, wrongCount===0)', () => {
-  const result = selectDifficultWords([1, 2, 3], {});
-  assert(!result.includes(1), 'unseen word must not appear in Zorlandıklarım');
-  assert(result.length === 0, 'empty wp → empty Zorlandıklarım');
+// ═══ X. Quiz XP ledger (reducer side of Quiz Policy A) ════════════════════════
+
+test('X1 [criterion 11]: AWARD_QUIZ_XP pays the amount and records the word', () => {
+  const s = run(fresh(), quizXp(1));
+  eq(s.xp, 5, 'xp');
+  assert(((s as any).quizXpWordIds ?? []).includes(1), 'ledger must contain word 1');
 });
 
-// ── Voluntary Tekrar Et selection (mirrors HomeScreen.tsx learnedReviewWords) ─
+test('X2 [criterion 10]: the same word again the same day pays nothing (re-answer, double tap, Results retry)', () => {
+  eq(run(fresh(), quizXp(1), quizXp(1), quizXp(1)).xp, 5, 'xp');
+});
 
-interface MockWordWithId { id: number; }
+test('X3: a different word the same day pays; the same word the next day pays again', () => {
+  let s = run(fresh(), quizXp(1), quizXp(2));
+  eq(s.xp, 10, 'xp same day');
+  advance(DAY);
+  s = run(s, quizXp(1));
+  eq(s.xp, 15, 'xp next day');
+});
 
-/**
- * Mirrors the learnedReviewWords computation in HomeScreen:
- *   - includes all words with correctCount > 0 (no nextReviewAt gate)
- *   - sorted: due first → isDifficult → lowest correctCount → most overdue
- */
-function selectVoluntaryReviewWords(
-  allIds: number[],
-  wp: WP,
-  now: number,
-): number[] {
-  return allIds
-    .filter(id => {
-      const p = wp[id];
-      return p && p.correctCount > 0;
-    })
-    .sort((a, b) => {
-      const pA = wp[a];
-      const pB = wp[b];
-      const aDue = pA.nextReviewAt <= now;
-      const bDue = pB.nextReviewAt <= now;
-      if (aDue !== bDue) return aDue ? -1 : 1;
-      if (pA.isDifficult !== pB.isDifficult) return pA.isDifficult ? -1 : 1;
-      if (pA.correctCount !== pB.correctCount) return pA.correctCount - pB.correctCount;
-      return pA.nextReviewAt - pB.nextReviewAt;
-    });
+test('X4: reopening the app the same day keeps the ledger — no duplicate XP', () => {
+  const s = run(fresh(), quizXp(1));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(s)));
+  advance(HOUR);
+  const n = run(run(fresh(), { type: 'LOAD_STATE', state: saved }), quizXp(1));
+  eq(n.xp, 5, 'xp');
+});
+
+test('X5: reopening on a later day starts a fresh ledger', () => {
+  const saved = JSON.parse(JSON.stringify(App.persistableState(run(fresh(), quizXp(1)))));
+  advance(DAY);
+  const n = run(run(fresh(), { type: 'LOAD_STATE', state: saved }), quizXp(1));
+  eq(n.xp, 10, 'xp');
+});
+
+test('X6 [criterion 13]: XP and SRS are independent — XP never touches progress, progress never touches XP', () => {
+  const a = run(fresh(), quizXp(1));
+  eq(Object.keys(a.wordProgress).length, 0, 'AWARD_QUIZ_XP must not create progress');
+  const b = run(fresh(), learn(1), wrong(2), review(1));
+  eq(b.xp, 0, 'SRS actions must not pay XP');
+  const c = run(fresh(), learn(1), quizXp(1));
+  sameJSON(c.wordProgress, run(fresh(), learn(1)).wordProgress, 'progress with and without the XP award');
+});
+
+// ═══ M. Migration and data integrity ═════════════════════════════════════════
+
+test('M1 [criterion 17]: a pre-Sprint 7 save keeps every value', () => {
+  const raw = fixture('progress-v1.json');
+  const { loaded, report } = Mig.migratePersistedState(raw, T0);
+  eq(report.fromSchema, 1, 'fromSchema');
+  eq(report.droppedEntries, 0, 'droppedEntries');
+  eq(report.invalidFields.length, 0, 'invalidFields');
+  for (const key of Object.keys(raw)) {
+    if (key === '_comment' || key === 'wordProgress') continue;
+    sameJSON(loaded[key], raw[key], `field ${key}`);
+  }
+  for (const [id, entry] of Object.entries<any>(raw.wordProgress)) {
+    const p = (loaded.wordProgress as any)[id];
+    for (const k of Object.keys(entry)) eq(p[k], entry[k], `word ${id} ${k}`);
+  }
+  eq(loaded.schemaVersion, Mig.SCHEMA_VERSION, 'schemaVersion');
+});
+
+test('M2: migrated words get the interval the old engine gave them, and no invented history', () => {
+  const wpm = Mig.migratePersistedState(fixture('progress-v1.json'), T0).loaded.wordProgress as Record<number, WordProgress>;
+  eq([1, 2, 3, 4, 9001].map(id => wpm[id].intervalDays).join(','), '30,0,0,0,1', 'intervals');
+  for (const id of [1, 2, 3, 4, 9001]) {
+    eq(wpm[id].lapses, 0, `word ${id} lapses`);
+    eq(wpm[id].spacedSuccesses, 0, `word ${id} spacedSuccesses`);
+    eq(wpm[id].lastReviewedAt, 0, `word ${id} lastReviewedAt`);
+    eq(wpm[id].recallCorrect + wpm[id].usedCorrect, 0, `word ${id} active evidence`);
+    eq(wpm[id].ease, Srs.DEFAULT_EASE, `word ${id} ease`);
+  }
+});
+
+test('M3: migration is idempotent', () => {
+  for (const f of ['progress-v1.json', 'progress-legacy-arrays.json', 'progress-corrupt.json']) {
+    const once = Mig.migratePersistedState(fixture(f), T0).loaded;
+    const twice = Mig.migratePersistedState(JSON.parse(JSON.stringify(once)), T0).loaded;
+    sameJSON(twice, once, f);
+  }
+});
+
+test('M4 [criterion 22]: a damaged save loads without crashing and keeps every usable part', () => {
+  const s = run(fresh(), { type: 'LOAD_STATE', state: fixture('progress-corrupt.json') });
+  eq(s.level, null, 'level (invalid "expert" → default)');
+  eq(s.xp, 0, 'xp ("lots" → default)');
+  eq(s.streak, 0, 'streak (-3 → default)');
+  eq(s.lessonSize, initialState.lessonSize, 'lessonSize (0 → default)');
+  eq(s.profileName, 'Ada', 'profileName kept');
+  eq(s.practiceSeenIds.join(','), '1,4', 'practiceSeenIds: integers kept');
+  eq(s.customWords.map(w => w.id).join(','), '9100', 'customWords: the valid one kept');
+  eq(Object.keys(s.wordProgress).sort().join(','), '1,4,5', 'wordProgress entries kept');
+  eq(wp(s, 1).correctCount, 3, 'word 1 intact');
+  eq(wp(s, 4).wrongCount, 1, 'word 4 usable fields kept');
+  eq(wp(s, 5).nextReviewAt, 0, 'word 5: an infinite review time becomes "due now", not "never"');
+  eq(s.learnedWordIds.length, 2, 'derived learnedWordIds');
+});
+
+test('M5: migration never fabricates mastery', () => {
+  const wpm = Mig.migratePersistedState(fixture('progress-v1.json'), T0).loaded.wordProgress as Record<number, WordProgress>;
+  for (const id of Object.keys(wpm)) {
+    assert(masteryOf(wpm[Number(id)], T0) !== 'mastered', `word ${id} must not be mastered after migration`);
+  }
+});
+
+test('M6: the oldest format (id arrays) is still converted', () => {
+  const s = run(fresh(), { type: 'LOAD_STATE', state: fixture('progress-legacy-arrays.json') });
+  eq(s.level, 'easy', 'level');
+  eq(s.xp, 40, 'xp');
+  eq(s.learnedWordIds.slice().sort().join(','), '10,11,12', 'learned');
+  eq(s.difficultWords.slice().sort().join(','), '12,13', 'difficult');
+  eq(wp(s, 10).intervalDays, 1, 'learned word interval');
+  eq(wp(s, 13).nextReviewAt, now(), 'difficult word due now');
+});
+
+test('M7: LOAD_STATE of a pre-Sprint 7 save on the same day restores daily state and schema', () => {
+  setNow(RealDate.parse('2026-12-02T20:00:00+03:00'));
+  const s = run(fresh(), { type: 'LOAD_STATE', state: fixture('progress-v1.json') });
+  eq((s as any).schemaVersion, Mig.SCHEMA_VERSION, 'schemaVersion');
+  eq(s.dailyProgress, 3, 'dailyProgress');
+  eq(s.streak, 4, 'streak');
+  eq(s.lastReviewWordIds.join(','), '1', 'lastReviewWordIds restored on the same day');
+  eq(s.isPremium, false, 'isPremium');
+  eq(s.customWords[0].word, 'serendipity', 'custom word');
+});
+
+test('M8: readSavedState backs up a save before it is migrated — once, never overwritten', async () => {
+  await AsyncStorage.removeItem(App.BACKUP_KEY);
+  const raw = JSON.stringify(fixture('progress-v1.json'));
+  await AsyncStorage.setItem(App.STORAGE_KEY, raw);
+  const saved = await App.readSavedState(T0);
+  eq((saved as any).xp, 345, 'returned state');
+  eq(await AsyncStorage.getItem(App.BACKUP_KEY), raw, 'backup = the raw pre-migration save');
+  await AsyncStorage.setItem(App.STORAGE_KEY, JSON.stringify({ xp: 1 }));
+  await App.readSavedState(T0);
+  eq(await AsyncStorage.getItem(App.BACKUP_KEY), raw, 'an existing backup is never overwritten');
+  await AsyncStorage.removeItem(App.BACKUP_KEY);
+  await AsyncStorage.removeItem(App.STORAGE_KEY);
+});
+
+test('M9: a save that is not valid JSON is backed up before the app starts fresh', async () => {
+  await AsyncStorage.removeItem(App.BACKUP_KEY);
+  await AsyncStorage.setItem(App.STORAGE_KEY, '{"xp": 12, "wordProgress": {');
+  eq(await App.readSavedState(T0), null, 'nothing usable');
+  eq(await AsyncStorage.getItem(App.BACKUP_KEY), '{"xp": 12, "wordProgress": {', 'raw text kept');
+  await AsyncStorage.removeItem(App.BACKUP_KEY);
+  await AsyncStorage.removeItem(App.STORAGE_KEY);
+});
+
+test('M10: a current, valid save and an empty store write no backup', async () => {
+  await AsyncStorage.removeItem(App.BACKUP_KEY);
+  await AsyncStorage.removeItem(App.STORAGE_KEY);
+  eq(await App.readSavedState(T0), null, 'empty store');
+  const current = JSON.stringify(App.persistableState(run(fresh(), learn(1))));
+  await AsyncStorage.setItem(App.STORAGE_KEY, current);
+  await App.readSavedState(T0);
+  eq(await AsyncStorage.getItem(App.BACKUP_KEY), null, 'backup');
+  await AsyncStorage.removeItem(App.STORAGE_KEY);
+});
+
+test('M11: a corrupt save is kept even when an upgrade backup already exists', async () => {
+  const corruptKey = `${App.CORRUPT_KEY_PREFIX}${T0}`;
+  await AsyncStorage.setItem(App.BACKUP_KEY, '{"upgrade":"copy"}');
+  await AsyncStorage.setItem(App.STORAGE_KEY, '{"xp": 40, "wordProgress": {');
+  eq(await App.readSavedState(T0), null, 'nothing usable');
+  eq(await AsyncStorage.getItem(App.BACKUP_KEY), '{"upgrade":"copy"}', 'the upgrade backup is untouched');
+  eq(await AsyncStorage.getItem(corruptKey), '{"xp": 40, "wordProgress": {', 'the corrupt save is kept under its own key');
+  await AsyncStorage.removeItem(corruptKey);
+  await AsyncStorage.removeItem(App.BACKUP_KEY);
+  await AsyncStorage.removeItem(App.STORAGE_KEY);
+});
+
+// ═══ N. Reopening the app ════════════════════════════════════════════════════
+
+function busyState(): AppState {
+  let s = run(fresh(), learn(1), learn(2, 'recall'), wrong(3), quizXp(1), { type: 'UPDATE_STREAK' },
+    { type: 'SET_LAST_REVIEW_WORDS', wordIds: [1, 2] },
+    { type: 'ADD_CUSTOM_WORD', word: word(9001, { level: 'medium' }) });
+  setNow(wp(s, 1).nextReviewAt); // the next day: a due review, studied again
+  s = run(s, learn(1), { type: 'UPDATE_STREAK' });
+  return s;
 }
 
-test('H12: Tekrar Et includes all correctCount>0 words regardless of nextReviewAt', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now - 1000 },        // due
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },   // future
-    3: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: now - 1000 },         // wrong, correctCount=0
-  };
-  const result = selectVoluntaryReviewWords([1, 2, 3], wp, now);
-  assert(result.includes(1),  'due correct word must appear in Tekrar Et');
-  assert(result.includes(2),  'future-due correct word must ALSO appear (voluntary review)');
-  assert(!result.includes(3), 'wrong-never-correct word must not appear in Tekrar Et');
+test('N1 [criterion 18]: learning state survives closing and reopening the same day', () => {
+  const s = busyState();
+  const saved = JSON.parse(JSON.stringify(App.persistableState(s)));
+  advance(HOUR);
+  const n = run(fresh(), { type: 'LOAD_STATE', state: saved });
+  sameJSON(n.wordProgress, s.wordProgress, 'wordProgress');
+  for (const k of ['xp', 'streak', 'lastStudyDate', 'dailyProgress', 'todayDate'] as const) eq(n[k], s[k], k);
+  sameJSON(n.lastReviewWordIds, s.lastReviewWordIds, 'lastReviewWordIds');
+  sameJSON((n as any).quizXpWordIds, (s as any).quizXpWordIds, 'quizXpWordIds');
+  sameJSON(n.customWords, s.customWords, 'customWords');
+  sameJSON(n.learnedWordIds, s.learnedWordIds, 'learnedWordIds');
 });
 
-test('H13: Tekrar Et priority — due words appear before future words', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },   // future
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now - 1000 },         // due
-  };
-  const result = selectVoluntaryReviewWords([1, 2], wp, now);
-  assert(result[0] === 2, `due word (id=2) should be first, got id=${result[0]}`);
-  assert(result[1] === 1, `future word (id=1) should be second, got id=${result[1]}`);
+test('N2: reopening the next day resets daily counters only', () => {
+  const s = busyState();
+  const saved = JSON.parse(JSON.stringify(App.persistableState(s)));
+  advance(DAY);
+  const n = run(fresh(), { type: 'LOAD_STATE', state: saved });
+  sameJSON(n.wordProgress, s.wordProgress, 'wordProgress');
+  eq(n.dailyProgress, 0, 'dailyProgress');
+  eq(n.streak, s.streak, 'streak (studied yesterday)');
+  eq(n.lastReviewWordIds.length, 0, 'lastReviewWordIds');
 });
 
-test('H14: Tekrar Et priority — among future words, isDifficult before non-difficult', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 2, isLearned: true, isDifficult: false, nextReviewAt: now + MS_PER_DAY },
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, isDifficult: true,  nextReviewAt: now + MS_PER_DAY },
-  };
-  const result = selectVoluntaryReviewWords([1, 2], wp, now);
-  assert(result[0] === 2, `in-recovery word (id=2, isDifficult) should be first, got id=${result[0]}`);
+test('N3: transient and derived fields are not persisted', () => {
+  const p = App.persistableState({ ...busyState(), sessionWords: words(1), sessionResults: { correct: 1, incorrect: 0, wrongWordIds: [] } }) as Record<string, unknown>;
+  for (const k of ['sessionWords', 'sessionResults', 'learnedWordIds', 'difficultWords']) {
+    assert(!(k in p), `${k} must not be persisted`);
+  }
+  eq(p.schemaVersion, Mig.SCHEMA_VERSION, 'schemaVersion persisted');
 });
 
-test('H15: Tekrar Et priority — among same-due-status non-difficult words, lower correctCount first', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 3, isLearned: true, nextReviewAt: now + 2 * MS_PER_DAY },
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-  };
-  const result = selectVoluntaryReviewWords([1, 2], wp, now);
-  assert(result[0] === 2, `lower correctCount (id=2) should be first, got id=${result[0]}`);
+// ═══ H. Lesson and Zorlandıklarım selection (src/utils/reviewQueue.ts) ════════
+
+const pool = (n: number) => range(1, n).map(id => word(id));
+const lesson = (vocab: Word[], wpm: Record<number, WordProgress>, extra: Record<string, unknown> = {}) =>
+  Queue.selectNewLessonWords(vocab, { level: 'easy', wordProgress: wpm, lastLessonWordIds: [], lessonSize: 20, ...extra } as any).map(w => w.id);
+
+test('H1: lesson pool = never-answered words only', () => {
+  const wpm = { 2: { ...emptyProgress(), correctCount: 1 }, 4: emptyProgress() };
+  eq(lesson(pool(5), wpm).join(','), '1,3,4,5', 'pool');
 });
 
-// ─── Review rotation helper ───────────────────────────────────────────────────
-// Mirrors handleReviewWords in HomeScreen: fresh words only, no backfill from stale.
+test('H2: a word answered correctly once is not in the lesson pool', () => {
+  eq(lesson(pool(2), { 1: { ...emptyProgress(), correctCount: 1 } }).join(','), '2', 'pool');
+});
 
-function selectRotatingReviewWords(
-  allIds: number[],
-  wp: WP,
-  lastReviewIds: number[],
-  cap: number,
-  now: number,
-): number[] {
-  const sorted  = selectVoluntaryReviewWords(allIds, wp, now);
-  const lastSet = new Set(lastReviewIds);
-  const fresh   = sorted.filter(id => !lastSet.has(id));
-  return fresh.slice(0, cap);
+test('H3: a word answered wrong is not in the lesson pool', () => {
+  eq(lesson(pool(2), { 1: { ...emptyProgress(), wrongCount: 1, isDifficult: true } }).join(','), '2', 'pool');
+});
+
+test('H4: a word in recovery is not in the lesson pool', () => {
+  eq(lesson(pool(2), { 1: { ...emptyProgress(), wrongCount: 1, correctCount: 1, isDifficult: true } }).join(','), '2', 'pool');
+});
+
+test('H5: the previous lesson is excluded', () => {
+  eq(lesson(pool(4), {}, { lastLessonWordIds: [1, 2] }).join(','), '3,4', 'pool');
+});
+
+test('H6: at most lessonSize words', () => {
+  eq(lesson(pool(30), {}, { lessonSize: 5 }).length, 5, 'size');
+});
+
+test('H7: fewer than lessonSize when the pool is smaller — no padding', () => {
+  eq(lesson(pool(3), {}, { lessonSize: 10 }).length, 3, 'size');
+});
+
+test('H8: empty when every word at the level has been answered', () => {
+  const wpm = Object.fromEntries(range(1, 3).map(id => [id, { ...emptyProgress(), correctCount: 1 }]));
+  eq(lesson(pool(3), wpm).length, 0, 'size');
+});
+
+test('H9: Zorlandıklarım includes words in recovery (difficult with correctCount > 0)', () => {
+  const wpm = { 1: { ...emptyProgress(), correctCount: 2, wrongCount: 1, isDifficult: true, nextReviewAt: T0 + DAY } };
+  eq(Queue.selectDifficultWords(pool(2), wpm, T0).map(w => w.id).join(','), '1', 'difficult');
+});
+
+test('H10: Zorlandıklarım includes wrong-never-correct words', () => {
+  const wpm = { 2: { ...emptyProgress(), wrongCount: 1, isDifficult: true, nextReviewAt: T0 + DAY } };
+  eq(Queue.selectDifficultWords(pool(2), wpm, T0).map(w => w.id).join(','), '2', 'difficult');
+});
+
+test('H11: Zorlandıklarım excludes unseen words', () => {
+  eq(Queue.selectDifficultWords(pool(3), { 1: emptyProgress() }, T0).length, 0, 'difficult');
+});
+
+test('H20: hard level puts C1 before C2, id order within each', () => {
+  const vocab = [
+    word(1, { level: 'hard', cefrLevel: 'C2' }), word(2, { level: 'hard', cefrLevel: 'C1' }),
+    word(3, { level: 'hard', cefrLevel: 'C2' }), word(4, { level: 'hard', cefrLevel: 'C1' }),
+  ];
+  eq(lesson(vocab, {}, { level: 'hard' }).join(','), '2,4,1,3', 'order');
+});
+
+test('H21: Zorlandıklarım lists due difficult words first, most overdue first', () => {
+  const wpm = {
+    1: { ...emptyProgress(), wrongCount: 1, isDifficult: true, intervalDays: 0, nextReviewAt: T0 + DAY },
+    2: { ...emptyProgress(), wrongCount: 1, isDifficult: true, intervalDays: 0, nextReviewAt: T0 - HOUR },
+    3: { ...emptyProgress(), wrongCount: 1, isDifficult: true, intervalDays: 0, nextReviewAt: T0 - 3 * DAY },
+  };
+  eq(Queue.selectDifficultWords(pool(3), wpm, T0).map(w => w.id).join(','), '3,2,1', 'order');
+});
+
+test('H22 [criterion 21]: an empty pool or no level is safe', () => {
+  eq(Queue.selectNewLessonWords([], { level: 'easy', wordProgress: {}, lastLessonWordIds: [], lessonSize: 5 }).length, 0, 'empty vocab');
+  eq(Queue.selectNewLessonWords(pool(3), { level: null, wordProgress: {}, lastLessonWordIds: [], lessonSize: 5 }).length, 0, 'no level');
+  eq(Queue.selectDifficultWords([], {}, T0).length, 0, 'difficult, empty');
+  const q = Queue.buildReviewQueue([], {}, { now: T0, cap: 5 });
+  eq(q.mode, 'none', 'review mode');
+  eq(q.words.length + q.dueCount + q.poolSize, 0, 'review counts');
+});
+
+// ═══ Q. Tekrar Et queue ══════════════════════════════════════════════════════
+
+const due = (id: number, p: Partial<WordProgress> = {}): [number, WordProgress] =>
+  [id, { ...emptyProgress(), correctCount: 1, isLearned: true, intervalDays: 1, lastReviewedAt: T0 - DAY - HOUR, nextReviewAt: T0 - HOUR, ...p }];
+const later = (id: number, p: Partial<WordProgress> = {}): [number, WordProgress] =>
+  [id, { ...emptyProgress(), correctCount: 1, isLearned: true, intervalDays: 3, lastReviewedAt: T0 - DAY, nextReviewAt: T0 + 2 * DAY, ...p }];
+const queue = (vocab: Word[], entries: [number, WordProgress][], cap = 5, last: number[] = []) =>
+  Queue.buildReviewQueue(vocab, Object.fromEntries(entries), { now: T0, cap, lastReviewWordIds: last });
+
+test('Q1 [criterion 5]: while anything is due, future reviews are not pulled into today', () => {
+  const q = queue(pool(3), [due(1), later(2), later(3)]);
+  eq(q.mode, 'due', 'mode');
+  eq(q.words.map(w => w.id).join(','), '1', 'words');
+});
+
+test('Q2: most overdue relative to its interval comes first', () => {
+  const q = queue(pool(3), [
+    due(1, { intervalDays: 30, nextReviewAt: T0 - 5 * DAY }),  // 5/30 late
+    due(2, { intervalDays: 1, nextReviewAt: T0 - 2 * DAY }),   // 2/1 late
+    due(3, { intervalDays: 7, nextReviewAt: T0 - 7 * DAY }),   // 7/7 late
+  ]);
+  eq(q.words.map(w => w.id).join(','), '2,3,1', 'order');
+});
+
+test('Q3 [criterion 6]: capping a session never loses reviews — the rest stay due and come next', () => {
+  let s = fresh();
+  for (const [id, p] of range(1, 12).map(id => due(id, { nextReviewAt: T0 - id * HOUR }))) s = withWp(s, id, p);
+  const vocab = pool(12);
+  const served: number[] = [];
+  for (let round = 0; round < 3; round++) {
+    const q = Queue.buildReviewQueue(vocab, s.wordProgress, { now: now(), cap: 5 });
+    eq(q.dueCount, 12 - served.length, `round ${round} dueCount`);
+    for (const w of q.words) { served.push(w.id); s = run(s, learn(w.id)); }
+  }
+  eq(served.length, 12, 'all served');
+  eq(new Set(served).size, 12, 'none twice');
+  eq(Queue.buildReviewQueue(vocab, s.wordProgress, { now: now(), cap: 5 }).dueCount, 0, 'nothing left due');
+});
+
+test('Q4 [criterion 7]: no duplicates, even when the vocabulary lists an id twice', () => {
+  const vocab = [word(1), word(2), word(1, { word: 'custom shadow' }), word(3)];
+  const q = queue(vocab, [due(1), due(2), due(3)]);
+  eq(q.words.map(w => w.id).join(','), '1,2,3', 'words');
+  eq(q.words[0].word, 'w1', 'first occurrence wins');
+});
+
+test('Q5: a capped session is at most 60% difficult words, never two in a row when avoidable', () => {
+  const entries = [
+    ...range(1, 10).map(id => due(id, { isDifficult: true, wrongCount: 1, intervalDays: 0, nextReviewAt: T0 - 3 * DAY })),
+    ...range(11, 20).map(id => due(id)),
+  ];
+  const q = queue(pool(20), entries, 5);
+  const isHard = (id: number) => id <= 10;
+  const hard = q.words.filter(w => isHard(w.id)).length;
+  eq(q.words.length, 5, 'size');
+  assert(hard <= Math.ceil(5 * Queue.MAX_DIFFICULT_SHARE), `difficult share too high: ${hard}/5`);
+  for (let i = 1; i < q.words.length; i++) {
+    assert(!(isHard(q.words[i].id) && isHard(q.words[i - 1].id)), `two difficult words in a row at ${i}: ${q.words.map(w => w.id)}`);
+  }
+});
+
+test('Q6: when only difficult words are due, the session still fills up', () => {
+  const entries = range(1, 6).map(id => due(id, { isDifficult: true, wrongCount: 1, intervalDays: 0 }));
+  eq(queue(pool(6), entries, 5).words.length, 5, 'size');
+});
+
+test('Q7 (H16): nothing due → extra practice, skipping the last review session', () => {
+  const q = queue(pool(6), range(1, 6).map(id => later(id)), 3, [1, 2, 3]);
+  eq(q.mode, 'practice', 'mode');
+  eq(q.words.map(w => w.id).join(','), '4,5,6', 'words');
+});
+
+test('Q8 (H17/H18): practice does not backfill with the last session; empty when all were just reviewed', () => {
+  eq(queue(pool(4), range(1, 4).map(id => later(id)), 3, [1, 2, 3]).words.map(w => w.id).join(','), '4', 'one fresh word');
+  const q = queue(pool(3), range(1, 3).map(id => later(id)), 3, [1, 2, 3]);
+  eq(q.mode, 'none', 'mode');
+  eq(q.poolSize, 3, 'poolSize (the pool exists, it was just reviewed)');
+});
+
+test('Q9 (H19): no last session → practice is simply the words closest to due', () => {
+  const q = queue(pool(5), range(1, 5).map(id => later(id, { nextReviewAt: T0 + (6 - id) * DAY })), 3);
+  eq(q.words.map(w => w.id).join(','), '5,4,3', 'words');
+});
+
+test('Q10: a due word that was only ever answered wrong is offered in review (not hidden)', () => {
+  const q = queue(pool(2), [due(1, { correctCount: 0, wrongCount: 1, isLearned: false, isDifficult: true, intervalDays: 0 }), due(2)]);
+  eq(q.words.map(w => w.id).sort().join(','), '1,2', 'words');
+});
+
+test('Q11: practice answers do not move the schedule', () => {
+  let s = fresh();
+  for (const [id, p] of range(1, 3).map(id => later(id))) s = withWp(s, id, p);
+  const q = Queue.buildReviewQueue(pool(3), s.wordProgress, { now: now(), cap: 5 });
+  eq(q.mode, 'practice', 'mode');
+  const before = JSON.stringify(q.words.map(w => [wp(s, w.id).nextReviewAt, wp(s, w.id).intervalDays]));
+  for (const w of q.words) s = run(s, learn(w.id));
+  eq(JSON.stringify(q.words.map(w => [wp(s, w.id).nextReviewAt, wp(s, w.id).intervalDays])), before, 'schedule');
+});
+
+test('Q12: seeded-but-unanswered words never enter review', () => {
+  const q = queue(pool(2), [[1, emptyProgress()], due(2)]);
+  eq(q.words.map(w => w.id).join(','), '2', 'words');
+  eq(q.poolSize, 1, 'poolSize');
+});
+
+// Daily plan, review line (HomeScreen Tekrar Et subtitle).
+
+test('Q13: due reviews are named as due, with their count', () => {
+  eq(Queue.reviewSubtitle(queue(pool(3), [due(1), due(2), later(3)])), '2 kelimenin tekrar zamanı geldi', 'subtitle');
+});
+
+test('Q14: a capped session does not hide the rest — the total due is shown', () => {
+  const q = queue(pool(12), range(1, 12).map(id => due(id)));
+  eq(Queue.reviewSubtitle(q), '12 kelimenin tekrar zamanı geldi (bu oturumda 5)', 'subtitle');
+});
+
+test('Q15 [criterion 20]: once today\'s reviews are done, the plan says so (practice is extra)', () => {
+  let s = withWp(withWp(fresh(), 1, due(1)[1]), 2, due(2)[1]);
+  s = run(s, learn(1), learn(2));
+  const q = Queue.buildReviewQueue(pool(2), s.wordProgress, { now: now(), cap: 5 });
+  eq(q.mode, 'practice', 'mode');
+  eq(q.dueCount, 0, 'dueCount');
+  eq(Queue.reviewSubtitle(q), 'Tekrar zamanı gelen yok · ekstra pratik', 'subtitle');
+});
+
+test('Q16 [criterion 21]: an empty word pool is safe everywhere', () => {
+  const q = Queue.buildReviewQueue([], {}, { now: now(), cap: 5 });
+  eq(q.mode, 'none', 'mode');
+  eq(q.words.length, 0, 'words');
+  eq(Queue.reviewSubtitle(q), 'Önce birkaç kelime öğren', 'subtitle');
+  eq(Queue.selectNewLessonWords([], { level: 'easy', wordProgress: {}, lastLessonWordIds: [], lessonSize: 5 }).length, 0, 'lesson');
+  eq(Queue.selectDifficultWords([], {}, now()).length, 0, 'difficult');
+  eq(Queue.buildReviewQueue(pool(3), {}, { now: now(), cap: 5 }).mode, 'none', 'words never answered');
+});
+
+// ═══ S. Sentence Builder → SRS (criteria 14, 15) ═════════════════════════════
+// SentenceBuilderScreen dispatches exactly sentenceSrsAction(decideSentenceReward(…)).
+
+type Detailed = Parameters<typeof Reward.decideSentenceReward>[1];
+
+function afterSentence(s: AppState, id: number, local: 'perfect' | 'partial' | 'fail', detailed: Detailed): AppState {
+  const a = Reward.sentenceSrsAction(Reward.decideSentenceReward({ status: local }, detailed), id);
+  return a ? run(s, a as unknown as Action) : s;
 }
 
-test('H16: review rotation — fresh words preferred when alternatives exist', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    3: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    4: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    5: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    6: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-  };
-  const result = selectRotatingReviewWords([1,2,3,4,5,6], wp, [1,2,3], 3, now);
-  assert(!result.includes(1), 'last-session word id=1 should be excluded when fresh words available');
-  assert(!result.includes(2), 'last-session word id=2 should be excluded when fresh words available');
-  assert(!result.includes(3), 'last-session word id=3 should be excluded when fresh words available');
-  assert(result.includes(4), 'fresh word id=4 should be selected');
-  assert(result.includes(5), 'fresh word id=5 should be selected');
-  assert(result.includes(6), 'fresh word id=6 should be selected');
-  assert(result.length === 3, `should return exactly 3 words, got ${result.length}`);
+test('S1: AI outage / quota / network (no evaluation) → SRS untouched, not a failure', () => {
+  const before = withWp(fresh(), 1, graduated({}));
+  for (const local of ['perfect', 'partial'] as const) {
+    sameJSON(wp(afterSentence(before, 1, local, null), 1), wp(before, 1), `progress unchanged (local ${local})`);
+  }
 });
 
-test('H17: review rotation — returns fewer words when fresh pool is smaller than cap (no backfill)', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    3: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    4: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-  };
-  const result = selectRotatingReviewWords([1,2,3,4], wp, [1,2,3], 3, now);
-  assert(result.includes(4), 'only fresh word id=4 should be selected');
-  assert(result.length === 1, `should return 1 fresh word (no backfill), got ${result.length}`);
-  assert(!result.includes(1) && !result.includes(2) && !result.includes(3), 'stale words must not backfill');
+test('S2: an unverified model answer (backend or client fallback) is not mastery evidence', () => {
+  const s = afterSentence(withWp(fresh(), 1, graduated({})), 1, 'perfect', { verdict: 'PERFECT', verified: false });
+  eq(wp(s, 1).usedCorrect, 0, 'usedCorrect');
+  eq(masteryOf(wp(s, 1), now()), 'reviewing', 'mastery');
 });
 
-test('H18: review rotation — returns empty when entire pool was last session', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    3: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-  };
-  const result = selectRotatingReviewWords([1,2,3], wp, [1,2,3], 3, now);
-  assert(result.length === 0, `all words were just reviewed — must return empty, got ${result.length}`);
+test('S3: a verified PERFECT / ACCEPTABLE sentence is recorded as use — active evidence', () => {
+  for (const verdict of ['PERFECT', 'ACCEPTABLE'] as const) {
+    const s = afterSentence(withWp(fresh(), 1, graduated({})), 1, 'perfect', { verdict, verified: true });
+    eq(wp(s, 1).usedCorrect, 1, `${verdict} usedCorrect`);
+    eq(wp(s, 1).recallCorrect, 0, `${verdict} recallCorrect`);
+    eq(masteryOf(wp(s, 1), now()), 'mastered', `${verdict} mastery`);
+  }
 });
 
-test('H19: review rotation — empty lastReviewWordIds behaves identically to base selection', () => {
-  const now = Date.now();
-  const wp: WP = {
-    1: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    2: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    3: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    4: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-    5: { ...emptyProgress(), correctCount: 1, isLearned: true, nextReviewAt: now + MS_PER_DAY },
-  };
-  const base    = selectVoluntaryReviewWords([1,2,3,4,5], wp, now).slice(0, 3);
-  const rotated = selectRotatingReviewWords([1,2,3,4,5], wp, [], 3, now);
-  assert(
-    JSON.stringify(base) === JSON.stringify(rotated),
-    `empty lastReviewIds should produce identical result: base=${base} rotated=${rotated}`,
-  );
+test('S4: a verified sentence on the quiz day adds evidence, not a second schedule step', () => {
+  let s = run(fresh(), learn(1));
+  const scheduled = wp(s, 1);
+  s = afterSentence(s, 1, 'perfect', { verdict: 'PERFECT', verified: true });
+  eq(wp(s, 1).intervalDays, scheduled.intervalDays, 'intervalDays');
+  eq(wp(s, 1).nextReviewAt, scheduled.nextReviewAt, 'nextReviewAt');
+  eq(wp(s, 1).usedCorrect, 1, 'usedCorrect');
 });
 
-// ─── Summary ───────────────────────────────────────────────────────────────────
+test('S5: FLAWED / REJECTED / local fail → review pulled forward, never a recorded failure', () => {
+  const cases: Array<['perfect' | 'fail', Detailed]> = [
+    ['perfect', { verdict: 'FLAWED', verified: true }],
+    ['perfect', { verdict: 'REJECTED', verified: true }],
+    ['fail', null],
+  ];
+  for (const [local, detailed] of cases) {
+    const s = afterSentence(withWp(fresh(), 1, graduated({})), 1, local, detailed);
+    const label = detailed?.verdict ?? 'local fail';
+    eq(wp(s, 1).wrongCount, 0, `${label} wrongCount`);
+    eq(wp(s, 1).isDifficult, false, `${label} isDifficult`);
+    eq(wp(s, 1).lapses, 0, `${label} lapses`);
+    eq(wp(s, 1).nextReviewAt <= now() + DAY, true, `${label} due within a day`);
+  }
+});
 
-function run(): void {
-  console.log(`\n${BOLD}${CYAN}════════════════════════════════════════${RESET}`);
-  console.log(`${BOLD}${CYAN}  WordSwipe — SRS Reducer Unit Tests${RESET}`);
-  console.log(`${BOLD}${CYAN}════════════════════════════════════════${RESET}\n`);
+// ─── Run ─────────────────────────────────────────────────────────────────────
 
-  const passed  = results.filter(r => r.passed).length;
-  const failed  = results.filter(r => !r.passed).length;
-  const total   = results.length;
+async function main(): Promise<void> {
+  const verbose = process.argv.includes('--verbose');
+  const RESET = '\x1b[0m', RED = '\x1b[31m', GREEN = '\x1b[32m', CYAN = '\x1b[36m', BOLD = '\x1b[1m', DIM = '\x1b[2m';
+  console.log(`\n${BOLD}${CYAN}WordSwipe — SRS / learning engine (production code)${RESET}\n`);
 
-  for (const r of results) {
-    if (r.passed) {
-      console.log(`  ${GREEN}✓${RESET} ${DIM}${r.name}${RESET}`);
-    } else {
-      console.log(`  ${RED}✗ ${r.name}${RESET}`);
-      console.log(`    ${RED}${r.failure}${RESET}`);
+  const bySection = new Map<string, { pass: number; fail: number }>();
+  const failures: string[] = [];
+  for (const c of cases) {
+    setNow(T0);
+    process.env.TZ = DEFAULT_TZ;
+    const section = c.name.match(/^[A-Z]+/)?.[0] ?? '?';
+    const tally = bySection.get(section) ?? { pass: 0, fail: 0 };
+    bySection.set(section, tally);
+    try {
+      await c.fn();
+      tally.pass++;
+      if (verbose) console.log(`  ${GREEN}✓${RESET} ${DIM}${c.name}${RESET}`);
+    } catch (e: any) {
+      tally.fail++;
+      failures.push(`  ${RED}✗ ${c.name}${RESET}\n    ${RED}${String(e?.message ?? e)}${RESET}`);
     }
   }
+  fakeNow = null;
+  process.env.TZ = DEFAULT_TZ;
 
-  console.log('\n' + '─'.repeat(42));
-  console.log(
-    `${BOLD}Total: ${total}${RESET}  |  ` +
-    `${GREEN}Pass: ${passed}${RESET}  |  ` +
-    `${failed > 0 ? RED : DIM}Fail: ${failed}${RESET}`,
-  );
-  console.log(`${BOLD}${CYAN}════════════════════════════════════════${RESET}\n`);
-
+  const line = [...bySection].map(([k, t]) => `${k} ${t.fail ? RED : GREEN}${t.pass}/${t.pass + t.fail}${RESET}`).join('  ');
+  console.log(`  ${line}\n`);
+  for (const f of failures) console.log(f);
+  const failed = failures.length;
+  console.log(`\n${BOLD}Total: ${cases.length}${RESET}  |  ${GREEN}Pass: ${cases.length - failed}${RESET}  |  ${failed ? RED : DIM}Fail: ${failed}${RESET}\n`);
   if (failed > 0) process.exit(1);
 }
 
-run();
+main();

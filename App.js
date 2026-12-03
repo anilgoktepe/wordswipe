@@ -21,8 +21,16 @@ SplashScreen.preventAutoHideAsync().catch(() => {
   // Fails gracefully on web
 });
 
-// Schedule daily streak reminder notification (native only)
-async function scheduleDailyStreakReminder() {
+// Notification handler + the one launch-time permission request (native only).
+// The reminders themselves are scheduled by AppNavigator (services/
+// streakNotification, curiosityNotification) with stable identifiers.  This
+// used to cancel ALL scheduled notifications and then schedule a
+// `{ hour, minute, repeats }` trigger with no `type`, which expo-notifications
+// 55 rejects (parseTrigger → TypeError, swallowed below): the 20:00 reminder
+// never existed, and the cancel could wipe AppNavigator's reminders when it
+// ran after them.  ws_streak_reminder already covers 20:00, and only when the
+// user has not studied today.
+async function setUpNotifications() {
   if (Platform.OS === 'web') return;
   try {
     const Notifications = await import('expo-notifications');
@@ -35,21 +43,9 @@ async function scheduleDailyStreakReminder() {
     });
     // Check existing permission before prompting to avoid repeated iOS dialogs.
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let status = existingStatus;
     if (existingStatus !== 'granted') {
-      const { status: askedStatus } = await Notifications.requestPermissionsAsync();
-      status = askedStatus;
+      await Notifications.requestPermissionsAsync();
     }
-    if (status !== 'granted') return;
-    await Notifications.cancelAllScheduledNotificationsAsync();
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: '🔥 Serini koru!',
-        body: 'Bugün henüz ders çalışmadın. Serini kırmayalım, hadi devam edelim!',
-        sound: true,
-      },
-      trigger: { hour: 20, minute: 0, repeats: true },
-    });
   } catch (e) {
     // Notifications not available in this environment
   }
@@ -71,8 +67,8 @@ export default function App() {
   useEffect(() => {
     async function prepare() {
       try {
-        // Schedule notifications in background
-        scheduleDailyStreakReminder();
+        // Notification handler and permission, in background
+        setUpNotifications();
         // Preload native sounds (no-op on web)
         SoundService.init();
         // Small delay to ensure AppContext hydrates before showing UI
