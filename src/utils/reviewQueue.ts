@@ -59,7 +59,8 @@ export const MAX_DIFFICULT_SHARE = 0.6;
 export interface ReviewQueue {
   words: Word[];
   /** 'due' = scheduled reviews; 'practice' = nothing due, optional extra
-   *  practice (does not move the schedule); 'none' = nothing to review. */
+   *  practice (a success does not move the schedule; a wrong answer still
+   *  does — it is evidence of forgetting); 'none' = nothing to review. */
   mode: 'due' | 'practice' | 'none';
   /** All due words, before the session cap. */
   dueCount: number;

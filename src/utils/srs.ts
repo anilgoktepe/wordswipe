@@ -82,7 +82,8 @@ export interface WordProgress {
   spacedSuccesses: number;
   /** Unix ms of the last graded review that moved the schedule; 0 = unknown. */
   lastReviewedAt: number;
-  /** Local calendar day (Date#toDateString) of the last first-attempt success; '' = unknown. */
+  /** Local calendar day (Date#toDateString) of the last first-attempt success, or of the
+   *  last failure (which spends that day for difficult recovery); '' = unknown. */
   lastSuccessDay: string;
   /** TR→EN multiple-choice successes (picking the English word for a meaning). */
   recallCorrect: number;
@@ -158,7 +159,13 @@ export function nextIntervalDays(p: WordProgress, now: number): number {
   const elapsedDays = p.lastReviewedAt > 0 && now > p.lastReviewedAt
     ? (now - p.lastReviewedAt) / MS_PER_DAY
     : p.intervalDays;
-  const overdueDays = Math.max(0, elapsedDays - p.intervalDays);
+  // Early (a review pulled forward by a failed sentence or a retry): the
+  // recall only proves the time that actually passed, so grow from that and
+  // never shrink — an early success must not earn a full interval of growth.
+  if (elapsedDays < p.intervalDays) {
+    return Math.min(MAX_INTERVAL_DAYS, Math.max(p.intervalDays, Math.round(elapsedDays * p.ease)));
+  }
+  const overdueDays = elapsedDays - p.intervalDays;
   const raw = Math.round((p.intervalDays + overdueDays / 2) * p.ease);
   return Math.min(MAX_INTERVAL_DAYS, Math.max(p.intervalDays + 1, raw));
 }
@@ -245,6 +252,9 @@ export function applyFailure(p: WordProgress, now: number): WordProgress {
     lapses: lapse ? p.lapses + 1 : p.lapses,
     lastReviewedAt: now,
     nextReviewAt: now + RELEARN_DELAY_DAYS * MS_PER_DAY,
+    // The failure day is spent: a success later that day (the answer was
+    // just shown) does not count toward recovery.
+    lastSuccessDay: dayString(now),
   };
 }
 

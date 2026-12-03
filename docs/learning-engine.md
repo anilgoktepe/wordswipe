@@ -43,8 +43,9 @@ Eski motorun ölçülen kusurları (hepsi `scripts/srs-test.ts`'te önce kırmı
 | **success** | İlk denemede doğru. Sayaçlar **her zaman** güncellenir; takvim **yalnızca due (veya new) ise** ilerler |
 | **failure** | İlk denemede yanlış: aralık 0, ertesi gün tekrar (`RELEARN_DELAY_DAYS = 1`), `isDifficult` |
 | **relearning** | Failure sonrası aralık 0. Aralık ≥ 3 iken unutulduysa bu bir **lapse**: ease −0,2 (taban 1,3), `lapses + 1` |
-| **difficult** | Failure ile girer. **Farklı 3 takvim gününde** ilk deneme doğru olunca çıkar; aynı gün içindeki tekrarlar sayılmaz |
+| **difficult** | Failure ile girer. **Farklı 3 takvim gününde** ilk deneme doğru olunca çıkar. Aynı gün içindeki tekrarlar sayılmaz. **Failure günü de sayılmaz**: cevap az önce gösterildiği için o günkü başarı bağımsız bir hatırlama değildir |
 | **long-term** | Aralık ≥ 3 gün: `round((aralık + gecikme/2) × ease)`, en az aralık+1, en çok 90 gün |
+| **erken tekrar** | Tekrar öne çekildiyse (kusurlu cümle, quiz retry) ve aralık dolmadan başarı geldiyse büyüme **geçen süreden** hesaplanır: `max(aralık, round(geçen gün × ease))`. Aralık kısalmaz, ama erken başarı tam bir aralık büyümesi de kazanmaz |
 
 Ease başlangıcı 2,3 (aralık 1,3–3,0). Gecikmenin yarısı sayılır: geç ama doğru hatırlanan
 kelime daha uzun aralık hak eder, ama tamamı değil.
@@ -155,12 +156,19 @@ sözlük): türü uymayan çeldirici 5061/6000 → 0, birden çok doğru seçene
 |---|---|---|
 | İlk denemede doğru | +5 | +1 |
 | İlk denemede yanlış | 0 | sıfırlanır |
-| Retry ile doğru | 0 | değişmez |
+| Retry ile doğru | 0 | **yazılmaz** (`newStreak: null`) |
 
 - Seri bonusu yalnızca lesson'da verilir: her 3. ardışık doğruda +3, 10'dan itibaren +5.
+- Retry seriye hiç yazmaz. Aynı karede gelen yanlış→doğru dokunuşlarında ekran eski seri
+  değerini görür; o değer geri yazılsaydı yanlış dokunuşun sıfırlaması geri alınırdı.
 - XP yalnızca `AWARD_QUIZ_XP` ile ödenir. Reducer bir kelimeye **günde bir kez** öder; defter
-  (`quizXpWordIds`) aynı gün yeniden açılışta korunur. Bu yüzden Results "tekrar", aynı gün
-  yeniden quiz, çift dokunma veya yeniden açılış ikinci kez XP getirmez.
+  (`quizXpWordIds`) aynı gün yeniden açılışta korunur. Bu yüzden aynı gün zaten ödenmiş bir
+  kelime Results "tekrar", yeniden quiz, çift dokunma veya yeniden açılışla ikinci kez XP
+  getirmez. **İstisna:** derste ilk denemede yanlış (yani hiç ödenmemiş) bir kelime, aynı gün
+  "Yanlış Kelimeleri Tekrar Et" oturumunda ilk denemede doğru cevaplanırsa +5 alır. Bu
+  ayrı bir oturumdur, Policy A'daki "aynı sorunun retry'ı" değildir. XP ekonomisine
+  dokunulmadı; ürün kararı olarak açık. SRS tarafı kapalı: o başarı zorluk temizlemeye
+  sayılmaz.
 - Ekran cevabı `attemptRef` ile senkron kilitler.
 
 **SRS ile ilişkisi.**
@@ -196,7 +204,10 @@ Dört ayrı saat kavramı vardır ve birbirine karışmaz:
   hesaplanır; DST güvenlidir.
 - **Backend AI kotası:** UTC günü (sunucu). İstemci gününden bağımsızdır.
 
-Saklanan gün yalnızca **ileri** gider: bugün veya yarın ise "aynı gün" sayılır. Batıya saat
+Saklanan gün yalnızca **ileri** gider: bugün veya yarın ise "aynı gün" sayılır. Günlük
+kapıyı değiştiren her eylem önce günü döndürür: oturum başlatma, bonus alma ve reklam
+sayma. Gece yarısını ön planda geçen bir uygulamada yeni günde konan bayrak, sonraki cevabın
+gün dönümünde silinmez; aksi hâlde Free günlük oturum sınırı aşılabiliyordu. Batıya saat
 dilimi değişimi günlük sayaçları sıfırlamaz, XP defterini açmaz. Gün dönümünde günlük
 sayaçlar, oturum bayrakları, reklam sayaçları, son tekrar listesi ve XP defteri sıfırlanır.
 Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
@@ -220,6 +231,10 @@ Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
   - sahte geçmiş üretilmez.
 - Şema yükseltmesi, onarım veya ayrıştırılamayan JSON durumunda ham veri **bir kez**
   `@wordswipe_state_backup` anahtarına yedeklenir. Var olan yedeğin üzerine yazılmaz.
+- Yedek zaten doluysa ve kayıt ayrıştırılamıyorsa, ham metin
+  `@wordswipe_state_corrupt_<ms>` anahtarına ayrıca yazılır. Uygulama bu durumda sıfırdan
+  başlar ve bir sonraki kayıt asıl anahtarın üzerine yazar. Bu kopya olmadan güncel
+  ilerleme sessizce kaybolurdu. Kopyayı okuyan bir kurtarma akışı yok; veri cihazda korunur.
 - Korunan veriler:
   - öğrenilen kelimeler,
   - custom listeler,
@@ -235,8 +250,8 @@ Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
 
 | Süit | Sonuç | Kırmızı (önce) | Mutasyon |
 |---|---|---|---|
-| `test:srs` | 124/124 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3 | 18/18 öldürüldü |
-| `test:quiz` | 66/66 | Policy A 6/14; seçenek kalitesi 21/65 | 19/19 öldürüldü |
+| `test:srs` | 129/129 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3; bağımsız inceleme bulguları 5/129 | 18/18 + 6/6 + 10/10 öldürüldü |
+| `test:quiz` | 68/68 | Policy A 6/14; seçenek kalitesi 21/65; retry serisi 3/68 | 19/19 + 1/1 öldürüldü |
 
 Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtlamaz.
 
@@ -256,6 +271,16 @@ Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtla
   Sentence Builder XP'sinde böyle bir defter yok. XP ekonomisine bilerek dokunulmadı.
 - **Free yerel Sentence Builder etkinlik sayılmıyor.** Free kullanıcının yerel kontrolü ne
   SRS'e ne günlük etkinliğe işleniyor. Etkinlik olarak sayılması Sprint 8 ürün kararı.
+- **Pratikte başarısızlık takvimi değiştirir.** "Ekstra pratik" modunda başarı takvimi
+  ilerletmez, ama yanlış cevap yine relearning'e alır (unutmanın kanıtı). Bu asimetri
+  bilinçli.
+- **Doğrulanmış yanlış kullanım "Pekişti"yi geri almaz.** Kusurlu cümle yalnızca tekrarı
+  öne çeker; ustalık o tekrardaki sonuca göre değişir.
+- **Yerel saat.** Saati günlerce geri veya ileri almak yeni gün sayılır, Free günlük
+  oturum hakkı yenilenir. Bunu ancak sunucu tarafı kota kapatır.
+- **Reklam günü.** `RECORD_AD_SHOWN` kendi `adsDate` karşılaştırmasını da yapıyor;
+  batıya seyahatte reklam sayacı gün değişmeden sıfırlanabilir. Etkisi yalnızca reklam
+  sıklığı (Sprint 7 öncesinden).
 - **Sprint 7 öncesinden kalan iki küçük yarış.** (1) Son soruda aynı karede yanlış→doğru
   dokunulursa sonuç ekranına bir eksik "yanlış" sayısı gidebilir. Bu yalnızca o sayıyı
   etkiler, çünkü SRS ve XP her cevapta ayrı ayrı işleniyor (koddan çıkarım; cihazda

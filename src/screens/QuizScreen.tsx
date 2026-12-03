@@ -164,7 +164,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
       // Policy A: only a first-attempt correct earns XP and moves the streak.
       const score = computeAnswerXp({ isFirstAttempt: isFirstAttempt && graded, streak, streakBonusEnabled });
-      setStreak(score.newStreak);
+      if (score.newStreak !== null) setStreak(score.newStreak);
       const totalXp = score.baseXp + score.bonusXp;
       if (totalXp > 0) {
         // The reducer pays a word once per day (Results retry, re-quiz, reopen).

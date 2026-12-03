@@ -190,7 +190,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   // the session holds due words only — most overdue first, difficult words
   // capped and interleaved — and words left out by the cap stay due for the
   // next session.  With nothing due it offers extra practice (closest to due,
-  // skipping the last review session), which does not move the schedule.
+  // skipping the last review session): a success there does not move the
+  // schedule, a wrong answer still does.
   const reviewQueue = getReviewQueue(reviewCap);
   const reviewSessionSize = reviewQueue.words.length;
 

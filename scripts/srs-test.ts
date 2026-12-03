@@ -377,6 +377,21 @@ test('C7: leaves interval and ease alone (lighter than a wrong answer)', () => {
   eq(wp(s, 1).ease, 2.5, 'ease');
 });
 
+test('C8: a review the signal pulled forward does not earn a full interval of growth', () => {
+  // 37-day interval reviewed at T0; a failed sentence on day 5 pulls the review to day 6.
+  let s = withWp(fresh(), 1, { correctCount: 5, isLearned: true, intervalDays: 37, ease: 2.3, spacedSuccesses: 2, lastReviewedAt: T0, nextReviewAt: T0 + 37 * DAY });
+  setNow(T0 + 5 * DAY); s = run(s, review(1));
+  setNow(T0 + 6 * DAY); s = run(s, learn(1));
+  eq(wp(s, 1).intervalDays, 37, 'intervalDays (not round(37 × 2.3) = 85)');
+  eq(wp(s, 1).nextReviewAt, T0 + 6 * DAY + 37 * DAY, 'nextReviewAt');
+});
+
+test('C9: an early review grows from the time that actually passed', () => {
+  const p = { ...emptyProgress(), correctCount: 5, isLearned: true, intervalDays: 37, ease: 2.3, lastReviewedAt: T0, nextReviewAt: T0 + DAY };
+  eq(Srs.nextIntervalDays(p, T0 + 20 * DAY), 46, '20 days elapsed → round(20 × 2.3)');
+  eq(Srs.nextIntervalDays({ ...p, nextReviewAt: T0 + 37 * DAY }, T0 + 37 * DAY), 85, 'on time → round(37 × 2.3), unchanged');
+});
+
 // ═══ D. Wrong, then right on the retry (same quiz) ════════════════════════════
 // QuizScreen: first attempt wrong → ADD_DIFFICULT_WORD; retry right → SCHEDULE_WORD_REVIEW.
 
@@ -449,6 +464,14 @@ test('E7: REMOVE_DIFFICULT_WORD (user choice) clears the flag and keeps history'
   const s = run(fresh(), learn(1), wrong(1), { type: 'REMOVE_DIFFICULT_WORD', wordId: 1 });
   eq(wp(s, 1).isDifficult, false, 'isDifficult');
   eq(wp(s, 1).wrongCount, 1, 'wrongCount');
+});
+
+test('E8: a success on the day of the failure does not count toward recovery', () => {
+  let s = run(fresh(), wrong(1));
+  setNow(T0 + HOUR); s = run(s, learn(1));   // e.g. Results → "Yanlış kelimeleri tekrar et"
+  eq(wp(s, 1).consecutiveCorrect, 0, 'consecutiveCorrect on the failure day');
+  setNow(T0 + DAY + HOUR); s = run(s, learn(1));
+  eq(wp(s, 1).consecutiveCorrect, 1, 'consecutiveCorrect the next day');
 });
 
 // ═══ R. Mastery is derived, needs evidence, and can be lost ═══════════════════
@@ -544,6 +567,18 @@ test('G8: a new day clears the last-review rotation and the quiz-XP ledger', () 
   const n = run(s, { type: 'CHECK_NEW_DAY' });
   eq(n.lastReviewWordIds.length, 0, 'lastReviewWordIds');
   eq(((n as any).quizXpWordIds ?? ['missing']).length, 0, 'quizXpWordIds');
+});
+
+test('G9: a session started after midnight on a stale state keeps its flags through the first answer', () => {
+  const s = run(fresh(), learn(1));                       // 3 Dec, no session yet
+  setNow(RealDate.parse('2026-12-04T00:05:00+03:00'));   // app stayed open: no CHECK_NEW_DAY
+  // Each setter alone, so each one's own day roll is what is tested.
+  const then = (type: string) => run(s, act({ type }), learn(3));
+  eq(then('MARK_BASE_SESSION_STARTED').todayDate, dayString(now()), 'todayDate');
+  eq(then('MARK_BASE_SESSION_STARTED').dailyBaseSessionStarted, true, 'dailyBaseSessionStarted (no second free base session)');
+  eq(then('CLAIM_LESSON_BONUS').dailyLessonBonusClaimed, true, 'dailyLessonBonusClaimed');
+  eq(then('MARK_BONUS_SESSION_STARTED').dailyBonusSessionStarted, true, 'dailyBonusSessionStarted');
+  eq(then('RECORD_AD_SHOWN').dailyAdsShown, 1, 'dailyAdsShown');
 });
 
 // ═══ K. Time zones, DST, clock changes ════════════════════════════════════════
@@ -822,6 +857,18 @@ test('M10: a current, valid save and an empty store write no backup', async () =
   await AsyncStorage.setItem(App.STORAGE_KEY, current);
   await App.readSavedState(T0);
   eq(await AsyncStorage.getItem(App.BACKUP_KEY), null, 'backup');
+  await AsyncStorage.removeItem(App.STORAGE_KEY);
+});
+
+test('M11: a corrupt save is kept even when an upgrade backup already exists', async () => {
+  const corruptKey = `${App.CORRUPT_KEY_PREFIX}${T0}`;
+  await AsyncStorage.setItem(App.BACKUP_KEY, '{"upgrade":"copy"}');
+  await AsyncStorage.setItem(App.STORAGE_KEY, '{"xp": 40, "wordProgress": {');
+  eq(await App.readSavedState(T0), null, 'nothing usable');
+  eq(await AsyncStorage.getItem(App.BACKUP_KEY), '{"upgrade":"copy"}', 'the upgrade backup is untouched');
+  eq(await AsyncStorage.getItem(corruptKey), '{"xp": 40, "wordProgress": {', 'the corrupt save is kept under its own key');
+  await AsyncStorage.removeItem(corruptKey);
+  await AsyncStorage.removeItem(App.BACKUP_KEY);
   await AsyncStorage.removeItem(App.STORAGE_KEY);
 });
 

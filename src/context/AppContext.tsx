@@ -431,10 +431,13 @@ export function reducer(state: AppState, action: Action): AppState {
 
     // ── Ad impression tracking ────────────────────────────────────────────────
     case 'RECORD_AD_SHOWN': {
+      // rollDay first: past midnight on a stale state the next answer would
+      // otherwise roll the day and wipe this count.
+      const day = rollDay(state, Date.now());
       const today = new Date().toDateString();
       // Reset counter if somehow called on a new day before LOAD_STATE fires
-      const base = state.adsDate === today ? state.dailyAdsShown : 0;
-      return { ...state, dailyAdsShown: base + 1, adsDate: today };
+      const base = day.adsDate === today ? day.dailyAdsShown : 0;
+      return { ...day, dailyAdsShown: base + 1, adsDate: today };
     }
 
     // ── Subscription entitlement ─────────────────────────────────────────────
@@ -453,15 +456,17 @@ export function reducer(state: AppState, action: Action): AppState {
     // Marks that the user has claimed the +5 rewarded extension for today.
     // Flipping this to true is the only way it changes — the reset happens
     // every calendar day via LOAD_STATE (piggybacks on the isNewDay check).
+    // (rollDay first, like every daily-gate setter: a flag set after midnight
+    // on a stale state must survive the next answer's day roll.)
     case 'CLAIM_LESSON_BONUS':
-      return { ...state, dailyLessonBonusClaimed: true };
+      return { ...rollDay(state, Date.now()), dailyLessonBonusClaimed: true };
 
     // ── Bonus session started ─────────────────────────────────────────────────
     // Fired by handleStartLesson the moment the bonus session is dispatched.
     // Once true, the gate treats the bonus path as exhausted for the rest of
     // the day, regardless of where dailyProgress has landed.
     case 'MARK_BONUS_SESSION_STARTED':
-      return { ...state, dailyBonusSessionStarted: true };
+      return { ...rollDay(state, Date.now()), dailyBonusSessionStarted: true };
 
     // ── Base session started ──────────────────────────────────────────────────
     // Fired by handleStartLesson the moment the first daily free lesson is
@@ -470,7 +475,7 @@ export function reducer(state: AppState, action: Action): AppState {
     // answers — any wrong answer in a 5-word session leaves dailyProgress < 5,
     // which would silently allow re-entry and break the bonus ad CTA condition.
     case 'MARK_BASE_SESSION_STARTED':
-      return { ...state, dailyBaseSessionStarted: true };
+      return { ...rollDay(state, Date.now()), dailyBaseSessionStarted: true };
 
     case 'CHECK_NEW_DAY':
       return rollDay(state, Date.now());
@@ -559,6 +564,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const STORAGE_KEY = '@wordswipe_state';
 /** One-time copy of the raw save, taken before it is first upgraded or repaired. */
 export const BACKUP_KEY = '@wordswipe_state_backup';
+/** A save that is not valid JSON while BACKUP_KEY is taken is kept under this prefix + load time. */
+export const CORRUPT_KEY_PREFIX = '@wordswipe_state_corrupt_';
 
 /**
  * What is persisted: everything except transient session data
@@ -575,6 +582,9 @@ export function persistableState(state: AppState) {
  * from an older schema, or holds entries the migration must drop, the raw
  * text is first copied to BACKUP_KEY — once; an existing backup is never
  * overwritten — so an upgrade or a repair can never destroy the only copy.
+ * A save that is not valid JSON when that backup is already taken goes to its
+ * own CORRUPT_KEY_PREFIX key, because the app starts fresh and the next
+ * persist overwrites STORAGE_KEY.
  * A failed backup write does not block loading.  Resolves to null when
  * nothing usable is saved.
  */
@@ -582,15 +592,18 @@ export async function readSavedState(now: number): Promise<unknown> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
   let saved: unknown = null;
+  let parsed = false;
   let needsBackup = true;
   try {
     saved = JSON.parse(raw);
+    parsed = true;
     const { report } = migratePersistedState(saved, now);
     needsBackup = report.fromSchema < SCHEMA_VERSION || report.droppedEntries > 0 || report.invalidFields.length > 0;
   } catch {}
   if (needsBackup) {
     try {
       if (!(await AsyncStorage.getItem(BACKUP_KEY))) await AsyncStorage.setItem(BACKUP_KEY, raw);
+      else if (!parsed) await AsyncStorage.setItem(`${CORRUPT_KEY_PREFIX}${now}`, raw);
     } catch {}
   }
   return saved;

@@ -454,7 +454,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   const retry = lesson(false, 0);
   expect('P2 retry-correct → 0 base XP', retry.baseXp, 0);
   expect('P2 retry-correct → 0 bonus XP', retry.bonusXp, 0);
-  expect('P2 retry-correct → streak stays 0', retry.newStreak, 0);
+  expect('P2 retry-correct does not write the streak (null = leave it)', retry.newStreak, null);
   expect('P2 retry with a live streak still earns nothing', lesson(false, 2).baseXp + lesson(false, 2).bonusXp, 0);
 
   expect('P3 third first-attempt correct in a row → +3 bonus', lesson(true, 2).bonusXp, 3);
@@ -469,7 +469,8 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   let streak = 0, xp = 0;
   const answer = (isFirstAttempt: boolean) => {
     const s = lesson(isFirstAttempt, streak);
-    streak = s.newStreak; xp += s.baseXp + s.bonusXp;
+    if (s.newStreak !== null) streak = s.newStreak;
+    xp += s.baseXp + s.bonusXp;
   };
   streak = 0;              // wrong tap
   answer(false);           // retry-correct
@@ -479,6 +480,12 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('P4 … earns exactly 2 × 5 XP, no early bonus', xp, 10);
   answer(true);
   expect('P4 the bonus arrives on the third first-attempt correct', xp, 10 + 5 + 3);
+
+  // A wrong and a right tap inside one render share the handler's closure:
+  // the wrong tap has already reset the streak, but the retry still sees the
+  // old value.  Whatever that stale value is, a retry must not write it back.
+  expect('P5 retry with a stale streak of 2 does not restore it', lesson(false, 2).newStreak, null);
+  expect('P5 a re-ask (ungraded) does not write the streak either', lesson(false, 5).newStreak, null);
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────
