@@ -73,6 +73,7 @@ const App = require('../src/context/AppContext') as typeof import('../src/contex
 const Srs = require('../src/utils/srs') as typeof import('../src/utils/srs');
 const Mig = require('../src/utils/progressMigration') as typeof import('../src/utils/progressMigration');
 const Queue = require('../src/utils/reviewQueue') as typeof import('../src/utils/reviewQueue');
+const Reward = require('../src/utils/sentenceReward') as typeof import('../src/utils/sentenceReward');
 const AsyncStorage = require('@react-native-async-storage/async-storage').default as {
   getItem(k: string): Promise<string | null>;
   setItem(k: string, v: string): Promise<void>;
@@ -1050,6 +1051,93 @@ test('Q12: seeded-but-unanswered words never enter review', () => {
   const q = queue(pool(2), [[1, emptyProgress()], due(2)]);
   eq(q.words.map(w => w.id).join(','), '2', 'words');
   eq(q.poolSize, 1, 'poolSize');
+});
+
+// Daily plan, review line (HomeScreen Tekrar Et subtitle).
+
+test('Q13: due reviews are named as due, with their count', () => {
+  eq(Queue.reviewSubtitle(queue(pool(3), [due(1), due(2), later(3)])), '2 kelimenin tekrar zamanı geldi', 'subtitle');
+});
+
+test('Q14: a capped session does not hide the rest — the total due is shown', () => {
+  const q = queue(pool(12), range(1, 12).map(id => due(id)));
+  eq(Queue.reviewSubtitle(q), '12 kelimenin tekrar zamanı geldi (bu oturumda 5)', 'subtitle');
+});
+
+test('Q15 [criterion 20]: once today\'s reviews are done, the plan says so (practice is extra)', () => {
+  let s = withWp(withWp(fresh(), 1, due(1)[1]), 2, due(2)[1]);
+  s = run(s, learn(1), learn(2));
+  const q = Queue.buildReviewQueue(pool(2), s.wordProgress, { now: now(), cap: 5 });
+  eq(q.mode, 'practice', 'mode');
+  eq(q.dueCount, 0, 'dueCount');
+  eq(Queue.reviewSubtitle(q), 'Tekrar zamanı gelen yok · ekstra pratik', 'subtitle');
+});
+
+test('Q16 [criterion 21]: an empty word pool is safe everywhere', () => {
+  const q = Queue.buildReviewQueue([], {}, { now: now(), cap: 5 });
+  eq(q.mode, 'none', 'mode');
+  eq(q.words.length, 0, 'words');
+  eq(Queue.reviewSubtitle(q), 'Önce birkaç kelime öğren', 'subtitle');
+  eq(Queue.selectNewLessonWords([], { level: 'easy', wordProgress: {}, lastLessonWordIds: [], lessonSize: 5 }).length, 0, 'lesson');
+  eq(Queue.selectDifficultWords([], {}, now()).length, 0, 'difficult');
+  eq(Queue.buildReviewQueue(pool(3), {}, { now: now(), cap: 5 }).mode, 'none', 'words never answered');
+});
+
+// ═══ S. Sentence Builder → SRS (criteria 14, 15) ═════════════════════════════
+// SentenceBuilderScreen dispatches exactly sentenceSrsAction(decideSentenceReward(…)).
+
+type Detailed = Parameters<typeof Reward.decideSentenceReward>[1];
+
+function afterSentence(s: AppState, id: number, local: 'perfect' | 'partial' | 'fail', detailed: Detailed): AppState {
+  const a = Reward.sentenceSrsAction(Reward.decideSentenceReward({ status: local }, detailed), id);
+  return a ? run(s, a as unknown as Action) : s;
+}
+
+test('S1: AI outage / quota / network (no evaluation) → SRS untouched, not a failure', () => {
+  const before = withWp(fresh(), 1, graduated({}));
+  for (const local of ['perfect', 'partial'] as const) {
+    sameJSON(wp(afterSentence(before, 1, local, null), 1), wp(before, 1), `progress unchanged (local ${local})`);
+  }
+});
+
+test('S2: an unverified model answer (backend or client fallback) is not mastery evidence', () => {
+  const s = afterSentence(withWp(fresh(), 1, graduated({})), 1, 'perfect', { verdict: 'PERFECT', verified: false });
+  eq(wp(s, 1).usedCorrect, 0, 'usedCorrect');
+  eq(masteryOf(wp(s, 1), now()), 'reviewing', 'mastery');
+});
+
+test('S3: a verified PERFECT / ACCEPTABLE sentence is recorded as use — active evidence', () => {
+  for (const verdict of ['PERFECT', 'ACCEPTABLE'] as const) {
+    const s = afterSentence(withWp(fresh(), 1, graduated({})), 1, 'perfect', { verdict, verified: true });
+    eq(wp(s, 1).usedCorrect, 1, `${verdict} usedCorrect`);
+    eq(wp(s, 1).recallCorrect, 0, `${verdict} recallCorrect`);
+    eq(masteryOf(wp(s, 1), now()), 'mastered', `${verdict} mastery`);
+  }
+});
+
+test('S4: a verified sentence on the quiz day adds evidence, not a second schedule step', () => {
+  let s = run(fresh(), learn(1));
+  const scheduled = wp(s, 1);
+  s = afterSentence(s, 1, 'perfect', { verdict: 'PERFECT', verified: true });
+  eq(wp(s, 1).intervalDays, scheduled.intervalDays, 'intervalDays');
+  eq(wp(s, 1).nextReviewAt, scheduled.nextReviewAt, 'nextReviewAt');
+  eq(wp(s, 1).usedCorrect, 1, 'usedCorrect');
+});
+
+test('S5: FLAWED / REJECTED / local fail → review pulled forward, never a recorded failure', () => {
+  const cases: Array<['perfect' | 'fail', Detailed]> = [
+    ['perfect', { verdict: 'FLAWED', verified: true }],
+    ['perfect', { verdict: 'REJECTED', verified: true }],
+    ['fail', null],
+  ];
+  for (const [local, detailed] of cases) {
+    const s = afterSentence(withWp(fresh(), 1, graduated({})), 1, local, detailed);
+    const label = detailed?.verdict ?? 'local fail';
+    eq(wp(s, 1).wrongCount, 0, `${label} wrongCount`);
+    eq(wp(s, 1).isDifficult, false, `${label} isDifficult`);
+    eq(wp(s, 1).lapses, 0, `${label} lapses`);
+    eq(wp(s, 1).nextReviewAt <= now() + DAY, true, `${label} due within a day`);
+  }
 });
 
 // ─── Run ─────────────────────────────────────────────────────────────────────

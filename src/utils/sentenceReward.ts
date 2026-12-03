@@ -25,7 +25,7 @@ export type SentenceRewardKind =
 export interface SentenceReward {
   kind: SentenceRewardKind;
   xp:   0 | 5 | 10;
-  /** 'advance' = MARK_WORD_LEARNED, 'review' = SCHEDULE_WORD_REVIEW, 'none' = no SRS change. */
+  /** 'advance' = MARK_WORD_LEARNED ('use'), 'review' = SCHEDULE_WORD_REVIEW, 'none' = no SRS change. */
   srs:  'advance' | 'review' | 'none';
 }
 
@@ -46,4 +46,21 @@ export function decideSentenceReward(
   // Anything else stays neutral: the sentence may well be correct.
   if (local.status === 'fail') return { kind: 'local-fail', xp: 0, srs: 'review' };
   return { kind: 'unverified', xp: 0, srs: 'none' };
+}
+
+/** The SRS action a reward dispatches for the word (null = SRS untouched). */
+export type SentenceSrsAction =
+  | { type: 'MARK_WORD_LEARNED'; wordId: number; evidence: 'use' }
+  | { type: 'SCHEDULE_WORD_REVIEW'; wordId: number };
+
+/**
+ * Only a verified success is evidence, and it is 'use' (active evidence for
+ * mastery, see utils/srs).  FLAWED / REJECTED / a local fail pull the review
+ * forward without recording a failure; an unverified attempt (outage, quota,
+ * fallback) leaves SRS untouched.
+ */
+export function sentenceSrsAction(reward: SentenceReward, wordId: number): SentenceSrsAction | null {
+  if (reward.srs === 'advance') return { type: 'MARK_WORD_LEARNED', wordId, evidence: 'use' };
+  if (reward.srs === 'review') return { type: 'SCHEDULE_WORD_REVIEW', wordId };
+  return null;
 }

@@ -14,6 +14,7 @@ import { getLocalWords, Word, getEffectiveVocab } from '../services/vocabularySe
 import { Button } from '../components/Button';
 import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
 import { FREE_SESSION_CAP } from '../utils/monetization';
+import { masteryOf, type Mastery } from '../utils/srs';
 
 const vocabulary = getLocalWords();
 
@@ -51,14 +52,25 @@ function isHistoricallyDifficult(wp: WordProgress): boolean {
 }
 
 /**
- * Learned / correct filter — used for the Word Management "Öğrenildi" tab.
+ * Correct filter — used for the Word Management "Doğru bilinen" tab.
  *
  * A word appears here as soon as it has been answered correctly at least once.
- * This threshold is intentionally low: one correct answer is meaningful progress.
+ * This threshold is intentionally low: one correct answer is meaningful
+ * progress — but not "learned", so the card badge shows the derived stage.
  */
 function isDisplayLearned(wp: WordProgress): boolean {
   return wp.correctCount >= 1;
 }
+
+/** Badge for a word answered correctly at least once — a stage, never a final
+ *  "learned": mastery is derived from the schedule and a later miss revokes it. */
+const STAGE_LABEL: Record<Mastery, string> = {
+  new:       'Görüldü',
+  learning:  'Öğreniliyor',
+  reviewing: 'Tekrarda',
+  difficult: 'Zorlu',
+  mastered:  'Pekişti',
+};
 
 // ─── Word Card ────────────────────────────────────────────────────────────────
 
@@ -77,8 +89,10 @@ const WordCard: React.FC<{
     ? { label: 'Benim',      bg: theme.primaryLight,    text: theme.primary }
     : difficult
     ? { label: 'Zorlu',      bg: '#FEE2E2', text: '#DC2626' }
+    : learned && masteryOf(progress, Date.now()) === 'difficult'
+    ? { label: STAGE_LABEL.difficult, bg: '#FEE2E2', text: '#DC2626' }
     : learned
-    ? { label: 'Öğrenildi',  bg: '#D1FAE5', text: '#059669' }
+    ? { label: STAGE_LABEL[masteryOf(progress, Date.now())], bg: '#D1FAE5', text: '#059669' }
     : { label: 'Görüldü',    bg: theme.surfaceSecondary, text: theme.textSecondary };
 
   return (
@@ -220,7 +234,7 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation }) => {
 
   const tabs: { key: FilterTab; label: string; count: number }[] = [
     { key: 'difficult', label: 'Zorlu',       count: difficultList.length },
-    { key: 'learned',   label: 'Öğrenildi',   count: learnedList.length   },
+    { key: 'learned',   label: 'Doğru bilinen', count: learnedList.length },
     { key: 'custom',    label: 'Kelimelerim', count: customList.length    },
   ];
 
@@ -313,7 +327,7 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation }) => {
                   ? 'Harika! Zor kelimen yok'
                   : activeTab === 'custom'
                   ? 'Henüz kelime eklemedin'
-                  : 'Henüz öğrenilmiş kelime yok'}
+                  : 'Henüz doğru bildiğin kelime yok'}
               </Text>
               <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
                 {activeTab === 'difficult'

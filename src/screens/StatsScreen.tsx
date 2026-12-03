@@ -349,7 +349,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
                   <MaterialCommunityIcons name="book-open-variant" size={28} color={theme.correct} />
                 </View>
                 <Text style={[styles.bigValue, { color: theme.correct }]}>{learnedWords.length}</Text>
-                <Text style={[styles.bigLabel, { color: theme.textSecondary }]}>Öğrenilen kelime</Text>
+                <Text style={[styles.bigLabel, { color: theme.textSecondary }]}>Tanıdığın kelime</Text>
               </View>
 
               <View style={[styles.bigCard, { backgroundColor: theme.surface, ...shadows.md }]}>

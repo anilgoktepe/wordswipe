@@ -144,3 +144,18 @@ export function buildReviewQueue(
     poolSize: graded.length,
   };
 }
+
+/**
+ * Tekrar Et card subtitle — the review line of the daily plan.  Due reviews
+ * are named as due, and a capped session still shows the full due count, so
+ * nothing due is hidden; with nothing due the card is plainly extra practice.
+ */
+export function reviewSubtitle(q: ReviewQueue): string {
+  if (q.mode === 'due') {
+    return q.dueCount > q.words.length
+      ? `${q.dueCount} kelimenin tekrar zamanı geldi (bu oturumda ${q.words.length})`
+      : `${q.dueCount} kelimenin tekrar zamanı geldi`;
+  }
+  if (q.mode === 'practice') return 'Tekrar zamanı gelen yok · ekstra pratik';
+  return q.poolSize > 0 ? 'Bu kelimeleri az önce tekrar ettin' : 'Önce birkaç kelime öğren';
+}

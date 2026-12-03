@@ -20,7 +20,7 @@ import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
 import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary } from '../services/sentenceAnalysisService';
 import { decideCorrectionDisplay, CorrectionDisplay } from '../utils/correctionDisplay';
-import { decideSentenceReward } from '../utils/sentenceReward';
+import { decideSentenceReward, sentenceSrsAction } from '../utils/sentenceReward';
 import {
   analyzeSentenceDetailed,
   DetailedAnalysisResult,
@@ -143,6 +143,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // server's short cache, a new card is always a new evaluation.  XP is still
   // awarded once per card, in handleNext.
   const attemptIdRef = useRef(newAttemptId());
+  const settledResultRef = useRef<object | null>(null);
 
   useEffect(() => {
     AsyncStorage.getItem(AI_CONSENT_KEY)
@@ -380,6 +381,11 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   }, [result, _runDetailedAnalysis]);
 
   const handleNext = useCallback(() => {
+    // A double tap on "Sonraki" runs this twice with the same closure: settle
+    // each result once (no second award, no skipped card).
+    if (result && settledResultRef.current === result) return;
+    settledResultRef.current = result;
+
     // ── Award XP from the VERIFIED evaluation only ───────────────────────────
     // Single award point for a word attempt (deferred so the detailed analysis
     // can finish first).  utils/sentenceReward decides: only a real model
@@ -394,16 +400,12 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
       if (outcome.srs === 'advance') {
         setCompleted(prev => prev + 1);
         dispatch({ type: 'UPDATE_STREAK' });
-        // Advance SRS for the word: updates nextReviewAt, correctCount,
-        // isDifficult auto-clear, and dailyProgress.
-        if (currentWord) dispatch({ type: 'MARK_WORD_LEARNED', wordId: currentWord.id });
-      } else if (outcome.srs === 'review' && currentWord) {
-        // FLAWED / REJECTED / deterministic local fail: pull the next review
-        // forward by 1 day.  Does NOT touch wrongCount, isDifficult,
-        // isLearned, or consecutiveCorrect — lighter signal than a quiz fail.
-        // An unverified attempt leaves SRS untouched (it may well be correct).
-        dispatch({ type: 'SCHEDULE_WORD_REVIEW', wordId: currentWord.id });
       }
+      // Verified success → 'use' evidence (the schedule moves only if due);
+      // FLAWED / REJECTED / local fail → review pulled forward, not a failure;
+      // unverified → SRS untouched (the sentence may well be correct).
+      const srsAction = currentWord ? sentenceSrsAction(outcome, currentWord.id) : null;
+      if (srsAction) dispatch(srsAction);
     }
 
     setSentence('');

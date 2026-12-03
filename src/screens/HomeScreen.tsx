@@ -27,6 +27,7 @@ import {
   isRewardedAdReady,
 } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
+import { reviewSubtitle } from '../utils/reviewQueue';
 
 const { width } = Dimensions.get('window');
 const vocabulary = getLocalWords();
@@ -650,11 +651,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                 )}
               </View>
               <Text style={[styles.actionSub, { color: theme.textSecondary }]}>
-                {reviewSessionSize > 0
-                  ? 'Öğrendiğin kelimeleri pekiştir'
-                  : reviewQueue.poolSize > 0
-                    ? 'Bu kelimeleri az önce tekrar ettin'
-                    : 'Önce birkaç kelime öğren'}
+                {reviewSubtitle(reviewQueue)}
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={theme.textTertiary} />
