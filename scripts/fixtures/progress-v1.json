@@ -1,0 +1,34 @@
+{
+  "_comment": "A pre-Sprint 7 save (no schemaVersion): the shape AppContext persisted on main@91e9637. Word 1 learned 5x, 2 difficult in recovery, 3 wrong-only, 4 seeded by a lesson but never answered, 9001 a custom word.",
+  "level": "medium",
+  "xp": 345,
+  "streak": 4,
+  "lastStudyDate": "Wed Dec 02 2026",
+  "darkMode": true,
+  "lastLessonWordIds": [4],
+  "lastReviewWordIds": [1],
+  "lessonSize": 10,
+  "dailyProgress": 3,
+  "todayDate": "Wed Dec 02 2026",
+  "dailyLearnedIds": [1, 2, 9001],
+  "isPremium": false,
+  "dailyAdsShown": 1,
+  "adsDate": "Wed Dec 02 2026",
+  "practiceSeenIds": [2],
+  "dailyBaseSessionStarted": true,
+  "dailyLessonBonusClaimed": false,
+  "dailyBonusSessionStarted": false,
+  "customWords": [
+    { "id": 9001, "word": "serendipity", "translation": "Mutlu tesadüf", "example": "", "level": "medium", "source": "custom", "addedAt": 1764000000000 }
+  ],
+  "hasSeenKnowHint": true,
+  "hasSeenSwipeHint": true,
+  "profileName": "Deniz",
+  "wordProgress": {
+    "1":    { "seenCount": 1, "correctCount": 5, "wrongCount": 0, "firstAttemptWrong": false, "isLearned": true,  "isDifficult": false, "consecutiveCorrect": 0, "nextReviewAt": 1767225600000 },
+    "2":    { "seenCount": 1, "correctCount": 2, "wrongCount": 1, "firstAttemptWrong": true,  "isLearned": true,  "isDifficult": true,  "consecutiveCorrect": 2, "nextReviewAt": 1764720000000 },
+    "3":    { "seenCount": 1, "correctCount": 0, "wrongCount": 2, "firstAttemptWrong": true,  "isLearned": false, "isDifficult": true,  "consecutiveCorrect": 0, "nextReviewAt": 1764720000000 },
+    "4":    { "seenCount": 0, "correctCount": 0, "wrongCount": 0, "firstAttemptWrong": false, "isLearned": false, "isDifficult": false, "consecutiveCorrect": 0, "nextReviewAt": 0 },
+    "9001": { "seenCount": 1, "correctCount": 1, "wrongCount": 0, "firstAttemptWrong": false, "isLearned": true,  "isDifficult": false, "consecutiveCorrect": 0, "nextReviewAt": 1764806400000 }
+  }
+}

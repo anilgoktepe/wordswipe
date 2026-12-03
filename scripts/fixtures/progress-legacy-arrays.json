@@ -1,0 +1,8 @@
+{
+  "_comment": "The oldest save format: no wordProgress, only learnedWordIds / difficultWords arrays.",
+  "level": "easy",
+  "xp": 40,
+  "streak": 0,
+  "learnedWordIds": [10, 11, 12],
+  "difficultWords": [12, 13]
+}

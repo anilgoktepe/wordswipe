@@ -180,7 +180,7 @@ npm run validate:vocab  # kelime veri seti
 
 Referans desen: `generateQuiz`, `src/utils/quizGenerator.ts` içinde `react-native` bağımlılığı olmadan durur; hem ekran hem `scripts/quiz-test.ts` aynı fonksiyonu import eder. Test edilecek mantık `react-native` importu arkasında kalmışsa **çıkar**, kopyalama.
 
-Bilinen borç: `scripts/srs-test.ts` hâlâ SRS reducer'ını kopyalıyor, çünkü `AppContext.tsx` AsyncStorage import ediyor.
+Ödendi (Sprint 7): `scripts/srs-test.ts` artık reducer'ı kopyalamıyor; gerçek `AppContext` reducer'ını `scripts/support/store-fakes.cjs` ile Node altında, kontrollü saatle çalıştırıyor.
 
 ### CI — `.github/workflows/ci.yml`
 

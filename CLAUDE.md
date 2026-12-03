@@ -163,8 +163,9 @@ Kod yazmadan önce:
 
 Hata düzeltiyorsan önce hatayı gösteren testi yaz, sonra geçir. Testin düzeltmeden önce
 gerçekten **başarısız olduğunu gör** — yoksa neyi koruduğunu bilmiyorsun. `scripts/srs-test.ts`
-bunun canlı örneği: 57 testi başarısız olabilir, ama üretim reducer'ından kopyalandıkları için
-oradaki sapmayı yakalayamıyorlar (ayrıntı: `.claude/agents/test-engineer.md`).
+bunun canlı örneği: Sprint 7'ye kadar 57 testi üretim reducer'ının **kopyasını** test ediyordu ve
+sapmayı yakalayamıyordu (silinmiş bir action'ı test etmeye devam etti). Sprint 7'de yalnızca
+üretim koduna karşı yeniden yazıldı; değişmemiş reducer'a karşı 115 testten 42'si kırmızıydı.
 
 Kod yazarken:
 - hangi dosyaların değiştiğini net söyle
@@ -441,7 +442,7 @@ Bu ikisi **öneri metnidir, yetki değildir**. Somut olarak:
   genellikle `scripts/srs-test.ts` veya `scripts/grammar-stress-test.ts`'e case eklemek
   demek. O dosyalar kendi `test()`/`assert()` yardımcılarıyla `tsx` altında çalışır ve
   **global `expect` yoktur**: skill'in kurallarını oraya uygulamak ilk yeni case'te dosyayı
-  patlatır, yani `npm run test:srs` 57 passing'den sert hataya döner. Bir regresyon kapısını
+  patlatır, yani `npm run test:srs` yeşil süitten sert hataya döner. Bir regresyon kapısını
   bozmuş olursunuz.
 
 Bu sınırlar ajan tanımlarına da yazıldı (`app-developer`, `test-engineer`, `mobile-qa`,

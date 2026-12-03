@@ -44,7 +44,7 @@ interface Props {
 export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   useIsFocused();
 
-  const { state, dispatch, getDailyWords, getDifficultWordObjects } = useApp();
+  const { state, dispatch, getDailyWords, getDifficultWordObjects, getReviewQueue } = useApp();
   // Entrance animations — staggered fade + slide-up for each card
   const headerAnim  = useRef(new Animated.Value(0)).current;
   const ctaAnim     = useRef(new Animated.Value(0)).current;
@@ -185,34 +185,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   //             • wrongCount > 0 AND correctCount === 0 (wrong, never correct)
   // seenCount = words answered at least once (not just seeded at session start)
   const difficultWords = getDifficultWordObjects();
-  // learnedReviewWords = all words with at least one correct answer, sorted by
-  // smart review priority so the most urgent words surface first in a session:
-  //   1. SRS-due words (nextReviewAt <= now)
-  //   2. Difficult / in-recovery learned words (isDifficult === true)
-  //   3. Least-practiced words (lowest correctCount)
-  //   4. Most-overdue by date (tiebreak within same group)
-  // Tekrar Et is available anytime there is at least one learned word — no gate
-  // on nextReviewAt. The SRS schedule still governs what appears *first*, not
-  // whether the card is enabled.
-  const now = Date.now();
-  const learnedReviewWords = vocabulary
-    .filter(w => {
-      const wp = state.wordProgress[w.id];
-      return wp && wp.correctCount > 0;
-    })
-    .sort((a, b) => {
-      const wpA = state.wordProgress[a.id];
-      const wpB = state.wordProgress[b.id];
-      const aDue = wpA.nextReviewAt <= now;
-      const bDue = wpB.nextReviewAt <= now;
-      if (aDue !== bDue) return aDue ? -1 : 1;
-      if (wpA.isDifficult !== wpB.isDifficult) return wpA.isDifficult ? -1 : 1;
-      if (wpA.correctCount !== wpB.correctCount) return wpA.correctCount - wpB.correctCount;
-      return wpA.nextReviewAt - wpB.nextReviewAt;
-    });
-  const lastReviewSet = new Set(state.lastReviewWordIds);
-  const freshReviewWords = learnedReviewWords.filter(w => !lastReviewSet.has(w.id));
-  const reviewSessionSize = Math.min(freshReviewWords.length, reviewCap);
+  // Tekrar Et (utils/reviewQueue buildReviewQueue): while any review is due,
+  // the session holds due words only — most overdue first, difficult words
+  // capped and interleaved — and words left out by the cap stay due for the
+  // next session.  With nothing due it offers extra practice (closest to due,
+  // skipping the last review session), which does not move the schedule.
+  const reviewQueue = getReviewQueue(reviewCap);
+  const reviewSessionSize = reviewQueue.words.length;
 
   const seenCount = vocabulary.filter(w => {
     const p = state.wordProgress[w.id];
@@ -271,9 +250,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const handleReviewWords = () => {
-    if (freshReviewWords.length === 0) return;
-    const cap = isPremium ? (state.lessonSize ?? 20) : FREE_SESSION_CAP;
-    const words = freshReviewWords.slice(0, cap);
+    const words = reviewQueue.words;
+    if (words.length === 0) return;
     dispatch({ type: 'SET_LAST_REVIEW_WORDS', wordIds: words.map(w => w.id) });
     dispatch({ type: 'SET_SESSION_WORDS', words });
     navigation.navigate('Quiz', { source: 'review' });
@@ -648,13 +626,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           <Animated.View style={slideStyle(card4Anim)}>
           <TouchableOpacity
             onPress={handleReviewWords}
-            activeOpacity={freshReviewWords.length > 0 ? 0.85 : 1}
+            activeOpacity={reviewSessionSize > 0 ? 0.85 : 1}
             style={[
               styles.actionCard,
               {
                 backgroundColor: theme.surface,
-                borderColor: freshReviewWords.length > 0 ? '#93C5FD' : theme.border,
-                opacity: freshReviewWords.length === 0 ? 0.55 : 1,
+                borderColor: reviewSessionSize > 0 ? '#93C5FD' : theme.border,
+                opacity: reviewSessionSize === 0 ? 0.55 : 1,
                 ...shadows.sm,
               },
             ]}
@@ -665,16 +643,16 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
             <View style={{ flex: 1 }}>
               <View style={styles.actionTitleRow}>
                 <Text style={[styles.actionTitle, { color: theme.text }]}>Tekrar Et</Text>
-                {freshReviewWords.length > 0 && (
+                {reviewSessionSize > 0 && (
                   <View style={styles.reviewCapBadge}>
                     <Text style={styles.reviewCapBadgeText}>{reviewSessionSize} kelime</Text>
                   </View>
                 )}
               </View>
               <Text style={[styles.actionSub, { color: theme.textSecondary }]}>
-                {freshReviewWords.length > 0
+                {reviewSessionSize > 0
                   ? 'Öğrendiğin kelimeleri pekiştir'
-                  : learnedReviewWords.length > 0
+                  : reviewQueue.poolSize > 0
                     ? 'Bu kelimeleri az önce tekrar ettin'
                     : 'Önce birkaç kelime öğren'}
               </Text>

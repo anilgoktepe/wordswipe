@@ -3,54 +3,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState as RNAppState } from 'react-native';
 import { Word, getLocalWords, getWords, WordSource, getEffectiveVocab } from '../services/vocabularyService';
 import { DEBUG_FORCE_PREMIUM } from '../utils/monetization';
+import {
+  type WordProgress, type Evidence,
+  emptyProgress, applySuccess, applyFailure, pullReviewForward, dayString,
+} from '../utils/srs';
+import { migratePersistedState, SCHEMA_VERSION } from '../utils/progressMigration';
+import { selectNewLessonWords, selectDifficultWords, buildReviewQueue, type ReviewQueue } from '../utils/reviewQueue';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
-// ─── Spaced-repetition intervals ────────────────────────────────────────────
-const MS_PER_DAY = 86_400_000;
-
-/** Wrong answer → try again tomorrow */
-const INTERVAL_WRONG = 1 * MS_PER_DAY;
-
-/**
- * Growing review intervals keyed by how many times the word has been answered
- * correctly (AFTER counting this answer).
- *   1st correct → 1 day
- *   2nd correct → 3 days
- *   3rd correct → 7 days
- *   4th correct → 14 days
- *   5th+ correct → 30 days
- */
-const SRS_INTERVALS = [1, 3, 7, 14, 30].map(d => d * MS_PER_DAY);
-
-/** Return the review interval for a given correctCount (1-based, post-increment). */
-function srsInterval(newCorrectCount: number): number {
-  const idx = Math.min(newCorrectCount, SRS_INTERVALS.length) - 1;
-  return SRS_INTERVALS[Math.max(0, idx)];
-}
-
-// ─── Per-word progress record ────────────────────────────────────────────────
-export interface WordProgress {
-  /** How many quiz sessions this word has been encountered in */
-  seenCount: number;
-  /** Times answered correctly on first attempt (across all sessions) */
-  correctCount: number;
-  /** Total wrong attempts (across all sessions) */
-  wrongCount: number;
-  /** Was the very first quiz interaction with this word wrong? */
-  firstAttemptWrong: boolean;
-  /** Passed at least one first-attempt-correct quiz */
-  isLearned: boolean;
-  /** Has had at least one wrong answer; still needs reinforcement */
-  isDifficult: boolean;
-  /**
-   * Consecutive first-attempt-correct answers while isDifficult is true.
-   * Resets to 0 on any wrong answer. When it reaches 3, isDifficult is cleared.
-   */
-  consecutiveCorrect: number;
-  /** Unix-ms timestamp: earliest this word should reappear as a review */
-  nextReviewAt: number;
-}
+// Spaced repetition lives in utils/srs.ts (scheduler, mastery) — the reducer
+// only delegates.  Re-exported for the screens that import it from here.
+export type { WordProgress } from '../utils/srs';
+export { emptyProgress } from '../utils/srs';
 
 // ─── App state ───────────────────────────────────────────────────────────────
 export interface AppState {
@@ -163,6 +128,16 @@ export interface AppState {
    * Resets every calendar day alongside dailyProgress.
    */
   dailyBonusSessionStarted: boolean;
+
+  /** Persisted-data schema; see utils/progressMigration.ts. */
+  schemaVersion: number;
+
+  /**
+   * Words that already earned quiz XP today.  Quiz Policy A pays a word's
+   * quiz XP at most once per day, so a double tap, a re-answer, the Results
+   * retry or a reopened app cannot pay it twice.  Resets every calendar day.
+   */
+  quizXpWordIds: number[];
 }
 
 // ─── Actions (unchanged surface API so all screens keep working) ─────────────
@@ -172,7 +147,8 @@ export type Action =
   | { type: 'UPDATE_STREAK' }
   | { type: 'ADD_DIFFICULT_WORD'; wordId: number }
   | { type: 'REMOVE_DIFFICULT_WORD'; wordId: number }
-  | { type: 'MARK_WORD_LEARNED'; wordId: number }
+  | { type: 'MARK_WORD_LEARNED'; wordId: number; evidence?: Evidence }
+  | { type: 'AWARD_QUIZ_XP'; wordId: number; amount: number }
   | { type: 'TOGGLE_DARK_MODE' }
   | { type: 'SET_SESSION_WORDS'; words: Word[] }
   | { type: 'SET_SESSION_RESULTS'; results: AppState['sessionResults'] }
@@ -225,21 +201,9 @@ export const initialState: AppState = {
   hasSeenKnowHint: false,
   hasSeenSwipeHint: false,
   profileName: '',
+  schemaVersion: SCHEMA_VERSION,
+  quizXpWordIds: [],
 };
-
-/** Build an empty progress entry for a word that has never been seen */
-export function emptyProgress(): WordProgress {
-  return {
-    seenCount: 0,
-    correctCount: 0,
-    wrongCount: 0,
-    firstAttemptWrong: false,
-    isLearned: false,
-    isDifficult: false,
-    consecutiveCorrect: 0,
-    nextReviewAt: 0,
-  };
-}
 
 /**
  * Recompute the derived arrays that UI screens read directly from state.
@@ -259,35 +223,36 @@ function deriveFromProgress(
 }
 
 /**
- * Migrate legacy saved state (learnedWordIds / difficultWords arrays) into the
- * new wordProgress map. Used once on first load after an upgrade.
+ * Daily counters belong to one local calendar day.  Every action that reads
+ * or writes them rolls the day first, so crossing midnight with the app open
+ * resets them exactly like a cold start does.
+ *
+ * The day never moves backwards: a stored day one ahead of the clock (flying
+ * west, a small clock correction) still counts as today, so a zone change
+ * cannot open a second daily quota, streak step or round of quiz XP.  A
+ * bigger jump back (the clock set back days) counts as a new day, so nobody
+ * is locked out.
  */
-function migrateFromLegacy(
-  legacyLearned: number[],
-  legacyDifficult: number[],
-): Record<number, WordProgress> {
-  const now = Date.now();
-  const wp: Record<number, WordProgress> = {};
-  const allIds = new Set([...legacyLearned, ...legacyDifficult]);
+function isCurrentDay(stored: unknown, now: number): boolean {
+  return stored === dayString(now) || stored === dayString(now, 1);
+}
 
-  for (const id of allIds) {
-    const isLearned   = legacyLearned.includes(id);
-    const isDifficult = legacyDifficult.includes(id);
-    const correctCount = isLearned ? 1 : 0;
-    wp[id] = {
-      seenCount:          1,
-      correctCount,
-      wrongCount:         isDifficult ? 1 : 0,
-      firstAttemptWrong:  isDifficult,
-      isLearned,
-      isDifficult,
-      consecutiveCorrect: 0,
-      // Difficult words are due immediately; learned-only words get a 1-day
-      // grace period so they don't all flood back into the very next lesson.
-      nextReviewAt: isDifficult ? now : now + srsInterval(correctCount),
-    };
-  }
-  return wp;
+function rollDay(state: AppState, now: number): AppState {
+  if (isCurrentDay(state.todayDate, now)) return state;
+  const today = dayString(now);
+  return {
+    ...state,
+    todayDate:                today,
+    dailyProgress:            0,
+    dailyLearnedIds:          [],
+    dailyBaseSessionStarted:  false,
+    dailyLessonBonusClaimed:  false,
+    dailyBonusSessionStarted: false,
+    dailyAdsShown:            0,
+    adsDate:                  today,
+    lastReviewWordIds:        [],
+    quizXpWordIds:            [],
+  };
 }
 
 // ─── Reducer ─────────────────────────────────────────────────────────────────
@@ -308,11 +273,20 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, xp: state.xp + action.amount };
 
     case 'UPDATE_STREAK': {
-      const today     = new Date().toDateString();
-      const yesterday = new Date(Date.now() - 86_400_000).toDateString();
-      if (state.lastStudyDate === today) return state;
-      const newStreak = state.lastStudyDate === yesterday ? state.streak + 1 : 1;
-      return { ...state, streak: newStreak, lastStudyDate: today };
+      // Calendar days, not now − 24 h (wrong on DST nights); see isCurrentDay.
+      const now = Date.now();
+      if (isCurrentDay(state.lastStudyDate, now)) return state;
+      const newStreak = state.lastStudyDate === dayString(now, -1) ? state.streak + 1 : 1;
+      return { ...state, streak: newStreak, lastStudyDate: dayString(now) };
+    }
+
+    // ── Quiz XP (Quiz Policy A) ──────────────────────────────────────────────
+    // QuizScreen decides the amount (first attempt only); this makes it
+    // idempotent: a word pays quiz XP at most once per day.
+    case 'AWARD_QUIZ_XP': {
+      const day = rollDay(state, Date.now());
+      if (day.quizXpWordIds.includes(action.wordId)) return day;
+      return { ...day, xp: day.xp + action.amount, quizXpWordIds: [...day.quizXpWordIds, action.wordId] };
     }
 
     case 'TOGGLE_DARK_MODE':
@@ -354,83 +328,33 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, lessonSize: action.size };
 
     // ── Quiz evaluation: wrong answer ────────────────────────────────────────
+    // Relearn tomorrow; a graduated word lapses (utils/srs applyFailure).
     case 'ADD_DIFFICULT_WORD': {
       const existing = state.wordProgress[action.wordId] ?? emptyProgress();
-
-      // isFirstEver: true when this is the very first quiz interaction
-      const isFirstEver = existing.wrongCount === 0 && existing.correctCount === 0;
-
-      const updated: WordProgress = {
-        ...existing,
-        wrongCount:         existing.wrongCount + 1,
-        // If this is the first-ever interaction and it's wrong → flag it
-        firstAttemptWrong:  isFirstEver ? true : existing.firstAttemptWrong,
-        isDifficult:        true,
-        // Any wrong answer breaks the consecutive-correct streak
-        consecutiveCorrect: 0,
-        // Cancel learned status only if this is the very first encounter
-        isLearned:          isFirstEver ? false : existing.isLearned,
-        // Schedule review: tomorrow
-        nextReviewAt:       Date.now() + INTERVAL_WRONG,
-        // seenCount increments only on the first wrong (= first encounter)
-        seenCount:          isFirstEver ? existing.seenCount + 1 : existing.seenCount,
-      };
-
-      const wordProgress = { ...state.wordProgress, [action.wordId]: updated };
+      const wordProgress = { ...state.wordProgress, [action.wordId]: applyFailure(existing, Date.now()) };
       return { ...state, wordProgress, ...deriveFromProgress(wordProgress) };
     }
 
     // ── Quiz evaluation: first-attempt correct ───────────────────────────────
+    // Also a verified Sentence Builder success (evidence 'use').  Only a
+    // success on a due word moves the schedule (utils/srs applySuccess).
     case 'MARK_WORD_LEARNED': {
+      const now = Date.now();
       const existing = state.wordProgress[action.wordId] ?? emptyProgress();
-      const isFirstSeen   = existing.correctCount === 0 && existing.wrongCount === 0;
-      const newCorrectCount = existing.correctCount + 1;
-
-      // Track consecutive correct answers for difficult words.
-      // Increment if word is currently difficult; otherwise carry existing value.
-      const newConsecutive = existing.isDifficult
-        ? existing.consecutiveCorrect + 1
-        : existing.consecutiveCorrect;
-
-      // Auto-clear isDifficult after 3 consecutive first-attempt-correct answers
-      const newIsDifficult = existing.isDifficult && newConsecutive < 3
-        ? true
-        : false;
-
-      const updated: WordProgress = {
-        ...existing,
-        correctCount:       newCorrectCount,
-        isLearned:          true,
-        isDifficult:        newIsDifficult,
-        consecutiveCorrect: newIsDifficult ? newConsecutive : 0,
-        // Interval grows with each correct answer (1→3→7→14→30 days)
-        nextReviewAt:       Date.now() + srsInterval(newCorrectCount),
-        seenCount:          isFirstSeen ? existing.seenCount + 1 : existing.seenCount,
-      };
-
+      const updated = applySuccess(existing, now, action.evidence ?? 'recognition');
       const wordProgress = { ...state.wordProgress, [action.wordId]: updated };
 
-      // ── Daily progress: count each word only once per calendar day ──────────
-      // Recalculate today on every action so midnight crossings are handled
-      // correctly even if the app runs past midnight without restarting.
-      const today = new Date().toDateString();
-      const isSameDay = state.todayDate === today;
-      // On a new day, start daily counters fresh before applying this word.
-      const baseProgress    = isSameDay ? state.dailyProgress    : 0;
-      const baseLearnedIds  = isSameDay ? state.dailyLearnedIds  : [];
-      const alreadyCountedToday = isSameDay && baseLearnedIds.includes(action.wordId);
-      const newDailyProgress   = alreadyCountedToday ? baseProgress : baseProgress + 1;
-      const newDailyLearnedIds = alreadyCountedToday
-        ? baseLearnedIds
-        : [...baseLearnedIds, action.wordId];
+      // Daily progress counts each word once per calendar day; rollDay starts
+      // a new day's counters if the app ran past midnight.
+      const day = rollDay(state, now);
+      const alreadyCountedToday = day.dailyLearnedIds.includes(action.wordId);
 
       return {
-        ...state,
+        ...day,
         wordProgress,
         ...deriveFromProgress(wordProgress),
-        dailyProgress:   newDailyProgress,
-        todayDate:       today,
-        dailyLearnedIds: newDailyLearnedIds,
+        dailyProgress:   alreadyCountedToday ? day.dailyProgress : day.dailyProgress + 1,
+        dailyLearnedIds: alreadyCountedToday ? day.dailyLearnedIds : [...day.dailyLearnedIds, action.wordId],
       };
     }
 
@@ -443,36 +367,26 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, wordProgress, ...deriveFromProgress(wordProgress) };
     }
 
-    // ── State hydration + legacy migration ───────────────────────────────────
+    // ── State hydration + migration ──────────────────────────────────────────
     case 'LOAD_STATE': {
-      const loaded = action.state as any; // any to safely access legacy fields
-
-      let wordProgress: Record<number, WordProgress>;
-
-      if (loaded.wordProgress && Object.keys(loaded.wordProgress).length > 0) {
-        // Already using new format — use directly
-        wordProgress = loaded.wordProgress as Record<number, WordProgress>;
-      } else {
-        // Legacy format: build wordProgress from the old arrays
-        const legacyLearned:   number[] = loaded.learnedWordIds  ?? [];
-        const legacyDifficult: number[] = loaded.difficultWords   ?? [];
-        wordProgress = migrateFromLegacy(legacyLearned, legacyDifficult);
-      }
+      const now = Date.now();
+      // Validates and upgrades whatever was stored (utils/progressMigration):
+      // never throws, never invents history, drops only unusable entries.
+      const loaded = migratePersistedState(action.state, now).loaded as Partial<AppState>;
+      const wordProgress = loaded.wordProgress ?? {};
 
       const derived = deriveFromProgress(wordProgress);
 
-      // ── Daily progress: reset if the saved date is not today ─────────────────
-      const today = new Date().toDateString();
-      const savedDate    = loaded.todayDate ?? '';
-      const isNewDay     = savedDate !== today;
+      // ── Daily progress: reset if the saved day is over (see isCurrentDay) ────
+      const today = dayString(now);
+      const isNewDay     = !isCurrentDay(loaded.todayDate, now);
       const savedAdsDate = loaded.adsDate ?? '';
       const isNewAdsDay  = savedAdsDate !== today;
 
       // ── Streak validation on load ────────────────────────────────────────────
       // If the user hasn't studied yesterday or today, the streak is broken.
-      const yesterday = new Date(Date.now() - 86_400_000).toDateString();
       const savedLastStudy = loaded.lastStudyDate ?? null;
-      const streakAlive = savedLastStudy === today || savedLastStudy === yesterday;
+      const streakAlive = isCurrentDay(savedLastStudy, now) || savedLastStudy === dayString(now, -1);
       const validatedStreak = streakAlive ? (loaded.streak ?? 0) : 0;
 
       return {
@@ -488,8 +402,12 @@ export function reducer(state: AppState, action: Action): AppState {
         ...derived,
         // Reset daily counters on a new day; otherwise restore saved values
         dailyProgress:   isNewDay    ? 0  : (loaded.dailyProgress   ?? 0),
-        todayDate:       today,
+        todayDate:       isNewDay    ? today : loaded.todayDate!,
         dailyLearnedIds: isNewDay    ? [] : (loaded.dailyLearnedIds ?? []),
+        // Same-day only: the last review rotation and the quiz-XP ledger
+        lastReviewWordIds: isNewDay  ? [] : (loaded.lastReviewWordIds ?? []),
+        quizXpWordIds:     isNewDay  ? [] : (loaded.quizXpWordIds ?? []),
+        schemaVersion:     SCHEMA_VERSION,
         // Ad state
         isPremium:             DEBUG_FORCE_PREMIUM || (loaded.isPremium ?? false),
         dailyAdsShown:         isNewAdsDay ? 0 : (loaded.dailyAdsShown   ?? 0),
@@ -554,23 +472,8 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'MARK_BASE_SESSION_STARTED':
       return { ...state, dailyBaseSessionStarted: true };
 
-    case 'CHECK_NEW_DAY': {
-      const today = new Date().toDateString();
-      if (state.todayDate === today) return state;
-      // It's a new calendar day — reset all daily counters
-      return {
-        ...state,
-        todayDate:                 today,
-        dailyProgress:             0,
-        dailyLearnedIds:           [],
-        dailyBaseSessionStarted:   false,
-        dailyLessonBonusClaimed:   false,
-        dailyBonusSessionStarted:  false,
-        dailyAdsShown:             0,
-        adsDate:                   today,
-        lastReviewWordIds:         [],
-      };
-    }
+    case 'CHECK_NEW_DAY':
+      return rollDay(state, Date.now());
 
     // ── User-added custom words ───────────────────────────────────────────────
     case 'ADD_CUSTOM_WORD':
@@ -600,16 +503,15 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, profileName: action.name.trim() };
 
     // ── Sentence Builder review signal ───────────────────────────────────────
-    // Dispatched when a Sentence Builder attempt produces FLAWED or REJECTED.
+    // Dispatched when a Sentence Builder attempt produces FLAWED or REJECTED,
+    // and by the quiz for a retry that was right after a wrong first attempt.
     // Lighter than ADD_DIFFICULT_WORD: does NOT touch wrongCount, isDifficult,
-    // isLearned, or consecutiveCorrect.  Only pulls the next review forward by
-    // 1 day so the word surfaces again soon without being demoted in the pool.
+    // isLearned, consecutiveCorrect, interval or ease.  Brings the next review
+    // to at most 1 day away; a word that is already due stays due.
     case 'SCHEDULE_WORD_REVIEW': {
       const existing = state.wordProgress[action.wordId] ?? emptyProgress();
-      const updated: WordProgress = {
-        ...existing,
-        nextReviewAt: Date.now() + INTERVAL_WRONG,
-      };
+      const updated = pullReviewForward(existing, Date.now());
+      if (updated === existing) return state;
       const wordProgress = { ...state.wordProgress, [action.wordId]: updated };
       return { ...state, wordProgress, ...deriveFromProgress(wordProgress) };
     }
@@ -647,13 +549,52 @@ interface AppContextValue {
   setVocabularySource: (source: WordSource) => void;
   getDailyWords: () => Word[];
   getDifficultWordObjects: () => Word[];
+  getReviewQueue: (cap: number) => ReviewQueue;
   getLastLessonWords: () => Word[];
   getSupplementaryApiWords: () => Promise<Word[]>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-const STORAGE_KEY = '@wordswipe_state';
+export const STORAGE_KEY = '@wordswipe_state';
+/** One-time copy of the raw save, taken before it is first upgraded or repaired. */
+export const BACKUP_KEY = '@wordswipe_state_backup';
+
+/**
+ * What is persisted: everything except transient session data
+ * (sessionWords / sessionResults) and the arrays derived from wordProgress
+ * (learnedWordIds / difficultWords), which LOAD_STATE recomputes.
+ */
+export function persistableState(state: AppState) {
+  const { sessionWords, sessionResults, learnedWordIds, difficultWords, ...persistable } = state;
+  return persistable;
+}
+
+/**
+ * Reads the saved state for LOAD_STATE.  When the save is not valid JSON, is
+ * from an older schema, or holds entries the migration must drop, the raw
+ * text is first copied to BACKUP_KEY — once; an existing backup is never
+ * overwritten — so an upgrade or a repair can never destroy the only copy.
+ * A failed backup write does not block loading.  Resolves to null when
+ * nothing usable is saved.
+ */
+export async function readSavedState(now: number): Promise<unknown> {
+  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  if (!raw) return null;
+  let saved: unknown = null;
+  let needsBackup = true;
+  try {
+    saved = JSON.parse(raw);
+    const { report } = migratePersistedState(saved, now);
+    needsBackup = report.fromSchema < SCHEMA_VERSION || report.droppedEntries > 0 || report.invalidFields.length > 0;
+  } catch {}
+  if (needsBackup) {
+    try {
+      if (!(await AsyncStorage.getItem(BACKUP_KEY))) await AsyncStorage.setItem(BACKUP_KEY, raw);
+    } catch {}
+  }
+  return saved;
+}
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -670,13 +611,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Load persisted state once on mount
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY).then(raw => {
-      if (raw) {
-        try {
-          const saved = JSON.parse(raw);
-          dispatch({ type: 'LOAD_STATE', state: saved });
-        } catch {}
-      }
+    readSavedState(Date.now()).then(saved => {
+      if (saved !== null) dispatch({ type: 'LOAD_STATE', state: saved as Partial<AppState> });
       setIsLoaded(true);
     });
   }, []);
@@ -693,74 +629,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Persist on every change (skip until first load to avoid clobbering saved data).
-  // Excluded from storage:
-  //   sessionWords / sessionResults — transient UI state, rebuilt per session
-  //   learnedWordIds / difficultWords — always derived from wordProgress on load
   useEffect(() => {
     if (!isLoaded) return;
-    // Excluded: sessionWords, sessionResults (transient)
-    //           learnedWordIds, difficultWords (always re-derived from wordProgress on load)
-    const { sessionWords, sessionResults, learnedWordIds, difficultWords, ...persistable } = state;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(persistable));
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(persistableState(state)));
   }, [state, isLoaded]);
 
   // ─── getDailyWords — new-words-only lesson pool ──────────────────────────
   //
-  // Returns only words the user has never interacted with at the current level:
-  //   correctCount === 0 AND wrongCount === 0
-  //
-  // Words answered correctly are routed exclusively through Tekrar Et (SRS
-  // schedule). Words answered incorrectly go to Zorlandıklarım. Derse Başla
-  // is reserved for first-time exposure only — the pools never overlap.
-  //
-  // lastLessonWordIds prevents the same new words from appearing in two
-  // consecutive sessions (handles the "session abandoned mid-flashcard" case
-  // where seeded words still have correctCount===0, wrongCount===0).
-  const getDailyWords = (): Word[] => {
-    if (!state.level) return [];
-    const target     = state.lessonSize ?? 20;
-    const wp         = state.wordProgress;
-    const lastLesson = new Set(state.lastLessonWordIds);
-
-    // Merge built-in and user-added words; custom words shadow built-in duplicates.
-    const allVocab = getEffectiveVocab(localVocabulary, state.customWords);
-
-    // Words the user has answered at least once — excluded from new-lesson pool.
-    const interactedIds = new Set(
-      Object.entries(wp)
-        .filter(([, p]) => p.correctCount > 0 || p.wrongCount > 0)
-        .map(([id]) => Number(id)),
-    );
-
-    const newWords = allVocab.filter(w =>
-      w.level === state.level &&
-      !interactedIds.has(w.id) &&
-      !lastLesson.has(w.id),
-    );
-
-    // For hard level: C1 words before C2 so early learners encounter the more
-    // common C1 vocabulary first. C2 words remain available once C1 is exhausted.
-    // Original ID order is preserved within each CEFR tier.
-    if (state.level === 'hard') {
-      newWords.sort((a, b) => {
-        const aIsC2 = a.cefrLevel === 'C2' ? 1 : 0;
-        const bIsC2 = b.cefrLevel === 'C2' ? 1 : 0;
-        if (aIsC2 !== bIsC2) return aIsC2 - bIsC2;
-        return a.id - b.id;
-      });
-    }
-
-    return newWords.slice(0, target);
-  };
+  // Words at the current level the user has never answered (and not the
+  // previous lesson).  Answered words are routed through Tekrar Et (SRS
+  // schedule) and Zorlandıklarım — the pools never overlap.  Selection rules
+  // live in utils/reviewQueue.ts (selectNewLessonWords).
+  const getDailyWords = (): Word[] =>
+    selectNewLessonWords(getEffectiveVocab(localVocabulary, state.customWords), {
+      level:             state.level,
+      wordProgress:      state.wordProgress,
+      lastLessonWordIds: state.lastLessonWordIds,
+      lessonSize:        state.lessonSize ?? 20,
+    });
 
   // ─── Helper accessors ─────────────────────────────────────────────────────
   // Read from wordProgress (source of truth), not the derived cache arrays.
   // This guarantees freshness even when a screen is re-focused after being
   // frozen by react-freeze while another screen was active.
-  const getDifficultWordObjects = (): Word[] => {
-    const allVocab = getEffectiveVocab(localVocabulary, state.customWords);
-    return allVocab.filter(w => state.wordProgress[w.id]?.isDifficult === true);
-  };
+  const getDifficultWordObjects = (): Word[] =>
+    selectDifficultWords(getEffectiveVocab(localVocabulary, state.customWords), state.wordProgress, Date.now());
+
+  /** Tekrar Et: due reviews first (custom words included), capped; see buildReviewQueue. */
+  const getReviewQueue = (cap: number): ReviewQueue =>
+    buildReviewQueue(getEffectiveVocab(localVocabulary, state.customWords), state.wordProgress, {
+      now: Date.now(),
+      cap,
+      lastReviewWordIds: state.lastReviewWordIds,
+    });
 
   const getLastLessonWords = (): Word[] => {
     const allVocab = getEffectiveVocab(localVocabulary, state.customWords);
@@ -778,7 +679,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <AppContext.Provider
-      value={{ state, dispatch, isLoaded, vocabularySource, setVocabularySource, getDailyWords, getDifficultWordObjects, getLastLessonWords, getSupplementaryApiWords }}
+      value={{ state, dispatch, isLoaded, vocabularySource, setVocabularySource, getDailyWords, getDifficultWordObjects, getReviewQueue, getLastLessonWords, getSupplementaryApiWords }}
     >
       {children}
     </AppContext.Provider>
