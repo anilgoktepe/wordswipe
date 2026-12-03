@@ -58,3 +58,48 @@ Bütün alanlar sabit kümeden seçilen değerlerdir. Serbest metin alanı yoktu
    değişikliği getirir. Bu sprintte **yasak**.
 
 Sprint 6'da hiçbiri uygulanmadı.
+
+---
+
+## 5. Öğrenme metrikleri (Sprint 7) — yalnızca tanım
+
+**Durum:** Tanım. Hiçbir şey toplanmıyor ve gönderilmiyor. § 1 yasakları ve § 4 seçenekleri
+aynen geçerli. Motorun kuralları: `docs/learning-engine.md`.
+
+**Ek yasak:** Kelimenin metni ve kelime id'si hiçbir olayda yer almaz. Custom kelimeler
+kullanıcının kendi yazdığı metindir, yani kişisel veri olabilir. Yalnızca kova değerleri
+kullanılır.
+
+### Olaylar
+
+| Olay | Ne zaman | Alanlar (sabit küme) |
+|---|---|---|
+| `review_answered` | Quiz sorusu sonuçlandı | `direction`: `en_tr`, `tr_en`; `scheduled`: `due`, `practice`, `new`; `interval_bucket`: `0`, `1`, `3`, `4_7`, `8_21`, `22_plus`; `result`: `first_correct`, `retry_correct`, `first_wrong`; `reask`: `true`, `false` |
+| `session_finished` | Quiz oturumu bitti ya da kapatıldı | `source`: `lesson`, `review`, `difficult`, `my_words`; `size_bucket`: `1_5`, `6_10`, `11_20`; `completed`: `true`, `false` |
+| `sentence_reward` | SB kartı sonuçlandı | `kind`: `decideSentenceReward` kümesi (`verified-perfect` … `unverified`) |
+| `mastery_changed` | Türetilmiş aşama değişti (cihaz içinde hesaplanır) | `from`, `to`: `new`, `learning`, `reviewing`, `difficult`, `mastered` |
+
+### Metrikler ve cevapladıkları soru
+
+| Metrik | Tanım | Soru |
+|---|---|---|
+| **Tekrar başarısı** | `first_correct / (first_correct + first_wrong)`; yalnızca `scheduled = due`, `interval_bucket` kırılımlı | Takvim doğru aralıkları mı seçiyor? Kovada çok yüksek oran aralığın kısa, çok düşük oran uzun olduğunu gösterir |
+| **Lapse oranı** | `interval_bucket ≥ 3` ve `first_wrong` / aynı kovadaki due cevaplar | Uzun aralıklı kelimeler ne sıklıkla unutuluyor? |
+| **Yön farkı** | Tekrar başarısının `en_tr` − `tr_en` farkı | Aktif tanıma pasif tanımanın ne kadar gerisinde? |
+| **Retry bağımlılığı** | `retry_correct / tüm sonuçlanan sorular` | Kullanıcı ilk denemede mi biliyor, yoksa eleyerek mi buluyor? |
+| **Oturum içi tekrar başarısı** | `reask = true` ve ilk denemede doğru / tüm `reask` | Hata sonrası kısa vadeli düzelme |
+| **Birikmiş due** | Oturum başında due ve ≥ 1 gün gecikmiş sayısı (kova) | Takvim kullanıcıyı boğuyor mu? |
+| **Zor kelimeden çıkış** | `difficult → *` geçişlerinin 7 ve 14 gün içindeki oranı | Zor kelimeler toparlanıyor mu? |
+| **Mastery kazanımı ve kaybı** | `→ mastered` ve `mastered →` geçişleri | Ustalık kalıcı mı, yoksa geri mi alınıyor? |
+| **Doğrulanmış kullanım** | `sentence_reward` `verified-*` dağılımı; `unverified` ayrı | Cümle kurma başarısı. `unverified` kullanıcı hatası değildir, altyapı göstergesidir |
+| **Oturum tamamlama** | `completed = true` oranı, `source` kırılımlı | Oturumlar fazla mı uzun? |
+
+### Yorum kuralları
+
+- **Test ve simülasyon kanıt değildir.** `scripts/` altındaki süitlerin ve Sprint 7
+  ölçümlerinin hiçbiri insan öğrenmesi sonucu değildir; bu metriklerin yerine geçmez.
+- **Hedef değerler sabitlenmedi.** Tekrar başarısı için literatürde yaygın hedef ~%85–90'dır
+  (FSRS varsayılanı 0,9). Ancak çoktan seçmelide %25 şans payı vardır. Gerçek veri olmadan bu
+  hedefe göre ayar yapılmaz.
+- **Retry yorumu.** Retry ile doğru bir öğrenme anıdır, bağımsız hatırlama değildir. İlk
+  denemeyle aynı ağırlıkta raporlanmaz.

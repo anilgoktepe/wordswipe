@@ -1,0 +1,263 @@
+# WordSwipe — Öğrenme Motoru (Sprint 7)
+
+**Durum:** Uygulandı (dal `feat/learning-intelligence`). Kod: `src/utils/srs.ts`,
+`src/utils/reviewQueue.ts`, `src/utils/progressMigration.ts`, `src/utils/quizGenerator.ts`,
+`src/utils/quizScoring.ts`, `src/utils/sentenceReward.ts`. Testler yalnızca bu üretim
+fonksiyonlarını ve gerçek reducer'ı çağırır: `scripts/srs-test.ts`, `scripts/quiz-test.ts`.
+
+**Dürüstlük notu:** Bu belgedeki her sayı ya bir kuraldır ya da test/simülasyon çıktısıdır.
+Gerçek kullanıcı öğrenme verisi **yok**; hiçbir bölüm "kalıcılık %X arttı" iddiası taşımaz.
+
+---
+
+## 1. Algoritma seçimi
+
+| Ölçüt | Eski motor (Sprint 6) | SM-2 türevi (seçilen) | FSRS |
+|---|---|---|---|
+| Mevcut veriyle uyum | — | Eski merdiven aralığı aynen taşınır | Stabilite/zorluk değerleri **uydurulmak** zorunda: eski motor review log tutmadı |
+| Az veriyle davranış | Sabit | Kurallar veri istemez | Kişisel ağırlıklar yüzlerce review ister; varsayılanlar Anki'nin 4 düğmeli öz değerlendirmesine göre fit edildi, %25 şans payı olan çoktan seçmeliye değil |
+| Uyarlanabilirlik | Yok | Kelime başına ease + gecikme payı + lapse cezası | En yüksek (veri olunca) |
+| Verimlilik | Erken tekrar aralığı şişiriyor | Yalnızca zamanı gelmiş başarı ilerletir | Yüksek |
+| Offline | Evet | Evet | Evet |
+| Bakım | Düşük | Düşük, ~300 satır, bağımlılık yok | Yeni bağımlılık veya port + parametre bakımı (onay kapısı) |
+| Test edilebilirlik | Testler reducer kopyasıydı | Saf fonksiyonlar, saat enjekte edilebilir | İyi, ama doğruluk ölçütü veri ister |
+| Veri koruma | — | Sahte geçmiş üretmeden v1 → v2 | Geçmiş uydurmadan başlatmak mümkün değil |
+
+**Karar:** SM-2 türevi. FSRS popüler olduğu için seçilmedi; bugün onu besleyecek veri yok.
+Bu model sonradan FSRS'e geçişi engellemiyor. Önce review log tutmak gerekir (Sprint 8 notu).
+
+Eski motorun ölçülen kusurları (hepsi `scripts/srs-test.ts`'te önce kırmızıydı, 42/115):
+- **Tıkıştırma şişirmesi.** Aynı gün 5 doğru cevap 30 günlük aralık veriyordu (I2).
+- **Unutmanın cezası yoktu.** Yanlış cevap merdiveni düşürmüyordu; tek doğruyla yeniden 30
+  güne çıkılabiliyordu.
+- **DST.** "Dün" `now − 24 saat` ile hesaplanıyordu; saat değişimi seriyi siliyordu (K1–K3).
+- **Bozuk veri.** Kalıcı veri bozulunca uygulama çöküyordu (M4).
+
+## 2. Durumlar
+
+| Durum | Kural |
+|---|---|
+| **new** | Hiç değerlendirilmemiş (`seenCount`/`correctCount`/`wrongCount` = 0). Dersle gelir |
+| **learning** | Aralık < 7 gün. İlk başarı 1 gün, sonra 3 gün (`GRADUATING_INTERVAL_DAYS`) |
+| **due** | `nextReviewAt ≤ now`. Kuyruk yalnızca bunları getirir |
+| **success** | İlk denemede doğru. Sayaçlar **her zaman** güncellenir; takvim **yalnızca due (veya new) ise** ilerler |
+| **failure** | İlk denemede yanlış: aralık 0, ertesi gün tekrar (`RELEARN_DELAY_DAYS = 1`), `isDifficult` |
+| **relearning** | Failure sonrası aralık 0. Aralık ≥ 3 iken unutulduysa bu bir **lapse**: ease −0,2 (taban 1,3), `lapses + 1` |
+| **difficult** | Failure ile girer. **Farklı 3 takvim gününde** ilk deneme doğru olunca çıkar; aynı gün içindeki tekrarlar sayılmaz |
+| **long-term** | Aralık ≥ 3 gün: `round((aralık + gecikme/2) × ease)`, en az aralık+1, en çok 90 gün |
+
+Ease başlangıcı 2,3 (aralık 1,3–3,0). Gecikmenin yarısı sayılır: geç ama doğru hatırlanan
+kelime daha uzun aralık hak eder, ama tamamı değil.
+
+**Tek doğru cevap ≠ öğrenildi.** `isLearned` yalnızca "en az bir kez doğru tanındı" demektir.
+Bu, tekrar ve Sentence Builder havuzuna giriş koşuludur.
+
+## 3. Mastery — türetilir, saklanmaz, geri alınabilir
+
+`masteryOf(p, now)`: `new` / `learning` / `reviewing` / `difficult` / `mastered`.
+
+`mastered` için **hepsi** gerekir:
+- aralık ≥ 21 gün,
+- en az 3 **aralıklı** başarı (`spacedSuccesses`: zamanı gelmiş bir tekrarda doğru; ilk
+  karşılaşma sayılmaz),
+- en az bir **aktif kanıt** (`recallCorrect + usedCorrect ≥ 1`),
+- tekrar aralığının bir katından fazla gecikmemiş olmak.
+
+Sonraki bir hata kelimeyi `difficult`'a döndürür; büyük gecikme `mastered`'ı düşürür. Rozet
+değildir.
+
+Kanıt türleri ayrı tutulur:
+
+| Kanıt | Kaynak | Ne ölçer |
+|---|---|---|
+| `recognition` | EN→TR çoktan seçmeli | Pasif tanıma |
+| `recall` | TR→EN çoktan seçmeli | **Aktif tanıma**: verilen anlama karşılık İngilizce kelimeyi seçmek. Serbest üretim **değildir** (Laufer & Goldstein 2004 hiyerarşisi) |
+| `use` | Doğrulanmış Sentence Builder başarısı | Cümlede doğru kullanım. Elimizdeki en güçlü kanıt |
+
+Arayüz: Kelime Yönetimi rozetleri türetilmiş aşamayı gösterir: Öğreniliyor / Tekrarda /
+Pekişti / Zorlu. "Öğrenildi" ifadesi kaldırıldı. Sekme adı "Doğru bilinen", Stats kartı
+"Tanıdığın kelime". Yüzde gösterimi yalnızca kapsamdır (seviyedeki kelimelerin kaçı en az bir
+kez doğru tanındı), ustalık iddiası değildir.
+
+## 4. Tekrar kuyruğu (`buildReviewQueue`)
+
+Kurallar:
+- Önce yalnızca due kelimeler gelir. Sıra: aralığına göre en çok gecikmiş, sonra difficult,
+  sonra en erken `nextReviewAt`, sonra id. Böylece öncelik **overdue > due > difficult** olur.
+  Learning ve new kelimeler zaten due değilse gelmez; new kelimeler dersle gelir.
+- Kapasite oturum boyutudur (Free 5, Premium seçili ders boyutu). Dışarıda kalan kelimeler
+  due kalır ve sonraki oturumda gelir. Kapasite hiçbir kelimeyi "yapıldı" saymaz.
+- Difficult kelimeler oturumun en çok %60'ı olabilir (`MAX_DIFFICULT_SHARE`); başka tür
+  kalmazsa tamamlanır. Mümkünse iki difficult kelime arka arkaya gelmez.
+- Hiçbir kelime due değilse **pratik modu** başlar: son tekrar oturumu dışarıda tutulur, due
+  zamanına en yakın kelimeler gelir. Takvimi **ilerletmez**.
+- Aynı id iki kez gelmez (`uniqueById`). Custom kelimeler dahildir; Sprint 6'da Tekrar Et'e
+  hiç gelmiyorlardı.
+
+Ana ekranda Tekrar Et satırı (`reviewSubtitle`) üç durumu ayırır:
+- "N kelimenin tekrar zamanı geldi"; kapasite aşılınca "(bu oturumda K)" eklenir, yani due
+  kelime gizlenmez,
+- "Tekrar zamanı gelen yok · ekstra pratik",
+- boş havuz.
+
+## 5. Quiz
+
+**Yön.** `chooseDirection`:
+- Hiç doğru bilinmemiş veya difficult kelime EN→TR sorulur.
+- Diğerleri, TR→EN başarıları EN→TR'nin gerisindeyse TR→EN sorulur.
+
+Ders kelimeleri her zaman yeni olduğu için ders quiz'i EN→TR kalır; TR→EN tekrarlarda gelir.
+
+**Seçenek güvenliği.** İki kelime **çakışır** eğer:
+- İngilizce anlamlarından biri ortaksa, ya da
+- Türkçe anlamlarından biri ortaksa.
+
+Anlamlar şöyle ayrılır:
+- `, ; /` ile parçalara bölünür,
+- parantez içi niteleyici atılır,
+- Türkçe İ/ı açıkça normalize edilir (Hermes yerel ayarına güvenilmez).
+
+Çakışan kelime seçenek olamaz. Seçenekler de birbiriyle çakışamaz. Sonuç: tam bir doğru
+seçenek, normalizasyon tekrarı yok, boş seçenek yok. Gerçek sözlükte 83 Türkçe anlam birden
+çok İngilizce kelimeyle paylaşılıyor (ev = house/home, ay = moon/month).
+
+**Çeldirici katmanları.** Sıra:
+1. seviye + aynı tür,
+2. yedek havuz + aynı tür,
+3. seviye + herhangi tür,
+4. yedek havuz + herhangi tür.
+
+Seçenek uydurulmaz. Yedek havuz tüm yerleşik sözlüktür. Ölçüm (2000 soru, iki yön, gerçek
+sözlük): türü uymayan çeldirici 5061/6000 → 0, birden çok doğru seçenekli soru 988 → 0.
+
+**Rastgelelik.**
+- Fisher–Yates karıştırma, enjekte edilebilir RNG: testlerde `mulberry32(seed)`, uygulamada
+  `Math.random`.
+- Doğru şıkkın yeri tekdüzedir.
+- "Aynı şık iki kez üst üste gelmesin" kuralı **bilerek yok**: böyle bir kural, cevabı
+  önceki sorudan tahmin edilebilir yapar.
+
+**Oturum içi tekrar (`scheduleReask`).**
+- İlk denemede kaçırılan kelime iki soru sonra, yeni seçeneklerle ve aynı yönde bir kez daha
+  sorulur.
+- Son soruysa tekrar edilmez, çünkü arka arkaya gelirdi; onu ertesi günkü SRS tekrarı
+  karşılar.
+- Tekrar soru pratiktir: XP yok, SRS yok, skor yok.
+
+**Puan — Policy A** (`computeAnswerXp`):
+
+| Cevap | XP | Seri |
+|---|---|---|
+| İlk denemede doğru | +5 | +1 |
+| İlk denemede yanlış | 0 | sıfırlanır |
+| Retry ile doğru | 0 | değişmez |
+
+- Seri bonusu yalnızca lesson'da verilir: her 3. ardışık doğruda +3, 10'dan itibaren +5.
+- XP yalnızca `AWARD_QUIZ_XP` ile ödenir. Reducer bir kelimeye **günde bir kez** öder; defter
+  (`quizXpWordIds`) aynı gün yeniden açılışta korunur. Bu yüzden Results "tekrar", aynı gün
+  yeniden quiz, çift dokunma veya yeniden açılış ikinci kez XP getirmez.
+- Ekran cevabı `attemptRef` ile senkron kilitler.
+
+**SRS ile ilişkisi.**
+- SRS XP'den bağımsızdır.
+- İlk deneme doğru → `MARK_WORD_LEARNED` (yön → kanıt türü).
+- İlk deneme yanlış → `ADD_DIFFICULT_WORD`.
+- Retry ile doğru → `SCHEDULE_WORD_REVIEW`: tekrar öne çekilir, hata ikinci kez yazılmaz.
+
+## 6. Sentence Builder → SRS
+
+Karar fonksiyonu `decideSentenceReward`, uygulanan eylem `sentenceSrsAction`:
+
+| Sonuç | XP | SRS |
+|---|---|---|
+| Doğrulanmış PERFECT | 10 | `use` kanıtı (takvim yalnızca due ise ilerler) |
+| Doğrulanmış ACCEPTABLE | 5 | `use` kanıtı |
+| Doğrulanmış FLAWED / REJECTED, yerel kesin hata | 0 | Tekrar en geç yarına çekilir; **hata yazılmaz** |
+| Doğrulanmamış (kesinti, kota, ağ, fallback, Free yerel kontrol) | 0 | **Dokunulmaz** |
+
+- AI kesintisi kullanıcı hatası değildir.
+- Aynı gün quiz'de ilerlemiş bir kelimede SB başarısı yalnızca kanıt ekler; ikinci kez
+  takvim adımı atılmaz.
+- "Sonraki"ye çift dokunma tek kez sonuçlandırılır (`settledResultRef`).
+- Free kullanıcıda ücretli sağlayıcı çağrısı yoktur. Kanıtı Sprint 6 testleri:
+  `test:entitlement` "K1/K2 no model call for anonymous or Free", "0 DeepL calls".
+
+## 7. Zaman
+
+Dört ayrı saat kavramı vardır ve birbirine karışmaz:
+- **SRS:** mutlak milisaniye (`nextReviewAt`).
+- **Günlük hedef ve günlük bayraklar:** cihazın yerel takvim günü.
+- **Seri:** yerel takvim günü. "Dün" ifadesi `dayString(now, −1)` ile, öğlen sabitlenerek
+  hesaplanır; DST güvenlidir.
+- **Backend AI kotası:** UTC günü (sunucu). İstemci gününden bağımsızdır.
+
+Saklanan gün yalnızca **ileri** gider: bugün veya yarın ise "aynı gün" sayılır. Batıya saat
+dilimi değişimi günlük sayaçları sıfırlamaz, XP defterini açmaz. Gün dönümünde günlük
+sayaçlar, oturum bayrakları, reklam sayaçları, son tekrar listesi ve XP defteri sıfırlanır.
+Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
+- due öncesi, anı ve sonrası,
+- gece yarısı,
+- DST (America/New_York ilkbahar ve sonbahar geçişleri),
+- TZ değişimi,
+- uzun ara,
+- yeniden başlatma,
+- saat ileri/geri.
+
+## 8. Migrasyon
+
+- `SCHEMA_VERSION = 2`.
+- `migratePersistedState` **idempotenttir** ve bilinmeyen anahtarları kopyalamaz.
+- Eksik veya bozuk alan güvenli varsayılana döner. Geçersiz review zamanı "şimdi due"
+  demektir: kelime kaybolmaz, yeniden çıkar.
+- v1 kaydı:
+  - eski motorun kendi atadığı aralığı alır,
+  - lapse, aralıklı başarı, son review zamanı ve aktif kanıt **0/bilinmiyor** kalır,
+  - sahte geçmiş üretilmez.
+- Şema yükseltmesi, onarım veya ayrıştırılamayan JSON durumunda ham veri **bir kez**
+  `@wordswipe_state_backup` anahtarına yedeklenir. Var olan yedeğin üzerine yazılmaz.
+- Korunan veriler:
+  - öğrenilen kelimeler,
+  - custom listeler,
+  - SRS geçmişi,
+  - XP,
+  - seri,
+  - hedefler,
+  - abonelik durumu.
+
+  Fixture'lar: `scripts/fixtures/progress-{v1,legacy-arrays,corrupt}.json`.
+
+## 9. Kanıt
+
+| Süit | Sonuç | Kırmızı (önce) | Mutasyon |
+|---|---|---|---|
+| `test:srs` | 124/124 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3 | 18/18 öldürüldü |
+| `test:quiz` | 66/66 | Policy A 6/14; seçenek kalitesi 21/65 | 19/19 öldürüldü |
+
+Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtlamaz.
+
+## 10. Bilinen sınırlar
+
+- **Yakın eş anlamlılar.** Farklı Türkçe karşılığı olan yakın anlamlı kelimeler (big = büyük,
+  huge = devasa) çeldirici olabilir; eş anlamlı sözlüğü yok.
+- **Çeldirici seviyesi.** Karışık seviyeli tekrar oturumunda çeldiriciler kullanıcının
+  seçili seviyesinden gelir, kelimenin kendi seviyesinden değil.
+- **Gece yarısı ön planda.** Uygulama gece yarısını ön planda geçerse, ilk eyleme veya ön
+  plana dönüşe kadar ana ekran önceki günün bayraklarını okur.
+- **Kayıt boyutu.** Kalıcı veri kayıt başına ~169 B'tan ~329 B'a çıktı. 1200 kayıtta
+  ~386 KB, her cevapta bir kez yazılıyor. Ölçüm Node'da yapıldı, cihazda ölçülmedi.
+- **Retry ağırlığı.** Retry ile doğru, ilk denemeyle aynı ağırlıkta sayılmaz. Tekrarı öne
+  çeker, başarı sayılmaz. Bunun öğrenme etkisi ölçülmedi.
+
+## Kaynaklar
+
+Bellekten verilmiştir, bu sprintte çevrimiçi yeniden doğrulanmadı:
+- Wozniak, SM-2 (SuperMemo, 1990).
+- Cepeda vd. 2006 (Psychological Bulletin) ve 2008 (Psychological Science): aralıklı tekrar.
+- Roediger & Karpicke 2006: test etkisi.
+- Karpicke & Roediger 2008 (Science): ilk doğru hatırlamadan sonra da geri getirmeyi sürdürmek
+  kalıcılığı belirler.
+- Rawson & Dunlosky 2011: art arda yeniden öğrenme.
+- Laufer & Goldstein 2004: tanıma/hatırlama hiyerarşisi.
+- Murre & Dros 2015: Ebbinghaus eğrisi tekrarı.
+- Settles & Meeder 2016: half-life regression.
+- Ye, Su & Cao 2022 (KDD): FSRS'in kökeni.

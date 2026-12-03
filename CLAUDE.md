@@ -86,6 +86,21 @@ Uygulama (Sprint 7, `docs/automation-workflow.md` § 7d Pilot 2 planıyla):
   yanlış→doğru, ilk deneme sayılamaz ve soruyu iki kez ilerletemez.
 - Oturum içi tekrar soru (`reask`) pratiktir: XP, SRS ve skor yok.
 
+### Öğrenme motoru — Sprint 7'de uygulandı
+
+Tam kayıt: `docs/learning-engine.md`. Bozulmaması gereken kurallar:
+- Tek doğru cevap ≠ öğrenildi. Mastery `masteryOf` ile **türetilir**, saklanmaz;
+  sonraki hata onu geri alır.
+- Takvimi yalnızca **due (veya new)** bir başarı ilerletir; erken başarı sadece sayaç ve
+  kanıt ekler.
+- AI kesintisi, kota veya fallback **SRS hatası değildir** (`sentenceSrsAction` → `null`).
+  Doğrulanmış SB başarısı `use` kanıtıdır.
+- Tekrar kuyruğunun kapasitesi hiçbir due kelimeyi düşürmez veya "yapıldı" saymaz.
+- Gün hesabı takvim günüyle (`dayString(now, offset)`) yapılır, `now − 24 saat` ile değil.
+  Saklanan gün geri gitmez.
+- Kalıcı şema `SCHEMA_VERSION`'dır. Migrasyon idempotenttir, sahte geçmiş üretmez ve
+  yükseltmede bir kez yedek alır.
+
 ### İş modeli ve ücretli AI — KARAR VERİLDİ (2026-12-01), Sprint 6'da uygulandı
 
 Tam kayıt: `docs/product/monetization.md`. Teknik karşılığı:
