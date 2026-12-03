@@ -33,7 +33,7 @@ This learning data never leaves your device and is not transmitted to our server
 The App itself does not automatically collect usage analytics or crash reports. However, certain third-party services integrated into the App may collect limited technical data as described below.
 When the App contacts our server, the server processes your IP address to protect the service from abuse (rate limiting). Our server's logs may contain your IP address and technical details of requests (such as time, status and duration). They never contain the sentences you write or access tokens, and a subscription appears in them only as a short one-way hash.
 2.4 Sentence Builder AI Analysis (Premium only)
-Premium subscribers can request a detailed AI analysis of a sentence they write in Sentence Builder. Before the first analysis, the App asks for your consent. When you request an analysis, the sentence, the target word and the result of the on-device check are sent to our server, and from there to OpenAI (to analyse the sentence) and to LanguageTool (to check grammar). The App may also send the sentence directly to LanguageTool when our server cannot be reached.
+Premium subscribers can request a detailed AI analysis of a sentence they write in Sentence Builder. Before the first analysis, the App asks for your consent. When you request an analysis, the sentence, the target word and the result of the on-device check are sent to our server, and from there to OpenAI (to analyse the sentence). Basic grammar checking is done on your device; the sentence is not sent to any other grammar-checking service, and when our server cannot be reached it stays on your device.
 Your sentence is not linked to your name and is not written to our logs. To avoid charging the same request twice, the analysis result is kept on our server, together with the subscription it was requested for, for about one hour and then deleted. Only a repeat of the same attempt is answered from this copy; it is never shown to another subscription.
 Free users' sentences are checked on the device only and are not sent anywhere.
 2.5 Word Translation (Add Word)
@@ -74,10 +74,6 @@ OpenAI
 Purpose: Detailed AI analysis of sentences for Premium subscribers who have given consent
 Data sent: The sentence, the target word and the on-device check result (no personal data)
 Privacy Policy: https://openai.com/policies/privacy-policy/
-LanguageTool
-Purpose: Grammar checking of sentences sent for Premium AI analysis
-Data sent: The sentence (no personal data). When the App contacts LanguageTool directly because our server cannot be reached, LanguageTool also receives your device's IP address, as with any internet request.
-Privacy Policy: https://languagetool.org/legal/privacy
 MyMemory (Translated)
 Purpose: Translating words you add
 Data sent: The word or phrase to translate (no personal data)

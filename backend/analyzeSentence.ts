@@ -56,7 +56,8 @@ import {
   normalizeDetailedAnalysisResult,
   buildFallbackResult,
 }                                                   from './ai/normalizeDetailedAnalysisResult';
-import { callLanguageTool }                         from './ai/languageToolService';
+import { callLanguageTool, isLanguageToolEnabled }  from './ai/languageToolService';
+import { assessCorrection }                         from '../src/services/sentenceAnalysisService';
 import { log, safeErrorSummary }                    from './logger';
 import { getRequestId }                             from './middleware/requestId';
 import { clientKey, detailedAnalysisLimiter }       from './middleware/rateLimiter';
@@ -272,9 +273,11 @@ async function _analyze(
 
   // ── 2. Launch LT + model in parallel ───────────────────────────────────────
   //
-  //   LanguageTool is launched immediately alongside the model call so that
-  //   both network round-trips happen concurrently.  LT findings are fed into
-  //   the normalizer to enforce a structural-grammar floor the AI cannot override.
+  //   LanguageTool (only when a licensed endpoint is configured — off by
+  //   default, then this resolves to null at once) is launched alongside the
+  //   model call so both round-trips happen concurrently.  LT findings are fed
+  //   into the normalizer to enforce a structural-grammar floor the AI cannot
+  //   override; the local rules' floor (localAnalysis) applies either way.
   //
   const ltPromise = callLanguageTool(sentence, reqId).catch(() => null);
 
@@ -340,21 +343,27 @@ async function _analyze(
 
   // ── 4. Correction integrity gate ────────────────────────────────────────────
   //
-  //   The normalizer's _isCorrectionTrusted() checks confidence, error count, and
-  //   structural patterns but never runs LT on the corrected text itself.
-  //   This gate validates the corrected sentence with LT before sending it to the
-  //   client. If LT finds a structural error — or is unavailable — the correction
-  //   is suppressed. naturalAlternative is not validated (it is a suggestion, not
-  //   a direct fix, and may intentionally use different vocabulary).
+  //   The normalizer's _isCorrectionTrusted() checks confidence, error count and
+  //   structural patterns, but not the corrected sentence as a whole.  This gate
+  //   does, before the correction reaches the client:
+  //     a. always — the deterministic local check (assessCorrection: target
+  //        word kept, no grammar problem the local rules see, meaning and
+  //        polarity kept, rule-made fixes limited to single-clause sentences).
+  //        The client applies the same check; running it here makes the
+  //        server's answer safe on its own, for every client version.
+  //     b. only when a licensed LanguageTool endpoint is configured — LT on the
+  //        corrected sentence; a structural error, or LT failing, suppresses it.
+  //   LanguageTool off (the default) is not a failure: (a) alone decides.
+  //   naturalAlternative is not validated here (it is a suggestion, not a
+  //   direct fix, and may intentionally use different vocabulary).
   //
   if (result.correctedSentence !== null) {
-    let correctionPassed = false;
-    try {
-      const correctionLt = await callLanguageTool(result.correctedSentence, reqId);
+    const source = result.verified && result.correctionSource === 'ai' ? 'ai' : 'languagetool';
+    let correctionPassed = assessCorrection(sentence, result.correctedSentence, targetWord, source).safe;
+    if (correctionPassed && isLanguageToolEnabled()) {
+      // callLanguageTool never rejects; null (LT failed) → no correction.
+      const correctionLt = await callLanguageTool(result.correctedSentence, reqId).catch(() => null);
       correctionPassed = correctionLt !== null && !correctionLt.hasStructuralError;
-    } catch {
-      // callLanguageTool never rejects, but safe default is no correction.
-      correctionPassed = false;
     }
     if (!correctionPassed) {
       log.info('correction_integrity_failed', reqId, {

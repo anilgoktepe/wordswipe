@@ -146,7 +146,7 @@ export const AiConsentModal: React.FC<AiConsentModalProps> = ({
           Yapay zekâ analizi için onay
         </Text>
         <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-          Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye ve dilbilgisi kontrolü için LanguageTool'a gönderilir. Sunucuya ulaşılamazsa cümle, dilbilgisi kontrolü için cihazından doğrudan LanguageTool'a gönderilebilir.{'\n\n'}
+          Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye gönderilir. Temel dilbilgisi kontrolü cihazında yapılır; cümlen başka bir dilbilgisi hizmetine gönderilmez.{'\n\n'}
           Cümlen adınla ilişkilendirilmez ve kayıtlara yazılmaz; aynı isteğin iki kez ücretlendirilmemesi için analiz sonucu, aboneliğinle birlikte sunucuda yaklaşık bir saat tutulur ve sonra silinir.
         </Text>
 

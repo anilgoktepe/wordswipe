@@ -18,6 +18,7 @@ import path from 'path';
 import type { AiBudgetLimits } from './aiBudget';
 import type { AppStoreEnvironment } from './entitlement/entitlementPolicy';
 import { PREMIUM_DAILY_AI_ANALYSES_DEFAULT } from '../src/config/premiumPolicy';
+import { resolveLanguageToolUrl } from './ai/languageToolService';
 
 // ─── Validated config shape ────────────────────────────────────────────────────
 
@@ -338,6 +339,16 @@ export function validateEnv(): AppConfig {
   } else {
     // Confirm presence only — no character of the key, not even a masked tail.
     warnings.push('OPENAI_API_KEY detected.');
+  }
+
+  // ── LT_API_URL ──────────────────────────────────────────────────────────────
+  // LanguageTool is off by default (local rules + the model).  Unset is the
+  // normal state and says nothing; a value that is ignored is called out.
+  const rawLt = (process.env.LT_API_URL ?? '').trim();
+  if (rawLt) {
+    warnings.push(resolveLanguageToolUrl(rawLt)
+      ? 'LT_API_URL set — LanguageTool runs on the configured (licensed / self-hosted) endpoint.'
+      : 'LT_API_URL is the public LanguageTool API or not an http(s) URL — ignored, LanguageTool stays off.');
   }
 
   // ── DEEPL_API_KEY ───────────────────────────────────────────────────────────

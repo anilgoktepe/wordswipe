@@ -349,6 +349,11 @@ export async function analyzeSentenceDetailed(
   //   Mock mode (DETAILED_API_URL empty):
   //     Client-side LT runs from the start, in parallel with the (skipped) backend.
   //
+  //   Sprint 6.2: client-side LT is OFF (languageToolService LT_API_URL is
+  //   empty), so both calls below resolve to null without a request and the
+  //   fallback rests on the local rules alone.  The paths are kept for a
+  //   future licensed endpoint.
+  //
   let ltPromise: Promise<LTCallResult | null> = DETAILED_API_URL
     ? Promise.resolve(null)   // backend handles LT — skip unless backend fails below
     : callLanguageTool(input.sentence).catch(() => null);

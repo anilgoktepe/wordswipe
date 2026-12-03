@@ -42,8 +42,12 @@ import { spawn, type ChildProcess } from 'child_process';
 import { normalizeDetailedAnalysisResult, buildFallbackResult } from '../backend/ai/normalizeDetailedAnalysisResult';
 import { SENTENCE_ANALYSIS_SYSTEM_PROMPT } from '../backend/ai/prompts/sentenceAnalysisPrompt';
 import { MODEL_TIMEOUT_MS }                from '../backend/ai/analyzeSentenceWithModel';
-import { LT_TIMEOUT_MS, callLanguageTool } from '../backend/ai/languageToolService';
-import { callLanguageTool as callLanguageToolClient } from '../src/services/languageToolService';
+import {
+  LT_TIMEOUT_MS, callLanguageTool, isLanguageToolEnabled, resolveLanguageToolUrl, parseLanguageToolResponse,
+} from '../backend/ai/languageToolService';
+import {
+  callLanguageTool as callLanguageToolClient, parseLanguageToolResponse as parseLanguageToolResponseClient,
+} from '../src/services/languageToolService';
 import type { LTResult }                   from '../backend/ai/languageToolService';
 import type { LocalAnalysisSummary }       from '../backend/types';
 import { decideSentenceReward }            from '../src/utils/sentenceReward';
@@ -318,17 +322,10 @@ async function languageToolTypeTests(): Promise<void> {
   console.log('\nL — LanguageTool: a real misspelling match');
   // LanguageTool names spelling with the ITS issue type 'misspelling'; the
   // chain's own word is 'spelling'.  Both services read the same response.
+  // (LanguageTool is off by default — N — so the parsers are read directly.)
   const rec = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/lt-misspelling-response.json'), 'utf8'));
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(JSON.stringify(rec.response), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
-  let server: LTResult | null = null;
-  let client: Awaited<ReturnType<typeof callLanguageToolClient>> = null;
-  try {
-    server = await callLanguageTool(rec.text);
-    client = await callLanguageToolClient(rec.text);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const server: LTResult | null = parseLanguageToolResponse(rec.response, rec.text);
+  const client = parseLanguageToolResponseClient(rec.response, rec.text);
   const sm = server?.matches.find(m => m.ruleId === 'EN_CONTRACTION_SPELLING');
   check('L1 backend: a misspelling is a spelling issue', sm?.issueType === 'spelling' && server?.hasSpellingError === true && sm?.isStructural === false,
     JSON.stringify({ issueType: sm?.issueType, hasSpellingError: server?.hasSpellingError }));
@@ -342,6 +339,78 @@ async function languageToolTypeTests(): Promise<void> {
     check('L3 the merged issue list labels it spelling', r.issues.some(i => i.type === 'spelling' && i.messageTr === 'Yazım hatası olabilir.'), JSON.stringify(r.issues));
     check('L3 a typo is never a structural error', r.verdict !== 'FLAWED' && r.verdict !== 'REJECTED', r.verdict);
   }
+}
+
+// ─── N — no automatic request to the public LanguageTool API ──────────────────
+//
+// Local + model is the default architecture: LanguageTool is off unless a
+// licensed or self-hosted endpoint is configured, and the public API is never
+// called — not by default, not from an old deployment value, not from the
+// client's fallback.  Off is the normal state, not an outage.
+
+const PUBLIC_LT = 'https://api.languagetool.org/v2/check';
+const GUARD     = path.join(__dirname, 'support/external-fetch-guard.cjs');
+
+async function withFetchLog<T>(fn: () => Promise<T>): Promise<{ value: T; urls: string[] }> {
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: unknown) => {
+    urls.push(input instanceof Request ? input.url : String(input));
+    return new Response(JSON.stringify({ matches: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  try { return { value: await fn(), urls }; } finally { globalThis.fetch = realFetch; }
+}
+
+async function noPublicLanguageToolTests(): Promise<void> {
+  console.log('\nN — LanguageTool is off by default; the public API is never called');
+  const r = resolveLanguageToolUrl;
+  check('N1 unset or empty LT_API_URL → LanguageTool off', r(undefined) === null && r('') === null && r('  ') === null);
+  const publicForms = [PUBLIC_LT, 'http://api.languagetool.org/v2/check', 'https://API.LanguageTool.org/v2/check',
+    'https://languagetool.org/api/v2/check', 'https://api.languagetool.org./v2/check'];
+  check('N1 the public API is refused even when configured explicitly', publicForms.every(u => r(u) === null),
+    publicForms.filter(u => r(u) !== null).join(' '));
+  check('N1 a malformed or non-HTTP value → off', r('not a url') === null && r('ftp://lt.example.com/v2/check') === null && r('file:///v2/check') === null);
+  check('N1 a licensed or self-hosted endpoint is kept',
+    r('http://127.0.0.1:8010/v2/check') === 'http://127.0.0.1:8010/v2/check' && r(' https://lt.example.com/v2/check ') === 'https://lt.example.com/v2/check');
+
+  const saved = process.env.LT_API_URL;
+  try {
+    delete process.env.LT_API_URL;
+    const off = await withFetchLog(() => callLanguageTool('She go to school.'));
+    check('N2 backend default: LanguageTool off, no request', !isLanguageToolEnabled() && off.value === null && off.urls.length === 0, off.urls.join(' '));
+    process.env.LT_API_URL = PUBLIC_LT;
+    const pub = await withFetchLog(() => callLanguageTool('She go to school.'));
+    check('N3 backend with LT_API_URL = the public API (an old deployment value): no request',
+      !isLanguageToolEnabled() && pub.value === null && pub.urls.length === 0, pub.urls.join(' '));
+    // Control: the same log does see the request once an endpoint is configured.
+    process.env.LT_API_URL = 'http://127.0.0.1:9/v2/check';
+    const lic = await withFetchLog(() => callLanguageTool('She go to school.'));
+    check('N4 control: a configured self-hosted endpoint is called', isLanguageToolEnabled() && lic.urls.join(' ') === 'http://127.0.0.1:9/v2/check', lic.urls.join(' '));
+  } finally {
+    if (saved === undefined) delete process.env.LT_API_URL; else process.env.LT_API_URL = saved;
+  }
+
+  const cl = await withFetchLog(() => callLanguageToolClient('She go to school.'));
+  check('N5 client: no LanguageTool request from the device', cl.value === null && cl.urls.length === 0, cl.urls.join(' '));
+
+  // The client's fallback (backend unreachable or too slow) used to call
+  // LanguageTool from the device.
+  const input = { targetWord: 'library', sentence: 'The book that I borrowed from the library was really interesting.' };
+  const prepared = prepare(input);
+  const offBackend = (u: string) => !u.includes('/api/sentence-analysis/detailed');
+  const unreachable = await finalOutcome(input, prepared, null, null);
+  const timedOut    = await finalOutcome(input, prepared, { verified: true }, CLIENT_TIMEOUT_MS + 1);
+  check('N6 client fallback, backend unreachable: no request besides the backend',
+    prepared.auto && unreachable.requestedUrls.length > 0 && unreachable.requestedUrls.filter(offBackend).length === 0, unreachable.requestedUrls.join(' '));
+  check('N6 client fallback, backend timed out: no request besides the backend',
+    timedOut.requestedUrls.length > 0 && timedOut.requestedUrls.filter(offBackend).length === 0, timedOut.requestedUrls.join(' '));
+
+  // The server-side guard used below must itself be able to fail.
+  const probe = await new Promise<string>(resolve => {
+    const c = spawn(process.execPath, ['--require', GUARD, '-e', `fetch(${JSON.stringify(PUBLIC_LT)}).catch(() => {})`], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = ''; c.stderr!.on('data', d => { err += d; }); c.on('exit', () => resolve(err));
+  });
+  check('N0 control: the external-fetch guard reports a public request', probe.includes('EXTERNAL_FETCH_BLOCKED api.languagetool.org'), probe.slice(0, 200));
 }
 
 // ─── P — prompt and timeout invariants ────────────────────────────────────────
@@ -372,6 +441,8 @@ interface Recording {
   /** Timing tests only: the fake LanguageTool sends headers and part of the body, then stalls. */
   stallLt?: boolean;
   expectFinal: { xp: number; verdict: string | null; verified: boolean; correctionShown: string | null; alternative?: string | null; why: string };
+  /** The default architecture (no LanguageTool), where its outcome differs from `expectFinal`. */
+  expectFinalNoLt?: Recording['expectFinal'];
 }
 
 let current: Recording | null = null;
@@ -408,7 +479,9 @@ const fakeModel = http.createServer(async (req, res) => {
   }));
 });
 
+let ltRequests = 0;
 const fakeLt = http.createServer(async (req, res) => {
+  ltRequests++;
   const text = new URLSearchParams(await body(req)).get('text') ?? '';
   if (current?.stallLt) {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -425,7 +498,10 @@ const fakeLt = http.createServer(async (req, res) => {
   res.end(JSON.stringify(recorded));
 });
 
-async function startApi(modelPort: number, ltPort: number, premium: SeededPremium): Promise<{ port: number; child: ChildProcess }> {
+interface Api { port: number; child: ChildProcess; output(): string }
+
+/** server.ts on loopback, under the external-fetch guard; `ltUrl` undefined = the default (no LT_API_URL). */
+async function startApi(modelPort: number, ltUrl: string | undefined, premium: SeededPremium): Promise<Api> {
   const port = await new Promise<number>(r => {
     const probe = net.createServer().listen(0, '127.0.0.1', () => {
       const p = (probe.address() as net.AddressInfo).port;
@@ -435,9 +511,10 @@ async function startApi(modelPort: number, ltPort: number, premium: SeededPremiu
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '',
     NODE_ENV: 'production', PORT: String(port),
+    NODE_OPTIONS: `--require "${GUARD}"`,
     OPENAI_API_KEY: 'sk-replay-FAKE-not-a-key',
     OPENAI_BASE_URL: `http://127.0.0.1:${modelPort}/v1`,
-    LT_API_URL: `http://127.0.0.1:${ltPort}/v2/check`,
+    ...(ltUrl === undefined ? {} : { LT_API_URL: ltUrl }),
     DEEPL_API_KEY: '', DISABLE_RATE_LIMIT: 'true', REQUEST_LOG: 'false',
     ...premium.strictEnv,
   };
@@ -449,97 +526,194 @@ async function startApi(modelPort: number, ltPort: number, premium: SeededPremiu
     if (i > 200 || child.exitCode !== null) throw new Error(`server did not start:\n${buf.slice(-1500)}`);
     await new Promise(r => setTimeout(r, 100));
   }
-  return { port, child };
+  return { port, child, output: () => buf };
+}
+
+function stopApi(api: Api): Promise<void> {
+  return new Promise<void>(resolve => {
+    if (api.child.exitCode !== null) { resolve(); return; }
+    api.child.once('exit', () => resolve());
+    api.child.kill('SIGTERM');
+  });
+}
+
+type Expect = Recording['expectFinal'];
+type Outcome = { xp: number; verdict: string | null; verified: boolean; correctionShown: string | null; kind: unknown; srs: unknown } | null;
+
+/** Replays every recording through one server and the client chain. */
+async function replayPass(tag: string, api: Api, premium: SeededPremium, recordings: Recording[], set: any,
+                          expectOf: (rec: Recording) => Expect): Promise<Outcome[]> {
+  const outcomes: Outcome[] = [];
+  for (const rec of recordings) {
+    outcomes.push(null);
+    current = rec;
+    const c = set.cases.find((x: { id: string }) => x.id === rec.caseId);
+    const input = { targetWord: rec.targetWord, sentence: rec.sentence, userLevel: c?.userLevel };
+    const prepared = prepare(input);
+    if (!prepared.auto) { check(`${tag} ${rec.source}/${rec.caseId} reaches the AI`, false, 'local result no longer triggers the analysis'); continue; }
+    const r = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${premium.token()}` }, body: JSON.stringify(prepared.request),
+    });
+    const json = await r.json();
+    const f = await finalOutcome(input, prepared, json, 0);
+    outcomes[outcomes.length - 1] = { xp: f.xp, verdict: f.verdict, verified: f.verified, correctionShown: f.correctionShown, kind: f.kind, srs: f.srs };
+    const e = expectOf(rec);
+    const got = { xp: f.xp, verdict: f.verdict, verified: f.verified, correctionShown: f.correctionShown };
+    const ok = got.xp === e.xp && got.verdict === e.verdict && got.verified === e.verified && got.correctionShown === e.correctionShown &&
+      (e.alternative === undefined || f.alternative === e.alternative);
+    check(`${tag} ${rec.source}/${rec.caseId} ${rec.model}: ${e.verdict ?? '-'} ${e.xp} XP${e.correctionShown ? ' + correction' : ''}`, ok,
+      `expected ${JSON.stringify({ xp: e.xp, verdict: e.verdict, verified: e.verified, correctionShown: e.correctionShown })}\n      got      ${JSON.stringify(got)}\n      why: ${e.why}`);
+    // Invariant on every recording: an expected-fail sentence never earns XP
+    // unless the recording is explicitly pinned as a known model miss.
+    if (c?.expect.outcome === 'fail' && f.xp > 0 && !(rec as { knownModelMiss?: boolean }).knownModelMiss) {
+      check(`${tag} ${rec.source}/${rec.caseId} an erroneous sentence earns no XP`, false, `xp=${f.xp}`);
+    }
+  }
+  return outcomes;
 }
 
 async function replayTests(): Promise<void> {
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/ai-eval-recordings.json'), 'utf8'));
   const set     = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/ai-eval-set.json'), 'utf8'));
   const recordings: Recording[] = fixture.recordings;
-  console.log(`\nR — replay of ${recordings.length} recorded real responses through server.ts and the client chain`);
   check('R the fixture still holds the recorded runs (≥ 85 recordings)', recordings.length >= 85, `${recordings.length}`);
 
   const modelPort = await listen(fakeModel);
   const ltPort    = await listen(fakeLt);
-  const premium   = seededPremium();
-  const api       = await startApi(modelPort, ltPort, premium);
-  const headers   = () => ({ 'content-type': 'application/json', authorization: `Bearer ${premium.token()}` });
+  const ltUrl     = `http://127.0.0.1:${ltPort}/v2/check`;
+  let noLt: Outcome[] = [];
   try {
-    for (const rec of recordings) {
-      current = rec;
-      const c = set.cases.find((x: { id: string }) => x.id === rec.caseId);
-      const input = { targetWord: rec.targetWord, sentence: rec.sentence, userLevel: c?.userLevel };
-      const prepared = prepare(input);
-      if (!prepared.auto) { check(`${rec.source}/${rec.caseId} reaches the AI`, false, 'local result no longer triggers the analysis'); continue; }
-      const r = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
-        method: 'POST', headers: headers(), body: JSON.stringify(prepared.request),
-      });
-      const json = await r.json();
-      const f = await finalOutcome(input, prepared, json, 0);
-      const e = rec.expectFinal;
-      const got = { xp: f.xp, verdict: f.verdict, verified: f.verified, correctionShown: f.correctionShown };
-      const ok = got.xp === e.xp && got.verdict === e.verdict && got.verified === e.verified && got.correctionShown === e.correctionShown &&
-        (e.alternative === undefined || f.alternative === e.alternative);
-      check(`${rec.source}/${rec.caseId} ${rec.model}: ${e.verdict ?? '-'} ${e.xp} XP${e.correctionShown ? ' + correction' : ''}`, ok,
-        `expected ${JSON.stringify({ xp: e.xp, verdict: e.verdict, verified: e.verified, correctionShown: e.correctionShown })}\n      got      ${JSON.stringify(got)}\n      why: ${e.why}`);
-      // Invariant on every recording: an expected-fail sentence never earns XP
-      // unless the recording is explicitly pinned as a known model miss.
-      if (c?.expect.outcome === 'fail' && f.xp > 0 && !(rec as { knownModelMiss?: boolean }).knownModelMiss) {
-        check(`${rec.source}/${rec.caseId} an erroneous sentence earns no XP`, false, `xp=${f.xp}`);
-      }
-    }
-    // The fake model answers whatever it is sent, so check what it was sent:
-    // the real prompt, the learner's sentence, JSON mode, the default model
-    // (gpt-6-luna, a reasoning model: max_completion_tokens and a reasoning
-    // effort, no temperature) and the token cap.
-    const first = modelRequests[0] ?? {};
-    check('R the model request carries the system prompt, the sentence and JSON mode',
-      first.messages?.[0]?.content === SENTENCE_ANALYSIS_SYSTEM_PROMPT &&
-      String(first.messages?.[1]?.content ?? '').includes(recordings[0].sentence) &&
-      first.response_format?.type === 'json_object',
-      JSON.stringify({ response_format: first.response_format }));
-    check('R the default model is gpt-6-luna with reasoning-model parameters',
-      first.model === 'gpt-6-luna' && first.reasoning_effort === 'low' && typeof first.max_completion_tokens === 'number' &&
-      first.max_tokens === undefined && first.temperature === undefined,
-      JSON.stringify({ model: first.model, reasoning_effort: first.reasoning_effort, max_completion_tokens: first.max_completion_tokens, max_tokens: first.max_tokens, temperature: first.temperature }));
+    // ── R: the default architecture — local rules + the model, no LanguageTool.
+    // A recording whose outcome differs from the LanguageTool-era run carries
+    // `expectFinalNoLt` with the reason; everything else must be unchanged.
+    console.log(`\nR — replay of ${recordings.length} recorded real responses, default (local + model, LanguageTool off)`);
+    const premium = seededPremium();
+    const api     = await startApi(modelPort, undefined, premium);
+    const ltBefore = ltRequests;
+    try {
+      noLt = await replayPass('R', api, premium, recordings, set, rec => rec.expectFinalNoLt ?? rec.expectFinal);
 
-    // T — the server answers within its own budget even when a dependency
-    // misbehaves (review S4, N2).  Each case is one real request.
-    console.log('\nT — server timing under a slow dependency');
-    const timed = async (name: string, rec: Recording, limitMs: number) => {
-      current = rec;
-      const input = { targetWord: 'school', sentence: 'He goes to school every day by bus.' };
-      const prepared = prepare(input);
-      const t0 = Date.now();
-      let json: any = null;
-      try {
-        const r = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
-          method: 'POST', headers: headers(), body: JSON.stringify(prepared.request),
-          signal: AbortSignal.timeout(40_000),
+      // N9 — without LanguageTool the server's own answer still withholds an
+      // unsafe correction: a client without the client-side check (an older
+      // build) shows whatever the server sends.  Control: a safe one passes.
+      const viaServer = async (rec: Recording) => {
+        current = rec;
+        const res = await fetch(`http://127.0.0.1:${api.port}/api/sentence-analysis/detailed`, {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${premium.token()}` },
+          body: JSON.stringify(prepare({ targetWord: rec.targetWord, sentence: rec.sentence }).request),
         });
-        json = await r.json();
-      } catch { /* timed out */ }
-      const ms = Date.now() - t0;
-      check(`${name} — answered in ${ms} ms (limit ${limitMs} ms), unverified`, json !== null && ms <= limitMs && json.verified === false);
-    };
-    const base = { caseId: 'timing', source: 'synthetic', model: 'gpt-4o-mini', targetWord: 'school',
-      sentence: 'He goes to school every day by bus.', modelContent: null, lt: {}, expectFinal: { xp: 0, verdict: null, verified: false, correctionShown: null, why: '' } };
-    await timed('T1 provider 503 with Retry-After: 30 s (SDK retry sleep)', { ...base, modelHttpStatus: 503, retryAfter: 30 }, MODEL_TIMEOUT_MS + 2_500);
-    await timed('T2 LanguageTool sends headers, then stalls its body', { ...base, modelHttpStatus: 500, stallLt: true }, LT_TIMEOUT_MS + 2_500);
+        return res.json() as Promise<{ verified: boolean; correctedSentence: string | null }>;
+      };
+      const h07 = recordings.find(x => x.source === 'holdout-luna' && x.caseId === 'h07')!;
+      const safe = await viaServer(h07);
+      check('N9 control: the server passes a safe model correction', safe.verified && safe.correctedSentence === 'I have been working in this company since 2019.',
+        JSON.stringify(safe.correctedSentence));
+      const flipped = { ...JSON.parse(h07.modelContent!), correctedSentence: 'I have not been working in this company since 2019.' };
+      const unsafe = await viaServer({ ...h07, modelContent: JSON.stringify(flipped) });
+      check('N9 the server withholds a model correction that flips the polarity', unsafe.verified && unsafe.correctedSentence === null,
+        JSON.stringify(unsafe.correctedSentence));
+      // The fake model answers whatever it is sent, so check what it was sent:
+      // the real prompt, the learner's sentence, JSON mode, the default model
+      // (gpt-6-luna, a reasoning model: max_completion_tokens and a reasoning
+      // effort, no temperature) and the token cap.
+      const first = modelRequests[0] ?? {};
+      check('R the model request carries the system prompt, the sentence and JSON mode',
+        first.messages?.[0]?.content === SENTENCE_ANALYSIS_SYSTEM_PROMPT &&
+        String(first.messages?.[1]?.content ?? '').includes(recordings[0].sentence) &&
+        first.response_format?.type === 'json_object',
+        JSON.stringify({ response_format: first.response_format }));
+      check('R the default model is gpt-6-luna with reasoning-model parameters',
+        first.model === 'gpt-6-luna' && first.reasoning_effort === 'low' && typeof first.max_completion_tokens === 'number' &&
+        first.max_tokens === undefined && first.temperature === undefined,
+        JSON.stringify({ model: first.model, reasoning_effort: first.reasoning_effort, max_completion_tokens: first.max_completion_tokens, max_tokens: first.max_tokens, temperature: first.temperature }));
+    } finally {
+      await stopApi(api);
+      premium.close();
+    }
+    const out = api.output();
+    check('N7 default server: no request left loopback (public LanguageTool included)', !out.includes('EXTERNAL_FETCH_BLOCKED'),
+      out.split('\n').filter(l => l.includes('EXTERNAL_FETCH_BLOCKED')).slice(0, 3).join(' | '));
+    check('N7 default server: LanguageTool off is not logged as a failure', !/lt_call_failed|lt_http_error/.test(out));
+    check('N7 default server: no request reached a LanguageTool endpoint', ltRequests === ltBefore, `${ltRequests - ltBefore}`);
+
+    // ── N8: an old deployment that still sets LT_API_URL to the public API.
+    {
+      const p = seededPremium();
+      const a = await startApi(modelPort, PUBLIC_LT, p);
+      try {
+        current = recordings[0];
+        const input = { targetWord: current.targetWord, sentence: current.sentence };
+        const res = await fetch(`http://127.0.0.1:${a.port}/api/sentence-analysis/detailed`, {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${p.token()}` }, body: JSON.stringify(prepare(input).request),
+        });
+        check('N8 LT_API_URL = public API: the analysis is served', res.status === 200, `${res.status}`);
+      } finally {
+        await stopApi(a);
+        p.close();
+      }
+      check('N8 LT_API_URL = public API: no request left loopback', !a.output().includes('EXTERNAL_FETCH_BLOCKED'),
+        a.output().split('\n').filter(l => l.includes('EXTERNAL_FETCH_BLOCKED')).slice(0, 3).join(' | '));
+    }
+
+    // ── R-LT: the retained licensed / self-hosted LanguageTool path, on loopback,
+    // against the original LanguageTool-era expectations.
+    console.log(`\nR-LT — the same ${recordings.length} recordings with a licensed LanguageTool endpoint (loopback fake)`);
+    const premiumLt = seededPremium();
+    const apiLt     = await startApi(modelPort, ltUrl, premiumLt);
+    try {
+      const withLt = await replayPass('R-LT', apiLt, premiumLt, recordings, set, rec => rec.expectFinal);
+
+      // C — the comparison itself: per recording, the same learning effect
+      // (XP, verdict, verification, reward kind, SRS update) with and without
+      // LanguageTool; list every shown-correction difference.
+      console.log('\nC — LanguageTool off vs on, per recording');
+      const name = (i: number) => `${recordings[i].source}/${recordings[i].caseId}`;
+      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+      const core = recordings.map((_, i) => i).filter(i => {
+        const a = noLt[i], b = withLt[i];
+        return !a || !b || a.xp !== b.xp || a.verdict !== b.verdict || a.verified !== b.verified || !same(a.kind, b.kind) || !same(a.srs, b.srs);
+      });
+      check(`C all ${recordings.length} recordings: same XP, verdict, verification, reward and SRS effect`, core.length === 0, core.map(name).join(' '));
+      const corr = recordings.map((_, i) => i).filter(i => noLt[i] && withLt[i] && noLt[i]!.correctionShown !== withLt[i]!.correctionShown);
+      const gained = corr.filter(i => noLt[i]!.correctionShown !== null);
+      console.log(`  · shown correction differs in ${corr.length} of ${recordings.length}: ${corr.map(name).join(', ') || '—'}`);
+      check('C LanguageTool off never shows a correction the LanguageTool run did not', gained.length === 0, gained.map(name).join(' '));
+
+      // T — the server answers within its own budget even when a dependency
+      // misbehaves (review S4, N2).  Each case is one real request.
+      console.log('\nT — server timing under a slow dependency');
+      const timed = async (name: string, rec: Recording, limitMs: number) => {
+        current = rec;
+        const input = { targetWord: 'school', sentence: 'He goes to school every day by bus.' };
+        const prepared = prepare(input);
+        const t0 = Date.now();
+        let json: any = null;
+        try {
+          const r = await fetch(`http://127.0.0.1:${apiLt.port}/api/sentence-analysis/detailed`, {
+            method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${premiumLt.token()}` }, body: JSON.stringify(prepared.request),
+            signal: AbortSignal.timeout(40_000),
+          });
+          json = await r.json();
+        } catch { /* timed out */ }
+        const ms = Date.now() - t0;
+        check(`${name} — answered in ${ms} ms (limit ${limitMs} ms), unverified`, json !== null && ms <= limitMs && json.verified === false);
+      };
+      const base = { caseId: 'timing', source: 'synthetic', model: 'gpt-4o-mini', targetWord: 'school',
+        sentence: 'He goes to school every day by bus.', modelContent: null, lt: {}, expectFinal: { xp: 0, verdict: null, verified: false, correctionShown: null, why: '' } };
+      await timed('T1 provider 503 with Retry-After: 30 s (SDK retry sleep)', { ...base, modelHttpStatus: 503, retryAfter: 30 }, MODEL_TIMEOUT_MS + 2_500);
+      await timed('T2 LanguageTool sends headers, then stalls its body', { ...base, modelHttpStatus: 500, stallLt: true }, LT_TIMEOUT_MS + 2_500);
+    } finally {
+      await stopApi(apiLt);
+      premiumLt.close();
+    }
   } finally {
-    await new Promise<void>(resolve => {
-      if (api.child.exitCode !== null) { resolve(); return; }
-      api.child.once('exit', () => resolve());
-      api.child.kill('SIGTERM');
-    });
-    premium.close();
     fakeModel.closeAllConnections();
     fakeLt.closeAllConnections();
     fakeModel.close();
     fakeLt.close();
   }
   unknownLt.splice(0, unknownLt.length, ...unknownLt.filter(u => !u.startsWith('timing:')));
-  check('R every LanguageTool request was a recorded one (no invented LT output)', unknownLt.length === 0, unknownLt.join(' | '));
+  check('R-LT every LanguageTool request was a recorded one (no invented LT output)', unknownLt.length === 0, unknownLt.join(' | '));
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -547,6 +721,7 @@ async function replayTests(): Promise<void> {
 (async () => {
   unitTests();
   await languageToolTypeTests();
+  await noPublicLanguageToolTests();
   await fallbackWordingTests();
   invariantTests();
   await replayTests();

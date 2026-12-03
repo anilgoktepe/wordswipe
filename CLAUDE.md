@@ -26,7 +26,7 @@ Temel kullanıcı akışı:
 6. Doğru ve yanlış sonuçlara göre kelimeler kelime havuzunda ayrışır
 7. Doğru bilinen kelimeler ve zorlanılan kelimeler ayrı takip edilir
 8. Kullanıcı daha sonra öğrendiği kelimelerle Sentence Builder içinde cümle kurar
-9. Bu cümle AI + LanguageTool ile analiz edilir
+9. Bu cümle local rules + AI (varsayılan model `gpt-6-luna`) ile analiz edilir
 10. Sonuç olarak verdict, feedback, correction/example, XP ve ilerleme etkileri belirlenir
 
 ## Current Priorities
@@ -37,7 +37,7 @@ Temel kullanıcı akışı:
    - grammar validation
    - target-word validation
    - correction reliability
-   - LanguageTool integration
+   - LanguageTool: varsayılan mimaride **kapalı** (aşağıya bak)
    - verdict / XP / success gating
 
 2. **SRS / Word Progression**
@@ -59,7 +59,7 @@ Temel kullanıcı akışı:
 - Yapısal grammar hataları asla success sayılmamalı
 - Güvenilmeyen correction gösterilmemeli
 - Correction güvenli değilse safe example sentence göster
-- AI, local rules veya LanguageTool kaynaklı structural fail’i override edemez
+- AI, local rules (veya yapılandırılmışsa LanguageTool) kaynaklı structural fail’i override edemez
 - Target word eksikse veya temelden yanlış kullanılmışsa fail olmalı
 - Typo / punctuation ile structural grammar hataları aynı şekilde ele alınmamalı
 - Structural grammar errors must not receive XP
@@ -124,13 +124,20 @@ Tam kayıt: `docs/product/monetization.md`. Teknik karşılığı:
     tabidir.
 
 ## Architecture Direction
-Sentence Builder için tercih edilen sıra:
+Sentence Builder için tercih edilen sıra (Sprint 6.2, 2026-12-03 — **Local + GPT-6 Luna**):
 1. local pre-validation
-2. LanguageTool layer
-3. AI evaluation
-4. strict merge layer
-5. correction validation gate
-6. XP / success / SRS gating
+2. AI evaluation
+3. strict merge layer
+4. correction validation gate (backend'de yerel `assessCorrection`; istemcide aynısı)
+5. XP / success / SRS gating
+
+**LanguageTool varsayılan olarak kapalı.** Public API'ye (`*.languagetool.org`) hiçbir yoldan
+istek gitmez: backend `LT_API_URL` tanımsız/boşsa veya public API'yi gösteriyorsa LT'yi
+kapalı sayar (`resolveLanguageToolUrl`), istemcide `LT_API_URL` boş. Kapalı LT **arıza
+değildir** — loglanmaz, fallback sayılmaz. Kod lisanslı / self-hosted bir uç nokta için
+korunuyor; açılırsa structural floor ve düzeltilmiş cümlenin LT kontrolü yeniden devreye
+girer — ama önce consent metni ve `privacy.html` değişmeli. Ölçüm ve gerekçe:
+`docs/subscription-architecture.md` § 15.
 
 ## Source of Truth
 Backend mümkün olduğunca şu alanlarda source of truth olsun:
