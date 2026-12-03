@@ -16,7 +16,7 @@ import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
 import { Word, vocabulary } from '../data/vocabulary';
 import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
-import { computeAnswerXp } from '../utils/quizScoring';
+import { computeAnswerXp, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
 import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
 import { SoundService } from '../utils/sound';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
@@ -50,9 +50,26 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   // Fix 3: track which wrong indices have been tried per question
   const [wrongIndices, setWrongIndices] = useState<number[]>([]);
   const [isAnsweredCorrectly, setIsAnsweredCorrectly] = useState(false);
-  const [correctCount, setCorrectCount] = useState(0);
-  const [incorrectCount, setIncorrectCount] = useState(0);
-  const [wrongWordIds, setWrongWordIds] = useState<number[]>([]);
+  // The session score.  The ref is the truth, updated in tap order; the
+  // state only mirrors it for the header.  finishQuiz runs in a timeout and
+  // reads the ref — a closure over state could hold the counts from before a
+  // wrong tap that landed in the same render (stale "0 yanlış" on Results).
+  const [tally, setTally] = useState<QuizTally>(EMPTY_TALLY);
+  const tallyRef = useRef<QuizTally>(EMPTY_TALLY);
+  const commitTally = (next: QuizTally) => {
+    tallyRef.current = next;
+    setTally(next);
+  };
+  // Same for the question list: a re-ask scheduled by a wrong tap must be
+  // seen by the "was that the last question?" check in the same render.
+  const questionsRef = useRef<QuizQuestion[]>([]);
+  const replaceQuestions = (next: QuizQuestion[]) => {
+    questionsRef.current = next;
+    setQuestions(next);
+  };
+  // Results shows the XP this quiz actually earned (the reducer pays a word
+  // once per day), not the lifetime total.
+  const xpBeforeRef = useRef(state.xp);
   const [streak, setStreak] = useState(0);
   const [showExitModal, setShowExitModal] = useState(false);
   const shakeAnim  = useRef(new Animated.Value(0)).current;
@@ -81,7 +98,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     const words = state.sessionWords;
     if (words.length > 0 && state.level) {
       // Recognition (EN→TR) first; TR→EN once the word has been recognised.
-      setQuestions(questionsFor(words, w => chooseDirection(state.wordProgress[w.id])));
+      replaceQuestions(questionsFor(words, w => chooseDirection(state.wordProgress[w.id])));
     }
   }, []);
 
@@ -173,10 +190,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       }
 
       // Only count as correct if no wrong attempts for this question
-      let newCorrect = correctCount;
+      commitTally(tallyAnswer(tallyRef.current, { wordId: q.word.id, graded, isFirstAttempt, correct: true }));
       if (graded && isFirstAttempt) {
-        newCorrect = correctCount + 1;
-        setCorrectCount(newCorrect);
         dispatch({
           type: 'MARK_WORD_LEARNED',
           wordId: q.word.id,
@@ -189,8 +204,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       }
 
       setTimeout(() => {
-        if (currentQ + 1 >= questions.length) {
-          finishQuiz(newCorrect, incorrectCount, wrongWordIds);
+        if (currentQ + 1 >= questionsRef.current.length) {
+          finishQuiz(tallyRef.current);
         } else {
           setCurrentQ(prev => prev + 1);
         }
@@ -203,21 +218,17 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       SoundService.playWrong();
       setStreak(0);
       setWrongIndices(prev => [...prev, index]);
+      commitTally(tallyAnswer(tallyRef.current, { wordId: q.word.id, graded, isFirstAttempt, correct: false }));
       if (graded && isFirstAttempt) {
-        setIncorrectCount(prev => prev + 1);
-        const wid = q.word.id;
-        dispatch({ type: 'ADD_DIFFICULT_WORD', wordId: wid });
-        if (!wrongWordIds.includes(wid)) {
-          setWrongWordIds(prev => [...prev, wid]);
-        }
+        dispatch({ type: 'ADD_DIFFICULT_WORD', wordId: q.word.id });
         // Ask it once more a couple of questions later, with fresh options.
         const fresh = questionsFor([q.word], () => q.direction)[0];
-        setQuestions(prev => scheduleReask(prev, currentQ, fresh));
+        replaceQuestions(scheduleReask(questionsRef.current, currentQ, fresh));
       }
     }
   };
 
-  const finishQuiz = (correct: number, incorrect: number, wrongIds: number[]) => {
+  const finishQuiz = ({ correct, incorrect, wrongWordIds }: QuizTally) => {
     // Update streak here so it fires for ALL quiz paths:
     //   regular   → Home → Flashcard → Quiz (UPDATE_STREAK guard prevents double-count)
     //   reinforce → Home → Quiz directly (only call, would otherwise be missed)
@@ -226,7 +237,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     dispatch({ type: 'UPDATE_STREAK' });
     dispatch({
       type: 'SET_SESSION_RESULTS',
-      results: { correct, incorrect, wrongWordIds: wrongIds },
+      results: { correct, incorrect, wrongWordIds, xpBefore: xpBeforeRef.current },
     });
     navigation.replace('Results');
   };
@@ -289,13 +300,13 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
           <View
             style={styles.scoreRow}
             accessible
-            accessibilityLabel={`${correctCount} doğru, ${incorrectCount} yanlış`}
+            accessibilityLabel={`${tally.correct} doğru, ${tally.incorrect} yanlış`}
           >
             <Ionicons name="checkmark" size={14} color={theme.correct} />
-            <Text style={[styles.scoreText, { color: theme.correct }]}>{correctCount}</Text>
+            <Text style={[styles.scoreText, { color: theme.correct }]}>{tally.correct}</Text>
             <Text style={{ color: theme.textTertiary, marginHorizontal: 4 }}>|</Text>
             <Ionicons name="close" size={14} color={theme.incorrect} />
-            <Text style={[styles.scoreText, { color: theme.incorrect }]}>{incorrectCount}</Text>
+            <Text style={[styles.scoreText, { color: theme.incorrect }]}>{tally.incorrect}</Text>
           </View>
         </View>
 
@@ -429,7 +440,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             </Text>
             <TouchableOpacity
               onPress={() => setShowExitModal(false)}
-              style={[styles.modalBtnPrimary, { backgroundColor: theme.primary }]}
+              style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
             >
               <Text style={styles.modalBtnPrimaryText}>Teste Devam Et</Text>
             </TouchableOpacity>

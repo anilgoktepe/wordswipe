@@ -450,7 +450,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
         <Text style={{ color: theme.textSecondary, textAlign: 'center', marginBottom: spacing.xl }}>
           Önce bir ders tamamla ve kelimeleri öğren, sonra cümle kurma pratiği yap.
         </Text>
-        <TouchableOpacity onPress={goBack} style={[styles.actionBtn, { backgroundColor: theme.primary }]}>
+        <TouchableOpacity onPress={goBack} style={[styles.actionBtn, { backgroundColor: theme.primaryFill }]}>
           <Text style={styles.actionBtnText}>Geri Dön</Text>
         </TouchableOpacity>
       </View>

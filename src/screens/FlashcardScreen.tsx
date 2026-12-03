@@ -651,7 +651,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
             </Text>
             <TouchableOpacity
               onPress={() => setShowExitModal(false)}
-              style={[styles.modalBtnPrimary, { backgroundColor: theme.primary }]}
+              style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
             >
               <Text style={styles.modalBtnPrimaryText}>Öğrenmeye Devam</Text>
             </TouchableOpacity>
@@ -711,7 +711,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
                   setSwipeCommand('right');
                 }
               }}
-              style={[styles.modalBtnPrimary, { backgroundColor: theme.primary, marginTop: spacing.sm }]}
+              style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill, marginTop: spacing.sm }]}
             >
               <Text style={styles.modalBtnPrimaryText}>Öğrenmeye başla</Text>
             </TouchableOpacity>

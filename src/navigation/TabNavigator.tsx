@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { HomeScreen } from '../screens/HomeScreen';
 import { StatsScreen } from '../screens/StatsScreen';
@@ -26,7 +27,9 @@ const TABS: Tab[] = [
   { name: 'settings',        iconFocused: 'settings',  iconUnfocused: 'settings-outline',    label: 'Ayarlar' },
 ];
 
-const TAB_BAR_HEIGHT = Platform.OS === 'ios' ? 84 : 64;
+// Bar content height; the bottom safe-area inset (home indicator) is added on
+// top, so a phone without one (iPhone SE) does not get 20 pt of dead space.
+const TAB_BAR_CONTENT_HEIGHT = 50;
 
 interface Props {
   navigation: any;
@@ -37,6 +40,9 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
   const [activeTab, setActiveTab] = useState<TabName>(route?.params?.initialTab ?? 'home');
   const { state } = useApp();
   const theme = getTheme(state.darkMode);
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, Platform.OS === 'ios' ? 8 : 4);
+  const tabBarHeight = TAB_BAR_CONTENT_HEIGHT + bottomPad;
 
   const renderScreen = () => {
     switch (activeTab) {
@@ -70,18 +76,19 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
   return (
     <View style={styles.root}>
       {/* Screen content — paddingBottom clears the fixed tab bar */}
-      <View style={[styles.screenArea, { paddingBottom: TAB_BAR_HEIGHT }]}>
+      <View style={[styles.screenArea, { paddingBottom: tabBarHeight }]}>
         {renderScreen()}
       </View>
 
       {/* Tab Bar */}
       <View
+        accessibilityRole="tablist"
         style={[
           styles.tabBar,
           tabBarPositionStyle,
           {
-            height: TAB_BAR_HEIGHT,
-            paddingBottom: Platform.OS === 'ios' ? 20 : 4,
+            height: tabBarHeight,
+            paddingBottom: bottomPad,
             backgroundColor: theme.surface,
             borderTopColor: theme.border,
           },
@@ -97,6 +104,9 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
               onPress={() => setActiveTab(tab.name)}
               activeOpacity={0.75}
               style={styles.tabItem}
+              accessibilityRole="tab"
+              accessibilityLabel={tab.label}
+              accessibilityState={{ selected: focused }}
             >
               {focused && (
                 <View style={[styles.activePill, { backgroundColor: theme.primary }]} />
@@ -111,6 +121,8 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
                   styles.tabLabel,
                   { color: iconColor, fontWeight: focused ? '700' : '500' },
                 ]}
+                maxFontSizeMultiplier={1.2}
+                numberOfLines={1}
               >
                 {tab.label}
               </Text>
@@ -131,13 +143,8 @@ const styles = StyleSheet.create({
   },
   tabBar: {
     flexDirection: 'row',
-    borderTopWidth: 1,
-    paddingTop: 8,
-    elevation: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 6,
   },
   tabItem: {
     flex: 1,
@@ -154,5 +161,5 @@ const styles = StyleSheet.create({
     height: 3,
     borderRadius: radius.full,
   },
-  tabLabel: { fontSize: 10, letterSpacing: 0.2 },
+  tabLabel: { fontSize: 11, letterSpacing: 0.1 },
 });

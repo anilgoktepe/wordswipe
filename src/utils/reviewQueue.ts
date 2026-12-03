@@ -6,7 +6,7 @@
 // due and come back in the next session.
 
 import type { Word } from '../data/vocabulary';
-import { isDue, isNewWord, overdueRatio, MS_PER_DAY, type WordProgress } from './srs';
+import { isDue, isNewWord, overdueRatio, masteryOf, MS_PER_DAY, type Mastery, type WordProgress } from './srs';
 
 type Progress = Record<number, WordProgress>;
 
@@ -159,4 +159,18 @@ export function reviewSubtitle(q: ReviewQueue): string {
   }
   if (q.mode === 'practice') return 'Tekrar zamanı gelen yok · ekstra pratik';
   return q.poolSize > 0 ? 'Bu kelimeleri az önce tekrar ettin' : 'Önce birkaç kelime öğren';
+}
+
+/**
+ * The word library's stage view: every word the learner has met (it has a
+ * progress record), grouped by masteryOf.  Words never met are left out.
+ * Derived on every call, so a word past its review shows its current stage.
+ */
+export function groupByStage(words: Word[], wp: Progress, now: number): Record<Mastery, Word[]> {
+  const groups: Record<Mastery, Word[]> = { new: [], learning: [], reviewing: [], difficult: [], mastered: [] };
+  for (const w of uniqueById(words)) {
+    const p = wp[w.id];
+    if (p) groups[masteryOf(p, now)].push(w);
+  }
+  return groups;
 }

@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   Animated,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Theme, radius, spacing, typography } from '../utils/theme';
 import { hapticLight } from '../utils/haptics';
 
@@ -25,6 +24,9 @@ interface ButtonProps {
   loading?: boolean;
   /** Pass a vector icon component (e.g. <Ionicons name="play" size={18} color="#fff" />) or a plain string. */
   icon?: React.ReactNode;
+  /** Defaults to the title. */
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
 }
 
 export const Button: React.FC<ButtonProps> = ({
@@ -38,6 +40,8 @@ export const Button: React.FC<ButtonProps> = ({
   disabled,
   loading,
   icon,
+  accessibilityLabel,
+  accessibilityHint,
 }) => {
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
@@ -60,47 +64,16 @@ export const Button: React.FC<ButtonProps> = ({
     }).start();
   };
 
-  const heights = { sm: 42, md: 52, lg: 56 };
+  // sm is the HIG minimum touch height; md/lg are the regular and hero CTAs.
+  const heights = { sm: 44, md: 52, lg: 56 };
   const fontSizes = { sm: 14, md: 16, lg: 17 };
   const h = heights[size];
   const fs = fontSizes[size];
 
-  if (variant === 'primary') {
-    return (
-      <Animated.View style={[{ transform: [{ scale: scaleAnim }] }, style]}>
-        <TouchableOpacity
-          onPress={onPress}
-          onPressIn={handlePressIn}
-          onPressOut={handlePressOut}
-          disabled={disabled || loading}
-          activeOpacity={1}
-          style={{ borderRadius: radius.full, overflow: 'hidden' }}
-        >
-          <LinearGradient
-            colors={disabled ? ['#A8A4E8', '#C4B5FD'] : ['#6C63FF', '#9B5CF6']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={[styles.base, { height: h, paddingHorizontal: spacing.lg }]}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <>
-                {icon && typeof icon !== 'string' && (
-                  <View style={styles.iconWrap}>{icon}</View>
-                )}
-                <Text style={[styles.primaryText, { fontSize: fs }, textStyle]}>
-                  {typeof icon === 'string' ? `${icon}  ` : ''}{title}
-                </Text>
-              </>
-            )}
-          </LinearGradient>
-        </TouchableOpacity>
-      </Animated.View>
-    );
-  }
-
+  // One solid fill per variant — no gradients — so the same action looks the
+  // same on every screen and white text stays above 4.5:1 in both modes.
   const variantStyles: Record<string, { bg: string; text: string; border?: string }> = {
+    primary: { bg: theme.primaryFill, text: theme.onPrimary },
     secondary: { bg: theme.primaryLight, text: theme.primary, border: theme.primary + '30' },
     outline: { bg: 'transparent', text: theme.primary, border: theme.primary },
     ghost: { bg: 'transparent', text: theme.textSecondary },
@@ -108,6 +81,7 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   const vs = variantStyles[variant];
+  const isDisabled = !!(disabled || loading);
 
   return (
     <Animated.View style={[{ transform: [{ scale: scaleAnim }] }, style]}>
@@ -115,12 +89,16 @@ export const Button: React.FC<ButtonProps> = ({
         onPress={onPress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        disabled={disabled || loading}
+        disabled={isDisabled}
         activeOpacity={1}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? title}
+        accessibilityHint={accessibilityHint}
+        accessibilityState={{ disabled: isDisabled, busy: !!loading }}
         style={[
           styles.base,
           {
-            height: h,
+            minHeight: h,
             paddingHorizontal: spacing.lg,
             backgroundColor: vs.bg,
             borderRadius: radius.full,
@@ -137,7 +115,13 @@ export const Button: React.FC<ButtonProps> = ({
             {icon && typeof icon !== 'string' && (
               <View style={styles.iconWrap}>{icon}</View>
             )}
-            <Text style={[styles.baseText, { fontSize: fs, color: vs.text }, textStyle]}>
+            <Text
+              style={[
+                variant === 'primary' ? styles.primaryText : styles.baseText,
+                { fontSize: fs, color: vs.text },
+                textStyle,
+              ]}
+            >
               {typeof icon === 'string' ? `${icon}  ` : ''}{title}
             </Text>
           </>
@@ -157,7 +141,6 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   primaryText: {
-    color: '#FFFFFF',
     fontWeight: '700',
     letterSpacing: 0.2,
     fontFamily: 'Inter_700Bold',

@@ -198,7 +198,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
 
           {/* Kaydet butonu */}
           <TouchableOpacity
-            style={[styles.saveBtn, { backgroundColor: theme.primary }]}
+            style={[styles.saveBtn, { backgroundColor: theme.primaryFill }]}
             onPress={handleSave}
             activeOpacity={0.85}
           >

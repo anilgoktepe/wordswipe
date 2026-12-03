@@ -33,7 +33,8 @@ export type RootStackParamList = {
   Flashcard: undefined;
   Quiz: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords' } | undefined;
   Results: undefined;
-  DifficultWords: undefined;
+  /** The word library ("Kelime Havuzu"): words by SRS stage plus custom words. */
+  DifficultWords: { initialFilter?: 'difficult' | 'all' | 'new' | 'learning' | 'reviewing' | 'mastered' | 'custom' } | undefined;
   Settings: undefined;
   SentenceBuilder: { wordIds?: number[] } | undefined;
   Premium: undefined;

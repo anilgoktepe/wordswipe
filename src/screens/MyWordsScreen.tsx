@@ -96,7 +96,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
       <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <Text style={[styles.headerTitle, { color: theme.text }]}>Kelimelerim</Text>
         <TouchableOpacity
-          style={[styles.addBtn, { backgroundColor: theme.primary }]}
+          style={[styles.addBtn, { backgroundColor: theme.primaryFill }]}
           onPress={() => navigation.navigate('AddWord')}
           activeOpacity={0.85}
         >
@@ -114,7 +114,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
             Öğrenme akışında otomatik olarak karşına çıkarız.
           </Text>
           <TouchableOpacity
-            style={[styles.emptyBtn, { backgroundColor: theme.primary }]}
+            style={[styles.emptyBtn, { backgroundColor: theme.primaryFill }]}
             onPress={() => navigation.navigate('AddWord')}
             activeOpacity={0.85}
           >
@@ -128,7 +128,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
             {sorted.length} kelime · En yeni en üstte
           </Text>
           <TouchableOpacity
-            style={[styles.practiceBtn, { backgroundColor: theme.primary }]}
+            style={[styles.practiceBtn, { backgroundColor: theme.primaryFill }]}
             onPress={handleStartCustomSession}
             activeOpacity={0.85}
           >

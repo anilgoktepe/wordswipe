@@ -193,7 +193,7 @@ export const DiscoverWordsScreen: React.FC = () => {
           <TouchableOpacity
             onPress={() => load()}
             activeOpacity={0.8}
-            style={[styles.retryBtn, { backgroundColor: theme.primary }]}
+            style={[styles.retryBtn, { backgroundColor: theme.primaryFill }]}
           >
             <Text style={styles.retryLabel}>Tekrar dene</Text>
           </TouchableOpacity>
