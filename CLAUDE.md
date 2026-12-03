@@ -97,7 +97,8 @@ Tam kayıt: `docs/learning-engine.md`. Bozulmaması gereken kurallar:
   Doğrulanmış SB başarısı `use` kanıtıdır.
 - Tekrar kuyruğunun kapasitesi hiçbir due kelimeyi düşürmez veya "yapıldı" saymaz.
 - Gün hesabı takvim günüyle (`dayString(now, offset)`) yapılır, `now − 24 saat` ile değil.
-  Saklanan gün geri gitmez.
+  Saklanan gün geri gitmez. Günlük bir bayrağı veya sayacı yazan her reducer önce
+  `rollDay` çalıştırır; yoksa gece yarısından sonra konan bayrak bir sonraki cevapta silinir.
 - Kalıcı şema `SCHEMA_VERSION`'dır. Migrasyon idempotenttir, sahte geçmiş üretmez ve
   yükseltmede bir kez yedek alır.
 
