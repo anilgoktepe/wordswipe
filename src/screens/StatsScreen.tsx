@@ -1,607 +1,277 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
   StyleSheet,
   SafeAreaView,
   ScrollView,
-  Animated,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useIsFocused } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
-import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { ProgressBar } from '../components/ProgressBar';
+import { ActionRow } from '../components/ActionRow';
+import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
+import { getTheme, spacing, radius, typography, toneColors } from '../utils/theme';
+import { FREE_SESSION_CAP } from '../utils/monetization';
+import { groupByStage } from '../utils/reviewQueue';
 
 const localVocabularyStatic = getLocalWords();
 
-// ─── Animated horizontal bar ──────────────────────────────────────────────────
-
-const AnimatedProgressBar: React.FC<{
-  progress: number;
-  color: string | string[];
-  trackColor: string;
-  height: number;
-  delay?: number;
-}> = ({ progress, color, trackColor, height, delay = 0 }) => {
-  const [barWidth, setBarWidth] = useState(0);
-  const anim = useRef(new Animated.Value(0)).current;
-  const started = useRef(false);
-
-  useEffect(() => {
-    if (barWidth === 0 || started.current) return;
-    started.current = true;
-    Animated.timing(anim, {
-      toValue: barWidth * Math.min(progress, 1),
-      duration: 900,
-      delay,
-      useNativeDriver: false,
-    }).start();
-  }, [barWidth, progress]);
-
-  const isGradient = Array.isArray(color);
-
-  return (
-    <View
-      style={{ height, backgroundColor: trackColor, borderRadius: height / 2, overflow: 'hidden' }}
-      onLayout={e => setBarWidth(e.nativeEvent.layout.width)}
-    >
-      <Animated.View style={{ width: anim, height: '100%', borderRadius: height / 2, overflow: 'hidden' }}>
-        {isGradient ? (
-          <LinearGradient
-            colors={color as [string, string, ...string[]]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={{ flex: 1 }}
-          />
-        ) : (
-          <View style={{ flex: 1, backgroundColor: color as string }} />
-        )}
-      </Animated.View>
-    </View>
-  );
-};
-
-// ─── Circular XP ring (no SVG — border clipping technique) ───────────────────
-//
-// Two half-circle containers, each clipping overflow.
-// Right half rotates from 0→180° covering the first 50%.
-// Left half rotates from 0→180° covering the second 50%.
-
-const CircularRing: React.FC<{
-  progress: number; // 0–1
-  size: number;
-  strokeWidth: number;
-  color: string;
-  trackColor: string;
-  children?: React.ReactNode;
-}> = ({ progress, size, strokeWidth, color, trackColor, children }) => {
-  const anim = useRef(new Animated.Value(0)).current;
-  const half = size / 2;
-  const p = Math.min(1, Math.max(0, progress));
-
-  useEffect(() => {
-    Animated.timing(anim, {
-      toValue: p,
-      duration: 1000,
-      delay: 200,
-      useNativeDriver: false,
-    }).start();
-  }, [p]);
-
-  const rightRotate = anim.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: ['0deg', '180deg', '180deg'],
-  });
-
-  const leftRotate = anim.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: ['-180deg', '-180deg', '0deg'],
-  });
-
-  const leftOpacity = anim.interpolate({
-    inputRange: [0, 0.499, 0.5],
-    outputRange: [0, 0, 1],
-    extrapolate: 'clamp',
-  });
-
-  const innerSize = size - strokeWidth * 2;
-
-  return (
-    <View style={{ width: size, height: size }}>
-      {/* Track */}
-      <View style={{
-        position: 'absolute',
-        width: size, height: size,
-        borderRadius: half,
-        borderWidth: strokeWidth,
-        borderColor: trackColor,
-      }} />
-
-      {/* Right half */}
-      <View style={{
-        position: 'absolute',
-        width: half, height: size,
-        left: half,
-        overflow: 'hidden',
-      }}>
-        <Animated.View style={{
-          position: 'absolute',
-          width: size, height: size,
-          left: -half,
-          borderRadius: half,
-          borderWidth: strokeWidth,
-          borderColor: color,
-          transform: [{ rotate: rightRotate }],
-        }} />
-      </View>
-
-      {/* Left half */}
-      <Animated.View style={{
-        position: 'absolute',
-        width: half, height: size,
-        left: 0,
-        overflow: 'hidden',
-        opacity: leftOpacity,
-      }}>
-        <Animated.View style={{
-          position: 'absolute',
-          width: size, height: size,
-          left: 0,
-          borderRadius: half,
-          borderWidth: strokeWidth,
-          borderColor: color,
-          transform: [{ rotate: leftRotate }],
-        }} />
-      </Animated.View>
-
-      {/* Content */}
-      <View style={{
-        position: 'absolute',
-        top: strokeWidth, left: strokeWidth,
-        width: innerSize, height: innerSize,
-        borderRadius: innerSize / 2,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}>
-        {children}
-      </View>
-    </View>
-  );
-};
-
-// ─── Weekly heatmap ───────────────────────────────────────────────────────────
-
-const WeeklyHeatmap: React.FC<{
-  streak: number;
-  lastStudyDate: string | null;
-  theme: ReturnType<typeof getTheme>;
-}> = ({ streak, lastStudyDate, theme }) => {
-  const days = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-  const today = new Date();
-
-  // Build last-7-days activity from streak
-  const activity: boolean[] = Array.from({ length: 7 }, (_, i) => {
-    const dayOffset = 6 - i; // 0 = today, 6 = 6 days ago
-    if (!lastStudyDate) return false;
-    const lastStudy = new Date(lastStudyDate);
-    const msPerDay = 86_400_000;
-    const diffDays = Math.round((today.getTime() - lastStudy.getTime()) / msPerDay);
-    // This slot is active if it falls within the streak window
-    return dayOffset <= (diffDays === 0 ? streak - 1 : -1)
-      ? false
-      : dayOffset < streak && diffDays <= dayOffset;
-  });
-
-  // Simpler: last `streak` days up to and including lastStudyDate are active
-  const lastStudyMs = lastStudyDate ? new Date(lastStudyDate).getTime() : 0;
-  const todayMs = new Date(today.toDateString()).getTime();
-  const msPerDay = 86_400_000;
-
-  return (
-    <View style={styles.heatmapRow}>
-      {Array.from({ length: 7 }, (_, i) => {
-        const dayOffset = 6 - i; // 6=6 days ago, 0=today
-        const slotMs = todayMs - dayOffset * msPerDay;
-        const isToday = dayOffset === 0;
-        const isActive = (lastStudyMs > 0 && slotMs <= lastStudyMs && slotMs > lastStudyMs - streak * msPerDay)
-          || (isToday && !!lastStudyDate && lastStudyDate === today.toDateString());
-        const dotDate = new Date(slotMs);
-        const label = days[dotDate.getDay() === 0 ? 6 : dotDate.getDay() - 1];
-
-        return (
-          <View key={i} style={styles.heatmapCell}>
-            <View style={[
-              styles.heatmapDot,
-              {
-                backgroundColor: isActive
-                  ? '#6C63FF'
-                  : theme.surfaceSecondary,
-                borderWidth: isToday ? 2 : 0,
-                borderColor: '#6C63FF',
-                opacity: isActive ? 1 : 0.5,
-              },
-            ]} />
-            <Text style={[styles.heatmapLabel, { color: theme.textTertiary, fontWeight: isToday ? '700' : '400' }]}>
-              {label}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  );
-};
-
-// ─── Motivational message ─────────────────────────────────────────────────────
-
-function getMotivation(streak: number, learnedCount: number, difficultCount: number): string {
-  if (learnedCount === 0)
-    return 'İlk dersini tamamla ve kelime yolculuğunu başlat.';
-  if (streak >= 7)
-    return `Harika seri! ${streak} gündür ritmi koruyorsun. Bu alışkanlık kalıcı öğrenmenin temeli.`;
-  if (streak >= 3)
-    return 'Seri güzel gidiyor. Bugün kısa bir tekrar yapıp ritmi bozma.';
-  if (difficultCount > 0)
-    return 'Zorlandığın kelimeler var. Onları toparladıkça ilerlemen hızlanacak.';
-  if (learnedCount >= 50)
-    return 'Ciddi bir kelime birikimi oluştu. Şimdi hedef: düzenli tekrar ve cümle içinde kullanmak.';
-  if (learnedCount >= 20)
-    return 'Ritim oluşuyor. Bugünkü tekrarlarla öğrendiklerini kalıcı hale getirebilirsin.';
-  if (learnedCount >= 5)
-    return 'İlk set tamam. Her doğru cevap kelime hafızanı biraz daha güçlendiriyor.';
-  if (learnedCount > 0)
-    return 'Güzel başlangıç! Birkaç kelimeyle ritmi yakalamaya başladın.';
-  return 'Bugün birkaç kelimeyle başlamak bile ritmi güçlendirir.';
-}
-
-// ─── Main screen ──────────────────────────────────────────────────────────────
-
 export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   useIsFocused();
-  const { state, getDifficultWordObjects } = useApp();
+  const navigation = useNavigation<any>();
+  const { state } = useApp();
   const theme = getTheme(state.darkMode);
 
-  // Bug 2 fix: include custom words via effective vocab
+  // Custom words are part of the effective vocabulary; every number below is
+  // derived from stored wordProgress for these words only.
   const effectiveVocab = getEffectiveVocab(localVocabularyStatic, state.customWords);
+  const stageGroups = groupByStage(effectiveVocab, state.wordProgress, Date.now());
+  const metWords = STAGE_ORDER.flatMap(stage => stageGroups[stage]);
+  const metCount = metWords.length;
+  const difficultCount = stageGroups.difficult.length;
 
-  // Bug 1 fix: use isLearned (source of truth) instead of correctCount >= 2
-  const learnedWords = effectiveVocab.filter(w => state.wordProgress[w.id]?.isLearned === true);
-  const difficultWords = getDifficultWordObjects();
+  // Daily goal: the same numbers Home shows.
+  const lessonSize = state.lessonSize ?? 20;
+  const goalTotal = state.isPremium
+    ? lessonSize
+    : (state.dailyLessonBonusClaimed ? FREE_SESSION_CAP + 5 : FREE_SESSION_CAP);
+  const goalDone = Math.min(state.dailyProgress, goalTotal);
 
-  const easyTotal   = effectiveVocab.filter(w => w.level === 'easy').length;
-  const mediumTotal = effectiveVocab.filter(w => w.level === 'medium').length;
-  const hardTotal   = effectiveVocab.filter(w => w.level === 'hard').length;
-
-  const easyLearned   = learnedWords.filter(w => w.level === 'easy').length;
-  const mediumLearned = learnedWords.filter(w => w.level === 'medium').length;
-  const hardLearned   = learnedWords.filter(w => w.level === 'hard').length;
-
-  // Bug 3 fix: scope denominator to user's active level so % is meaningful
-  const scopedVocab   = state.level ? effectiveVocab.filter(w => w.level === state.level) : effectiveVocab;
-  const scopedLearned = state.level ? learnedWords.filter(w => w.level === state.level) : learnedWords;
-  const totalWords    = scopedVocab.length;
-  const overallPct    = totalWords > 0 ? Math.round((scopedLearned.length / totalWords) * 100) : 0;
-
-  function xpLevelFromXp(xp: number): number {
-    let n = 1;
-    while (n * (n - 1) / 2 * 100 <= xp) n++;
-    return n - 1;
+  // wrongCount counts first-attempt quiz misses only. correctCount also counts
+  // verified Sentence Builder uses (MARK_WORD_LEARNED 'use' → usedCorrect), so
+  // those are subtracted to keep the rate a quiz first-attempt rate.
+  let correctSum = 0;
+  let wrongSum = 0;
+  let usedSum = 0;
+  let recallSum = 0;
+  for (const w of metWords) {
+    const p = state.wordProgress[w.id];
+    correctSum += p.correctCount;
+    wrongSum += p.wrongCount;
+    usedSum += p.usedCorrect;
+    recallSum += p.recallCorrect;
   }
-  const xpLevel          = xpLevelFromXp(state.xp);
-  const currentThreshold = xpLevel * (xpLevel - 1) / 2 * 100;
-  const nextThreshold    = xpLevel * (xpLevel + 1) / 2 * 100;
-  const xpToNextLevel    = nextThreshold - state.xp;
-  const xpRingProgress   = (state.xp - currentThreshold) / (nextThreshold - currentThreshold);
+  const quizCorrectSum = Math.max(0, correctSum - usedSum);
+  const answered = quizCorrectSum + wrongSum;
+  const firstAttemptRate = answered > 0 ? Math.round((quizCorrectSum / answered) * 100) : null;
 
-  const motivation = getMotivation(state.streak, learnedWords.length, difficultWords.length);
+  const card = [styles.card, { backgroundColor: theme.surface, borderColor: theme.border }];
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SafeAreaView style={{ flex: 1 }}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        <ScreenHeader title="İstatistikler" subtitle="Öğrenme yolculuğun" theme={theme} />
 
-          {/* ── Header gradient ── */}
-          <LinearGradient
-            colors={['#6C63FF', '#9B5CF6']}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-            style={styles.header}
-          >
-            <Text style={styles.headerTitle}>İstatistikler</Text>
-            <Text style={styles.headerSub}>Öğrenme yolculuğun</Text>
-
-            {/* ── XP Circular Ring Card ── */}
-            <View style={styles.xpCard}>
-              <CircularRing
-                progress={xpRingProgress}
-                size={96}
-                strokeWidth={8}
-                color="#F59E0B"
-                trackColor="rgba(255,255,255,0.2)"
-              >
-                <Text style={styles.ringLevel}>Sv.{xpLevel}</Text>
-                <Text style={styles.ringXP}>{state.xp}</Text>
-              </CircularRing>
-
-              <View style={styles.xpInfo}>
-                <Text style={styles.xpTitle}>Seviye {xpLevel}</Text>
-                <Text style={styles.xpSub}>{state.xp} puan toplam</Text>
-                <View style={styles.xpNextRow}>
-                  <MaterialCommunityIcons name="star" size={13} color="#F59E0B" />
-                  <Text style={styles.xpNextLabel}> Sonraki seviyeye {xpToNextLevel} puan</Text>
-                </View>
-              </View>
-            </View>
-          </LinearGradient>
-
-          {/* ── Motivational message ── */}
-          <View style={[styles.motivationCard, { backgroundColor: theme.surface, ...shadows.sm }]}>
-            <MaterialCommunityIcons name="lightning-bolt" size={18} color="#F59E0B" />
-            <Text style={[styles.motivationText, { color: theme.text }]}>{motivation}</Text>
+        {/* ── Daily goal, streak, points ── */}
+        <View style={card}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
+            Bugün
+          </Text>
+          <View style={styles.goalHeader}>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>Günlük hedef</Text>
+            <Text style={[styles.value, { color: theme.text }]}>{goalDone} / {goalTotal} kelime</Text>
           </View>
+          <ProgressBar
+            value={goalDone}
+            max={goalTotal}
+            theme={theme}
+            accessibilityLabel="Günlük hedef"
+            valueText={`${goalDone} / ${goalTotal} kelime`}
+            height={10}
+          />
 
-          {/* ── Stats grid: 2 big + 2 small ── */}
-          <View style={styles.gridContainer}>
-            {/* Big cards row */}
-            <View style={styles.bigRow}>
-              <View style={[styles.bigCard, { backgroundColor: theme.surface, ...shadows.md }]}>
-                <View style={[styles.bigIconBg, { backgroundColor: theme.correctLight }]}>
-                  <MaterialCommunityIcons name="book-open-variant" size={28} color={theme.correct} />
-                </View>
-                <Text style={[styles.bigValue, { color: theme.correct }]}>{learnedWords.length}</Text>
-                <Text style={[styles.bigLabel, { color: theme.textSecondary }]}>Tanıdığın kelime</Text>
-              </View>
-
-              <View style={[styles.bigCard, { backgroundColor: theme.surface, ...shadows.md }]}>
-                <View style={[styles.bigIconBg, { backgroundColor: theme.primaryLight }]}>
-                  <MaterialCommunityIcons name="target" size={28} color={theme.primary} />
-                </View>
-                <Text style={[styles.bigValue, { color: theme.primary }]}>%{overallPct}</Text>
-                <Text style={[styles.bigLabel, { color: theme.textSecondary }]}>Seviye ilerlemesi</Text>
+          <View style={styles.metricRow}>
+            <View
+              style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
+              accessible
+              accessibilityLabel={`Seri: ${state.streak} gün`}
+            >
+              <Ionicons name="flame" size={20} color={theme.streak} accessible={false} />
+              <View>
+                <Text style={[styles.metricValue, { color: theme.text }]}>{state.streak} gün</Text>
+                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Seri</Text>
               </View>
             </View>
-
-            {/* Small cards row */}
-            <View style={styles.smallRow}>
-              <View style={[styles.smallCard, { backgroundColor: theme.surface, ...shadows.sm }]}>
-                <MaterialCommunityIcons name="fire" size={20} color="#FF6B35" />
-                <Text style={[styles.smallValue, { color: theme.streak }]}>{state.streak}</Text>
-                <Text style={[styles.smallLabel, { color: theme.textSecondary }]}>Günlük seri</Text>
-              </View>
-
-              <View style={[styles.smallCard, { backgroundColor: theme.surface, ...shadows.sm }]}>
-                <MaterialCommunityIcons name="dumbbell" size={20} color={theme.incorrect} />
-                <Text style={[styles.smallValue, { color: theme.incorrect }]}>{difficultWords.length}</Text>
-                <Text style={[styles.smallLabel, { color: theme.textSecondary }]}>Zor kelime</Text>
+            <View
+              style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
+              accessible
+              accessibilityLabel={`${state.xp} puan`}
+            >
+              <Ionicons name="star" size={20} color={theme.xp} accessible={false} />
+              <View>
+                <Text style={[styles.metricValue, { color: theme.text }]}>{state.xp} puan</Text>
+                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Toplam</Text>
               </View>
             </View>
           </View>
+          <Text style={[styles.note, { color: theme.textSecondary }]}>
+            Puan çalışmanı takip eder; İngilizce seviyeni göstermez.
+          </Text>
+        </View>
 
-          {/* ── Weekly heatmap ── */}
-          <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border, ...shadows.md }]}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Haftalık Aktivite</Text>
-              <Text style={[styles.streakBadge, { backgroundColor: '#FF6B3520', color: '#FF6B35' }]}>
-                🔥 {state.streak} gün
-              </Text>
-            </View>
-            <WeeklyHeatmap
-              streak={state.streak}
-              lastStudyDate={state.lastStudyDate}
-              theme={theme}
-            />
-          </View>
-
-          {/* ── Overall progress bar ── */}
-          <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border, ...shadows.md }]}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Seviye İlerlemesi</Text>
-              <Text style={[styles.sectionValue, { color: theme.primary }]}>%{overallPct}</Text>
-            </View>
-            <AnimatedProgressBar
-              progress={overallPct / 100}
-              color={['#6C63FF', '#43D99D']}
-              trackColor={theme.surfaceSecondary}
-              height={14}
-              delay={100}
-            />
-          </View>
-
-          {/* ── Level breakdown ── */}
-          <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border, ...shadows.md }]}>
-            <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: spacing.md }]}>
-              Seviyeye Göre İlerleme
+        {metCount === 0 ? (
+          <View style={[card, styles.emptyCard]}>
+            <Ionicons name="stats-chart-outline" size={40} color={theme.textTertiary} accessible={false} />
+            <Text style={[styles.emptyTitle, { color: theme.text }]} accessibilityRole="header">
+              Henüz istatistik yok
             </Text>
+            <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
+              İlk dersi tamamladığında kelimelerinin aşamaları ve doğru oranın burada görünür.
+            </Text>
+          </View>
+        ) : (
+          <>
+            {/* ── Words met + first-attempt rate ── */}
+            <View style={card}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
+                Kelimelerin
+              </Text>
+              <View style={styles.statRow}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>Tanıştığın kelime</Text>
+                <Text style={[styles.value, { color: theme.text }]}>{metCount}</Text>
+              </View>
+              {firstAttemptRate !== null && (
+                <View style={styles.statRow}>
+                  <Text style={[styles.label, { color: theme.textSecondary }]}>İlk denemede doğru oranı</Text>
+                  <Text style={[styles.value, { color: theme.text }]}>%{firstAttemptRate}</Text>
+                </View>
+              )}
+              {firstAttemptRate !== null && (
+                <Text style={[styles.note, { color: theme.textSecondary }]}>
+                  Testlerde her sorunun yalnızca ilk cevabı sayılır; tekrar denemeler ve cümleler dahil değildir.
+                </Text>
+              )}
+            </View>
 
-            {[
-              { icon: 'sprout',  color: '#43D99D', label: 'Başlangıç', learned: easyLearned,   total: easyTotal,   delay: 150 },
-              { icon: 'rocket',  color: '#F59E0B', label: 'Orta',      learned: mediumLearned, total: mediumTotal, delay: 250 },
-              { icon: 'fire',    color: '#EF4444', label: 'İleri',     learned: hardLearned,   total: hardTotal,   delay: 350 },
-            ].map(({ icon, color, label, learned, total, delay }, idx) => (
-              <View key={idx} style={idx > 0 ? { marginTop: spacing.md } : undefined}>
-                <View style={styles.levelInfo}>
-                  <MaterialCommunityIcons name={icon as any} size={20} color={color} />
-                  <View style={{ flex: 1, marginLeft: spacing.sm }}>
-                    <Text style={[styles.levelName, { color: theme.text }]}>{label}</Text>
-                    <AnimatedProgressBar
-                      progress={learned / total}
-                      color={color}
-                      trackColor={theme.surfaceSecondary}
-                      height={10}
-                      delay={delay}
+            {/* ── Stage breakdown ── */}
+            <View style={card}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
+                Aşamalara göre kelimeler
+              </Text>
+              {STAGE_ORDER.map(stage => {
+                const count = stageGroups[stage].length;
+                return (
+                  <View key={stage} style={styles.stageRow}>
+                    <View style={styles.stageTop}>
+                      <StageBadge stage={stage} theme={theme} />
+                      <Text style={[styles.value, { color: theme.text }]}>{count}</Text>
+                    </View>
+                    <ProgressBar
+                      value={count}
+                      max={metCount}
+                      theme={theme}
+                      accessibilityLabel={STAGE_META[stage].label}
+                      valueText={`${count} / ${metCount} kelime`}
+                      color={toneColors(theme, STAGE_META[stage].tone).fg}
+                      height={6}
                     />
                   </View>
-                  <Text style={[styles.levelCount, { color: theme.textSecondary }]}>
-                    %{Math.round((learned / total) * 100)}
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </View>
+                );
+              })}
+              <ActionRow
+                icon="library-outline"
+                title="Kelime Havuzu"
+                subtitle="Tüm kelimeleri aşamalarıyla gör"
+                onPress={() => navigation.navigate('DifficultWords', { initialFilter: 'all' })}
+                theme={theme}
+              />
+              {difficultCount > 0 && (
+                <ActionRow
+                  icon="flag-outline"
+                  title="Zorlu kelimeler"
+                  badge={difficultCount}
+                  onPress={() => navigation.navigate('DifficultWords', { initialFilter: 'difficult' })}
+                  theme={theme}
+                  tone="warning"
+                />
+              )}
+            </View>
 
-          {/* ── Empty state ── */}
-          {learnedWords.length === 0 && (
-            <View style={[styles.emptyCard, { backgroundColor: theme.surface, ...shadows.sm }]}>
-              <MaterialCommunityIcons name="book-open" size={48} color={theme.textTertiary} style={{ marginBottom: spacing.md }} />
-              <Text style={[styles.emptyTitle, { color: theme.text }]}>Henüz istatistik yok</Text>
-              <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                İlk dersi tamamla ve buraya istatistiklerin gelmeye başlasın!
+            {/* ── Verified active use ── */}
+            <View style={card}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
+                Kullanım kanıtı
+              </Text>
+              <View style={styles.statRow}>
+                <Text style={[styles.label, { color: theme.textSecondary, flex: 1 }]}>
+                  Cümlede doğru kullanım (doğrulanmış)
+                </Text>
+                <Text style={[styles.value, { color: theme.text }]}>{usedSum}</Text>
+              </View>
+              <View style={styles.statRow}>
+                <Text style={[styles.label, { color: theme.textSecondary, flex: 1 }]}>
+                  Türkçeden İngilizceye doğru seçim
+                </Text>
+                <Text style={[styles.value, { color: theme.text }]}>{recallSum}</Text>
+              </View>
+              <Text style={[styles.note, { color: theme.textSecondary }]}>
+                Çoktan seçmeli sorular tanıma ve hatırlama alıştırmasıdır; serbest konuşma ölçümü değildir.
               </Text>
             </View>
-          )}
-
-        </ScrollView>
-      </SafeAreaView>
-    </View>
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 };
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingBottom: spacing.xxl, flexGrow: 1 },
 
-  // Header
-  header: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.xxl,
-    borderBottomLeftRadius: radius.xl,
-    borderBottomRightRadius: radius.xl,
-  },
-  headerTitle: {
-    fontSize: 28, fontWeight: '800', color: '#fff',
-    fontFamily: 'Inter_800ExtraBold',
-  },
-  headerSub: {
-    fontSize: 14, color: 'rgba(255,255,255,0.78)', fontWeight: '500',
-    fontFamily: 'Inter_500Medium', marginTop: 2, marginBottom: spacing.lg,
-  },
-
-  // XP Card
-  xpCard: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: radius.lg,
+  card: {
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: spacing.md,
-    alignItems: 'center',
-    gap: spacing.lg,
-  },
-  ringLevel: {
-    fontSize: 10, fontWeight: '800', color: '#fff',
-    fontFamily: 'Inter_800ExtraBold',
-  },
-  ringXP: {
-    fontSize: 16, fontWeight: '900', color: '#F59E0B',
-    fontFamily: 'Inter_800ExtraBold',
-  },
-  xpInfo: { flex: 1 },
-  xpTitle: {
-    fontSize: 20, fontWeight: '800', color: '#fff',
-    fontFamily: 'Inter_800ExtraBold',
-  },
-  xpSub: {
-    fontSize: 13, color: 'rgba(255,255,255,0.75)', marginTop: 2,
-  },
-  xpNextRow: {
-    flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm,
-  },
-  xpNextLabel: {
-    fontSize: 12, color: 'rgba(255,255,255,0.65)',
-  },
-
-  // Motivation
-  motivationCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.sm,
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-  },
-  motivationText: {
-    flex: 1, fontSize: 13, fontWeight: '600', lineHeight: 18,
-  },
-
-  // Grid
-  gridContainer: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    gap: spacing.sm,
-  },
-  bigRow: { flexDirection: 'row', gap: spacing.sm },
-  bigCard: {
-    flex: 1, borderRadius: radius.xl,
-    padding: spacing.md, alignItems: 'center', gap: 6,
-  },
-  bigIconBg: {
-    width: 54, height: 54, borderRadius: radius.lg,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  bigValue: {
-    fontSize: 30, fontWeight: '800', fontFamily: 'Inter_800ExtraBold',
-  },
-  bigLabel: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
-
-  smallRow: { flexDirection: 'row', gap: spacing.sm },
-  smallCard: {
-    flex: 1, borderRadius: radius.lg,
-    paddingVertical: spacing.sm + 2, paddingHorizontal: spacing.md,
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-  },
-  smallValue: { fontSize: 20, fontWeight: '800', fontFamily: 'Inter_800ExtraBold' },
-  smallLabel: { fontSize: 11, fontWeight: '500' },
-
-  // Section cards
-  sectionCard: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    borderWidth: 1,
-  },
-  sectionHeader: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    alignItems: 'center', marginBottom: spacing.md,
   },
   sectionTitle: { ...typography.bodyBold },
-  sectionValue: { fontSize: 15, fontWeight: '700' },
 
-  streakBadge: {
-    fontSize: 12, fontWeight: '700',
-    paddingHorizontal: spacing.sm, paddingVertical: 4,
-    borderRadius: radius.full,
+  goalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: spacing.sm,
+  },
+  statRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  label: { ...typography.body, fontSize: 15 },
+  value: { ...typography.bodyBold },
+  note: { ...typography.caption, lineHeight: 19 },
+
+  metricRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+  metric: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.sm,
+    padding: spacing.sm + 4,
+  },
+  metricValue: { ...typography.bodyBold },
+  metricLabel: { ...typography.caption },
+
+  stageRow: { gap: 6 },
+  stageTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
 
-  // Heatmap
-  heatmapRow: {
-    flexDirection: 'row', justifyContent: 'space-between',
-  },
-  heatmapCell: { alignItems: 'center', gap: 6 },
-  heatmapDot: {
-    width: 32, height: 32, borderRadius: 10,
-  },
-  heatmapLabel: { fontSize: 10 },
-
-  // Level
-  levelInfo: { flexDirection: 'row', alignItems: 'center' },
-  levelName: { fontSize: 13, fontWeight: '600', marginBottom: 6 },
-  levelCount: {
-    fontSize: 12, fontWeight: '600',
-    marginLeft: spacing.sm, minWidth: 36, textAlign: 'right',
-  },
-
-  // Empty
   emptyCard: {
-    margin: spacing.lg, borderRadius: radius.xl,
-    padding: spacing.xxl, alignItems: 'center',
+    alignItems: 'center',
+    paddingVertical: spacing.xl,
   },
   emptyTitle: { ...typography.h4, textAlign: 'center' },
-  emptySub: {
-    ...typography.caption, textAlign: 'center',
-    marginTop: spacing.sm, lineHeight: 20,
-  },
+  emptySub: { ...typography.body, textAlign: 'center', lineHeight: 22 },
 });

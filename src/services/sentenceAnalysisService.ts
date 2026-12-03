@@ -3839,7 +3839,7 @@ export async function analyzeSentence(input: AnalysisInput): Promise<AnalysisRes
   } catch {
     return {
       isValid:  true,
-      feedback: 'Cümlen kaydedildi. Devam et! ✅',
+      feedback: 'Cümlen kaydedildi. Devam et!',
       usedWords: [],
     };
   }
@@ -3919,7 +3919,7 @@ function _mockAnalyze({ selectedWords, sentence }: AnalysisInput): AnalysisResul
   let feedback: string;
 
   if (used >= total) {
-    feedback = `Mükemmel! Tüm kelimeleri (${coverage}) başarıyla kullandın. 🏆`;
+    feedback = `Mükemmel! Tüm kelimeleri (${coverage}) başarıyla kullandın.`;
   } else if (used >= 2) {
     const names = usedWords.map(w => `"${w.word}"`).join(', ');
     feedback = `Harika! ${names} kelimelerini kullandın (${coverage}). Diğerlerini de eklemeyi dene!`;
@@ -3933,7 +3933,7 @@ function _mockAnalyze({ selectedWords, sentence }: AnalysisInput): AnalysisResul
   const tips: string[] = [];
   if (!hasPunctuation) tips.push('noktalama işareti (. ! ?) eklemeyi');
   if (!startsCapital)  tips.push('büyük harfle başlamayı');
-  if (tips.length > 0) feedback += ` 💡 ${tips.join(' ve ')} unutma.`;
+  if (tips.length > 0) feedback += ` İpucu: ${tips.join(' ve ')} unutma.`;
 
   // ── Step 6: cosmetic correction ───────────────────────────────────────────
   const correctedSentence = cosmeticFix(trimmed);
@@ -3961,7 +3961,7 @@ export function analyzeSentenceLocal(input: LocalAnalysisInput): LocalAnalysisRe
       usedTargetWord:  true,
       targetWordMode:  'exact',
       score:           50,
-      feedbackTr:      'Cümlen kaydedildi. Devam et! ✅',
+      feedbackTr:      'Cümlen kaydedildi. Devam et!',
       issues:          [],
       confidence:      0.5,
       suspicions:      [],
@@ -4222,12 +4222,12 @@ function _localAnalyze({ targetWord, sentence }: LocalAnalysisInput): LocalAnaly
   score = Math.min(100, score);
 
   // ── Step 6: feedback ──────────────────────────────────────────────────────
-  let feedbackTr = `Mükemmel! "${targetWord}" kelimesini başarıyla kullandın. 🏆`;
+  let feedbackTr = `Mükemmel! "${targetWord}" kelimesini başarıyla kullandın.`;
   if (suggestions.length > 0) {
     const tips: string[] = [];
     if (!hasPunct) tips.push('noktalama işareti (. ! ?) eklemeyi');
     if (!hasCap)   tips.push('büyük harfle başlamayı');
-    feedbackTr += ` 💡 ${tips.join(' ve ')} unutma.`;
+    feedbackTr += ` İpucu: ${tips.join(' ve ')} unutma.`;
   }
 
   return {

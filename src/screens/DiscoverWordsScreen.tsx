@@ -23,7 +23,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { Word } from '../services/vocabularyService';
-import { getTheme, radius, shadows, spacing, typography } from '../utils/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { Button } from '../components/Button';
+import { getTheme, radius, shadows, spacing, typography, minTouch, toneColors } from '../utils/theme';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -39,12 +41,8 @@ const DiscoverCard: React.FC<{
   onToggleSaved: () => void;
   theme: ReturnType<typeof getTheme>;
 }> = ({ word, isFavorite, isSaved, onToggleFavorite, onToggleSaved, theme }) => {
-  const levelColors: Record<string, { bg: string; text: string }> = {
-    easy:   { bg: '#D1FAE5', text: '#059669' },
-    medium: { bg: '#FEF3C7', text: '#D97706' },
-    hard:   { bg: '#FEE2E2', text: '#DC2626' },
-  };
-  const lvl = levelColors[word.level] ?? levelColors.easy;
+  const levelTones = { easy: 'success', medium: 'warning', hard: 'error' } as const;
+  const { fg: lvlFg, bg: lvlBg } = toneColors(theme, levelTones[word.level] ?? 'success');
 
   return (
     <View
@@ -53,15 +51,15 @@ const DiscoverCard: React.FC<{
         {
           backgroundColor: theme.surface,
           borderColor: theme.cardBorder,
-          ...shadows.md,
+          ...shadows.sm,
         },
       ]}
     >
       {/* Header row: word + level badge */}
       <View style={styles.cardHeader}>
         <Text style={[styles.wordText, { color: theme.text }]}>{word.word}</Text>
-        <View style={[styles.levelBadge, { backgroundColor: lvl.bg }]}>
-          <Text style={[styles.levelLabel, { color: lvl.text }]}>
+        <View style={[styles.levelBadge, { backgroundColor: lvlBg }]}>
+          <Text style={[styles.levelLabel, { color: lvlFg }]}>
             {word.level.toUpperCase()}
           </Text>
         </View>
@@ -86,16 +84,19 @@ const DiscoverCard: React.FC<{
           onPress={onToggleFavorite}
           activeOpacity={0.7}
           style={styles.actionBtn}
+          accessibilityRole="button"
+          accessibilityLabel={isFavorite ? `${word.word} favoriden çıkar` : `${word.word} favoriye ekle`}
+          accessibilityState={{ selected: isFavorite }}
         >
           <Ionicons
             name={isFavorite ? 'heart' : 'heart-outline'}
             size={20}
-            color={isFavorite ? '#EF4444' : theme.textTertiary}
+            color={isFavorite ? theme.incorrect : theme.textSecondary}
           />
           <Text
             style={[
               styles.actionLabel,
-              { color: isFavorite ? '#EF4444' : theme.textTertiary },
+              { color: isFavorite ? theme.incorrect : theme.textSecondary },
             ]}
           >
             {isFavorite ? 'Favori' : 'Favori ekle'}
@@ -107,16 +108,19 @@ const DiscoverCard: React.FC<{
           onPress={onToggleSaved}
           activeOpacity={0.7}
           style={styles.actionBtn}
+          accessibilityRole="button"
+          accessibilityLabel={isSaved ? `${word.word} kayıttan çıkar` : `${word.word} sonra bakmak için kaydet`}
+          accessibilityState={{ selected: isSaved }}
         >
           <Ionicons
             name={isSaved ? 'bookmark' : 'bookmark-outline'}
             size={20}
-            color={isSaved ? theme.primary : theme.textTertiary}
+            color={isSaved ? theme.primary : theme.textSecondary}
           />
           <Text
             style={[
               styles.actionLabel,
-              { color: isSaved ? theme.primary : theme.textTertiary },
+              { color: isSaved ? theme.primary : theme.textSecondary },
             ]}
           >
             {isSaved ? 'Kaydedildi' : 'Sonra bak'}
@@ -129,7 +133,7 @@ const DiscoverCard: React.FC<{
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
-export const DiscoverWordsScreen: React.FC = () => {
+export const DiscoverWordsScreen: React.FC<{ navigation?: any }> = ({ navigation }) => {
   const { state, getSupplementaryApiWords } = useApp();
   const theme = getTheme(state.darkMode);
 
@@ -190,13 +194,13 @@ export const DiscoverWordsScreen: React.FC = () => {
           <Text style={[styles.emptyBody, { color: theme.textSecondary }]}>
             Kelimeler yüklenemedi. İnternet bağlantınızı kontrol edin.
           </Text>
-          <TouchableOpacity
+          <Button
+            title="Tekrar dene"
             onPress={() => load()}
-            activeOpacity={0.8}
-            style={[styles.retryBtn, { backgroundColor: theme.primaryFill }]}
-          >
-            <Text style={styles.retryLabel}>Tekrar dene</Text>
-          </TouchableOpacity>
+            theme={theme}
+            size="sm"
+            style={styles.retryBtn}
+          />
         </View>
       );
     }
@@ -216,34 +220,32 @@ export const DiscoverWordsScreen: React.FC = () => {
   // ── Main render ─────────────────────────────────────────────────────────────
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: theme.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <View>
-          <Text style={[typography.h3, { color: theme.text }]}>Keşfet</Text>
-          <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-            API'den yüklenen yeni kelimeler
-          </Text>
-        </View>
-        <TouchableOpacity
-          onPress={() => load(false)}
-          activeOpacity={0.7}
-          style={[styles.refreshIconBtn, { backgroundColor: theme.primaryLight }]}
-          disabled={status === 'loading'}
-        >
-          <Ionicons
-            name="refresh"
-            size={20}
-            color={theme.primary}
-          />
-        </TouchableOpacity>
-      </View>
+      <ScreenHeader
+        title="Keşfet"
+        subtitle="API'den yüklenen yeni kelimeler"
+        theme={theme}
+        onBack={navigation ? () => navigation.goBack() : undefined}
+        right={
+          <TouchableOpacity
+            onPress={() => load(false)}
+            activeOpacity={0.7}
+            style={[styles.refreshIconBtn, { backgroundColor: theme.primaryLight }]}
+            disabled={status === 'loading'}
+            accessibilityRole="button"
+            accessibilityLabel="Kelimeleri yenile"
+            accessibilityState={{ disabled: status === 'loading' }}
+          >
+            <Ionicons name="refresh" size={20} color={theme.primary} />
+          </TouchableOpacity>
+        }
+      />
 
       {/* Favorites / saved summary strip */}
       {(favorites.size > 0 || saved.size > 0) && (
         <View style={[styles.summaryStrip, { backgroundColor: theme.primaryLight }]}>
           {favorites.size > 0 && (
             <View style={styles.summaryItem}>
-              <Ionicons name="heart" size={14} color="#EF4444" />
+              <Ionicons name="heart" size={14} color={theme.incorrect} />
               <Text style={[styles.summaryText, { color: theme.text }]}>
                 {favorites.size} favori
               </Text>
@@ -308,22 +310,9 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-  },
-  subtitle: {
-    ...typography.caption,
-    marginTop: 2,
-  },
   refreshIconBtn: {
-    width: 40,
-    height: 40,
+    width: minTouch,
+    height: minTouch,
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -348,8 +337,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   card: {
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: spacing.md,
   },
   cardHeader: {
@@ -392,6 +381,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    minHeight: minTouch,
   },
   actionLabel: {
     ...typography.caption,
@@ -419,12 +409,5 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-  },
-  retryLabel: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
   },
 });

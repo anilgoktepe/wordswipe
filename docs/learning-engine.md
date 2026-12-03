@@ -208,7 +208,17 @@ Saklanan gün yalnızca **ileri** gider: bugün veya yarın ise "aynı gün" say
 kapıyı değiştiren her eylem önce günü döndürür: oturum başlatma, bonus alma ve reklam
 sayma. Gece yarısını ön planda geçen bir uygulamada yeni günde konan bayrak, sonraki cevabın
 gün dönümünde silinmez; aksi hâlde Free günlük oturum sınırı aşılabiliyordu. Batıya saat
-dilimi değişimi günlük sayaçları sıfırlamaz, XP defterini açmaz. Gün dönümünde günlük
+dilimi değişimi günlük sayaçları sıfırlamaz, XP defterini açmaz.
+
+Gün, uygulama açıkken de döner (Sprint 8). `AppProvider`, bir sonraki yerel gece yarısına
+(`msUntilNextDay`) bir zamanlayıcı kurar. Bu süre takvim alanlarından hesaplandığı için 23 ve
+25 saatlik DST günlerinde de doğrudur. Zamanlayıcı dolunca `CHECK_NEW_DAY` gönderilir ve
+zamanlayıcı yeniden kurulur. iOS arka plandaki JS zamanlayıcılarını durdurduğu için ön plana
+her dönüşte de hem `CHECK_NEW_DAY` gönderilir hem zamanlayıcı yeniden kurulur.
+
+`CHECK_NEW_DAY` seriyi `LOAD_STATE` ile **aynı kuralla** (`liveStreak`) bitirir: son çalışma
+günü dünden eskiyse seri 0'dır. Böylece sıcak dönüş ile soğuk açılış her boşlukta aynı seriyi
+gösterir (U7). Değişiklik yoksa aynı nesne döner; yeniden render ve kayıt olmaz. Gün dönümünde günlük
 sayaçlar, oturum bayrakları, reklam sayaçları, son tekrar listesi ve XP defteri sıfırlanır.
 Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
 - due öncesi, anı ve sonrası,
@@ -250,8 +260,8 @@ Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
 
 | Süit | Sonuç | Kırmızı (önce) | Mutasyon |
 |---|---|---|---|
-| `test:srs` | 129/129 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3; bağımsız inceleme bulguları 5/129 | 18/18 + 6/6 + 10/10 öldürüldü |
-| `test:quiz` | 68/68 | Policy A 6/14; seçenek kalitesi 21/65; retry serisi 3/68 | 19/19 + 1/1 öldürüldü |
+| `test:srs` | 141/141 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3; bağımsız inceleme bulguları 5/129; Sprint 8 gece yarısı/seri/aşama 10/141 (131/141) | 18/18 + 6/6 + 10/10 öldürüldü; Sprint 8: saf 24 saatlik gece yarısı U2/U3'te öldü |
+| `test:quiz` | 77/77 | Policy A 6/14; seçenek kalitesi 21/65; retry serisi 3/68; Sprint 8 oturum sayımı: `tallyAnswer` yokken 68. kontrolden sonra çöktü | 19/19 + 1/1 öldürüldü; Sprint 8: retry'ı sayan tally T1/T2/T4'te öldü |
 
 Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtlamaz.
 
@@ -261,8 +271,9 @@ Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtla
   huge = devasa) çeldirici olabilir; eş anlamlı sözlüğü yok.
 - **Çeldirici seviyesi.** Karışık seviyeli tekrar oturumunda çeldiriciler kullanıcının
   seçili seviyesinden gelir, kelimenin kendi seviyesinden değil.
-- **Gece yarısı ön planda.** Uygulama gece yarısını ön planda geçerse, ilk eyleme veya ön
-  plana dönüşe kadar ana ekran önceki günün bayraklarını okur.
+- **Gece yarısı ön planda — Sprint 8'de kapandı.** Gece yarısı zamanlayıcısı (§7) günü
+  döndürür. Kalan sınır: iOS uygulamayı askıya alırsa zamanlayıcı da durur; gün, ön plana
+  dönüşte döner.
 - **Kayıt boyutu.** Kalıcı veri kayıt başına ~169 B'tan ~329 B'a çıktı. 1200 kayıtta
   ~386 KB, her cevapta bir kez yazılıyor. Ölçüm Node'da yapıldı, cihazda ölçülmedi.
 - **Retry ağırlığı.** Retry ile doğru, ilk denemeyle aynı ağırlıkta sayılmaz. Tekrarı öne
@@ -281,12 +292,15 @@ Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtla
 - **Reklam günü.** `RECORD_AD_SHOWN` kendi `adsDate` karşılaştırmasını da yapıyor;
   batıya seyahatte reklam sayacı gün değişmeden sıfırlanabilir. Etkisi yalnızca reklam
   sıklığı (Sprint 7 öncesinden).
-- **Sprint 7 öncesinden kalan iki küçük yarış.** (1) Son soruda aynı karede yanlış→doğru
-  dokunulursa sonuç ekranına bir eksik "yanlış" sayısı gidebilir. Bu yalnızca o sayıyı
-  etkiler, çünkü SRS ve XP her cevapta ayrı ayrı işleniyor (koddan çıkarım; cihazda
-  tetiklenmedi).
+- **Sprint 7 öncesinden kalan iki küçük yarış.** (1) Son sorudaki yanlış→doğru yarışı
+  Sprint 8'de kapandı. Oturum sayımı (`tallyAnswer`) her dokunuşta bir ref'e işlenir; soru
+  listesi de bir ref'te tutulur, böylece son soruda planlanan tekrar görülür. Render yarışının
+  kendisi bileşen testi ister; RNTL kurulu değil (onay kapısı).
   (2) İlk açılışta bildirim izni istemi ile AppNavigator'ın hatırlatıcı planlaması
   arasındaki sıra garanti değil.
+- **Aşamalar görünür (Sprint 8).** Kelime Havuzu, `groupByStage` ile kelimeleri `masteryOf`
+  aşamasına göre gösterir. Aşama her açılışta yeniden türetilir; tekrarı uzun süre kaçan bir
+  "Pekişti" kelime "Tekrarda" görünür (W3).
 
 ## Kaynaklar
 
