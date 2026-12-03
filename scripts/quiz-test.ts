@@ -1,7 +1,7 @@
 /**
  * quiz-test.ts
  *
- * Regression tests for quiz question generation.
+ * Regression tests for quiz question generation and answer scoring.
  * Runner: tsx scripts/quiz-test.ts
  *
  * Imports the real generateQuiz from src/utils/quizGenerator.ts — no copy of
@@ -9,8 +9,13 @@
  * imports so it loads under plain Node.
  */
 
-import { generateQuiz } from '../src/utils/quizGenerator';
-import type { Word } from '../src/data/vocabulary';
+import {
+  generateQuiz, chooseDirection, scheduleReask, mulberry32,
+  type QuizQuestion, type QuizDirection,
+} from '../src/utils/quizGenerator';
+import { computeAnswerXp, BASE_QUIZ_XP } from '../src/utils/quizScoring';
+import { vocabulary, getWordsByLevel, type Word } from '../src/data/vocabulary';
+import { emptyProgress, type WordProgress } from '../src/utils/srs';
 
 // ─── Test runner ──────────────────────────────────────────────────────────────
 
@@ -202,6 +207,278 @@ console.log('\x1b[1m\x1b[36m═════════════════�
   // 5 candidate distractors choose 3 => 10 possible sets; a working shuffle
   // should surface several of them over 100 runs.
   expect('more than one distinct distractor set observed', distinctSets.size > 1, true);
+}
+
+// ─── G: option quality (Sprint 7) ─────────────────────────────────────────────
+//
+// The oracle below is a definition, not a copy of the generator: an option is
+// "also correct" when some word in the pool really pairs it with the prompt.
+
+const trNorm = (s: string) => s.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase().replace(/\s+/g, ' ').trim();
+const enNorm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+const answerOf = (q: QuizQuestion) => (q.direction === 'tr-en' ? q.word.word : q.word.translation);
+const optNorm = (q: QuizQuestion) => (q.direction === 'tr-en' ? enNorm : trNorm);
+const seeded = (seed: number) => ({ rng: mulberry32(seed) });
+const both = (dir: QuizDirection) => ({ directionFor: () => dir });
+
+function pw(id: number, word: string, translation: string, partOfSpeech: Word['partOfSpeech'], level: Word['level'] = 'easy'): Word {
+  return { id, word, translation, example: '', level, partOfSpeech } as Word;
+}
+
+// ── G1: Turkish casing — İ/I never yield two "different" options ──────────────
+{
+  console.log('\n\x1b[1mG1: Turkish dotted/dotless I — no normalisation duplicates (criterion 9)\x1b[0m');
+  const pool = [
+    w(1, 'light', 'ışık'), w(2, 'beam', 'IŞIK'),
+    w(3, 'good', 'iyi'),   w(4, 'fine', 'İyi'),
+    w(5, 'run', 'koşmak'), w(6, 'eat', 'yemek'), w(7, 'sleep', 'uyumak'),
+  ];
+  let dupes = 0, twoCorrect = 0;
+  for (const target of pool) {
+    for (let i = 0; i < 40; i++) {
+      const [q] = generateQuiz([target], 'easy', pool);
+      if (new Set(q.options.map(trNorm)).size !== q.options.length) dupes++;
+      if (q.options.filter(o => trNorm(o) === trNorm(target.translation)).length !== 1) twoCorrect++;
+    }
+  }
+  expect('G1 0 options equal under Turkish casing', dupes, 0);
+  expect('G1 the correct meaning appears exactly once', twoCorrect, 0);
+}
+
+// ── G2: several meanings — no second correct option (criterion 8) ─────────────
+{
+  console.log('\n\x1b[1mG2: Multi-meaning and shared-English words — exactly one correct option (criterion 8)\x1b[0m');
+  const pool = [
+    w(1, 'run', 'koşmak, kaçmak'),       // custom word with two meanings
+    w(2, 'flee', 'kaçmak'),
+    w(3, 'jog', 'koşmak'),
+    w(4, 'face', 'yüz (surat)'),
+    w(5, 'hundred', 'yüz'),
+    w(6, 'manage', 'yönetmek; idare etmek'),
+    w(7, 'administer', 'idare etmek'),
+    w(8, 'eat', 'yemek'), w(9, 'write', 'yazmak'), w(10, 'read', 'okumak'), w(11, 'sing', 'şarkı söylemek'),
+  ];
+  const conflicts: Record<number, number[]> = { 1: [2, 3], 2: [1], 3: [1], 4: [5], 5: [4], 6: [7], 7: [6] };
+  let bad = 0;
+  for (const dir of ['en-tr', 'tr-en'] as const) {
+    for (const target of pool) {
+      for (let i = 0; i < 30; i++) {
+        const [q] = generateQuiz([target], 'easy', pool, both(dir));
+        const shown = new Set(q.options.map(optNorm(q)));
+        for (const other of conflicts[target.id] ?? []) {
+          const o = pool.find(p => p.id === other)!;
+          if (shown.has(optNorm(q)(dir === 'tr-en' ? o.word : o.translation))) bad++;
+        }
+      }
+    }
+  }
+  expect('G2 a word sharing a meaning with the target is never an option (both directions)', bad, 0);
+
+  // Same English word, different meaning (a custom word next to a built-in).
+  const twin = [w(1, 'run', 'işletmek'), w(2, 'run', 'koşmak'), w(3, 'eat', 'yemek'), w(4, 'read', 'okumak'), w(5, 'write', 'yazmak')];
+  let twinBad = 0;
+  for (const dir of ['en-tr', 'tr-en'] as const) {
+    for (let i = 0; i < 30; i++) {
+      const [q] = generateQuiz([twin[0]], 'easy', twin, both(dir));
+      if (dir === 'en-tr' && q.options.some(o => trNorm(o) === 'koşmak')) twinBad++;
+      if (dir === 'tr-en' && q.options.filter(o => enNorm(o) === 'run').length !== 1) twinBad++;
+    }
+  }
+  expect('G2 a second word spelled the same is never an option', twinBad, 0);
+}
+
+// ── G3: invalid candidates are never offered ─────────────────────────────────
+{
+  console.log('\n\x1b[1mG3: Blank words/translations are never options\x1b[0m');
+  const pool = [w(1, 'run', 'koşmak'), w(2, 'blank', ''), w(3, '  ', 'boşluk'), w(4, 'pad', '   '),
+    w(5, 'eat', 'yemek'), w(6, 'read', 'okumak'), w(7, 'write', 'yazmak')];
+  let bad = 0;
+  for (const dir of ['en-tr', 'tr-en'] as const) {
+    for (let i = 0; i < 50; i++) {
+      const [q] = generateQuiz([pool[0]], 'easy', pool, both(dir));
+      if (q.options.some(o => o.trim() === '')) bad++;
+    }
+  }
+  expect('G3 0 blank options', bad, 0);
+}
+
+// ── G4: TR→EN — prompt is the meaning, options are English words ──────────────
+{
+  console.log('\n\x1b[1mG4: TR→EN direction\x1b[0m');
+  const [q] = generateQuiz([POOL_WITH_DUPES[0]], 'easy', POOL_WITH_DUPES, { ...both('tr-en'), ...seeded(7) });
+  expect('G4 direction is tr-en', q.direction, 'tr-en');
+  expect('G4 prompt is the Turkish meaning', q.prompt, 'başlamak');
+  expect('G4 correct option is the English word', q.options[q.correctIndex], 'start');
+  expect('G4 begin/commence (also "başlamak") are not options',
+    q.options.some(o => o === 'begin' || o === 'commence'), false);
+  expect('G4 every option is an English word from the pool',
+    q.options.every(o => POOL_WITH_DUPES.some(p => p.word === o)), true);
+  const [e] = generateQuiz([POOL_WITH_DUPES[0]], 'easy', POOL_WITH_DUPES, seeded(7));
+  expect('G4 default direction stays en-tr', e.direction, 'en-tr');
+  expect('G4 en-tr prompt is the English word', e.prompt, 'start');
+}
+
+// ── G5: part of speech — distractors match the target when possible ──────────
+{
+  console.log('\n\x1b[1mG5: Distractors share the target part of speech\x1b[0m');
+  const pool = [
+    pw(1, 'run', 'koşmak', 'verb'), pw(2, 'eat', 'yemek', 'verb'), pw(3, 'read', 'okumak', 'verb'), pw(4, 'write', 'yazmak', 'verb'),
+    pw(5, 'table', 'masa', 'noun'), pw(6, 'happy', 'mutlu', 'adjective'), pw(7, 'quickly', 'hızlıca', 'adverb'),
+    pw(8, 'door', 'kapı', 'noun'), pw(9, 'red', 'kırmızı', 'adjective'),
+  ];
+  let mismatched = 0;
+  for (let i = 0; i < 100; i++) {
+    const [q] = generateQuiz([pool[0]], 'easy', pool);
+    mismatched += q.options.filter(o => pool.find(p => p.translation === o)!.partOfSpeech !== 'verb').length;
+  }
+  expect('G5 3 same-POS candidates exist → 0 off-POS distractors', mismatched, 0);
+
+  // Too few same-POS words at the level: the fallback pool's same-POS words
+  // come before any off-POS word, and nothing is fabricated.
+  const level = [pw(1, 'slowly', 'yavaşça', 'adverb', 'hard'), pw(2, 'loud', 'gürültülü', 'adjective', 'hard'),
+    pw(3, 'river', 'nehir', 'noun', 'hard'), pw(4, 'think', 'düşünmek', 'verb', 'hard')];
+  const fallback = [pw(10, 'quickly', 'hızlıca', 'adverb'), pw(11, 'often', 'sık sık', 'adverb'), pw(12, 'blue', 'mavi', 'adjective')];
+  let tierBad = 0;
+  for (let i = 0; i < 60; i++) {
+    const [q] = generateQuiz([level[0]], 'hard', level, { fallbackPool: fallback });
+    const ds = q.options.filter((_, k) => k !== q.correctIndex);
+    if (!ds.includes('hızlıca') || !ds.includes('sık sık')) tierBad++;
+    if (q.options.length !== 4) tierBad++;
+    if (ds.includes('mavi')) tierBad++;   // a level word must fill the last slot first
+  }
+  expect('G5 same-POS fallback before off-POS level words; level before off-POS fallback', tierBad, 0);
+}
+
+// ── G6: the real vocabulary, both directions ──────────────────────────────────
+{
+  console.log('\n\x1b[1mG6: Real vocabulary sweep — every word, both directions\x1b[0m');
+  const enToTr = new Map<string, Set<string>>();
+  const trToEn = new Map<string, Set<string>>();
+  for (const v of vocabulary) {
+    (enToTr.get(enNorm(v.word)) ?? enToTr.set(enNorm(v.word), new Set()).get(enNorm(v.word))!).add(trNorm(v.translation));
+    (trToEn.get(trNorm(v.translation)) ?? trToEn.set(trNorm(v.translation), new Set()).get(trNorm(v.translation))!).add(enNorm(v.word));
+  }
+  let questions = 0, multiCorrect = 0, dupes = 0, notFour = 0, wrongIndex = 0, offPos = 0, distractors = 0;
+  const rng = mulberry32(2026);
+  for (const dir of ['en-tr', 'tr-en'] as const) {
+    for (const lvl of ['easy', 'medium', 'hard'] as const) {
+      const lvlPool = getWordsByLevel(lvl);
+      for (const target of lvlPool) {
+        const [q] = generateQuiz([target], lvl, lvlPool, { ...both(dir), rng, fallbackPool: vocabulary });
+        questions++;
+        const n = optNorm(q);
+        const valid = dir === 'en-tr' ? enToTr.get(enNorm(target.word))! : trToEn.get(trNorm(target.translation))!;
+        if (q.options.filter(o => valid.has(n(o))).length !== 1) multiCorrect++;
+        if (new Set(q.options.map(n)).size !== q.options.length) dupes++;
+        if (q.options.length !== 4) notFour++;
+        if (q.options[q.correctIndex] !== answerOf(q)) wrongIndex++;
+        for (const [k, o] of q.options.entries()) {
+          if (k === q.correctIndex) continue;
+          distractors++;
+          const samePos = vocabulary.some(v =>
+            (dir === 'en-tr' ? v.translation : v.word) === o && v.partOfSpeech === target.partOfSpeech);
+          if (!samePos) offPos++;
+        }
+      }
+    }
+  }
+  console.log(`      ${questions} questions, ${distractors} distractors, ${offPos} off-POS`);
+  expect('G6 exactly one correct option in every question', multiCorrect, 0);
+  expect('G6 0 normalisation duplicates', dupes, 0);
+  expect('G6 every question has 4 options', notFour, 0);
+  expect('G6 correctIndex always points at the answer', wrongIndex, 0);
+  expect('G6 0 off-POS distractors (every POS has ≥ 3 same-POS candidates)', offPos, 0);
+}
+
+// ── G7: seeded RNG — deterministic in tests, varied in production ─────────────
+{
+  console.log('\n\x1b[1mG7: Seeded RNG\x1b[0m');
+  const pool = getWordsByLevel('medium');
+  const run = (seed: number) => JSON.stringify(generateQuiz(pool.slice(0, 10), 'medium', pool, seeded(seed)));
+  expect('G7 same seed → identical quiz', run(42) === run(42), true);
+  expect('G7 different seed → different quiz', run(42) === run(43), false);
+
+  // Correct position is uniform over 4 slots (no anti-repeat: forbidding a
+  // repeat position would make the answer guessable from the previous one).
+  const counts = [0, 0, 0, 0];
+  const rng = mulberry32(99);
+  for (let i = 0; i < 8000; i++) counts[generateQuiz([pool[i % pool.length]], 'medium', pool, { rng })[0].correctIndex]++;
+  console.log(`      correctIndex counts: ${counts.join(' / ')}`);
+  expect('G7 every slot within ±10% of 2000', counts.every(c => c >= 1800 && c <= 2200), true);
+}
+
+// ── G8: question direction by learning stage ──────────────────────────────────
+{
+  console.log('\n\x1b[1mG8: chooseDirection — recognition first, then active recall\x1b[0m');
+  const p = (over: Partial<WordProgress>): WordProgress => ({ ...emptyProgress(), ...over });
+  expect('G8 never answered → en-tr', chooseDirection(undefined), 'en-tr');
+  expect('G8 seen, never correct → en-tr', chooseDirection(p({ seenCount: 1, wrongCount: 1 })), 'en-tr');
+  expect('G8 one EN→TR success → tr-en next', chooseDirection(p({ correctCount: 1 })), 'tr-en');
+  expect('G8 balanced → en-tr', chooseDirection(p({ correctCount: 2, recallCorrect: 1 })), 'en-tr');
+  expect('G8 recall lagging → tr-en', chooseDirection(p({ correctCount: 3, recallCorrect: 1 })), 'tr-en');
+  expect('G8 difficult → en-tr (recognition scaffold)', chooseDirection(p({ correctCount: 1, isDifficult: true })), 'en-tr');
+}
+
+// ── G9: in-session re-ask of a missed word ────────────────────────────────────
+{
+  console.log('\n\x1b[1mG9: scheduleReask — spaced, once per word, never back to back\x1b[0m');
+  const qs = generateQuiz(POOL_NORMAL, 'easy', POOL_NORMAL, seeded(1));   // 6 questions
+  const fresh = (k: number) => generateQuiz([qs[k].word], 'easy', POOL_NORMAL, seeded(5))[0];
+  const a = scheduleReask(qs, 0, fresh(0));
+  expect('G9 inserted after two other questions', a.length === 7 && a[3].word.id === qs[0].word.id, true);
+  expect('G9 inserted copy is marked reask', a[3].reask, true);
+  expect('G9 original order otherwise kept', a.filter(q => !q.reask).map(q => q.word.id).join(), qs.map(q => q.word.id).join());
+  expect('G9 at most once per word', scheduleReask(a, 3, fresh(0)).length, 7);
+  const b = scheduleReask(qs, 4, fresh(4));
+  expect('G9 one question left → goes to the end (one in between)', b.length === 7 && b[6].word.id === qs[4].word.id, true);
+  expect('G9 last question → no re-ask (it would be back to back)', scheduleReask(qs, 5, fresh(5)).length, 6);
+  expect('G9 keeps the direction it was missed in',
+    scheduleReask(qs, 0, { ...fresh(0), direction: 'tr-en' })[3].direction, 'tr-en');
+}
+
+// ── P: answer scoring — Policy A (CLAUDE.md, decided 2026-11-28) ─────────────
+//
+// First-attempt correct earns XP and streak; first-attempt wrong resets the
+// streak (QuizScreen does that on the wrong tap); a retry-correct earns
+// neither XP nor streak.
+{
+  console.log('\n\x1b[1mP: Answer scoring — Policy A\x1b[0m');
+  const lesson = (isFirstAttempt: boolean, streak: number) =>
+    computeAnswerXp({ isFirstAttempt, streak, streakBonusEnabled: true });
+
+  const first = lesson(true, 0);
+  expect('P1 first-attempt correct → +5 base XP', first.baseXp, BASE_QUIZ_XP);
+  expect('P1 BASE_QUIZ_XP is 5 (approved economy)', BASE_QUIZ_XP, 5);
+  expect('P1 first-attempt correct → streak 0 → 1', first.newStreak, 1);
+
+  const retry = lesson(false, 0);
+  expect('P2 retry-correct → 0 base XP', retry.baseXp, 0);
+  expect('P2 retry-correct → 0 bonus XP', retry.bonusXp, 0);
+  expect('P2 retry-correct → streak stays 0', retry.newStreak, 0);
+  expect('P2 retry with a live streak still earns nothing', lesson(false, 2).baseXp + lesson(false, 2).bonusXp, 0);
+
+  expect('P3 third first-attempt correct in a row → +3 bonus', lesson(true, 2).bonusXp, 3);
+  expect('P3 no bonus on the second', lesson(true, 1).bonusXp, 0);
+  expect('P3 ninth in a row is still the small bonus (+3)', lesson(true, 8).bonusXp, 3);
+  expect('P3 from 10 on, every third → +5 bonus', lesson(true, 11).bonusXp, 5);
+  expect('P3 bonus disabled outside lessons', computeAnswerXp({ isFirstAttempt: true, streak: 2, streakBonusEnabled: false }).bonusXp, 0);
+
+  // The leak documented in § 7d Pilot 2: wrong → retry-correct → correct →
+  // correct.  The retry used to lift the streak to 1, so the bonus landed one
+  // question early.  Replays QuizScreen's sequence: wrong tap sets streak 0.
+  let streak = 0, xp = 0;
+  const answer = (isFirstAttempt: boolean) => {
+    const s = lesson(isFirstAttempt, streak);
+    streak = s.newStreak; xp += s.baseXp + s.bonusXp;
+  };
+  streak = 0;              // wrong tap
+  answer(false);           // retry-correct
+  answer(true);
+  answer(true);
+  expect('P4 wrong → retry → 2 correct: streak is 2, not 3', streak, 2);
+  expect('P4 … earns exactly 2 × 5 XP, no early bonus', xp, 10);
+  answer(true);
+  expect('P4 the bonus arrives on the third first-attempt correct', xp, 10 + 5 + 3);
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────

@@ -64,33 +64,27 @@ Temel kullanıcı akışı:
 - Typo / punctuation ile structural grammar hataları aynı şekilde ele alınmamalı
 - Structural grammar errors must not receive XP
 
-### Quiz scoring politikası — KARAR VERİLDİ, HENÜZ UYGULANMADI
-
-Kullanıcı 2026-11-28'de karara bağladı. Bu, mevcut davranışın **tarifi değil**, hedefidir;
-kod bugün bu kuralı ihlal ediyor ve düzeltme ayrı bir görevde yapılacak.
+### Quiz scoring politikası — KARAR VERİLDİ (2026-11-28), Sprint 7'de uygulandı
 
 | Durum | XP | Seri (streak) |
 |---|---|---|
-| İlk denemede doğru | **Kazandırır** | **Kazandırır** |
+| İlk denemede doğru | **Kazandırır** (+5, seri bonusu yalnızca lesson'da) | **Kazandırır** |
 | İlk denemede yanlış | — | **Sıfırlanır** |
 | Aynı sorunun retry cevabı (yanlış sonra doğru) | **Kazandırmaz** | **Kazandırmaz** |
 
 Sonraki **bağımsız SRS tekrarları** bu kuralın dışındadır; kendi öğrenme ve ödül politikasına
-tabidir.
+tabidir. Bu, Phase 2–3'te belgelenen üç okumadan **A okumasıdır**.
 
-Bu, Phase 2–3'te belgelenen üç okumadan **A okumasıdır** (retry'de XP yok, seri yok).
-
-**Mevcut ihlaller — ölçüldü, dokunulmadı:**
-- `src/screens/QuizScreen.tsx:155` → `ADD_XP`, `if (isFirstAttempt)` dalının (satır 162)
-  **dışında**; retry tam base XP alıyor.
-- `src/screens/QuizScreen.tsx:148` → `setStreak(newStreak)` koşulsuz; retry seriyi 1'e
-  taşıyor. Bonus o cevapta değil, sonraki iki doğruda **bir soru erken** geliyor
-  (`:184`'teki `setStreak(0)` her yanlışta çalıştığı için).
-
-Düzeltme yapılacağında: test tasarımı ve kırmızı-yeşil planı
-`docs/automation-workflow.md` § 7d Pilot 2'de hazır; önerilen seam
-`src/utils/quizScoring.ts` + `computeAnswerXp({ isFirstAttempt, streak, streakBonusEnabled })`
-ve `src/` dokunduğu için **açık onay** ister.
+Uygulama (Sprint 7, `docs/automation-workflow.md` § 7d Pilot 2 planıyla):
+- Kural tek yerde: `src/utils/quizScoring.ts` → `computeAnswerXp`; testleri
+  `scripts/quiz-test.ts` P1–P4 (kırmızı: 6 başarısız, mevcut davranışın birebir
+  çıkarımına karşı).
+- XP yalnızca `AWARD_QUIZ_XP` ile ödenir; reducer bir kelimeyi **günde bir kez** öder
+  (`quizXpWordIds`, yeniden açılışta korunur). Results "tekrar" ve aynı gün yeniden quiz
+  ikinci kez XP getirmez.
+- `QuizScreen` cevabı `attemptRef` ile senkron kilitler: çift dokunma veya aynı karede
+  yanlış→doğru, ilk deneme sayılamaz ve soruyu iki kez ilerletemez.
+- Oturum içi tekrar soru (`reask`) pratiktir: XP, SRS ve skor yok.
 
 ### İş modeli ve ücretli AI — KARAR VERİLDİ (2026-12-01), Sprint 6'da uygulandı
 

@@ -19,10 +19,12 @@
 //     (interval 0, due again in 1 day).  If the word had graduated
 //     (interval ≥ 3 days) it is a lapse: ease drops, the lapse is counted.
 //   • Evidence kinds are kept apart: recognising the meaning (EN→TR) is
-//     'recognition', producing the English word from Turkish (TR→EN) is
-//     'recall', a verified Sentence Builder success is 'use'.  All three move
-//     the schedule the same way; only recall/use count as active evidence for
-//     mastery.
+//     'recognition', choosing the English word for a Turkish meaning (TR→EN)
+//     is 'recall', a verified Sentence Builder success is 'use'.  TR→EN is
+//     still multiple choice — active recognition, not free production — so
+//     'recall' is the stronger of two recognition tasks, not proof the word
+//     can be produced unaided.  All three move the schedule the same way;
+//     only recall/use count as active evidence for mastery.
 //
 // Mastery is DERIVED (masteryOf), never stored, so a later failure always
 // takes it away — it is not a badge.
@@ -82,7 +84,7 @@ export interface WordProgress {
   lastReviewedAt: number;
   /** Local calendar day (Date#toDateString) of the last first-attempt success; '' = unknown. */
   lastSuccessDay: string;
-  /** TR→EN successes (producing the English word). */
+  /** TR→EN multiple-choice successes (picking the English word for a meaning). */
   recallCorrect: number;
   /** Verified Sentence Builder successes (correct use in a sentence). */
   usedCorrect: number;

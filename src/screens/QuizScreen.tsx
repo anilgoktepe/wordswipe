@@ -14,8 +14,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
-import { Word } from '../data/vocabulary';
-import { generateQuiz, QuizQuestion } from '../utils/quizGenerator';
+import { Word, vocabulary } from '../data/vocabulary';
+import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
+import { computeAnswerXp } from '../utils/quizScoring';
 import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
 import { SoundService } from '../utils/sound';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
@@ -71,10 +72,16 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  // Distractors come from the user's level; the whole built-in vocabulary is
+  // only a fallback when the level cannot supply three safe same-POS options.
+  const questionsFor = (words: Word[], directionFor: (w: Word) => QuizDirection) =>
+    generateQuiz(words, state.level ?? words[0].level, undefined, { directionFor, fallbackPool: vocabulary });
+
   useEffect(() => {
     const words = state.sessionWords;
     if (words.length > 0 && state.level) {
-      setQuestions(generateQuiz(words, state.level));
+      // Recognition (EN→TR) first; TR→EN once the word has been recognised.
+      setQuestions(questionsFor(words, w => chooseDirection(state.wordProgress[w.id])));
     }
   }, []);
 
@@ -127,43 +134,55 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     ]).start();
   };
 
-  const handleSelect = (index: number) => {
-    // Already answered correctly or already tried this wrong option — ignore
-    if (isAnsweredCorrectly || wrongIndices.includes(index)) return;
+  // The answer for the current question is decided synchronously here: React
+  // state lags a render behind, so a double tap or a fast wrong→right pair
+  // could both pass a state-based guard (double advance, or a retry scored as
+  // a first attempt).
+  const attemptRef = useRef({ q: -1, tried: new Set<number>(), answered: false });
 
+  const handleSelect = (index: number) => {
     const q = questions[currentQ];
     if (!q) return; // guard: question may not exist during rapid-tap / state transitions
-    const isFirstAttempt = wrongIndices.length === 0;
+    if (attemptRef.current.q !== currentQ) {
+      attemptRef.current = { q: currentQ, tried: new Set(), answered: false };
+    }
+    const attempt = attemptRef.current;
+    // Already answered correctly or already tried this wrong option — ignore
+    if (attempt.answered || attempt.tried.has(index)) return;
+    const isFirstAttempt = attempt.tried.size === 0;
+    // A re-ask is practice: no XP, no SRS, no score.
+    const graded = !q.reask;
 
     if (index === q.correctIndex) {
       // ✅ Correct answer selected
+      attempt.answered = true;
       setIsAnsweredCorrectly(true);
       bounce();
       flashCorrect();
       haptic('success');
       SoundService.playCorrect();
 
-      // Calculate total XP for this answer to show in popup
-      const newStreak = streak + 1;
-      setStreak(newStreak);
-      const bonusXp = streakBonusEnabled && newStreak > 0 && newStreak % 3 === 0
-        ? (newStreak >= 10 ? 5 : 3)
-        : 0;
-      const BASE_XP = 5;
-      const totalXp = BASE_XP + bonusXp;
-
-      dispatch({ type: 'ADD_XP', amount: BASE_XP });
-      if (bonusXp > 0) dispatch({ type: 'ADD_XP', amount: bonusXp });
-
-      xpPopupRef.current?.show(totalXp);
+      // Policy A: only a first-attempt correct earns XP and moves the streak.
+      const score = computeAnswerXp({ isFirstAttempt: isFirstAttempt && graded, streak, streakBonusEnabled });
+      setStreak(score.newStreak);
+      const totalXp = score.baseXp + score.bonusXp;
+      if (totalXp > 0) {
+        // The reducer pays a word once per day (Results retry, re-quiz, reopen).
+        if (!state.quizXpWordIds.includes(q.word.id)) xpPopupRef.current?.show(totalXp);
+        dispatch({ type: 'AWARD_QUIZ_XP', wordId: q.word.id, amount: totalXp });
+      }
 
       // Only count as correct if no wrong attempts for this question
       let newCorrect = correctCount;
-      if (isFirstAttempt) {
+      if (graded && isFirstAttempt) {
         newCorrect = correctCount + 1;
         setCorrectCount(newCorrect);
-        dispatch({ type: 'MARK_WORD_LEARNED', wordId: q.word.id });
-      } else {
+        dispatch({
+          type: 'MARK_WORD_LEARNED',
+          wordId: q.word.id,
+          evidence: q.direction === 'tr-en' ? 'recall' : 'recognition',
+        });
+      } else if (graded) {
         // Wrong first, eventually correct — word stays difficult but move review to tomorrow
         // so it doesn't resurface immediately in the next lesson.
         dispatch({ type: 'SCHEDULE_WORD_REVIEW', wordId: q.word.id });
@@ -178,18 +197,22 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       }, 700);
     } else {
       // ❌ Wrong answer selected — only increment incorrect on FIRST wrong attempt
+      attempt.tried.add(index);
       shake();
       haptic('error');
       SoundService.playWrong();
       setStreak(0);
       setWrongIndices(prev => [...prev, index]);
-      if (isFirstAttempt) {
+      if (graded && isFirstAttempt) {
         setIncorrectCount(prev => prev + 1);
         const wid = q.word.id;
         dispatch({ type: 'ADD_DIFFICULT_WORD', wordId: wid });
         if (!wrongWordIds.includes(wid)) {
           setWrongWordIds(prev => [...prev, wid]);
         }
+        // Ask it once more a couple of questions later, with fresh options.
+        const fresh = questionsFor([q.word], () => q.direction)[0];
+        setQuestions(prev => scheduleReask(prev, currentQ, fresh));
       }
     }
   };
@@ -242,7 +265,12 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       <SafeAreaView style={{ flex: 1 }}>
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => setShowExitModal(true)} style={styles.backBtn}>
+          <TouchableOpacity
+            onPress={() => setShowExitModal(true)}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Testten çık"
+          >
             <Ionicons name="close" size={22} color={theme.textSecondary} />
           </TouchableOpacity>
           <View style={{ flex: 1, marginHorizontal: spacing.md }}>
@@ -258,7 +286,11 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               {currentQ + 1} / {questions.length}
             </Text>
           </View>
-          <View style={styles.scoreRow}>
+          <View
+            style={styles.scoreRow}
+            accessible
+            accessibilityLabel={`${correctCount} doğru, ${incorrectCount} yanlış`}
+          >
             <Ionicons name="checkmark" size={14} color={theme.correct} />
             <Text style={[styles.scoreText, { color: theme.correct }]}>{correctCount}</Text>
             <Text style={{ color: theme.textTertiary, marginHorizontal: 4 }}>|</Text>
@@ -270,7 +302,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         {/* Question Word Card */}
         <View style={styles.questionArea}>
           <Text style={[styles.questionLabel, { color: theme.textSecondary }]}>
-            Bu kelimenin Türkçe anlamı nedir?
+            {q.reask ? 'Tekrar · ' : ''}
+            {q.direction === 'tr-en' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}
           </Text>
           <Animated.View
             style={[
@@ -286,7 +319,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               end={{ x: 1, y: 1 }}
             />
             <Text style={[styles.questionWord, { color: theme.text }]}>
-              {q.word.word}
+              {q.prompt}
             </Text>
             {streak >= 3 && (
               <View style={[styles.streakBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
@@ -309,6 +342,10 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                 key={index}
                 onPress={() => handleSelect(index)}
                 activeOpacity={isDisabled ? 1 : 0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Seçenek ${String.fromCharCode(65 + index)}: ${option}${
+                  isAnsweredCorrectly && index === q.correctIndex ? ', doğru' : wrongIndices.includes(index) ? ', yanlış' : ''}`}
+                accessibilityState={{ disabled: isDisabled }}
                 style={[
                   styles.option,
                   {

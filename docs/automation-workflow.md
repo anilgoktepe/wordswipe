@@ -1126,6 +1126,12 @@ dispatch etmeden Flashcard'a giderse canlanır; bugün sıfır etkili.
 
 ### Pilot 2 — `test-driven-development`: Quiz XP / seri regresyon testi tasarımı
 
+> **Uygulandı (Sprint 7).** Bu plan aynen izlendi: `computeAnswerXp` önce mevcut davranışın
+> birebir çıkarımı olarak yazıldı, `scripts/quiz-test.ts` P1–P4 ona karşı **6 başarısız**
+> verdi, Policy A ile yeşile döndü. Aşağıda adı geçen erişilebilirlik açıkları (kapatma
+> düğmesi, isimsiz skor sayaçları, etiketsiz seçenekler) da `QuizScreen`'de kapatıldı.
+> Aşağıdaki metin tasarım anının kaydıdır.
+
 Çağrı kanıtı: `test-engineer` → `Skill(skill="test-driven-development")` →
 `Launching skill: test-driven-development`. Test dosyası yazılmadı, bağımlılık eklenmedi.
 
