@@ -117,7 +117,10 @@ app.get('/health', (_req, res) => {
 //   POST /api/apple/notifications    App Store Server Notifications V2
 //
 const paidAi = createPaidAiRuntime(config.paidAi, config.openaiModel);
-app.use('/api/entitlement', createEntitlementRouter(paidAi));
+app.use('/api/entitlement', createEntitlementRouter(paidAi, {
+  modelConfigured:  (process.env.OPENAI_API_KEY ?? '').trim() !== '',
+  dailyGlobalLimit: config.aiBudget.dailyGlobal,
+}));
 app.use('/api/apple/notifications', createAppleNotificationsRouter(paidAi));
 
 // ── Detailed sentence analysis (Premium) ─────────────────────────────────────

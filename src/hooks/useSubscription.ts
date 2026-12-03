@@ -95,12 +95,14 @@ export function useEntitlementSync(isLoaded: boolean): void {
  *   pending     — waiting for approval (Ask to Buy); not Premium
  *   unverified  — purchase received, server not reachable yet; not Premium
  *   not_premium — the server says this purchase is not an active subscription
+ *   not_for_sale      — not started: the server says Premium is not for sale
+ *   sales_unavailable — not started: the sales policy could not be read (retry)
  *   failed      — StoreKit error (purchaseError has the message)
  * A cancelled purchase goes back to idle without a message.
  */
 export type PurchaseStatus =
   | 'idle' | 'purchasing' | 'verifying' | 'verified'
-  | 'pending' | 'unverified' | 'not_premium' | 'failed';
+  | 'pending' | 'unverified' | 'not_premium' | 'not_for_sale' | 'sales_unavailable' | 'failed';
 
 export interface UseSubscriptionReturn {
   /** Store-localized product metadata.  Empty array while loading or on error. */

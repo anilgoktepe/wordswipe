@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -23,7 +23,8 @@ import {
   PLAN_META,
   type PlanMeta,
 } from '../config/subscriptionProducts';
-import { fetchDailyAnalysisLimit } from '../services/entitlementService';
+import { fetchPremiumPolicy } from '../services/entitlementService';
+import type { PremiumPolicyAnswer } from '../config/premiumPolicy';
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL, MANAGE_SUBSCRIPTIONS_URL } from '../config/legalLinks';
 
 interface Props {
@@ -92,14 +93,28 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   } = useSubscription();
 
   const [selectedPlan, setSelectedPlan] = useState<Plan>('yearly');
-  const [dailyAnalysisLimit, setDailyAnalysisLimit] = useState<number | null>(null);
+  // Server sales policy: may a purchase start, and the daily analysis limit
+  // the server enforces.  null while it loads.
+  const [policy, setPolicy] = useState<PremiumPolicyAnswer | null>(null);
+  const dailyAnalysisLimit = policy?.dailyLimit ?? null;
+  const policyRequest = useRef(0);
 
-  // ── Daily analysis limit as the server enforces it ─────────────────────────
-  useEffect(() => {
-    let alive = true;
-    fetchDailyAnalysisLimit().then(limit => { if (alive) setDailyAnalysisLimit(limit); });
-    return () => { alive = false; };
+  const loadPolicy = useCallback(() => {
+    const id = ++policyRequest.current;
+    setPolicy(null);
+    fetchPremiumPolicy().then(answer => { if (policyRequest.current === id) setPolicy(answer); });
   }, []);
+
+  useEffect(() => {
+    loadPolicy();
+    return () => { policyRequest.current = -1; };
+  }, [loadPolicy]);
+
+  // The purchase itself re-checks the policy; if that answer differs from the
+  // one on screen, show the new one.
+  useEffect(() => {
+    if (purchaseStatus === 'not_for_sale' || purchaseStatus === 'sales_unavailable') loadPolicy();
+  }, [purchaseStatus, loadPolicy]);
 
   // ── Show purchase errors as alerts ─────────────────────────────────────────
   useEffect(() => {
@@ -145,7 +160,8 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   const isPremium = state.isPremium;
   const selectedPlanMeta = ORDERED_PLANS.find(p => p.key === selectedPlan)!;
   const selectedPrice    = getDisplayPrice(selectedPlanMeta);
-  const canBuy = !isBusy && !isLoadingProducts && selectedPrice !== null;
+  const forSale = policy?.sales === 'for_sale';
+  const canBuy = !isBusy && !isLoadingProducts && selectedPrice !== null && forSale;
 
   // Purchase status line under the button (cancelled / idle: nothing).
   const purchaseStatusText: string | null =
@@ -153,6 +169,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
     purchaseStatus === 'pending'     ? 'Satın alma onay bekliyor (Satın Almak İçin Sor). Onaylandığında ve doğrulandığında Premium açılır.' :
     purchaseStatus === 'unverified'  ? 'Satın alman alındı ancak henüz doğrulanamadı. Premium doğrulandığında açılır; uygulama bir sonraki açılışta yeniden deneyecek.' :
     purchaseStatus === 'not_premium' ? 'Bu satın alma etkin bir abonelik olarak doğrulanamadı. Satın alımları geri yüklemeyi deneyebilirsin.' :
+    // not_for_sale / sales_unavailable: the sales line below says it.
     purchaseStatus === 'failed'      ? 'Satın alma tamamlanamadı.' :
     purchaseStatus === 'verified'    ? 'Premium etkin. Teşekkürler!' :
     null;
@@ -353,6 +370,20 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                   </Text>
                 </LinearGradient>
               </TouchableOpacity>
+
+              {/* Sales policy: not for sale (lasting) vs. not reachable (temporary). */}
+              {policy?.sales === 'not_for_sale' && (
+                <Text style={[styles.statusText, { color: theme.textSecondary }]}>
+                  Premium şu anda satışta değil. Mevcut aboneliğini aşağıdan geri yükleyebilir, App Store hesap ayarlarından yönetebilirsin.
+                </Text>
+              )}
+              {policy?.sales === 'unknown' && (
+                <TouchableOpacity activeOpacity={0.7} onPress={loadPolicy} disabled={isBusy}>
+                  <Text style={[styles.statusText, { color: theme.textSecondary }]}>
+                    Satın alma şu anda başlatılamıyor: sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar denemek için dokun.
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {!isLoadingProducts && selectedPrice === null && (
                 <Text style={[styles.statusText, { color: theme.textSecondary }]}>

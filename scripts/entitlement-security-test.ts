@@ -1004,6 +1004,120 @@ async function hardeningScenarios(kit: Kit): Promise<void> {
   check('S61 offline: no server date known → undecided, keep the last answer', typeof lapsed === 'function' && lapsed(null, now) === false);
 }
 
+// ─── S62: Premium sales follow the server's policy ────────────────────────────
+//
+//   paidAiAvailable (GET /api/entitlement/policy) says whether the server can
+//   sell Premium: entitlement verification, the model and non-zero budgets are
+//   configured.  Without it a new purchase cannot start.  It is configuration
+//   only: today's budget spent or a provider outage is temporary and does not
+//   stop sales, and a server the app cannot reach is "unknown" — told apart
+//   from "not for sale".  Restore and subscription management never ask it.
+
+async function salesScenarios(kit: Kit): Promise<void> {
+  console.log('\nS62 — Premium sales follow the server policy');
+  const db = (tag: string) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), `ws-s62-${tag}-`)), 'p.db');
+
+  // ── Server: not configured → not for sale; an existing subscriber still verifies
+  const offCases: Array<[string, Record<string, string>]> = [
+    ['no OPENAI_API_KEY',       { OPENAI_API_KEY: '' }],
+    ['AI_DAILY_BUDGET_USD=0',   { AI_DAILY_BUDGET_USD: '0' }],
+    ['AI_MONTHLY_BUDGET_USD=0', { AI_MONTHLY_BUDGET_USD: '0' }],
+    ['AI_DAILY_GLOBAL_LIMIT=0', { AI_DAILY_GLOBAL_LIMIT: '0' }],
+  ];
+  for (const [i, [name, extra]] of offCases.entries()) {
+    const s = await startApi(kit.env({ ...extra, PAID_AI_DB_PATH: db('off') }));
+    try {
+      const pol = await getJson(s.port, '/api/entitlement/policy');
+      check(`S62 ${name} → policy: not for sale`, pol.status === 200 && pol.json?.paidAiAvailable === false, `${pol.status} ${JSON.stringify(pol.json)}`);
+      const v = await verifyEntitlement(s.port, `install-s62-off-${i}`, [signJws(kit.pki.good, activeSub(kit, `1810${i}`).tx)]);
+      check(`S62 ${name} → an existing subscriber still verifies (restore works)`, v.status === 200 && v.json?.premium === true, `${v.status} ${JSON.stringify(v.json)?.slice(0, 120)}`);
+    } finally { await s.stop(); }
+  }
+
+  // ── Server: today's budget spent is temporary — analyses wait, sales do not stop
+  const spentDb = db('spent');
+  const sp = await startApi(kit.env({ PAID_AI_DB_PATH: spentDb }));
+  try {
+    const tok = await premiumToken(kit, sp.port, '18201', 'install-s62-spent');
+    const { DatabaseSync } = require('node:sqlite');
+    const d = new DatabaseSync(spentDb);
+    d.prepare(`INSERT INTO spend (period, micro_usd) VALUES (?, ?) ON CONFLICT(period) DO UPDATE SET micro_usd = excluded.micro_usd`)
+      .run(`d:${new Date().toISOString().slice(0, 10)}`, 1_000_000_000_000);
+    d.close();
+    model.hits = 0;
+    const a = await analyze(sp, tok);
+    const pol = await getJson(sp.port, '/api/entitlement/policy');
+    check('S62 today\'s USD budget spent → the analysis is refused for now (503), no model call', a.status === 503 && model.hits === 0, `${a.status} hits=${model.hits}`);
+    check('S62 …and Premium stays for sale (temporary, not a sales decision)', pol.status === 200 && pol.json?.paidAiAvailable === true, JSON.stringify(pol.json));
+    // The purchase re-check must reach the server: iOS's URL cache honours
+    // max-age and answered a stale policy with the backend down (simulator).
+    check('S62 the sales policy answer is never cached', pol.headers.get('cache-control') === 'no-store', String(pol.headers.get('cache-control')));
+  } finally { await sp.stop(); }
+
+  // ── Pure decision (src/config/premiumPolicy.ts)
+  let OP: any = null;
+  try { OP = await import('../src/config/premiumPolicy'); } catch (e) { check('S62 premiumPolicy loads', false, String(e).slice(0, 160)); }
+  const read = OP?.readPremiumPolicy as ((status: number | null, body: unknown) => { sales: string; dailyLimit: number | null }) | undefined;
+  const r = (status: number | null, body: unknown) => (typeof read === 'function' ? read(status, body) : { sales: 'missing', dailyLimit: null });
+  check('S62 policy true → for sale, with the server\'s limit', JSON.stringify(r(200, { paidAiAvailable: true, sentenceAnalysisDailyLimit: 50 })) === '{"sales":"for_sale","dailyLimit":50}');
+  check('S62 policy false → not for sale', r(200, { paidAiAvailable: false, sentenceAnalysisDailyLimit: 50 }).sales === 'not_for_sale');
+  check('S62 no answer (offline, timeout) → unknown, not "not for sale"', r(null, null).sales === 'unknown');
+  check('S62 a server error or a malformed answer → unknown', ['unknown', 'unknown', 'unknown'].join() ===
+    [r(503, { paidAiAvailable: false }).sales, r(200, {}).sales, r(200, { paidAiAvailable: 'true' }).sales].join());
+
+  // ── Client purchase / restore flow against the real server (StoreKit faked)
+  const store = require('./support/store-fakes.cjs') as { calls: { requestPurchase: number; getAvailablePurchases: number }; state: any };
+  let svc: any = null;
+  try { svc = require('../src/services/subscriptionService'); } catch (e) { check('S62 subscriptionService loads under the store fakes', false, String(e).slice(0, 200)); return; }
+  const realFetch = globalThis.fetch;
+  let target: number | null = null;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    requested.push(url.replace('http://localhost:8787', ''));
+    if (target === null) throw new TypeError('network request failed');
+    return realFetch(url.replace('http://localhost:8787', `http://127.0.0.1:${target}`), init);
+  }) as typeof fetch;
+  try {
+    await svc.initSubscriptions();
+    const cancelled = async () => { throw Object.assign(new Error('cancelled'), { code: 'user-cancelled' }); };
+    store.state.requestPurchase = cancelled;
+
+    const off = await startApi(kit.env({ AI_DAILY_BUDGET_USD: '0', PAID_AI_DB_PATH: db('cl-off') }));
+    try {
+      target = off.port;
+      const before = store.calls.requestPurchase;
+      const p = await svc.purchaseSubscription(MONTHLY);
+      check('S62 client: not for sale → the purchase does not start (no StoreKit sheet)', p.status === 'not_for_sale' && store.calls.requestPurchase === before, JSON.stringify(p));
+
+      // Restore by an existing subscriber while Premium is not for sale.
+      store.state.purchases = [{ productId: MONTHLY, transactionDate: Date.now(), purchaseToken: signJws(kit.pki.good, activeSub(kit, '18301').tx) }];
+      requested.length = 0;
+      const rr = await svc.restoreSubscriptions();
+      check('S62 client: restore works while Premium is not for sale', rr.status === 'restored', JSON.stringify(rr));
+      check('S62 client: restore does not ask the sales policy', !requested.some(u => u.endsWith('/api/entitlement/policy')), requested.join(' '));
+      store.state.purchases = [];
+    } finally { await off.stop(); }
+
+    target = null;
+    const before = store.calls.requestPurchase;
+    const down = await svc.purchaseSubscription(MONTHLY);
+    check('S62 client: server unreachable → the purchase does not start, reported as temporary (not "not for sale")',
+      down.status === 'sales_unavailable' && store.calls.requestPurchase === before, JSON.stringify(down));
+
+    const on = await startApi(kit.env({ PAID_AI_DB_PATH: db('cl-on') }));
+    try {
+      target = on.port;
+      const b2 = store.calls.requestPurchase;
+      const p = await svc.purchaseSubscription(MONTHLY);
+      check('S62 client control: for sale → the StoreKit sheet opens', store.calls.requestPurchase === b2 + 1 && p.status === 'cancelled', JSON.stringify(p));
+    } finally { await on.stop(); }
+  } finally {
+    globalThis.fetch = realFetch;
+    svc?.destroySubscriptions?.();
+  }
+}
+
 // P — production mode trusts nothing test-shaped
 async function productionScenarios(kit: Kit): Promise<void> {
   console.log('\nP — production mode');
@@ -1097,6 +1211,7 @@ async function main(): Promise<void> {
     await httpScenarios(kit);
     await httpPolicyScenarios(kit);
     await hardeningScenarios(kit);
+    await salesScenarios(kit);
     await productionScenarios(kit);
     logHygiene(kit);
   } catch (e) {

@@ -36,3 +36,31 @@ export function offlinePremiumLapsed(accessUntilMs: number | null, now: number):
   if (accessUntilMs === null || !Number.isFinite(accessUntilMs)) return false;
   return now > accessUntilMs + OFFLINE_PREMIUM_GRACE_MS;
 }
+
+/**
+ * May a new Premium purchase start?  From the server's answer to
+ * GET /api/entitlement/policy (status null = no answer: offline, timeout).
+ *
+ *   for_sale      — the server says Premium AI is configured
+ *   not_for_sale  — the server says it is not: no purchase, a lasting state
+ *   unknown       — no usable answer: no purchase, a temporary state (retry)
+ *
+ * Restore and subscription management never depend on this.
+ */
+export type PremiumSales = 'for_sale' | 'not_for_sale' | 'unknown';
+
+export interface PremiumPolicyAnswer {
+  sales: PremiumSales;
+  /** The server's daily detailed-analysis limit; null when not known. */
+  dailyLimit: number | null;
+}
+
+export function readPremiumPolicy(status: number | null, body: unknown): PremiumPolicyAnswer {
+  const b = status === 200 && body && typeof body === 'object' ? body as Record<string, unknown> : null;
+  const available = b?.paidAiAvailable;
+  const limit = b?.sentenceAnalysisDailyLimit;
+  return {
+    sales: available === true ? 'for_sale' : available === false ? 'not_for_sale' : 'unknown',
+    dailyLimit: typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : null,
+  };
+}

@@ -50,8 +50,8 @@ import {
 } from 'react-native-iap';
 import type { Purchase, EventSubscription } from 'react-native-iap';
 import { ALL_PRODUCT_IDS } from '../config/subscriptionProducts';
-import { clearSession, lastKnownAccessUntil, setTransactionSource, verifyTransactions } from './entitlementService';
-import { offlinePremiumLapsed } from '../config/premiumPolicy';
+import { clearSession, fetchPremiumPolicy, lastKnownAccessUntil, setTransactionSource, verifyTransactions } from './entitlementService';
+import { offlinePremiumLapsed, type PremiumSales } from '../config/premiumPolicy';
 
 // ─── Public types ──────────────────────────────────────────────────────────────
 
@@ -75,6 +75,10 @@ export type PurchaseResult =
   | { status: 'unverified' }
   /** The server answered: this purchase is not an active subscription. */
   | { status: 'not_premium'; reason: string }
+  /** Not started: the server says Premium is not for sale (paid AI not configured). */
+  | { status: 'not_for_sale' }
+  /** Not started: the server's sales policy could not be read (temporary — retry). */
+  | { status: 'sales_unavailable' }
   | { status: 'failed'; error: string };
 
 export type RestoreResult =
@@ -101,6 +105,8 @@ let _errorSub:     EventSubscription | null = null;
 let _pendingResolve: ((result: PurchaseResult) => void) | null = null;
 /** Told when StoreKit has completed and the server verification starts. */
 let _onVerifying: (() => void) | null = null;
+/** True while a purchase asks the server's sales policy (before StoreKit opens). */
+let _checkingSales = false;
 
 /**
  * Called with the server's answer whenever one arrives (purchase, restore,
@@ -309,18 +315,32 @@ export async function loadSubscriptionProducts(): Promise<SubscriptionProduct[]>
  *
  * Only one purchase can be in flight at a time — concurrent calls return an
  * error immediately.
+ *
+ * A new purchase starts only when the server says Premium is for sale
+ * (GET /api/entitlement/policy): never sell what the server cannot deliver.
+ * Restore and renewals do not pass here.
  */
 export async function purchaseSubscription(
   sku: string,
   onVerifying?: () => void,
 ): Promise<PurchaseResult> {
-  if (_pendingResolve) {
+  if (_pendingResolve || _checkingSales) {
     return { status: 'failed', error: 'A purchase is already in progress.' };
   }
 
   if (!_connected) {
     return { status: 'failed', error: 'Store connection not available.' };
   }
+
+  _checkingSales = true;
+  let sales: PremiumSales;
+  try {
+    sales = (await fetchPremiumPolicy()).sales;
+  } finally {
+    _checkingSales = false;
+  }
+  if (sales === 'not_for_sale') return { status: 'not_for_sale' };
+  if (sales !== 'for_sale') return { status: 'sales_unavailable' };
 
   return new Promise<PurchaseResult>((resolve) => {
     _pendingResolve = resolve;

@@ -21,6 +21,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/apiConfig';
+import { readPremiumPolicy, type PremiumPolicyAnswer } from '../config/premiumPolicy';
 import type { PaidAiSession, SessionTokenResult } from './detailedAnalysisService';
 
 const INSTALL_ID_KEY = '@wordswipe_install_id';
@@ -85,20 +86,18 @@ function _getInstallId(): Promise<string> {
 // ─── Public policy ─────────────────────────────────────────────────────────────
 
 /**
- * The server's daily detailed-analysis limit per Premium subscription, or
- * null when the server could not be asked.  The paywall quotes a number only
- * from this answer.
+ * The server's sales policy: whether a new Premium purchase may start, and
+ * the daily detailed-analysis limit the paywall may quote.  Never throws; no
+ * answer → { sales: 'unknown', dailyLimit: null }.
  */
-export async function fetchDailyAnalysisLimit(): Promise<number | null> {
+export async function fetchPremiumPolicy(): Promise<PremiumPolicyAnswer> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), VERIFY_TIMEOUT_MS);
   try {
     const res = await fetch(POLICY_URL, { signal: controller.signal });
-    if (res.status !== 200) return null;
-    const limit = (await res.json() as Record<string, unknown>).sentenceAnalysisDailyLimit;
-    return typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : null;
+    return readPremiumPolicy(res.status, res.status === 200 ? await res.json() : null);
   } catch {
-    return null;
+    return readPremiumPolicy(null, null);
   } finally {
     clearTimeout(timeoutId);
   }

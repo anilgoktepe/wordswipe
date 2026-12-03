@@ -3,8 +3,9 @@
  *
  *   POST /api/entitlement/verify   { installId, transactions: [signed transaction JWS, …] }
  *   GET  /api/entitlement/status   Authorization: Bearer <session token>
- *   GET  /api/entitlement/policy   public: is paid AI on, and the daily analysis
- *                                  limit the paywall may quote (no other data)
+ *   GET  /api/entitlement/policy   public: may Premium be sold (paidAiAvailable),
+ *                                  and the daily analysis limit the paywall may
+ *                                  quote (no other data)
  *
  * verify is how the app turns a StoreKit purchase into a Premium session:
  *
@@ -82,8 +83,32 @@ function entitlementView(rec: EntitlementRecord, inGracePeriod: boolean) {
   };
 }
 
-export function createEntitlementRouter(rt: PaidAiRuntime): Router {
+/** What the policy answer needs beyond the paid AI runtime. */
+export interface SalesConfig {
+  /** OPENAI_API_KEY is set. */
+  modelConfigured: boolean;
+  /** AI_DAILY_GLOBAL_LIMIT (0 = kill switch). */
+  dailyGlobalLimit: number;
+}
+
+/**
+ * Whether Premium may be sold: everything a Premium analysis needs is
+ * configured — entitlement verification and its store, the model, non-zero
+ * USD budgets and a non-zero global daily limit.  Configuration only:
+ * today's budget spent, a provider outage or a busy server are temporary and
+ * do not stop sales.  The app starts no new purchase without `true`; restore
+ * and subscription management never ask (verify keeps working for existing
+ * subscribers).
+ */
+export function premiumForSale(rt: PaidAiRuntime, sales: SalesConfig): boolean {
+  return rt.unavailableReason === null && rt.store !== null &&
+    sales.modelConfigured && sales.dailyGlobalLimit > 0 &&
+    rt.config.dailyBudgetMicroUsd > 0 && rt.config.monthlyBudgetMicroUsd > 0;
+}
+
+export function createEntitlementRouter(rt: PaidAiRuntime, sales: SalesConfig): Router {
   const router = Router();
+  const paidAiAvailable = premiumForSale(rt, sales);
   router.post('/verify', entitlementVerifyLimiter, (req, res) => {
     _verify(rt, req, res).catch(() => {
       log.error('entitlement_verify_failed', getRequestId(res));
@@ -91,11 +116,14 @@ export function createEntitlementRouter(rt: PaidAiRuntime): Router {
     });
   });
   router.get('/status', entitlementStatusLimiter, (req, res) => _status(rt, req, res));
-  // What the paywall may promise.  Without this answer it quotes no number.
+  // What the paywall may sell and promise.  Without this answer the app starts
+  // no purchase and quotes no number.  Never cached: the purchase re-check
+  // must reach the server (a cached "for sale" outlives a config change, and
+  // a cached answer hides an outage).
   router.get('/policy', entitlementStatusLimiter, (_req, res) => {
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
-      paidAiAvailable:            rt.unavailableReason === null && rt.store !== null,
+      paidAiAvailable,
       sentenceAnalysisDailyLimit: rt.config.premiumDailyAnalyses,
     });
   });
