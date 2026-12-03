@@ -74,10 +74,15 @@ Kanıt türleri ayrı tutulur:
 | `recall` | TR→EN çoktan seçmeli | **Aktif tanıma**: verilen anlama karşılık İngilizce kelimeyi seçmek. Serbest üretim **değildir** (Laufer & Goldstein 2004 hiyerarşisi) |
 | `use` | Doğrulanmış Sentence Builder başarısı | Cümlede doğru kullanım. Elimizdeki en güçlü kanıt |
 
-Arayüz: Kelime Yönetimi rozetleri türetilmiş aşamayı gösterir: Öğreniliyor / Tekrarda /
-Pekişti / Zorlu. "Öğrenildi" ifadesi kaldırıldı. Sekme adı "Doğru bilinen", Stats kartı
-"Tanıdığın kelime". Yüzde gösterimi yalnızca kapsamdır (seviyedeki kelimelerin kaçı en az bir
-kez doğru tanındı), ustalık iddiası değildir.
+Arayüz: `DifficultWordsScreen` rozetleri türetilmiş aşamayı gösterir: Öğreniliyor / Tekrarda /
+Pekişti / Zorlu. "Öğrenildi" ifadesi kaldırıldı ve sekmenin adı "Doğru bilinen" oldu.
+**Ancak bu ekrana bugün hiçbir yerden gidilemiyor.** Navigator'da kayıtlı, fakat ona
+yönlendiren çağrı 8abcc45'te ("Prepare MVP beta flow…") kaldırılmış. Bu Sprint 7 öncesinden
+kalan bir durum; simülatörde doğrulandı (Ana Sayfa'daki "Zorlanılanlarım" kartı liste değil,
+quiz açıyor). Yani aşama rozetleri şu an **kullanıcıya görünmüyor**. Ekranı yeniden bağlamak
+bir arayüz kararı ve Sprint 8'e bırakıldı. Görünen tek değişiklik Stats kartı: "Tanıdığın
+kelime". Yüzde gösterimi yalnızca kapsamı ölçer (seviyedeki kelimelerin kaçı en az bir kez doğru
+tanındı); ustalık iddiası değildir.
 
 ## 4. Tekrar kuyruğu (`buildReviewQueue`)
 
