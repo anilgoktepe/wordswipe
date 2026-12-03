@@ -17,6 +17,7 @@ import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, toneColors } from '../utils/theme';
 import { FREE_SESSION_CAP } from '../utils/monetization';
 import { groupByStage } from '../utils/reviewQueue';
+import { quizFirstAttemptRate } from '../utils/progressStats';
 
 const localVocabularyStatic = getLocalWords();
 
@@ -41,23 +42,14 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
     : (state.dailyLessonBonusClaimed ? FREE_SESSION_CAP + 5 : FREE_SESSION_CAP);
   const goalDone = Math.min(state.dailyProgress, goalTotal);
 
-  // wrongCount counts first-attempt quiz misses only. correctCount also counts
-  // verified Sentence Builder uses (MARK_WORD_LEARNED 'use' → usedCorrect), so
-  // those are subtracted to keep the rate a quiz first-attempt rate.
-  let correctSum = 0;
-  let wrongSum = 0;
   let usedSum = 0;
   let recallSum = 0;
   for (const w of metWords) {
     const p = state.wordProgress[w.id];
-    correctSum += p.correctCount;
-    wrongSum += p.wrongCount;
     usedSum += p.usedCorrect;
     recallSum += p.recallCorrect;
   }
-  const quizCorrectSum = Math.max(0, correctSum - usedSum);
-  const answered = quizCorrectSum + wrongSum;
-  const firstAttemptRate = answered > 0 ? Math.round((quizCorrectSum / answered) * 100) : null;
+  const firstAttemptRate = quizFirstAttemptRate(metWords.map(w => state.wordProgress[w.id]));
 
   const card = [styles.card, { backgroundColor: theme.surface, borderColor: theme.border }];
 

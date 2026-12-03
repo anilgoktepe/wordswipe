@@ -730,9 +730,9 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Ops</Text>
+            <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Dersten çıkılsın mı?</Text>
             <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
-              Sadece {words.length - currentIndex} kelime kaldı.
+              Bu derste {words.length - currentIndex} kelime kaldı.
             </Text>
             <TouchableOpacity
               onPress={() => setShowExitModal(false)}

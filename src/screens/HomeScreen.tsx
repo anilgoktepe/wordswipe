@@ -582,9 +582,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                 <ActionRow
                   icon="create-outline"
                   title="Cümle Kur"
-                  subtitle={learnedCount > 0
-                    ? 'Öğrendiğin kelimelerle cümle kur, puan kazan'
-                    : 'Önce birkaç kelime öğren, sonra cümle kur'}
+                  subtitle={learnedCount === 0
+                    ? 'Önce birkaç kelime öğren, sonra cümle kur'
+                    : isPremium
+                      ? 'Öğrendiğin kelimelerle cümle kur, puan kazan'
+                      // Free gets the local quick check only, which never awards points.
+                      : 'Öğrendiğin kelimelerle cümle kur'}
                   badge={learnedCount > 0 ? `${learnedCount} kelime` : undefined}
                   onPress={() => navigation.navigate('SentenceBuilder')}
                   theme={theme}

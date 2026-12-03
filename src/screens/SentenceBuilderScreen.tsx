@@ -602,6 +602,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
               <>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+                  keyboardAppearance={state.darkMode ? 'dark' : 'light'}
                   placeholder={`"${currentWord?.word ?? ''}" kelimesini kullanarak bir cümle yaz…`}
                   placeholderTextColor={theme.textTertiary}
                   value={sentence}

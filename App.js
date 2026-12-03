@@ -13,7 +13,7 @@ import {
   Inter_700Bold,
   Inter_800ExtraBold,
 } from '@expo-google-fonts/inter';
-import { AppProvider } from './src/context/AppContext';
+import { AppProvider, useApp } from './src/context/AppContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { SoundService } from './src/utils/sound';
 
@@ -50,6 +50,13 @@ async function setUpNotifications() {
   } catch (e) {
     // Notifications not available in this environment
   }
+}
+
+// Follows the in-app theme, not the system one: with "auto", the app's dark
+// mode on a light-mode phone drew dark status-bar icons on a dark background.
+function ThemedStatusBar() {
+  const { state } = useApp();
+  return <StatusBar style={state.darkMode ? 'light' : 'dark'} />;
 }
 
 export default function App() {
@@ -100,7 +107,7 @@ export default function App() {
       <SafeAreaProvider>
         <AppProvider>
           <AppNavigator />
-          <StatusBar style="auto" />
+          <ThemedStatusBar />
         </AppProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

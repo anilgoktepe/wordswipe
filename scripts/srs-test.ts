@@ -1297,6 +1297,19 @@ test('W4: custom words are grouped like built-in ones', () => {
   eq(g.difficult.map(w => w.id).join(), '900', 'difficult');
 });
 
+test('W5: Stats first-attempt rate counts quiz answers only, not verified sentence uses', () => {
+  // Word 1: first-attempt correct in the quiz, then a verified Sentence Builder
+  // use (also counted in correctCount). Word 2: first-attempt wrong. Quiz rate = 1 / 2.
+  const s = run(fresh(), learn(1), learn(1, 'use'), wrong(2));
+  eq(wp(s, 1).correctCount, 2, 'word 1 correctCount (quiz + sentence)');
+  eq(wp(s, 1).usedCorrect, 1, 'word 1 usedCorrect');
+  let Stats: { quizFirstAttemptRate(r: WordProgress[]): number | null } | null = null;
+  try { Stats = require('../src/utils/progressStats'); } catch (e) { assert(false, `progressStats loads: ${String(e).slice(0, 120)}`); }
+  eq(Stats!.quizFirstAttemptRate([wp(s, 1), wp(s, 2)]), 50, 'quiz first-attempt rate');
+  eq(Stats!.quizFirstAttemptRate([]), null, 'nothing answered → no rate');
+  eq(Stats!.quizFirstAttemptRate([wp(run(fresh(), learn(3, 'use')), 3)]), null, 'only sentence uses → no rate');
+});
+
 // ─── Run ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {

@@ -58,6 +58,10 @@ rozet ve bildirimler için `toneColors(theme, tone)` → `{ fg, bg }` kullanıl�
 Sprint 8 öncesindeki değerler: `correct`/`correctLight` 2.24, `incorrect`/`incorrectLight`
 3.08, `textTertiary`/beyaz 2.54, `warning`/beyaz 2.15, `primary`/beyaz 4.32.
 
+Koyu tema yalnızca renkler değildir:
+- Durum çubuğu sistem temasını değil uygulama temasını izler (`App.js` `ThemedStatusBar`).
+- Her `TextInput` `keyboardAppearance` değerini `state.darkMode`'a göre alır.
+
 Ekranlarda yeni hex yazılmaz. Gerekirse önce token eklenir, oranı ölçülür, bu tablo
 güncellenir.
 

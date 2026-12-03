@@ -265,6 +265,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                 <View style={styles.nameEditRow}>
                   <TextInput
                     style={[styles.nameInput, { color: theme.text, borderColor: theme.border }]}
+                    keyboardAppearance={state.darkMode ? 'dark' : 'light'}
                     value={nameInput}
                     onChangeText={setNameInput}
                     autoFocus

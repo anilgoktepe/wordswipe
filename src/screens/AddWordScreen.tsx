@@ -158,6 +158,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
             </View>
             <TextInput
               style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+              keyboardAppearance={state.darkMode ? 'dark' : 'light'}
               placeholder="örn. perseverance"
               placeholderTextColor={theme.textTertiary}
               value={wordEn}
@@ -180,6 +181,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
             </View>
             <TextInput
               style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+              keyboardAppearance={state.darkMode ? 'dark' : 'light'}
               placeholder="örn. azim, ısrar"
               placeholderTextColor={theme.textTertiary}
               value={wordTr}

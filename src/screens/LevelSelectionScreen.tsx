@@ -76,7 +76,7 @@ const HOW_IT_WORKS = [
   {
     num: '1',
     title: 'Kartı çevir',
-    desc: 'Kelimeyi gör, anlamını öğren. Biliyorsan sağa, bilmiyorsan sola kaydır.',
+    desc: 'Kelimeyi gör, anlamını öğren. Biliyorsan sola, öğrenmek istiyorsan sağa kaydır.',
   },
   {
     num: '2',
