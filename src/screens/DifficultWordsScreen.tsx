@@ -98,8 +98,25 @@ const WordCard: React.FC<{
       {/* Top row */}
       <View style={styles.wordCardTop}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.english, { color: theme.text }]}>{word.word}</Text>
-          <Text style={[styles.turkish, { color: theme.textSecondary }]}>{word.translation}</Text>
+          {/* A single word stays on one line and shrinks instead of breaking
+              mid-word ("windo / w", "öğretme / n") at large text sizes; a phrase
+              wraps at its spaces as before.  Same rule for the translation. */}
+          <Text
+            style={[styles.english, { color: theme.text }]}
+            numberOfLines={/\s/.test(word.word) ? undefined : 1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+          >
+            {word.word}
+          </Text>
+          <Text
+            style={[styles.turkish, { color: theme.textSecondary }]}
+            numberOfLines={/\s/.test(word.translation) ? undefined : 1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+          >
+            {word.translation}
+          </Text>
         </View>
 
         {/* ✓ / ✗ counters — first-attempt answers; hidden for words not yet practiced */}
@@ -111,11 +128,11 @@ const WordCard: React.FC<{
           >
             <View style={styles.statChip}>
               <Ionicons name="checkmark" size={12} color={ok} />
-              <Text style={[styles.statNum, { color: ok }]}>{progress.correctCount}</Text>
+              <Text style={[styles.statNum, { color: ok }]} maxFontSizeMultiplier={1.4}>{progress.correctCount}</Text>
             </View>
             <View style={styles.statChip}>
               <Ionicons name="close" size={12} color={bad} />
-              <Text style={[styles.statNum, { color: bad }]}>{progress.wrongCount}</Text>
+              <Text style={[styles.statNum, { color: bad }]} maxFontSizeMultiplier={1.4}>{progress.wrongCount}</Text>
             </View>
           </View>
         ) : null}
@@ -273,7 +290,9 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
         accessibilityState={{ expanded: legendOpen }}
       >
         <Ionicons name="help-circle-outline" size={20} color={theme.primary} />
-        <Text style={[styles.legendTitle, { color: theme.text }]}>Aşamalar ne demek?</Text>
+        {/* Disclosure chrome, capped: uncapped it broke mid-word ("Aşamala / r") on an SE;
+            the explanations it opens keep full Dynamic Type. */}
+        <Text style={[styles.legendTitle, { color: theme.text }]} maxFontSizeMultiplier={1.5}>Aşamalar ne demek?</Text>
         <Ionicons name={legendOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.textSecondary} />
       </TouchableOpacity>
       {legendOpen && (
@@ -305,6 +324,18 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
         }
         theme={theme}
         onBack={() => navigation.goBack()}
+        right={
+          // Adding a word is a list-level action: it lives in the header (as
+          // in iOS lists), so the footer keeps one primary action.
+          <TouchableOpacity
+            onPress={() => navigation.navigate('AddWord')}
+            accessibilityRole="button"
+            accessibilityLabel="Kelime Ekle"
+            style={styles.headerAdd}
+          >
+            <Ionicons name="add" size={26} color={theme.primary} />
+          </TouchableOpacity>
+        }
       />
 
       {/* Filter chips */}
@@ -378,7 +409,8 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
         )}
       />
 
-      {/* Footer — always visible */}
+      {/* Footer — always visible.  Its labels are capped like the flashcard
+          footer: uncapped, this sticky bar took a quarter of an SE screen. */}
       <View style={[styles.footer, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
         {displayWords.length > 0 && (
           <Button
@@ -390,32 +422,22 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
             onPress={handlePractice}
             theme={theme}
             size="lg"
+            maxFontSizeMultiplier={1.5}
             style={{ width: '100%' }}
             icon={<MaterialCommunityIcons name="dumbbell" size={20} color={theme.onPrimary} />}
           />
         )}
-        <View style={styles.footerRow}>
-          {activeTab === 'difficult' && difficultList.length > 0 && (
-            <Button
-              title="Cümle Kur"
-              variant="outline"
-              onPress={() => navigation.navigate('SentenceBuilder', { wordIds: difficultList.map(w => w.id) })}
-              theme={theme}
-              size="sm"
-              style={{ flex: 1 }}
-              icon={<MaterialCommunityIcons name="pencil-outline" size={18} color={theme.primary} />}
-            />
-          )}
+        {activeTab === 'difficult' && difficultList.length > 0 && (
           <Button
-            title="Kelime Ekle"
-            variant="outline"
-            onPress={() => navigation.navigate('AddWord')}
+            title="Zorlu kelimelerle cümle kur"
+            variant="ghost"
+            onPress={() => navigation.navigate('SentenceBuilder', { wordIds: difficultList.map(w => w.id) })}
             theme={theme}
             size="sm"
-            style={{ flex: 1 }}
-            icon={<Ionicons name="add" size={18} color={theme.primary} />}
+            maxFontSizeMultiplier={1.5}
+            icon={<MaterialCommunityIcons name="pencil-outline" size={18} color={theme.primary} />}
           />
-        </View>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -578,9 +600,11 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  footerRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
+  headerAdd: {
+    width: minTouch,
+    height: minTouch,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   /* Empty states */

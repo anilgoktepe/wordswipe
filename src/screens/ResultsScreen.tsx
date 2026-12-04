@@ -13,9 +13,9 @@ import {
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
 import { Button } from '../components/Button';
-import { ProgressBar } from '../components/ProgressBar';
+import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
-import { getTheme, toneColors, spacing, radius, typography, motion } from '../utils/theme';
+import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
 import { MAX_DAILY_ADS } from '../config/adConfig';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
@@ -30,10 +30,62 @@ const motivationalMessages = [
   { min: 90, text: 'Çok güzel bir tur. Böyle devam!' },
   { min: 70, text: 'İyi gidiyorsun. Düzenli tekrar işe yarar.' },
   { min: 50, text: 'İyi bir başlangıç. Yanlış bildiklerini birlikte tekrar edebilirsin.' },
-  { min: 0, text: 'Zor kelimeler en çok tekrarla yerleşir. İstersen yanlışlarını hemen bir daha dene.' },
+  { min: 0, text: 'Zorlu kelimeler en çok tekrarla yerleşir. İstersen yanlışlarını hemen bir daha çalış.' },
 ];
 
 const MAX_WRONG_CHIPS = 6;
+
+const RING_SIZE = 148;
+const RING_STROKE = 12;
+
+/**
+ * The first-attempt rate as a ring, drawn with views only (no SVG dependency):
+ * each half of the ring is a half-circle rotated into a half-width clip.
+ * Decorative — the surrounding block carries the spoken value.
+ */
+const FirstAttemptRing: React.FC<{ percent: number }> = ({ percent }) => {
+  const deg = Math.max(0, Math.min(100, percent)) * 3.6;
+  const half = RING_SIZE / 2;
+  const circle = {
+    width: RING_SIZE, height: RING_SIZE, borderRadius: half,
+    borderWidth: RING_STROKE, borderColor: brand.onBrand,
+  };
+  return (
+    <View style={{ width: RING_SIZE, height: RING_SIZE }}>
+      <View style={[circle, { position: 'absolute', borderColor: brand.tint }]} />
+      {/* 0–180°: the left half-ring, rotated clockwise into the right clip */}
+      <View style={{ position: 'absolute', left: half, width: half, height: RING_SIZE, overflow: 'hidden' }}>
+        <View style={{ position: 'absolute', left: -half, width: RING_SIZE, height: RING_SIZE, transform: [{ rotate: `${Math.min(deg, 180)}deg` }] }}>
+          <View style={{ width: half, height: RING_SIZE, overflow: 'hidden' }}>
+            <View style={circle} />
+          </View>
+        </View>
+      </View>
+      {/* 180–360°: the right half-ring, rotated clockwise into the left clip */}
+      {deg > 180 && (
+        <View style={{ position: 'absolute', left: 0, width: half, height: RING_SIZE, overflow: 'hidden' }}>
+          <View style={{ position: 'absolute', left: 0, width: RING_SIZE, height: RING_SIZE, transform: [{ rotate: `${deg - 180}deg` }] }}>
+            <View style={{ position: 'absolute', left: half, width: half, height: RING_SIZE, overflow: 'hidden' }}>
+              <View style={[circle, { marginLeft: -half }]} />
+            </View>
+          </View>
+        </View>
+      )}
+      <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+        <Text style={ringStyles.percent} maxFontSizeMultiplier={1.2}>%{percent}</Text>
+      </View>
+    </View>
+  );
+};
+
+const ringStyles = StyleSheet.create({
+  percent: {
+    ...typography.h1,
+    fontSize: 36,
+    lineHeight: 42,
+    color: brand.onBrand,
+  },
+});
 
 interface Props {
   navigation: any;
@@ -147,7 +199,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     if (!isRewardedAdReady()) {
       Alert.alert(
         'Reklam Hazır Değil',
-        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip tekrar dene.',
+        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
         [{ text: 'Tamam' }],
       );
       return;
@@ -184,8 +236,6 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
 
   const wrongCount = results?.wrongWordIds.length ?? 0;
   const wrongWords = effectiveVocab.filter(w => results?.wrongWordIds?.includes(w.id));
-  const correctTone = toneColors(theme, 'success');
-  const wrongTone = toneColors(theme, 'error');
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
@@ -196,41 +246,41 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
               Test tamamlandı
             </Text>
 
-            {/* First-attempt result */}
-            <View style={[styles.summary, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            {/* First-attempt result — the real rate, as a ring on the brand surface */}
+            <BrandSurface style={styles.summary}>
               <View
                 accessible
                 accessibilityLabel={`İlk denemede doğru: yüzde ${successRate}. ${correct} doğru, ${incorrect} yanlış.`}
+                style={styles.summaryInner}
               >
-                <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>İlk denemede doğru</Text>
-                <Text style={[styles.summaryPercent, { color: theme.text }]}>%{successRate}</Text>
-              </View>
-              <ProgressBar
-                value={correct}
-                max={total}
-                theme={theme}
-                accessibilityLabel="İlk denemede doğru"
-                valueText={`${correct} / ${total}`}
-              />
-              <View style={styles.countRow}>
-                <View style={[styles.countChip, { backgroundColor: correctTone.bg }]} accessible accessibilityLabel={`${correct} doğru`}>
-                  <Ionicons name="checkmark-circle" size={18} color={correctTone.fg} />
-                  <Text style={[styles.countText, { color: correctTone.fg }]} maxFontSizeMultiplier={1.4}>{correct} doğru</Text>
+                <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <FirstAttemptRing percent={successRate} />
                 </View>
-                <View style={[styles.countChip, { backgroundColor: wrongTone.bg }]} accessible accessibilityLabel={`${incorrect} yanlış`}>
-                  <Ionicons name="close-circle" size={18} color={wrongTone.fg} />
-                  <Text style={[styles.countText, { color: wrongTone.fg }]} maxFontSizeMultiplier={1.4}>{incorrect} yanlış</Text>
+                <Text style={styles.summaryLabel}>İlk denemede doğru</Text>
+                <View style={styles.countRow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <View style={styles.countChip}>
+                    <Ionicons name="checkmark-circle" size={18} color={brand.onBrand} />
+                    <Text style={styles.countText} maxFontSizeMultiplier={1.4}>{correct} doğru</Text>
+                  </View>
+                  <View style={styles.countChip}>
+                    <Ionicons name="close-circle" size={18} color={brand.onBrand} />
+                    <Text style={styles.countText} maxFontSizeMultiplier={1.4}>{incorrect} yanlış</Text>
+                  </View>
                 </View>
               </View>
-            </View>
+            </BrandSurface>
 
             <Text style={[styles.message, { color: theme.text }]}>{message}</Text>
 
             {/* Session XP */}
             {sessionXp !== null && (
               <View style={styles.xpBlock}>
-                <View style={styles.xpRow} accessible accessibilityLabel={`Bu testte kazanılan: ${sessionXp} puan`}>
-                  <Ionicons name="star" size={20} color={theme.xp} />
+                <View
+                  style={[styles.xpRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                  accessible
+                  accessibilityLabel={`Bu testte kazanılan: ${sessionXp} puan`}
+                >
+                  <Ionicons name="star" size={22} color={theme.xp} />
                   <Text style={[styles.xpLabel, { color: theme.text }]}>Bu testte kazanılan</Text>
                   <Text style={[styles.xpValue, { color: theme.text }]}>{sessionXp} puan</Text>
                 </View>
@@ -256,7 +306,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
             {wrongCount > 0 && (
               <View style={styles.wrongBlock}>
                 <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
-                  Tekrar etmek istediklerin ({wrongCount})
+                  Yanlış bildiklerin ({wrongCount})
                 </Text>
                 <View style={styles.chips}>
                   {wrongWords.slice(0, MAX_WRONG_CHIPS).map(w => (
@@ -275,7 +325,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
               </View>
             )}
 
-            {/* Next step: one primary action, the rest quiet */}
+            {/* Next step: one filled primary; every other path is a quiet ghost button */}
             <View style={styles.buttons}>
               <Button
                 title="Devam Et"
@@ -286,9 +336,9 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
               />
               {wrongCount > 0 && (
                 <Button
-                  title={`Yanlış Kelimeleri Tekrar Et (${wrongCount})`}
+                  title={`Yanlışlarını Yeniden Çalış (${wrongCount})`}
                   onPress={handleRetryWrong}
-                  variant="outline"
+                  variant="ghost"
                   theme={theme}
                   size="md"
                   loading={adLoading === 'wrong'}
@@ -296,15 +346,15 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
                 />
               )}
               <Button
-                title="Cümle Kur"
+                title="Bu Kelimelerle Cümle Kur"
                 onPress={handleSentenceBuilder}
-                variant="outline"
+                variant="ghost"
                 theme={theme}
                 size="md"
               />
               {/* Extra practice — monetized for free users via rewarded ad */}
               <Button
-                title="Tekrar Çalış"
+                title="Dersi Yeniden Çalış"
                 onPress={handleRetry}
                 variant="ghost"
                 theme={theme}
@@ -341,20 +391,23 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   summary: {
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: spacing.md,
-    gap: spacing.md,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.md,
+  },
+  summaryInner: {
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   summaryLabel: {
     ...typography.bodyBold,
-  },
-  summaryPercent: {
-    ...typography.h1,
+    color: brand.onBrand,
+    textAlign: 'center',
+    marginTop: spacing.xs,
   },
   countRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: spacing.sm,
   },
   countChip: {
@@ -365,11 +418,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.full,
+    backgroundColor: brand.tint,
   },
   countText: {
     ...typography.bodyBold,
     fontSize: 14,
     lineHeight: 19,
+    color: brand.onBrand,
   },
   message: {
     ...typography.h4,
@@ -383,6 +438,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
   },
   xpLabel: {
     ...typography.body,

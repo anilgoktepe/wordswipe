@@ -68,6 +68,22 @@ export const darkTheme = {
 
 export type Theme = typeof lightTheme;
 
+// Sprint 8.1 brand surface: one deep indigo → violet field, the same in both
+// modes, used only where WordSwipe signs its name (Home status, the flashcard
+// front, Results, the paywall hero).  Everything on it is measured against
+// BOTH stops (docs/design-system.md §2): white ≥ 6.33, onBrandSecondary ≥ 4.98,
+// white on a `tint` chip ≥ 4.56.  The `xp`/`streak` icons sit ON a `tint` chip,
+// so they are measured there: ≥ 3.16 / 3.37 (graphics, 3:1).  `streak` was
+// #FDBA74, which reached only 2.70 on the chip.
+export const brand = {
+  gradient: ['#4B3FD9', '#6A3FD8'] as const,
+  onBrand: '#FFFFFF',
+  onBrandSecondary: '#E4E1FF',
+  tint: 'rgba(255,255,255,0.16)',
+  xp: '#FCD34D',
+  streak: '#FED7AA',
+};
+
 export const getTheme = (darkMode: boolean): Theme =>
   darkMode ? darkTheme : lightTheme;
 

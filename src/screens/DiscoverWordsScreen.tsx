@@ -195,7 +195,7 @@ export const DiscoverWordsScreen: React.FC<{ navigation?: any }> = ({ navigation
             Kelimeler yüklenemedi. İnternet bağlantınızı kontrol edin.
           </Text>
           <Button
-            title="Tekrar dene"
+            title="Yeniden dene"
             onPress={() => load()}
             theme={theme}
             size="sm"

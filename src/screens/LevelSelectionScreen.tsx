@@ -67,7 +67,7 @@ const BENEFITS = [
   {
     iconLib: 'ion' as const,
     icon: 'trending-up' as const,
-    title: 'Zorlandıklarını pekiştir',
+    title: 'Zorlu kelimelerini pekiştir',
     desc: 'Yanıldığın kelimeleri tekrar et, öğrendiklerini düzenli olarak tazele',
   },
 ];

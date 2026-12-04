@@ -14,7 +14,8 @@ import { deepLinkToSubscriptions } from 'react-native-iap';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useSubscription } from '../hooks/useSubscription';
-import { getTheme, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
+import { getTheme, brand, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
+import { BrandSurface } from '../components/BrandSurface';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -67,7 +68,7 @@ const BENEFITS = [
     icon: 'dumbbell' as const,
     iconLib: 'mci' as const,
     title: 'Daha uzun tekrar ve pratik oturumları',
-    desc: 'Tekrar, zorlandığın kelimeler ve cümle kurma oturumları 5 kelimeyle sınırlı değil',
+    desc: 'Tekrar, zorlu kelimeler ve cümle kurma oturumları 5 kelimeyle sınırlı değil',
   },
   {
     icon: 'ban' as const,
@@ -121,7 +122,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   // ── Show purchase errors as alerts ─────────────────────────────────────────
   useEffect(() => {
     if (purchaseError) {
-      Alert.alert('Satın alma başarısız', 'Satın alma tamamlanamadı. Lütfen tekrar dene.', [{ text: 'Tamam' }]);
+      Alert.alert('Satın alma başarısız', 'Satın alma tamamlanamadı. Lütfen yeniden dene.', [{ text: 'Tamam' }]);
     }
   }, [purchaseError]);
 
@@ -280,24 +281,28 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           showsVerticalScrollIndicator={false}
         >
           {/* ── Hero ──────────────────────────────────────────────────────── */}
-          <View style={styles.hero}>
+          <BrandSurface style={styles.hero}>
             <View
-              style={[styles.heroIcon, { backgroundColor: theme.primaryLight }]}
+              style={styles.heroIcon}
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
             >
-              <MaterialCommunityIcons name="crown" size={iconSize.xl} color={theme.primary} />
+              <MaterialCommunityIcons name="crown" size={iconSize.xl} color={brand.xp} />
             </View>
-            <Text style={[styles.heroTitle, { color: theme.text }]} accessibilityRole="header">
+            {/* Capped: uncapped, "WordSwipe" and "Premium" each broke mid-word on an SE. */}
+            <Text style={styles.heroTitle} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
               WordSwipe Premium
             </Text>
-            <Text style={[styles.heroSub, { color: theme.primary }]}>
+            {/* The hero's lines are capped below the title's ceiling so the
+                hierarchy holds at every size; the feature list and the legal
+                text below keep full Dynamic Type. */}
+            <Text style={styles.heroSub} maxFontSizeMultiplier={2}>
               Kelime ezberleme, İngilizceyi kullan
             </Text>
-            <Text style={[styles.heroDesc, { color: theme.textSecondary }]}>
+            <Text style={styles.heroDesc} maxFontSizeMultiplier={2}>
               Ayrıntılı yapay zekâ analizi, daha uzun dersler ve reklamsız deneyimle daha doğru cümleler kur.
             </Text>
-          </View>
+          </BrandSurface>
 
           {/* ── Already premium state ────────────────────────────────────── */}
           {isPremium && (
@@ -407,17 +412,17 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               {policy?.sales === 'unknown' && (
                 <Notice
                   tone="warning"
-                  message="Satın alma şu anda başlatılamıyor: sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene."
+                  message="Satın alma şu anda başlatılamıyor: sunucuya ulaşılamadı. Bağlantını kontrol edip yeniden dene."
                   theme={theme}
                   style={styles.notice}
-                  action={{ label: 'Tekrar dene', onPress: loadPolicy, disabled: isBusy }}
+                  action={{ label: 'Yeniden dene', onPress: loadPolicy, disabled: isBusy }}
                 />
               )}
 
               {!isLoadingProducts && selectedPrice === null && (
                 <Notice
                   tone="neutral"
-                  message="Fiyat App Store'dan yüklenemedi. Bağlantını kontrol et, sonra bu ekranı kapatıp yeniden açarak tekrar dene."
+                  message="Fiyat App Store'dan yüklenemedi. Bağlantını kontrol et, sonra bu ekranı kapatıp yeniden aç."
                   theme={theme}
                   style={styles.notice}
                 />
@@ -537,7 +542,10 @@ const styles = StyleSheet.create({
   /* Hero */
   hero: {
     alignItems: 'center',
-    paddingBottom: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg + 4,
+    marginBottom: spacing.lg,
   },
   heroIcon: {
     width: 64,
@@ -546,9 +554,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
+    backgroundColor: brand.tint,
   },
   heroTitle: {
     ...typography.h2,
+    color: brand.onBrand,
     textAlign: 'center',
     marginBottom: spacing.xs,
   },
@@ -556,6 +566,7 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     fontFamily: 'Inter_700Bold',
     fontWeight: '700',
+    color: brand.onBrand,
     textAlign: 'center',
     marginBottom: spacing.sm,
   },
@@ -563,6 +574,7 @@ const styles = StyleSheet.create({
     ...typography.body,
     fontSize: 15,
     lineHeight: 22,
+    color: brand.onBrandSecondary,
     textAlign: 'center',
     maxWidth: 340,
   },

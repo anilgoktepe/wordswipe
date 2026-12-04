@@ -7,7 +7,7 @@ karar gerektiren konuları toplar. Her madde için **bugünkü davranış** kodl
 
 ## A. Ürün ekonomisi
 
-### A1. Aynı gün yanlış bilinen kelime, "Yanlış Kelimeleri Tekrar Et"te puan kazanıyor
+### A1. Aynı gün yanlış bilinen kelime, "Yanlışlarını Yeniden Çalış"ta (Sprint 8: "Yanlış Kelimeleri Tekrar Et") puan kazanıyor
 
 - **Bugün:** Quiz XP'si kelime başına günde bir kez ödenir (`quizXpWordIds`). Derste yanlış
   bilinen kelime o gün ödenmemiş olduğundan, Results'tan açılan "Yanlış Kelimeleri Tekrar
@@ -104,6 +104,19 @@ eski kayıtta ayrım yok.
 - **Öneri:** 1. Ancak diyalog metni yalnızca gerçekten günün ücretsiz dersi olan oturumda
   görünmeli; bonus, tekrar ve pratik oturumlarında görünmemeli. Bu ayrım bugün çıkış
   diyaloğuna taşınmıyor, bu yüzden metin bu sprintte eklenmedi.
+
+### A11. Örnek cümleyi aynen yazmak puan kazandırabiliyor (Sprint 8.1'de görünür oldu)
+
+- **Bugün:** Sentence Builder örnek cümleyi artık yalnızca "Örnek cümleyi göster" ile,
+  kelime başına isteğe bağlı açıyor; klavye açılınca katlanıyor. Ama örneği aynen yazan
+  kullanıcının cümlesi, değerlendirmede kendi yazdığı bir cümle gibi işlenir: istemci ve
+  backend örnekle birebir eşleşmeyi kontrol etmiyor (koddan okundu).
+- **Seçenekler:**
+  1. Olduğu gibi kalsın: örneği yazmak da bir alıştırmadır.
+  2. Örnekle birebir (büyük/küçük harf ve noktalama hariç) eşleşen cümle doğru gösterilsin
+     ama puan ve SRS kanıtı vermesin; backend karar versin.
+- **Öneri:** 2. Puan uygunluğu backend'in alanı; ipucunu açmak ile cevabı kopyalamak farklı
+  şeyler. XP ekonomisi değişikliği olduğu için bu sprintte uygulanmadı.
 
 ## B. Bildirim stratejisi
 
@@ -204,3 +217,51 @@ yanında.
 7. **Pro Max'te Quiz ve Cümle Kur ekranlarının alt yarısı boş kalıyor.**
 8. **AX-XXXL'de "Analiz Et" butonunun alt kenarı klavyeye değiyor.** Etiket görünür ve
    dokunulabilir.
+
+### Sprint 8.1 sonrası durum
+
+Aynı fixture, aynı cihaz ve aynı yazı ölçeğiyle Sprint 8 / 8.1 karşılaştırmasına göre:
+
+| # | Durum |
+|---|---|
+| 1 | Açık. Abonelik koduna dokunulmadı. |
+| 2 | Açık. Tab bar'a dokunulmadı. |
+| 3 | Kısmen. Results'ta tek dolu birincil eylem kaldı; Kelime Havuzu footer'ı tek büyük buton + ghost bağlantı. Ana ekranda Tekrara Başla / Derse Başla ikiliği sürüyor. |
+| 4 | Kapandı. "Tekrar" yalnızca SRS; yeniden çalışma "Yeniden …"; küme her yerde "Zorlu". |
+| 5 | Açık. Uygulama geneli düzen değişikliği. |
+| 6 | Kapandı. Ön yüz marka yüzeyinde; arka yüz düz ve kelime + tür başlığıyla ayrışıyor. |
+| 7 | Kısmen. Kelime kartları büyüdü; Pro Max'te quiz ve Cümle Kur'un alt kısmı hâlâ boş. |
+| 8 | Kapandı. Klavye açıkken ekran "Analiz Et"i klavyenin üstünde tutacak kadar kayıyor (SE, varsayılan ve AX5). |
+
+Yeni bulunan, düzeltilmeyenler:
+- Bazı ikon glifleri erişilebilirlik ağacında boş etiketli `StaticText` olarak duruyor
+  (Results bilgi ikonu, quiz "Yeniden soru" ikonu, Sentence Builder analiz ve "Düzeltilmiş
+  hali" ikonları). §8'deki gizleme kuralı bu ikonlara uygulanmamış; Sprint 8 öncesinden.
+- Kelime Havuzu "Tümü" sekmesinde "Pratik Yap (5)" oturum sınırını yazıyor ama nedenini
+  söylemiyor.
+- Quiz çeldiricileri arasında "isim" gibi kelime olmayan bir sözlük girdisi çıkabiliyor
+  (veri sorunu).
+- AX5'te paywall yaklaşık 12.000 pt uzunluğunda; içerik tam Dynamic Type'ta kaldığı için
+  bilinçli.
+- AX5'te diyalog gövdesi başlıktan büyük görünebiliyor: gövde okunabilirlik için sınırsız.
+- Ana ekranda "İleri (C1-C2)" seviye etiketi büyük yazıda tireden kırılıyor.
+
+Bağımsız tasarım incelemesinde (yalnızca ekran görüntüleri; Nielsen 32/40, Sprint 8: 30/40)
+kalan ve bu sprintte düzeltilmeyenler:
+- Premium gate modalı hâlâ beyaz kart + küçük taç: paywall'daki marka kimliğini taşımıyor.
+- AX5'te Home durum alanı ve paywall hero'su ilk ekranın tamamını mor bir bloğa çeviriyor;
+  CTA ekranın altında kalıyor.
+- AX5'te klavye açıkken Cümle Kur'da hedef kelime kartı yukarı kayıp görünmez oluyor
+  ("Analiz Et" ve giriş görünür kalıyor; ikisi birden sığmıyor).
+- Kelime Havuzu'nda "Kelime Ekle" footer'dan başlığa yalnızca "+" ikonu olarak taşındı
+  (erişilebilirlik etiketi var). Keşfedilebilirlik azaldı.
+- Ana ekranda "Tekrara Başla" butonu hemen üstündeki mor durum alanıyla aynı tonda.
+- Quiz'deki "✓0 | ×0" sayacı küçük.
+- Kod incelemesi notu: Android'de `keyboardDidShow` yerleşimden sonra geldiği için klavye
+  kaydırması tetiklenmeyebilir; iOS (`keyboardWillShow`) etkilenmiyor ve doğrulandı.
+
+İncelemede bulunup düzeltilenler:
+- Destenin arkasındaki kartlar mor ön yüzle çiziliyordu. Arka yüz açıkken beyaz kartın altında
+  mor bir "dikiş" gibi görünüyordu. Artık nötr yüzeydeler.
+- AX5'te sığmayan modal kaydırılabildiğini belli etmiyordu. Artık açılışta kaydırma çubuğunu
+  bir kez gösteriyor.

@@ -66,15 +66,18 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
         />
       </TouchableOpacity>
       <View style={styles.inlineCenter}>
+        {/* Bar chrome, capped like an iOS navigation bar title: uncapped, the
+            one-line title truncated to "Cümle…" at the largest text sizes. */}
         <Text
           style={[styles.inlineTitle, { color: theme.text }]}
           accessibilityRole="header"
           numberOfLines={1}
+          maxFontSizeMultiplier={1.5}
         >
           {title}
         </Text>
         {subtitle ? (
-          <Text style={[styles.inlineSubtitle, { color: theme.textSecondary }]} numberOfLines={1}>
+          <Text style={[styles.inlineSubtitle, { color: theme.textSecondary }]} numberOfLines={1} maxFontSizeMultiplier={1.5}>
             {subtitle}
           </Text>
         ) : null}

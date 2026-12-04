@@ -19,10 +19,10 @@ import { Button } from '../components/Button';
 import { ActionRow } from '../components/ActionRow';
 import { ProgressBar } from '../components/ProgressBar';
 import { Notice } from '../components/Notice';
-import { ScreenHeader } from '../components/ScreenHeader';
+import { BrandSurface } from '../components/BrandSurface';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { getLocalWords } from '../services/vocabularyService';
-import { getTheme, toneColors, spacing, radius, typography, minTouch, motion } from '../utils/theme';
+import { getTheme, toneColors, brand, spacing, radius, typography, minTouch, motion } from '../utils/theme';
 import {
   ALL_LESSON_SIZES,
   FREE_SESSION_CAP,
@@ -256,7 +256,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     if (!isRewardedAdReady()) {
       Alert.alert(
         'Reklam Hazır Değil',
-        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip tekrar dene.',
+        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
         [{ text: 'Tamam' }],
       );
       return;
@@ -343,8 +343,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     : 'refresh';
   const ctaPress = primary === 'review' || primary === 'practice' ? handleReviewWords : handleStartLesson;
 
-  const chipTone = toneColors(theme, 'neutral');
-
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
@@ -353,47 +351,75 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           contentContainerStyle={styles.scroll}
         >
           <Animated.View style={{ opacity: fadeAnim }}>
-            <ScreenHeader
-              title={greeting()}
-              subtitle={state.level ? levelLabels[state.level] : undefined}
-              theme={theme}
-              right={
-                <View style={styles.logoBadge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  <Image source={require('../../assets/header-logo.png')} style={styles.logoImage} />
-                </View>
-              }
-            />
-
             <View style={styles.body}>
-              {/* ── Streak / XP ── */}
-              {isNewUser ? (
-                <Text style={[styles.welcome, { color: theme.textSecondary }]}>
-                  Hoş geldin. İlk dersinden sonra günlük hedefin, serin ve puanların burada görünecek.
-                </Text>
-              ) : (
-                <View style={styles.chipRow}>
-                  <View
-                    accessible
-                    accessibilityLabel={`Seri: ${state.streak} gün`}
-                    style={[styles.chip, { backgroundColor: chipTone.bg }]}
-                  >
-                    <Ionicons name="flame" size={16} color={theme.streak} />
-                    <Text style={[styles.chipText, { color: theme.text }]} maxFontSizeMultiplier={1.4}>
-                      {state.streak} gün seri
+              {/* ── Brand status: greeting, streak / XP, daily goal (real data only) ── */}
+              <BrandSurface style={styles.hero}>
+                <View style={styles.heroTop}>
+                  <View style={styles.heroTitleBlock}>
+                    {/* One line, shrunk at large text sizes (same rule as ScreenHeader).
+                        The line box does not shrink with the glyphs: a fixed, scaled
+                        lineHeight left ~70 pt of empty brand field above the greeting
+                        at the largest size (measured on SE).  heroTitle drops the
+                        fixed lineHeight and the cap bounds the box. */}
+                    <Text
+                      accessibilityRole="header"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.5}
+                      maxFontSizeMultiplier={2}
+                      style={styles.heroTitle}
+                    >
+                      {greeting()}
                     </Text>
+                    {state.level ? (
+                      <Text style={styles.heroSubtitle}>{levelLabels[state.level]}</Text>
+                    ) : null}
                   </View>
-                  <View
-                    accessible
-                    accessibilityLabel={`${state.xp} puan`}
-                    style={[styles.chip, { backgroundColor: chipTone.bg }]}
-                  >
-                    <Ionicons name="star" size={16} color={theme.xp} />
-                    <Text style={[styles.chipText, { color: theme.text }]} maxFontSizeMultiplier={1.4}>
-                      {state.xp} puan
-                    </Text>
+                  <View style={styles.logoBadge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <Image source={require('../../assets/header-logo.png')} style={styles.logoImage} />
                   </View>
                 </View>
-              )}
+
+                {isNewUser ? (
+                  <Text style={styles.heroWelcome}>
+                    Hoş geldin. İlk dersinden sonra günlük hedefin, serin ve puanların burada görünecek.
+                  </Text>
+                ) : (
+                  <View style={styles.chipRow}>
+                    <View accessible accessibilityLabel={`Seri: ${state.streak} gün`} style={styles.chip}>
+                      <Ionicons name="flame" size={16} color={brand.streak} />
+                      <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.streak} gün seri</Text>
+                    </View>
+                    <View accessible accessibilityLabel={`${state.xp} puan`} style={styles.chip}>
+                      <Ionicons name="star" size={16} color={brand.xp} />
+                      <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.xp} puan</Text>
+                    </View>
+                  </View>
+                )}
+
+                {/* ── Daily goal ── */}
+                <View style={styles.goalBlock}>
+                  <View style={styles.goalHeader} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <View style={styles.goalDone}>
+                      {goalComplete && <Ionicons name="checkmark-circle" size={20} color={brand.onBrand} />}
+                      <Text style={styles.goalTitle}>{goalComplete ? 'Bugünkü hedef tamam' : 'Günlük hedef'}</Text>
+                    </View>
+                    <Text style={styles.goalValue}>{todayProgress} / {totalToday}</Text>
+                  </View>
+                  <ProgressBar
+                    value={todayProgress}
+                    max={totalToday}
+                    theme={theme}
+                    color={brand.onBrand}
+                    style={{ backgroundColor: brand.tint }}
+                    accessibilityLabel="Günlük hedef"
+                    valueText={`${todayProgress} / ${totalToday} kelime${goalComplete ? ', hedef tamam' : ''}`}
+                  />
+                  <Text style={styles.goalNote}>
+                    Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.
+                  </Text>
+                </View>
+              </BrandSurface>
 
               {/* ── Returning after a break ── */}
               {isReturning && (
@@ -401,40 +427,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   tone="info"
                   icon="hand-right-outline"
                   theme={theme}
-                  style={{ marginBottom: spacing.md }}
+                  style={{ marginTop: spacing.md }}
                   message={dueCount > 0
-                    ? `Tekrar hoş geldin — ${dueCount} kelimenin tekrarı birikti`
-                    : 'Tekrar hoş geldin'}
+                    ? `Yeniden hoş geldin — ${dueCount} kelimenin tekrarı birikti`
+                    : 'Yeniden hoş geldin'}
                 />
               )}
-
-              {/* ── Daily goal ── */}
-              <View style={[styles.goalBlock, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                <View style={styles.goalHeader} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  {goalComplete ? (
-                    <View style={styles.goalDone}>
-                      <Ionicons name="checkmark-circle" size={20} color={theme.correct} />
-                      <Text style={[styles.goalTitle, { color: theme.correct }]}>Bugünkü hedef tamam</Text>
-                    </View>
-                  ) : (
-                    <Text style={[styles.goalTitle, { color: theme.text }]}>Günlük hedef</Text>
-                  )}
-                  <Text style={[styles.goalValue, { color: goalComplete ? theme.correct : theme.text }]}>
-                    {todayProgress} / {totalToday}
-                  </Text>
-                </View>
-                <ProgressBar
-                  value={todayProgress}
-                  max={totalToday}
-                  theme={theme}
-                  color={goalComplete ? theme.correct : theme.primary}
-                  accessibilityLabel="Günlük hedef"
-                  valueText={`${todayProgress} / ${totalToday} kelime${goalComplete ? ', hedef tamam' : ''}`}
-                />
-                <Text style={[styles.goalNote, { color: theme.textSecondary }]}>
-                  Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.
-                </Text>
-              </View>
 
               {/* ── Primary action ── */}
               {primary !== 'none' && (
@@ -558,7 +556,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                 {difficultWords.length > 0 ? (
                   <ActionRow
                     icon="barbell-outline"
-                    title="Zorlandıklarım"
+                    title="Zorlu Kelimeler"
                     subtitle={`Teste gir · ${difficultWords.slice(0, 3).map(w => w.word).join(', ')}${difficultWords.length > 3 ? ` +${difficultWords.length - 3}` : ''}`}
                     badge={difficultWords.length}
                     tone="warning"
@@ -569,7 +567,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   <View style={styles.calmLine} accessible>
                     <Ionicons name="checkmark-circle-outline" size={18} color={theme.textSecondary} />
                     <Text style={[styles.calmLineText, { color: theme.textSecondary }]}>
-                      Zorlandıklarım: Şu an zorlandığın kelime yok
+                      Zorlu kelimeler: Şu an zorlu kelimen yok
                     </Text>
                   </View>
                 )}
@@ -624,19 +622,43 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingBottom: spacing.xxl, flexGrow: 1 },
   body: { paddingHorizontal: spacing.md + 4 },
-  logoBadge: { width: 44, height: 44, borderRadius: 14, overflow: 'hidden', alignSelf: 'center' },
+  logoBadge: { width: 44, height: 44, borderRadius: 14, overflow: 'hidden' },
   logoImage: { width: 44, height: 44 },
 
-  /* Streak / XP chips */
-  welcome: {
+  /* Brand status block */
+  hero: {
+    marginTop: spacing.sm,
+    padding: spacing.md + 4,
+    gap: spacing.md,
+  },
+  heroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  heroTitleBlock: { flex: 1 },
+  heroTitle: {
+    ...typography.h2,
+    lineHeight: undefined,
+    color: brand.onBrand,
+  },
+  heroSubtitle: {
+    ...typography.caption,
+    fontSize: 14,
+    lineHeight: 19,
+    color: brand.onBrandSecondary,
+    marginTop: 2,
+  },
+  heroWelcome: {
     ...typography.body,
-    marginBottom: spacing.md,
+    fontSize: 15,
+    lineHeight: 22,
+    color: brand.onBrandSecondary,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
-    marginBottom: spacing.md,
   },
   chip: {
     flexDirection: 'row',
@@ -646,22 +668,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.full,
+    backgroundColor: brand.tint,
   },
   chipText: {
     ...typography.bodyBold,
     fontSize: 14,
     lineHeight: 19,
+    color: brand.onBrand,
   },
 
-  /* Daily goal */
+  /* Daily goal (inside the brand block) */
   goalBlock: {
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: spacing.md,
     gap: spacing.sm,
   },
+  // Wraps instead of squeezing: at the largest text sizes "Günlük hedef" and the
+  // count do not fit on one line, and without wrap the title broke mid-word.
   goalHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
@@ -672,18 +696,22 @@ const styles = StyleSheet.create({
     gap: 6,
     flexShrink: 1,
   },
-  // The title wraps at large text sizes; the count never shrinks off-screen.
+  // The title wraps between words at large text sizes; the count then takes
+  // its own line instead of going off-screen.
   goalTitle: {
     ...typography.bodyBold,
+    color: brand.onBrand,
     flexShrink: 1,
   },
   goalValue: {
     ...typography.bodyBold,
+    color: brand.onBrand,
   },
   goalNote: {
     ...typography.caption,
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 13,
+    lineHeight: 18,
+    color: brand.onBrandSecondary,
   },
 
   /* Primary action */

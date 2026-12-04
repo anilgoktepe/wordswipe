@@ -314,13 +314,41 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // The example hint folds away while typing so the target word, the input
   // and the submit button fit above the keyboard on a 375×667 screen.
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  // The example sentence is opt-in, per word: shown up front it hands the
+  // learner a ready answer to copy.  Keyed by index so it closes on every new word.
+  const [hintOpenFor, setHintOpenFor] = useState<number | null>(null);
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
-    const hide = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    const show = Keyboard.addListener(showEvent, () => { keyboardVisibleRef.current = true; setKeyboardVisible(true); });
+    const hide = Keyboard.addListener(hideEvent, () => { keyboardVisibleRef.current = false; setKeyboardVisible(false); });
     return () => { show.remove(); hide.remove(); };
   }, []);
+
+  // At the largest text sizes the folded hint is not enough: the input and
+  // "Analiz Et" stayed under the keyboard (measured on iPhone SE).  While the
+  // keyboard is up, scroll just far enough to keep the submit button above
+  // it; when it already fits — every default text size — nothing moves.
+  const scrollRef = useRef<ScrollView>(null);
+  const keyboardVisibleRef = useRef(false);
+  const scrollYRef = useRef(0);
+  const viewportHRef = useRef(0);
+  const submitBottomRef = useRef(0);
+  // Deferred one frame: the viewport and the button move in the same layout
+  // pass (the hint folds as the keyboard opens), and their onLayout events
+  // arrive one by one — measuring after the first one overshot by the hint.
+  const revealFrameRef = useRef<number | null>(null);
+  const revealSubmit = useCallback(() => {
+    if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current);
+    revealFrameRef.current = requestAnimationFrame(() => {
+      revealFrameRef.current = null;
+      if (!keyboardVisibleRef.current || viewportHRef.current === 0) return;
+      const target = submitBottomRef.current + spacing.sm - viewportHRef.current;
+      if (target > scrollYRef.current) scrollRef.current?.scrollTo({ y: target, animated: !reduceMotion });
+    });
+  }, [reduceMotion]);
+  useEffect(() => () => { if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current); }, []);
 
   // ── Actions ─────────────────────────────────────────────────────────────────
 
@@ -505,7 +533,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
           <Text style={[typography.body, styles.centerText, { color: theme.textSecondary, marginBottom: spacing.xl }]}>
             {didComplete
               ? `${queue.length} kelimeden ${completed} tanesini başarıyla cümlede kullandın.`
-              : 'Henüz cümle kurmadın. Hazır olduğunda tekrar deneyebilirsin.'}
+              : 'Henüz cümle kurmadın. Hazır olduğunda yeniden deneyebilirsin.'}
           </Text>
 
           {didComplete && totalXp > 0 && (
@@ -517,7 +545,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
           <View style={styles.finishActions}>
             <Button title="Ana Sayfa" onPress={goBack} theme={theme} />
-            <Button title="Tekrar Başla" onPress={handleRestart} variant="outline" theme={theme} />
+            <Button title="Yeniden Başla" onPress={handleRestart} variant="outline" theme={theme} />
           </View>
         </SafeAreaView>
       </View>
@@ -526,7 +554,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
   // ── Main UI ─────────────────────────────────────────────────────────────────
   const posLabel = currentWord?.partOfSpeech ? POS_LABEL_TR[currentWord.partOfSpeech] : undefined;
-  const showExample = !result && !!currentWord?.example && !keyboardVisible;
+  const canShowExample = !result && !!currentWord?.example && !keyboardVisible;
+  const showExample = canShowExample && hintOpenFor === currentIndex;
   // Running total hidden while a result is on screen, so it is not confused
   // with the current word's puan line.
   const headerSubtitle = `Kelime ${currentIndex + 1} / ${queue.length}`
@@ -559,9 +588,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
           <ScreenHeader title="Cümle Kur" subtitle={headerSubtitle} onBack={goBack} theme={theme} />
 
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            scrollEventThrottle={64}
+            onScroll={e => { scrollYRef.current = e.nativeEvent.contentOffset.y; }}
+            onLayout={e => { viewportHRef.current = e.nativeEvent.layout.height; revealSubmit(); }}
           >
             {/* ── Target word ── */}
             <Animated.View style={cardSlide(cardAnim)}>
@@ -574,11 +607,19 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   + (showExample ? `. Örnek: ${currentWord?.example}` : '')
                 }
               >
-                <Text style={[typography.label, { color: theme.textSecondary }]}>
+                <Text style={[typography.label, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.5}>
                   BU KELİMEYİ KULLAN
                 </Text>
 
-                <Text style={[typography.word, styles.centerText, { color: theme.text }]}>
+                {/* Same rule as the flashcard word: one line, shrunk to fit, so a
+                    word never breaks mid-word ("chai / r") at the largest text sizes. */}
+                <Text
+                  style={[typography.word, styles.centerText, { color: theme.text, lineHeight: undefined }]}
+                  maxFontSizeMultiplier={1.3}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.5}
+                >
                   {currentWord?.word}
                 </Text>
 
@@ -602,6 +643,19 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   </View>
                 ) : null}
               </View>
+              {canShowExample && !showExample ? (
+                <Button
+                  title="Örnek cümleyi göster"
+                  onPress={() => setHintOpenFor(currentIndex)}
+                  variant="ghost"
+                  size="sm"
+                  theme={theme}
+                  icon={<Ionicons name="bulb-outline" size={16} color={theme.primary} />}
+                  accessibilityHint="Kelimenin kullanıldığı hazır bir örnek cümle gösterir"
+                  maxFontSizeMultiplier={1.5}
+                  style={styles.hintButton}
+                />
+              ) : null}
             </Animated.View>
 
             {/* ── Input area (hidden once result is shown) ── */}
@@ -622,14 +676,22 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   accessibilityLabel="Cümlen"
                 />
 
-                <Button
-                  title="Analiz Et"
-                  onPress={handleSubmit}
-                  theme={theme}
-                  disabled={sentence.trim().length === 0}
-                  loading={isAnalyzing}
-                  accessibilityLabel={isAnalyzing ? 'Analiz ediliyor' : 'Analiz Et'}
-                />
+                <View
+                  onLayout={e => {
+                    const { y, height } = e.nativeEvent.layout;
+                    submitBottomRef.current = y + height;
+                    revealSubmit();
+                  }}
+                >
+                  <Button
+                    title="Analiz Et"
+                    onPress={handleSubmit}
+                    theme={theme}
+                    disabled={sentence.trim().length === 0}
+                    loading={isAnalyzing}
+                    accessibilityLabel={isAnalyzing ? 'Analiz ediliyor' : 'Analiz Et'}
+                  />
+                </View>
 
                 <Button
                   title="Bu kelimeyi atla"
@@ -721,7 +783,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     tone="warning"
                     icon="cloud-offline-outline"
                     theme={theme}
-                    message="Ayrıntılı analiz şu anda geçici olarak kullanılamıyor. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Biraz sonra tekrar deneyebilirsin."
+                    message="Ayrıntılı analiz şu anda geçici olarak kullanılamıyor. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Biraz sonra yeniden deneyebilirsin."
                   />
                 )}
 
@@ -738,7 +800,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 {/* ── Premium: detailed AI analysis button ── */}
                 {isPremium && !verifiedDetail && !isDetailedAnalyzing && !quotaActive && (
                   <Button
-                    title={aiError || aiDenial || detailedResult ? 'AI Analizini Tekrar Dene' : 'Detaylı AI Analizi Al'}
+                    title={aiError || aiDenial || detailedResult ? 'AI Analizini Yeniden Dene' : 'Detaylı AI Analizi Al'}
                     onPress={handleAiAnalysisTap}
                     variant="secondary"
                     size="sm"
@@ -779,7 +841,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     theme={theme}
                   />
                   <Button
-                    title="Tekrar Dene"
+                    title="Yeniden Dene"
                     onPress={handleRetry}
                     disabled={isDetailedAnalyzing}
                     variant="outline"
@@ -887,12 +949,33 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
 }) {
   const scoreColors = toneColors(theme, detailed.score >= 85 ? 'success' : detailed.score >= 65 ? 'warning' : 'error');
   return (
-    <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-      {/* Panel header + score */}
+    <View
+      style={[
+        styles.section,
+        detailed.verified
+          ? { backgroundColor: theme.surface, borderColor: theme.cardBorder, borderWidth: 1.5 }
+          : { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
+    >
+      {/* Panel header + score.  A verified evaluation gets the brand mark;
+          anything unverified stays visibly plain. */}
       <View style={styles.panelHeader}>
         <View style={[styles.boxLabelRow, { flex: 1 }]}>
-          <Ionicons name={detailed.verified ? 'sparkles' : 'flash-outline'} size={16} color={detailed.verified ? theme.primary : theme.textSecondary} />
-          <Text style={[styles.panelTitle, { color: detailed.verified ? theme.primary : theme.textSecondary }]} accessibilityRole="header">
+          {detailed.verified ? (
+            <View
+              style={[styles.panelMark, { backgroundColor: theme.primaryFill }]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Ionicons name="sparkles" size={14} color={theme.onPrimary} />
+            </View>
+          ) : (
+            <Ionicons name="flash-outline" size={16} color={theme.textSecondary} />
+          )}
+          <Text
+            style={[detailed.verified ? styles.panelTitleVerified : styles.panelTitle, { color: detailed.verified ? theme.text : theme.textSecondary }]}
+            accessibilityRole="header"
+          >
             {detailed.verified ? (title ?? 'AI Analizi') : 'Hızlı kontrol — AI değerlendirmesi alınamadı'}
           </Text>
         </View>
@@ -937,7 +1020,7 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
           if (isDowngraded && /great|perfect|excellent|awesome|well done|harika|mükemmel/i.test(fb)) {
             return effectiveStatus === 'partial'
               ? 'Cümlende yapısal sorun var. Aşağıdaki geri bildirimi kontrol et.'
-              : 'Cümle önemli değişiklikler gerektiriyor. Tekrar dene.';
+              : 'Cümle önemli değişiklikler gerektiriyor. Yeniden dene.';
           }
           return fb;
         })()}
@@ -1045,6 +1128,7 @@ const styles = StyleSheet.create({
   posChip: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
   exampleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: spacing.xs },
   exampleText: { fontSize: 13, lineHeight: 18, fontStyle: 'italic', flexShrink: 1 },
+  hintButton: { alignSelf: 'center', marginTop: -spacing.sm, marginBottom: spacing.xs },
 
   // ── Input ──
   input: {
@@ -1108,6 +1192,11 @@ const styles = StyleSheet.create({
   // ── Detailed analysis panel ──
   panelHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   panelTitle: { ...typography.caption, fontFamily: 'Inter_700Bold', fontWeight: '700', flexShrink: 1 },
+  panelTitleVerified: { ...typography.bodyBold, fontFamily: 'Inter_700Bold', fontWeight: '700', flexShrink: 1 },
+  panelMark: {
+    width: 26, height: 26, borderRadius: 13,
+    alignItems: 'center', justifyContent: 'center',
+  },
   scoreBadge: {
     paddingHorizontal: spacing.sm, paddingVertical: 3,
     borderRadius: radius.full,

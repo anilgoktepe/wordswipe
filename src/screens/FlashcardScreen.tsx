@@ -13,6 +13,8 @@ import {
   Modal,
   BackHandler,
   Image,
+  ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,8 +22,10 @@ import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
 import { useInterstitialAd } from '../hooks/useInterstitialAd';
 import { Word, PartOfSpeech } from '../data/vocabulary';
-import { getTheme, toneColors, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
+import { getTheme, toneColors, brand, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
+import { BrandSurface } from '../components/BrandSurface';
 import { Button } from '../components/Button';
+import { ModalScroll } from '../components/ModalScroll';
 import { ProgressBar } from '../components/ProgressBar';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { prefetchEnrichments } from '../services/wordEnrichment';
@@ -46,6 +50,11 @@ const { width, height } = Dimensions.get('window');
 const CARD_WIDTH = width - spacing.lg * 2;
 const SWIPE_THRESHOLD = width * 0.25;
 const CARD_RADIUS = radius.lg;
+// The deck is a fixed-height surface (CARD_HEIGHT is a share of the window), so
+// the text around it is capped like the card text (1.3).  Uncapped, at the
+// largest accessibility size the hints covered the word and the button labels
+// broke mid-word (measured on iPhone SE).
+const CHROME_MAX_SCALE = 1.5;
 
 const POS_LABEL: Record<PartOfSpeech, string | null> = {
   noun: 'isim',
@@ -60,7 +69,7 @@ const LEVEL_LABEL = { easy: 'Kolay', medium: 'Orta', hard: 'Zor' } as const;
 
 // ─── SpeakButton ─────────────────────────────────────────────────────────────
 
-const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; reduceMotion: boolean }> = ({ word, theme, reduceMotion }) => {
+const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; reduceMotion: boolean; onBrand?: boolean }> = ({ word, theme, reduceMotion, onBrand }) => {
   const [speaking, setSpeaking] = useState(false);
   const scaleAnim  = useRef(new Animated.Value(1)).current;
   const pulseAnim  = useRef(new Animated.Value(1)).current;
@@ -142,7 +151,7 @@ const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; 
         style={[
           styles.speakRing,
           {
-            backgroundColor: speaking ? theme.primaryLight : 'transparent',
+            backgroundColor: speaking ? (onBrand ? brand.tint : theme.primaryLight) : 'transparent',
             transform: [{ scale: speaking ? pulseAnim : 1 }],
           },
         ]}
@@ -152,7 +161,9 @@ const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; 
         style={[
           styles.speakBtn,
           {
-            backgroundColor: speaking ? theme.primaryFill : theme.surfaceSecondary,
+            backgroundColor: onBrand
+              ? (speaking ? brand.onBrand : brand.tint)
+              : (speaking ? theme.primaryFill : theme.surfaceSecondary),
             transform: [{ scale: scaleAnim }],
           },
         ]}
@@ -160,7 +171,9 @@ const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; 
         <Ionicons
           name={speaking ? 'volume-high' : 'volume-medium-outline'}
           size={20}
-          color={speaking ? theme.onPrimary : theme.textSecondary}
+          color={onBrand
+            ? (speaking ? brand.gradient[0] : brand.onBrand)
+            : (speaking ? theme.onPrimary : theme.textSecondary)}
         />
       </Animated.View>
     </Pressable>
@@ -182,6 +195,22 @@ const FlashCard: React.FC<{
   reduceMotion: boolean;
 }> = ({ word, theme, isTop, onSwipeLeft, onSwipeRight, swipeCommand, onSwipeCommandDone, reduceMotion }) => {
   const [flipped, setFlipped] = useState(false);
+  // The back face is a fixed-height card: at accessibility text sizes the word
+  // row no longer fits above the meaning and example (it covered the flip hint
+  // on iPhone SE), so it is shown only up to the largest standard size.  The
+  // word is still on the front.
+  const showBackWord = useWindowDimensions().fontScale <= 1.4;
+  // Long examples (vocabulary median is ~145 characters with the translation)
+  // can still exceed the card at large text sizes, so the back face scrolls —
+  // but only when its content really overflows; otherwise the card behaves
+  // exactly as before.
+  const backScrollRef = useRef<ScrollView>(null);
+  const [backViewportH, setBackViewportH] = useState(0);
+  const [backContentH, setBackContentH] = useState(0);
+  const backScrolls = backViewportH > 0 && backContentH > backViewportH + 1;
+  useEffect(() => {
+    if (flipped && backScrolls) backScrollRef.current?.flashScrollIndicators();
+  }, [flipped, backScrolls]);
   const flipAnim = useRef(new Animated.Value(0)).current;
   const pan = useRef(new Animated.ValueXY()).current;
 
@@ -287,9 +316,11 @@ const FlashCard: React.FC<{
   });
 
   const success = toneColors(theme, 'success');
-  const brand = toneColors(theme, 'primary');
+  const learnTone = toneColors(theme, 'primary');
   const posLabel = word.partOfSpeech ? POS_LABEL[word.partOfSpeech] : null;
-  const cardFace = { backgroundColor: theme.surface, borderColor: theme.border };
+  // Front = the brand surface (WordSwipe's signature card); back = a light
+  // study face framed in the brand tint, so the two sides never look alike.
+  const backFace = { backgroundColor: theme.surface, borderColor: theme.cardBorder };
 
   return (
     <Animated.View
@@ -318,7 +349,7 @@ const FlashCard: React.FC<{
             ]}
           >
             <Ionicons name="checkmark" size={14} color={success.fg} />
-            <Text style={[styles.swipeLabelText, { color: success.fg }]}>Biliyorum</Text>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeLabelText, { color: success.fg }]}>Biliyorum</Text>
           </Animated.View>
           <Animated.View
             accessibilityElementsHidden
@@ -326,11 +357,11 @@ const FlashCard: React.FC<{
             style={[
               styles.swipeLabel,
               styles.swipeLabelRight,
-              { backgroundColor: brand.bg, borderColor: brand.fg, opacity: rightIndicatorOpacity },
+              { backgroundColor: learnTone.bg, borderColor: learnTone.fg, opacity: rightIndicatorOpacity },
             ]}
           >
-            <Ionicons name="book-outline" size={14} color={brand.fg} />
-            <Text style={[styles.swipeLabelText, { color: brand.fg }]}>Öğren</Text>
+            <Ionicons name="book-outline" size={14} color={learnTone.fg} />
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeLabelText, { color: learnTone.fg }]}>Öğren</Text>
           </Animated.View>
         </>
       )}
@@ -342,7 +373,7 @@ const FlashCard: React.FC<{
           importantForAccessibility={flipped ? 'no-hide-descendants' : 'auto'}
           style={[
             styles.card,
-            cardFace,
+            styles.cardFront,
             {
               opacity: frontOpacity,
               transform: [{ rotateY: frontRotate }],
@@ -350,6 +381,7 @@ const FlashCard: React.FC<{
             },
           ]}
         >
+          <BrandSurface style={StyleSheet.absoluteFill} />
           <Pressable
             onPress={flipCard}
             accessibilityRole="button"
@@ -358,25 +390,30 @@ const FlashCard: React.FC<{
             hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}
             style={styles.tapHintRow}
           >
-            <Ionicons name="sync-outline" size={14} color={theme.textSecondary} />
-            <Text style={[styles.tapHint, { color: theme.textSecondary }]}>Çevirmek için dokun</Text>
+            <Ionicons name="sync-outline" size={14} color={brand.onBrandSecondary} />
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.tapHint, { color: brand.onBrandSecondary }]}>Çevirmek için dokun</Text>
           </Pressable>
+          {/* Vocabulary entries are single words (longest 14 letters): one line,
+              shrunk to fit, so "infrastructure" never breaks mid-word on an SE. */}
           <Text
             accessibilityRole="header"
             maxFontSizeMultiplier={1.3}
-            style={[styles.wordText, { color: theme.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+            style={[styles.wordText, styles.frontWord]}
           >
             {word.word}
           </Text>
-          <SpeakButton word={word.word} theme={theme} reduceMotion={reduceMotion} />
-          <View style={styles.chipRow}>
+          <SpeakButton word={word.word} theme={theme} reduceMotion={reduceMotion} onBrand />
+          <View style={[styles.chipRow, styles.frontChips]}>
             {posLabel ? (
-              <View style={[styles.chip, { backgroundColor: theme.surfaceSecondary }]}>
-                <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: theme.textSecondary }]}>{posLabel}</Text>
+              <View style={[styles.chip, { backgroundColor: brand.tint }]}>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: brand.onBrand }]}>{posLabel}</Text>
               </View>
             ) : null}
-            <View style={[styles.chip, { backgroundColor: theme.surfaceSecondary }]}>
-              <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: theme.textSecondary }]}>
+            <View style={[styles.chip, { backgroundColor: brand.tint }]}>
+              <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: brand.onBrand }]}>
                 {LEVEL_LABEL[word.level]}
               </Text>
             </View>
@@ -390,7 +427,7 @@ const FlashCard: React.FC<{
           style={[
             styles.card,
             styles.cardBack,
-            cardFace,
+            backFace,
             {
               opacity: backOpacity,
               transform: [{ rotateY: backRotate }],
@@ -406,15 +443,41 @@ const FlashCard: React.FC<{
             style={styles.tapHintRow}
           >
             <Ionicons name="sync-outline" size={14} color={theme.textSecondary} />
-            <Text style={[styles.tapHint, { color: theme.textSecondary }]}>Geri dönmek için dokun</Text>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.tapHint, { color: theme.textSecondary }]}>Geri dönmek için dokun</Text>
           </Pressable>
-          <Text maxFontSizeMultiplier={1.3} style={[styles.meaningText, { color: theme.text }]}>{word.translation}</Text>
-          <View style={[styles.sentenceBg, { backgroundColor: theme.surfaceSecondary }]}>
-            <Text maxFontSizeMultiplier={1.3} style={[styles.sentenceText, { color: theme.text }]}>"{word.example}"</Text>
-            {word.exampleTr ? (
-              <Text maxFontSizeMultiplier={1.3} style={[styles.exampleTrText, { color: theme.textSecondary }]}>"{word.exampleTr}"</Text>
-            ) : null}
-          </View>
+          <ScrollView
+            ref={backScrollRef}
+            style={styles.backScroll}
+            contentContainerStyle={styles.backScrollContent}
+            scrollEnabled={backScrolls}
+            showsVerticalScrollIndicator={backScrolls}
+            alwaysBounceVertical={false}
+            onLayout={e => setBackViewportH(e.nativeEvent.layout.height)}
+            onContentSizeChange={(_, h) => setBackContentH(h)}
+          >
+            {/* A ScrollView inside the card's Touchable only scrolls when its
+                content claims the touch.  It does so only when it overflows, so
+                short cards still flip on a tap anywhere. */}
+            <View style={styles.backScrollInner} onStartShouldSetResponder={() => backScrolls}>
+              {showBackWord && (
+                <View style={styles.backWordRow}>
+                  <Text maxFontSizeMultiplier={1.3} style={[styles.backWord, { color: theme.primary }]}>{word.word}</Text>
+                  {posLabel ? (
+                    <View style={[styles.chip, { backgroundColor: theme.primaryLight }]}>
+                      <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: theme.primary }]}>{posLabel}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              )}
+              <Text maxFontSizeMultiplier={1.3} style={[styles.meaningText, { color: theme.text }]}>{word.translation}</Text>
+              <View style={[styles.sentenceBg, { backgroundColor: theme.surfaceSecondary }]}>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.sentenceText, { color: theme.text }]}>"{word.example}"</Text>
+                {word.exampleTr ? (
+                  <Text maxFontSizeMultiplier={1.3} style={[styles.exampleTrText, { color: theme.textSecondary }]}>"{word.exampleTr}"</Text>
+                ) : null}
+              </View>
+            </View>
+          </ScrollView>
         </Animated.View>
       </TouchableOpacity>
     </Animated.View>
@@ -596,7 +659,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
               accessibilityLabel="Kart ilerlemesi"
               valueText={`Kart ${currentIndex + 1} / ${words.length}`}
             />
-            <Text style={[styles.progressCount, { color: theme.textSecondary }]}>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.progressCount, { color: theme.textSecondary }]}>
               Kart {currentIndex + 1} / {words.length}
             </Text>
           </View>
@@ -607,7 +670,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
             accessibilityLabel="Atla"
             accessibilityHint="Şimdiye kadar gördüğün kelimelerle teste geçer"
           >
-            <Text style={[styles.skipText, { color: theme.primary }]}>Atla</Text>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.skipText, { color: theme.primary }]}>Atla</Text>
           </TouchableOpacity>
         </View>
 
@@ -625,6 +688,8 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               >
+                {/* Neutral, not the brand face: behind a flipped (white) card a
+                    purple edge read as a rendering seam. */}
                 <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
                   <Text style={[styles.wordText, { color: theme.text, marginBottom: 0 }]} numberOfLines={1}>
                     {words[idx].word}
@@ -666,7 +731,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
                 resizeMode="contain"
                 accessible={false}
               />
-              <Text style={[styles.swipeHintLabel, { color: theme.correct }]}>Sola: Biliyorum</Text>
+              <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHintLabel, { color: theme.correct }]}>Sola: Biliyorum</Text>
             </View>
             <View style={[styles.swipeHintDivider, { backgroundColor: theme.border }]} />
             <View style={styles.swipeHintCol}>
@@ -676,12 +741,12 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
                 resizeMode="contain"
                 accessible={false}
               />
-              <Text style={[styles.swipeHintLabel, { color: theme.primary }]}>Sağa: Öğren</Text>
+              <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHintLabel, { color: theme.primary }]}>Sağa: Öğren</Text>
             </View>
           </Animated.View>
         )}
 
-        <Text style={[styles.swipeHelperText, { color: theme.textSecondary }]}>Kaydır veya butonları kullan</Text>
+        <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHelperText, { color: theme.textSecondary }]}>Kaydır veya butonları kullan</Text>
 
         <View style={styles.actionRow}>
           <TouchableOpacity
@@ -693,7 +758,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
             style={[styles.actionBtn, { backgroundColor: theme.correctLight, borderColor: theme.correct }]}
           >
             <Ionicons name="checkmark" size={20} color={theme.correct} />
-            <Text style={[styles.actionBtnText, { color: theme.correct }]}>Biliyorum</Text>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.actionBtnText, { color: theme.correct }]}>Biliyorum</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -705,13 +770,14 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
             style={[styles.actionBtn, { backgroundColor: theme.primaryLight, borderColor: theme.primary }]}
           >
             <Ionicons name="book-outline" size={20} color={theme.primary} />
-            <Text style={[styles.actionBtnText, { color: theme.primary }]}>Öğren</Text>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.actionBtnText, { color: theme.primary }]}>Öğren</Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.footer}>
           <Button
             title="Bitir ve Teste Geç"
+            maxFontSizeMultiplier={CHROME_MAX_SCALE}
             onPress={handleFinish}
             size="lg"
             theme={theme}
@@ -730,27 +796,29 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Dersten çıkılsın mı?</Text>
-            <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
-              Bu derste {words.length - currentIndex} kelime kaldı.
-            </Text>
-            <TouchableOpacity
-              onPress={() => setShowExitModal(false)}
-              accessibilityRole="button"
-              style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
-            >
-              <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye Devam</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                setShowExitModal(false);
-                navigation.navigate('Main');
-              }}
-              accessibilityRole="button"
-              style={styles.modalBtnSecondary}
-            >
-              <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
-            </TouchableOpacity>
+            <ModalScroll>
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Dersten çıkılsın mı?</Text>
+              <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+                Bu derste {words.length - currentIndex} kelime kaldı.
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowExitModal(false)}
+                accessibilityRole="button"
+                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
+              >
+                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye Devam</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowExitModal(false);
+                  navigation.navigate('Main');
+                }}
+                accessibilityRole="button"
+                style={styles.modalBtnSecondary}
+              >
+                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
+              </TouchableOpacity>
+            </ModalScroll>
           </View>
         </View>
       </Modal>
@@ -764,60 +832,62 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Biliyor musun?</Text>
-            <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
-              Bu kelimeyi bildiğin için, testlerde ve tekrarlarda daha az karşına çıkaracağız.{'\n\n'}
-              Pratik yapmak istiyorsan sağdaki "Öğren" butonunu kullanabilirsin.
-            </Text>
-            <TouchableOpacity
-              onPress={() => {
-                setShowKnowHintModal(false);
-                markKnowHintSeen();
-                haptic('success');
-                if (knowHintFromSwipeRef.current) {
-                  knowHintFromSwipeRef.current = false;
-                  handleNext(); // card already flew off; just advance
-                } else {
-                  setSwipeCommand('left');
-                }
-              }}
-              accessibilityRole="button"
-              style={[styles.modalBtnPrimary, { backgroundColor: toneColors(theme, 'success').bg, borderColor: theme.correct, borderWidth: 1.5 }]}
-            >
-              <Text style={[styles.modalBtnPrimaryText, { color: toneColors(theme, 'success').fg }]}>Evet, bu kelimeyi iyi biliyorum</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                setShowKnowHintModal(false);
-                markKnowHintSeen();
-                haptic('warning');
-                if (knowHintFromSwipeRef.current) {
-                  knowHintFromSwipeRef.current = false;
-                  selfRatingsRef.current[words[currentIndex].id] = 'dont_know';
-                  handleNext();
-                } else {
-                  setSwipeCommand('right');
-                }
-              }}
-              accessibilityRole="button"
-              style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill, marginTop: spacing.sm }]}
-            >
-              <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye başla</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                setShowKnowHintModal(false);
-                if (knowHintFromSwipeRef.current) {
-                  // Card already gone — must advance regardless
-                  knowHintFromSwipeRef.current = false;
-                  handleNext();
-                }
-              }}
-              accessibilityRole="button"
-              style={styles.modalBtnSecondary}
-            >
-              <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>İptal</Text>
-            </TouchableOpacity>
+            <ModalScroll>
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Biliyor musun?</Text>
+              <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+                Bu kelimeyi bildiğin için, testlerde ve tekrarlarda daha az karşına çıkaracağız.{'\n\n'}
+                Pratik yapmak istiyorsan sağdaki "Öğren" butonunu kullanabilirsin.
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowKnowHintModal(false);
+                  markKnowHintSeen();
+                  haptic('success');
+                  if (knowHintFromSwipeRef.current) {
+                    knowHintFromSwipeRef.current = false;
+                    handleNext(); // card already flew off; just advance
+                  } else {
+                    setSwipeCommand('left');
+                  }
+                }}
+                accessibilityRole="button"
+                style={[styles.modalBtnPrimary, { backgroundColor: toneColors(theme, 'success').bg, borderColor: theme.correct, borderWidth: 1.5 }]}
+              >
+                <Text style={[styles.modalBtnPrimaryText, { color: toneColors(theme, 'success').fg }]}>Evet, bu kelimeyi iyi biliyorum</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowKnowHintModal(false);
+                  markKnowHintSeen();
+                  haptic('warning');
+                  if (knowHintFromSwipeRef.current) {
+                    knowHintFromSwipeRef.current = false;
+                    selfRatingsRef.current[words[currentIndex].id] = 'dont_know';
+                    handleNext();
+                  } else {
+                    setSwipeCommand('right');
+                  }
+                }}
+                accessibilityRole="button"
+                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill, marginTop: spacing.sm }]}
+              >
+                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye başla</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowKnowHintModal(false);
+                  if (knowHintFromSwipeRef.current) {
+                    // Card already gone — must advance regardless
+                    knowHintFromSwipeRef.current = false;
+                    handleNext();
+                  }
+                }}
+                accessibilityRole="button"
+                style={styles.modalBtnSecondary}
+              >
+                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>İptal</Text>
+              </TouchableOpacity>
+            </ModalScroll>
           </View>
         </View>
       </Modal>
@@ -864,6 +934,46 @@ const styles = StyleSheet.create({
   cardBack: {
     position: 'absolute',
     top: 0, left: 0, right: 0, bottom: 0,
+    borderWidth: 1.5,
+    paddingTop: spacing.xl + spacing.sm, // room for the absolute flip hint
+  },
+  cardFront: {
+    borderWidth: 0,
+    backgroundColor: brand.gradient[0],
+  },
+  frontWord: {
+    color: brand.onBrand,
+    fontSize: 40,
+    lineHeight: 48,
+  },
+  frontChips: {
+    position: 'absolute',
+    bottom: spacing.lg,
+    left: spacing.lg,
+    right: spacing.lg,
+  },
+  backScroll: {
+    alignSelf: 'stretch',
+  },
+  backScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  backScrollInner: {
+    alignItems: 'center',
+  },
+  backWordRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  backWord: {
+    ...typography.h4,
+    fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
   },
   tapHintRow: {
     position: 'absolute',
@@ -1017,7 +1127,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     gap: spacing.xs,
   },
-  actionBtnText: { fontSize: 16, fontWeight: '700', fontFamily: 'Inter_700Bold' },
+  actionBtnText: { fontSize: 16, fontWeight: '700', fontFamily: 'Inter_700Bold', flexShrink: 1 },
   footer: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xl,

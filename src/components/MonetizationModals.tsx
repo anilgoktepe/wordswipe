@@ -25,6 +25,7 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { spacing, radius, typography, minTouch, iconSize, lightTheme, shadows } from '../utils/theme';
+import { ModalScroll } from './ModalScroll';
 
 // ─── Shared token type (subset of the full theme, avoids circular imports) ────
 export interface ModalTheme {
@@ -101,42 +102,46 @@ export const PremiumGateModal: React.FC<PremiumGateModalProps> = ({
       >
         <CloseButton theme={theme} onPress={onClose} />
 
-        <View
-          style={[styles.iconCircle, { backgroundColor: theme.primaryLight }]}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          <MaterialCommunityIcons name="crown" size={28} color={theme.primary} />
-        </View>
+        <ModalScroll contentStyle={styles.cardContent}>
+          <View
+            style={[styles.iconCircle, { backgroundColor: theme.primaryLight }]}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <MaterialCommunityIcons name="crown" size={28} color={theme.primary} />
+          </View>
 
-        <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header">
-          Premium Özellik
-        </Text>
-        <Text style={[styles.cardFeature, { color: theme.primary }]}>
-          {featureTitle}
-        </Text>
-        <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-          {featureDescription}
-        </Text>
-
-        {/* Upgrade CTA */}
-        <TouchableOpacity
-          onPress={onUpgrade}
-          style={[styles.primaryBtn, { backgroundColor: fillOf(theme) }]}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-          accessibilityLabel="Premium'a Geç"
-        >
-          <MaterialCommunityIcons name="crown" size={18} color={onFillOf(theme)} style={{ marginRight: 8 }} />
-          <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Premium'a Geç</Text>
-        </TouchableOpacity>
-
-        {/* Dismiss */}
-        <TouchableOpacity onPress={onClose} style={styles.textBtn} accessibilityRole="button">
-          <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
-            Şimdi değil
+          {/* Dialog headings are capped (the description is not): uncapped,
+              "Premium" broke mid-word on an SE at the largest text size. */}
+          <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
+            Premium Özellik
           </Text>
-        </TouchableOpacity>
+          <Text style={[styles.cardFeature, { color: theme.primary }]} maxFontSizeMultiplier={2}>
+            {featureTitle}
+          </Text>
+          <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
+            {featureDescription}
+          </Text>
+
+          {/* Upgrade CTA */}
+          <TouchableOpacity
+            onPress={onUpgrade}
+            style={[styles.primaryBtn, { backgroundColor: fillOf(theme) }]}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Premium'a Geç"
+          >
+            <MaterialCommunityIcons name="crown" size={18} color={onFillOf(theme)} style={{ marginRight: 8 }} />
+            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Premium'a Geç</Text>
+          </TouchableOpacity>
+
+          {/* Dismiss */}
+          <TouchableOpacity onPress={onClose} style={styles.textBtn} accessibilityRole="button">
+            <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
+              Şimdi değil
+            </Text>
+          </TouchableOpacity>
+        </ModalScroll>
       </TouchableOpacity>
     </TouchableOpacity>
   </Modal>
@@ -173,34 +178,36 @@ export const AiConsentModal: React.FC<AiConsentModalProps> = ({
       <View style={[styles.card, { backgroundColor: theme.surface }]} accessibilityViewIsModal>
         <CloseButton theme={theme} onPress={onDecline} />
 
-        <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header">
-          Yapay zekâ analizi için onay
-        </Text>
-        <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-          Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye gönderilir. Temel dilbilgisi kontrolü cihazında yapılır; cümlen başka bir dilbilgisi hizmetine gönderilmez.{'\n\n'}
-          Cümlen adınla ilişkilendirilmez ve kayıtlara yazılmaz; aynı isteğin iki kez ücretlendirilmemesi için analiz sonucu, aboneliğinle birlikte sunucuda yaklaşık bir saat tutulur ve sonra silinir.
-        </Text>
-
-        <TouchableOpacity onPress={onOpenPrivacyPolicy} style={styles.textBtn} accessibilityRole="link">
-          <Text style={[styles.textBtnText, { color: theme.primary, textDecorationLine: 'underline' }]}>
-            Gizlilik Politikası
+        <ModalScroll contentStyle={styles.cardContent}>
+          <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
+            Yapay zekâ analizi için onay
           </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={onAccept}
-          style={[styles.primaryBtn, { backgroundColor: fillOf(theme) }]}
-          activeOpacity={0.85}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Kabul ediyorum</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity onPress={onDecline} style={styles.textBtn} accessibilityRole="button">
-          <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
-            Şimdi değil
+          <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
+            Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye gönderilir. Temel dilbilgisi kontrolü cihazında yapılır; cümlen başka bir dilbilgisi hizmetine gönderilmez.{'\n\n'}
+            Cümlen adınla ilişkilendirilmez ve kayıtlara yazılmaz; aynı isteğin iki kez ücretlendirilmemesi için analiz sonucu, aboneliğinle birlikte sunucuda yaklaşık bir saat tutulur ve sonra silinir.
           </Text>
-        </TouchableOpacity>
+
+          <TouchableOpacity onPress={onOpenPrivacyPolicy} style={styles.textBtn} accessibilityRole="link">
+            <Text style={[styles.textBtnText, { color: theme.primary, textDecorationLine: 'underline' }]}>
+              Gizlilik Politikası
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={onAccept}
+            style={[styles.primaryBtn, { backgroundColor: fillOf(theme) }]}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Kabul ediyorum</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={onDecline} style={styles.textBtn} accessibilityRole="button">
+            <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
+              Şimdi değil
+            </Text>
+          </TouchableOpacity>
+        </ModalScroll>
       </View>
     </View>
   </Modal>
@@ -224,8 +231,11 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xl,
     paddingBottom: spacing.md,
     alignItems: 'center',
-    gap: spacing.sm + 4,
     ...shadows.lg,
+  },
+  cardContent: {
+    alignItems: 'center',
+    gap: spacing.sm + 4,
   },
   closeBtn: {
     position: 'absolute',

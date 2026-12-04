@@ -1,4 +1,4 @@
-# WordSwipe tasarım sistemi (Sprint 8)
+# WordSwipe tasarım sistemi (Sprint 8 / 8.1)
 
 Bu belge, ekranları birbirine benzer gösteren kuralları toplar. Kaynak kod her zaman
 üstündür: token'lar `src/utils/theme.ts`, ortak bileşenler `src/components/` altındadır.
@@ -13,8 +13,17 @@ Tasarımın işi dikkati kelimeye ve bir sonraki adıma vermek.
 - **Tek marka rengi.** Düz indigo `#5B52F0`. Eski `#6C63FF` ile aynı aileden; açık zeminde
   metin olarak da 4.5:1'i geçecek kadar koyulaştırıldı. Marka adı, ikon ve kimlik
   değişmedi.
-- **Gradyan yok.** Buton, başlık ve ilerleme çubuklarında gradyan, dekoratif daire veya parıltı
-  yok. Gradyan yalnızca içeriğin kendisiyse (örneğin bir illüstrasyon) kalabilir.
+- **Tek bir marka yüzeyi (Sprint 8.1).** `BrandSurface` (`src/components/BrandSurface.tsx`):
+  `brand.gradient` `#4B3FD9 → #6A3FD8`, aynı aileden sessiz bir indigo → mor köşegen; açık ve
+  koyu temada aynıdır. Yalnızca WordSwipe'ın imzasını attığı dört yerde kullanılır:
+  - Home durum alanı (selam, seri, puan, günlük hedef),
+  - flashcard'ın ön yüzü (arka yüz ve destenin arkasındaki kartlar düz yüzeydir; iki yüz
+    böylece ayrışır),
+  - Results özeti (ilk deneme halkası),
+  - paywall hero'su.
+
+  Bunların dışında buton, başlık, ilerleme çubuğu, liste ve modalda gradyan, dekoratif daire,
+  parıltı ya da cam efekti yoktur. Beşinci bir yer eklemek bu belgeyi değiştirmeyi gerektirir.
 - **Kartlar az ve ince.** Yüzeyler önce ince kenarlıkla (`StyleSheet.hairlineWidth`,
   `theme.border`), gerekirse `shadows.sm` ile ayrılır. Her şeyi karta sarmak yok.
 - **Ekran başına bir ana eylem.** İkincil eylemler `ActionRow`, outline veya ghost butondur.
@@ -62,6 +71,21 @@ Koyu tema yalnızca renkler değildir:
 - Durum çubuğu sistem temasını değil uygulama temasını izler (`App.js` `ThemedStatusBar`).
 - Her `TextInput` `keyboardAppearance` değerini `state.darkMode`'a göre alır.
 
+Marka yüzeyi (`brand`, `src/utils/theme.ts`). Üstündeki her öğe gradyanın **iki ucunda da**
+ölçülür; tabloda zayıf olan uç (`#6A3FD8`) yazılıdır. `tint` = %16 beyaz, uçların üstüne
+karıştırılarak ölçüldü.
+
+| Çift | Değer | Oran (min) | Eşik |
+|---|---|---|---|
+| onBrand / gradyan | `#FFFFFF` | 6.33 | 4.5 metin |
+| onBrandSecondary / gradyan | `#E4E1FF` | 4.98 | 4.5 metin |
+| onBrand / `tint` çip | `#FFFFFF` | 4.56 | 4.5 metin |
+| `xp` ikon / `tint` çip | `#FCD34D` | 3.16 | 3 grafik |
+| `streak` ikon / `tint` çip | `#FED7AA` | 3.37 | 3 grafik |
+
+`streak` ilk hâliyle `#FDBA74` idi: zeminde 3.76 ama ikonun gerçekten durduğu `tint` çipinde
+**2.70**. Ölçüm, öğenin durduğu yüzeyde yapılır.
+
 Ekranlarda yeni hex yazılmaz. Gerekirse önce token eklenir, oranı ölçülür, bu tablo
 güncellenir.
 
@@ -76,7 +100,27 @@ güncellenir.
   `fontSize`'ı büyütürsen `lineHeight`'ı da büyüt, yoksa glifler kırpılır.
 - **Dynamic Type.** RN metni sistem yazı boyutuyla varsayılan olarak ölçekler.
   - Metin taşıyan kaplarda sabit `height` yerine `minHeight` kullanılır.
-  - `maxFontSizeMultiplier` (1.2–1.4) yalnızca dar rozet, çip ve tab etiketlerinde kullanılır.
+  - `maxFontSizeMultiplier` (1.2–1.4) dar rozet, çip ve tab etiketlerinde kullanılır.
+- **En büyük yazı boyutları (Sprint 8.1).** iPhone SE'de AX5'te ölçülen kırpılma ve
+  kelime ortasından bölünmelere göre metin türüne göre kural:
+
+  | Metin türü | Kural |
+  |---|---|
+  | Chrome: üst bar başlığı, sayaç, footer, açılır başlık, ikincil ghost eylem | `maxFontSizeMultiplier={1.5}` (iOS navigation bar gibi) |
+  | Öğrenilen kelime (flashcard, quiz, Sentence Builder hedefi) | 1.3 + `numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}`; sabit `lineHeight` kaldırılır (yoksa küçülen kelimenin etrafında boşluk kalır) |
+  | Liste satırındaki tek kelime | tek satır + küçülme; boşluk içeren ifade boşluklardan kırılır |
+  | Diyalog / hero başlığı | 2 (paywall başlığı 1.5): başlık gövdeden küçük görünmesin |
+  | İçerik: diyalog gövdesi, listeler, yasal metin, quiz ipucu | tam Dynamic Type, sınırsız |
+
+  Yerleşim kuralları:
+  - Modallar `ModalScroll` içindedir: sığmayan diyalog kayar, butonları erişilebilir kalır;
+    açılışta kaydırma çubuğu bir kez görünür.
+  - Flashcard arka yüzü yalnızca taşarsa kayar; quiz gövdesi her soruda başa dönen bir
+    `ScrollView`'dur.
+  - Sentence Builder: klavye açıkken ekran "Analiz Et"i klavyenin üstünde tutacak kadar,
+    bir kare ertelenerek kayar. Sığıyorsa hiçbir şey kımıldamaz.
+  - Fabric ölçüm önbelleği: `maxFontSizeMultiplier` değişikliği Fast Refresh ile eski kutu
+    boyutunu korur. Doğrulamadan önce uygulamayı kapatıp yeniden aç.
 - **Aralık.** `spacing` 4 / 8 / 16 / 24 / 32 / 48.
 - **Köşe.** `radius` 8 / 16 / 24 / 32 / full. Kartlar `radius.md`; butonlar kapsül (`full`).
 - **Gölge.** Nötr ve alçak (`#1A1A2E`): `sm` 1/3, `md` 2/8, `lg` 6/16 (y-ofset / yarıçap).
@@ -133,6 +177,11 @@ Dürüstlük kuralları:
 - Türkçe, kısa, dürüst, cesaretlendirici; hiçbir zaman utandırmaz.
 - Hitap her yerde "sen"dir: arayüz, uyarılar, bildirimler.
 - XP kullanıcıya "puan" olarak gösterilir.
+- Terimler:
+  - **Tekrar** yalnızca SRS tekrarıdır ("Tekrara Başla", "Tekrarda").
+  - Aynı içeriği yeniden çalışmak **Yeniden …**: "Yeniden Dene", "Yeniden soru",
+    "Yanlışlarını Yeniden Çalış", "Dersi Yeniden Çalış".
+  - Zorlanılan kelimeler her yerde **Zorlu**: "Zorlu Kelimeler", "Zorlu kelimeleri çalış".
 - "Sınırsız" denmez:
   - Premium'un ders vaadi "günde istediğin kadar ders"tir.
   - AI analizinin sunucu kotası vardır.
@@ -150,7 +199,8 @@ Dürüstlük kuralları:
   - `accessible={false}` yetmez. Ölçüldü (Sprint 8): ikon fontunun glifi ağaçta ayrı bir `StaticText` olarak kaldı ("󱇐").
 - İçinde ikon olan dokunulabilir satırların açık bir `accessibilityLabel`'ı olur (başlık, alt başlık). Etiketsiz bir touchable, çocuklarını ikon glifleri dahil okur.
 - Modallarda `accessibilityViewIsModal` ve etiketli, 44 pt'lik kapatma düğmesi.
-- Klavye: giriş alanı ve gönder düğmesi, iPhone SE'de (375×667) klavye açıkken görünür kalır.
+- Klavye: giriş alanı ve gönder düğmesi, iPhone SE'de (375×667) klavye açıkken görünür kalır;
+  varsayılan ve en büyük yazı boyutunda ölçüldü.
 - Güvenli alan: tab bar, alt güvenli alan payını kullanır. Ana ekran çubuğu olmayan
   cihazda boş 20 pt kalmaz.
 - Doğrulama yolu:

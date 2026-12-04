@@ -27,6 +27,8 @@ interface ButtonProps {
   /** Defaults to the title. */
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  /** Caps Dynamic Type for the label; only for fixed-height layouts (the flashcard deck) or chrome-level secondary actions. */
+  maxFontSizeMultiplier?: number;
 }
 
 export const Button: React.FC<ButtonProps> = ({
@@ -42,6 +44,7 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   accessibilityLabel,
   accessibilityHint,
+  maxFontSizeMultiplier,
 }) => {
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
@@ -116,6 +119,7 @@ export const Button: React.FC<ButtonProps> = ({
               <View style={styles.iconWrap}>{icon}</View>
             )}
             <Text
+              maxFontSizeMultiplier={maxFontSizeMultiplier}
               style={[
                 variant === 'primary' ? styles.primaryText : styles.baseText,
                 { fontSize: fs, color: vs.text },

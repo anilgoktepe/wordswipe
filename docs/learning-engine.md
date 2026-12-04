@@ -165,7 +165,7 @@ sözlük): türü uymayan çeldirici 5061/6000 → 0, birden çok doğru seçene
   (`quizXpWordIds`) aynı gün yeniden açılışta korunur. Bu yüzden aynı gün zaten ödenmiş bir
   kelime Results "tekrar", yeniden quiz, çift dokunma veya yeniden açılışla ikinci kez XP
   getirmez. **İstisna:** derste ilk denemede yanlış (yani hiç ödenmemiş) bir kelime, aynı gün
-  "Yanlış Kelimeleri Tekrar Et" oturumunda ilk denemede doğru cevaplanırsa +5 alır. Bu
+  "Yanlışlarını Yeniden Çalış" oturumunda ilk denemede doğru cevaplanırsa +5 alır. Bu
   ayrı bir oturumdur, Policy A'daki "aynı sorunun retry'ı" değildir. XP ekonomisine
   dokunulmadı; ürün kararı olarak açık. SRS tarafı kapalı: o başarı zorluk temizlemeye
   sayılmaz.

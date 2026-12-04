@@ -9,6 +9,8 @@ import {
   Platform,
   Modal,
   BackHandler,
+  Dimensions,
+  ScrollView,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -21,6 +23,7 @@ import { SoundService } from '../utils/sound';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
 import { ProgressBar } from '../components/ProgressBar';
 import { Notice } from '../components/Notice';
+import { ModalScroll } from '../components/ModalScroll';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 
 // Haptics helper — only fires on native
@@ -124,10 +127,15 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     return unsub;
   }, [navigation]);
 
+  // At the largest text sizes the question and four options do not fit on an
+  // iPhone SE, so the body scrolls; each new question starts at the top.
+  const bodyScrollRef = useRef<ScrollView>(null);
+
   // Reset per-question state when question advances
   useEffect(() => {
     setWrongIndices([]);
     setIsAnsweredCorrectly(false);
+    bodyScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [currentQ]);
 
   const shake = () => {
@@ -278,7 +286,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
-        {/* Header */}
+        {/* Header: fixed above the scrolling body, so its counters are capped
+            like the flashcard deck's (1.5). */}
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => setShowExitModal(true)}
@@ -296,7 +305,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               accessibilityLabel="Test ilerlemesi"
               valueText={`Soru ${currentQ + 1} / ${questions.length}`}
             />
-            <Text style={[styles.progressCount, { color: theme.textSecondary }]}>
+            <Text maxFontSizeMultiplier={1.5} style={[styles.progressCount, { color: theme.textSecondary }]}>
               Soru {currentQ + 1} / {questions.length}
             </Text>
           </View>
@@ -306,109 +315,128 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             accessibilityLabel={`${tally.correct} doğru, ${tally.incorrect} yanlış`}
           >
             <Ionicons name="checkmark" size={14} color={theme.correct} />
-            <Text style={[styles.scoreText, { color: theme.correct }]}>{tally.correct}</Text>
-            <Text style={{ color: theme.textTertiary, marginHorizontal: 4 }}>|</Text>
+            <Text maxFontSizeMultiplier={1.5} style={[styles.scoreText, { color: theme.correct }]}>{tally.correct}</Text>
+            <Text maxFontSizeMultiplier={1.5} style={{ color: theme.textTertiary, marginHorizontal: 4 }}>|</Text>
             <Ionicons name="close" size={14} color={theme.incorrect} />
-            <Text style={[styles.scoreText, { color: theme.incorrect }]}>{tally.incorrect}</Text>
+            <Text maxFontSizeMultiplier={1.5} style={[styles.scoreText, { color: theme.incorrect }]}>{tally.incorrect}</Text>
           </View>
         </View>
 
-        {/* Question Word Card */}
-        <View style={styles.questionArea}>
-          {q.reask && (
-            <View style={styles.reaskBlock}>
-              <View style={[styles.reaskBadge, { backgroundColor: toneColors(theme, 'info').bg }]}>
-                <Ionicons name="repeat" size={14} color={toneColors(theme, 'info').fg} />
-                <Text style={[styles.reaskBadgeText, { color: toneColors(theme, 'info').fg }]}>Tekrar</Text>
-              </View>
-              <Text style={[styles.reaskNote, { color: theme.textSecondary }]}>
-                Tekrar sorusu — puan ve seri kazandırmaz
-              </Text>
-            </View>
-          )}
-          <Text style={[styles.questionLabel, { color: theme.textSecondary }]}>
-            {q.direction === 'tr-en' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}
-          </Text>
-          <Animated.View
-            style={[
-              styles.wordCard,
-              { backgroundColor: theme.surface, borderColor: theme.border, transform: [{ scale: scaleAnim }] },
-            ]}
-          >
-            <Text maxFontSizeMultiplier={1.3} style={[styles.questionWord, { color: theme.text }]}>
-              {q.prompt}
-            </Text>
-            {streak >= 3 && (
-              <View
-                accessible
-                accessibilityLabel={`${streak} soruluk seri`}
-                style={[styles.streakBadge, { backgroundColor: theme.surface, borderColor: theme.border }]}
-              >
-                <MaterialCommunityIcons name="fire" size={16} color={theme.streak} />
-                <Text style={[styles.streakBadgeText, { color: theme.streak }]}>{streak} seri</Text>
+        <ScrollView
+          ref={bodyScrollRef}
+          contentContainerStyle={styles.body}
+          showsVerticalScrollIndicator={false}
+          alwaysBounceVertical={false}
+        >
+          {/* Question Word Card */}
+          <View style={styles.questionArea}>
+            {q.reask && (
+              <View style={styles.reaskBlock}>
+                <View style={[styles.reaskBadge, { backgroundColor: toneColors(theme, 'info').bg }]}>
+                  <Ionicons name="repeat" size={14} color={toneColors(theme, 'info').fg} />
+                  <Text style={[styles.reaskBadgeText, { color: toneColors(theme, 'info').fg }]}>Yeniden soru</Text>
+                </View>
+                <Text style={[styles.reaskNote, { color: theme.textSecondary }]}>
+                  Yeniden sorulan soru — puan ve seri kazandırmaz
+                </Text>
               </View>
             )}
-          </Animated.View>
-        </View>
-
-        {/* Options */}
-        <Animated.View
-          style={[styles.optionsArea, { transform: [{ translateX: shakeAnim }] }]}
-        >
-          {q.options.map((option, index) => {
-            const colors = getOptionColors(index);
-            const isCorrectPick = isAnsweredCorrectly && index === q.correctIndex;
-            const isWrongPick = wrongIndices.includes(index);
-            const isDisabled = isWrongPick || isAnsweredCorrectly;
-            const letter = String.fromCharCode(65 + index);
-            return (
-              <TouchableOpacity
-                key={index}
-                onPress={() => handleSelect(index)}
-                activeOpacity={isDisabled ? 1 : 0.85}
-                accessibilityRole="button"
-                accessibilityLabel={`${letter}: ${option}${isCorrectPick ? ', doğru' : isWrongPick ? ', yanlış' : ''}`}
-                accessibilityState={{ disabled: isDisabled, selected: isCorrectPick || isWrongPick }}
-                style={[
-                  styles.option,
-                  {
-                    backgroundColor: colors.bg,
-                    borderColor: colors.border,
-                    opacity: isDisabled && !isWrongPick && !isAnsweredCorrectly ? 0.5 : 1,
-                  },
-                ]}
-              >
+            <Text style={[styles.questionLabel, { color: theme.textSecondary }]}>
+              {q.direction === 'tr-en' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}
+            </Text>
+            <Animated.View
+              style={[
+                styles.wordCard,
+                { backgroundColor: theme.surface, borderColor: theme.border, transform: [{ scale: scaleAnim }] },
+              ]}
+            >
+              <Text maxFontSizeMultiplier={1.3} style={[styles.questionWord, { color: theme.text }]}>
+                {q.prompt}
+              </Text>
+              {streak >= 3 && (
                 <View
+                  accessible
+                  accessibilityLabel={`${streak} soruluk seri`}
+                  style={[styles.streakBadge, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                >
+                  <MaterialCommunityIcons name="fire" size={16} color={theme.streak} />
+                  <Text style={[styles.streakBadgeText, { color: theme.streak }]}>{streak} seri</Text>
+                </View>
+              )}
+            </Animated.View>
+          </View>
+
+          {/* Options */}
+          <Animated.View
+            style={[styles.optionsArea, { transform: [{ translateX: shakeAnim }] }]}
+          >
+            {q.options.map((option, index) => {
+              const colors = getOptionColors(index);
+              const isCorrectPick = isAnsweredCorrectly && index === q.correctIndex;
+              const isWrongPick = wrongIndices.includes(index);
+              const isDisabled = isWrongPick || isAnsweredCorrectly;
+              const letter = String.fromCharCode(65 + index);
+              return (
+                <TouchableOpacity
+                  key={index}
+                  onPress={() => handleSelect(index)}
+                  activeOpacity={isDisabled ? 1 : 0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${letter}: ${option}${isCorrectPick ? ', doğru' : isWrongPick ? ', yanlış' : ''}`}
+                  accessibilityState={{ disabled: isDisabled, selected: isCorrectPick || isWrongPick }}
                   style={[
-                    styles.optionBadge,
+                    styles.option,
                     {
-                      backgroundColor:
-                        colors.bg === theme.surface ? theme.surfaceSecondary : colors.bg,
+                      backgroundColor: colors.bg,
+                      borderColor: colors.border,
+                      opacity: isDisabled && !isWrongPick && !isAnsweredCorrectly ? 0.5 : 1,
                     },
                   ]}
                 >
-                  <Text style={[styles.optionBadgeText, { color: colors.text }]}>
-                    {letter}
+                  <View
+                    style={[
+                      styles.optionBadge,
+                      {
+                        backgroundColor:
+                          colors.bg === theme.surface ? theme.surfaceSecondary : colors.bg,
+                      },
+                    ]}
+                  >
+                    {/* The badge is a fixed 38 pt circle and the letter is already in
+                        the button's label, so its text is capped; uncapped it was
+                        clipped at the largest accessibility size. */}
+                    <Text maxFontSizeMultiplier={1.5} numberOfLines={1} style={[styles.optionBadgeText, { color: colors.text }]}>
+                      {letter}
+                    </Text>
+                  </View>
+                  {/* At the largest sizes the answer shrinks to fit instead of being
+                      cut off (iPhone SE).  A one-word answer keeps one line: with
+                      more, iOS breaks the word before it shrinks the text. */}
+                  <Text
+                    maxFontSizeMultiplier={2}
+                    numberOfLines={/\s/.test(option) ? 3 : 1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.6}
+                    style={[styles.optionText, { color: colors.text }]}
+                  >
+                    {option}
                   </Text>
-                </View>
-                <Text style={[styles.optionText, { color: colors.text }]}>
-                  {option}
-                </Text>
-                <View style={styles.optionIconSlot}>
-                  {isCorrectPick && <Ionicons name="checkmark-circle" size={22} color={theme.correct} />}
-                  {isWrongPick && <Ionicons name="close-circle" size={22} color={theme.incorrect} />}
-                </View>
-              </TouchableOpacity>
-            );
-          })}
-        </Animated.View>
+                  <View style={styles.optionIconSlot}>
+                    {isCorrectPick && <Ionicons name="checkmark-circle" size={22} color={theme.correct} />}
+                    {isWrongPick && <Ionicons name="close-circle" size={22} color={theme.incorrect} />}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </Animated.View>
 
-        {/* Hint: shown only after at least one wrong attempt */}
-        {hasWrongAttempt && !isAnsweredCorrectly && (
-          <View style={styles.hintArea}>
-            <Notice tone="neutral" icon="bulb-outline" message="Doğru cevabı seçmeye devam et" theme={theme} />
-          </View>
-        )}
+          {/* Hint: shown only after at least one wrong attempt */}
+          {hasWrongAttempt && !isAnsweredCorrectly && (
+            <View style={styles.hintArea}>
+              <Notice tone="neutral" icon="bulb-outline" message="Doğru cevabı seçmeye devam et" theme={theme} />
+            </View>
+          )}
+        </ScrollView>
       </SafeAreaView>
 
       {/* ── Green success flash overlay ── */}
@@ -438,24 +466,26 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
-            <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
-              Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?
-            </Text>
-            <TouchableOpacity
-              onPress={() => setShowExitModal(false)}
-              accessibilityRole="button"
-              style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
-            >
-              <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={confirmExit}
-              accessibilityRole="button"
-              style={styles.modalBtnSecondary}
-            >
-              <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
-            </TouchableOpacity>
+            <ModalScroll>
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
+              <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+                Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowExitModal(false)}
+                accessibilityRole="button"
+                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
+              >
+                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={confirmExit}
+                accessibilityRole="button"
+                style={styles.modalBtnSecondary}
+              >
+                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
+              </TouchableOpacity>
+            </ModalScroll>
           </View>
         </View>
       </Modal>
@@ -493,6 +523,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     fontFamily: 'Inter_800ExtraBold',
+  },
+  body: {
+    flexGrow: 1,
+    paddingBottom: spacing.lg,
   },
   questionArea: {
     paddingHorizontal: spacing.lg,
@@ -535,7 +569,9 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 132,
+    // Grows with the screen (132 pt on an SE, ~190 on a Pro Max) so tall
+    // phones do not leave the lower half empty; options never move on answer.
+    minHeight: Math.max(132, Math.round(Dimensions.get('window').height * 0.2)),
   },
   questionWord: {
     ...typography.word,
