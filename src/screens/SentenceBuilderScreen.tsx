@@ -442,7 +442,9 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
   // No in-flight guard: "Bu kelimeyi atla" renders only while there is no
   // result. The local check sets the result synchronously in handleSubmit, and
-  // the detailed analysis starts only after a result exists.
+  // the detailed analysis starts only after a result exists.  This relies on
+  // handleNext and handleRetry, the only mid-card resets of result, refusing
+  // to run while detailedInFlightRef is set.
   const handleSkip = useCallback(() => {
     setSentence('');
     setResult(null);
@@ -533,14 +535,15 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
   // Puan line — mirrors decideSentenceReward, the function that awards XP in
   // handleNext.  Only a verified AI evaluation earns points; nothing is shown
-  // while loading.
+  // while loading.  Free never earns sentence points, so its zero lines say why.
+  const freePointsRule = isPremium ? '' : '. Puan yalnızca ayrıntılı analizle verilir';
   const xpNotice: { tone: Tone; icon: IconName; text: string } | null = result && reward && !isDetailedAnalyzing ? (
     reward.kind === 'verified-perfect'    ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
     reward.kind === 'verified-acceptable' ? { tone: 'warning', icon: 'star-outline', text: '+5 puan (düzelt → +10 puan)' } :
     reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
     reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
-                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — hedef kelime kullanılmadı' } :
-    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — dilbilgisi hatası düzeltilmeli' } :
+                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: `0 puan — hedef kelime kullanılmadı${freePointsRule}` } :
+    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : `0 puan — dilbilgisi hatası${freePointsRule}` } :
     { tone: 'neutral', icon: 'information-circle-outline',
       text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' }
   ) : null;
