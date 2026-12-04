@@ -22,10 +22,10 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Platform,
 } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { spacing, radius } from '../utils/theme';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { spacing, radius, typography, minTouch, iconSize, lightTheme, shadows } from '../utils/theme';
+import { ModalScroll } from './ModalScroll';
 
 // ─── Shared token type (subset of the full theme, avoids circular imports) ────
 export interface ModalTheme {
@@ -37,7 +37,26 @@ export interface ModalTheme {
   border: string;
   primary: string;
   primaryLight: string;
+  /** Solid fill under white text; callers passing the full theme supply it. */
+  primaryFill?: string;
+  onPrimary?: string;
 }
+
+// In dark mode `primary` is a light tint that fails under white text, so
+// buttons use `primaryFill` and fall back to the light-mode fill.
+const fillOf = (theme: ModalTheme) => theme.primaryFill ?? lightTheme.primaryFill;
+const onFillOf = (theme: ModalTheme) => theme.onPrimary ?? lightTheme.onPrimary;
+
+const CloseButton: React.FC<{ theme: ModalTheme; onPress: () => void }> = ({ theme, onPress }) => (
+  <TouchableOpacity
+    onPress={onPress}
+    style={styles.closeBtn}
+    accessibilityRole="button"
+    accessibilityLabel="Kapat"
+  >
+    <Ionicons name="close" size={iconSize.lg} color={theme.textSecondary} />
+  </TouchableOpacity>
+);
 
 // ─── PremiumGateModal ─────────────────────────────────────────────────────────
 
@@ -71,43 +90,58 @@ export const PremiumGateModal: React.FC<PremiumGateModalProps> = ({
       style={styles.overlay}
       activeOpacity={1}
       onPress={onClose}
+      accessible={false}
+      importantForAccessibility="no"
     >
       {/* Tap inside the card does NOT dismiss */}
       <TouchableOpacity
         activeOpacity={1}
+        accessible={false}
         style={[styles.card, { backgroundColor: theme.surface }]}
+        accessibilityViewIsModal
       >
-        {/* Crown icon */}
-        <View style={styles.iconCircle}>
-          <MaterialCommunityIcons name="crown" size={32} color="#F59E0B" />
-        </View>
+        <CloseButton theme={theme} onPress={onClose} />
 
-        <Text style={[styles.cardTitle, { color: theme.text }]}>
-          Premium Özellik
-        </Text>
-        <Text style={[styles.cardFeature, { color: '#7C3AED' }]}>
-          {featureTitle}
-        </Text>
-        <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-          {featureDescription}
-        </Text>
+        <ModalScroll contentStyle={styles.cardContent}>
+          <View
+            style={[styles.iconCircle, { backgroundColor: theme.primaryLight }]}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <MaterialCommunityIcons name="crown" size={28} color={theme.primary} />
+          </View>
 
-        {/* Upgrade CTA */}
-        <TouchableOpacity
-          onPress={onUpgrade}
-          style={styles.upgradeBtn}
-          activeOpacity={0.85}
-        >
-          <MaterialCommunityIcons name="crown" size={16} color="#fff" style={{ marginRight: 6 }} />
-          <Text style={styles.upgradeBtnText}>Premium'a Geç</Text>
-        </TouchableOpacity>
-
-        {/* Dismiss */}
-        <TouchableOpacity onPress={onClose} style={styles.dismissLink}>
-          <Text style={[styles.dismissText, { color: theme.textTertiary }]}>
-            Şimdi değil
+          {/* Dialog headings are capped (the description is not): uncapped,
+              "Premium" broke mid-word on an SE at the largest text size. */}
+          <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
+            Premium Özellik
           </Text>
-        </TouchableOpacity>
+          <Text style={[styles.cardFeature, { color: theme.primary }]} maxFontSizeMultiplier={2}>
+            {featureTitle}
+          </Text>
+          <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
+            {featureDescription}
+          </Text>
+
+          {/* Upgrade CTA */}
+          <TouchableOpacity
+            onPress={onUpgrade}
+            style={[styles.primaryBtn, { backgroundColor: fillOf(theme) }]}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Premium'a Geç"
+          >
+            <MaterialCommunityIcons name="crown" size={18} color={onFillOf(theme)} style={{ marginRight: 8 }} />
+            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Premium'a Geç</Text>
+          </TouchableOpacity>
+
+          {/* Dismiss */}
+          <TouchableOpacity onPress={onClose} style={styles.textBtn} accessibilityRole="button">
+            <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
+              Şimdi değil
+            </Text>
+          </TouchableOpacity>
+        </ModalScroll>
       </TouchableOpacity>
     </TouchableOpacity>
   </Modal>
@@ -141,34 +175,39 @@ export const AiConsentModal: React.FC<AiConsentModalProps> = ({
     onRequestClose={onDecline}
   >
     <View style={styles.overlay}>
-      <View style={[styles.card, { backgroundColor: theme.surface }]}>
-        <Text style={[styles.cardTitle, { color: theme.text }]}>
-          Yapay zekâ analizi için onay
-        </Text>
-        <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-          Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye gönderilir. Temel dilbilgisi kontrolü cihazında yapılır; cümlen başka bir dilbilgisi hizmetine gönderilmez.{'\n\n'}
-          Cümlen adınla ilişkilendirilmez ve kayıtlara yazılmaz; aynı isteğin iki kez ücretlendirilmemesi için analiz sonucu, aboneliğinle birlikte sunucuda yaklaşık bir saat tutulur ve sonra silinir.
-        </Text>
+      <View style={[styles.card, { backgroundColor: theme.surface }]} accessibilityViewIsModal>
+        <CloseButton theme={theme} onPress={onDecline} />
 
-        <TouchableOpacity onPress={onOpenPrivacyPolicy} style={styles.dismissLink}>
-          <Text style={[styles.dismissText, { color: theme.primary, textDecorationLine: 'underline' }]}>
-            Gizlilik Politikası
+        <ModalScroll contentStyle={styles.cardContent}>
+          <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
+            Yapay zekâ analizi için onay
           </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={onAccept}
-          style={styles.upgradeBtn}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.upgradeBtnText}>Kabul ediyorum</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity onPress={onDecline} style={styles.dismissLink}>
-          <Text style={[styles.dismissText, { color: theme.textTertiary }]}>
-            Şimdi değil
+          <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
+            Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye gönderilir. Temel dilbilgisi kontrolü cihazında yapılır; cümlen başka bir dilbilgisi hizmetine gönderilmez.{'\n\n'}
+            Cümlen adınla ilişkilendirilmez ve kayıtlara yazılmaz; aynı isteğin iki kez ücretlendirilmemesi için analiz sonucu, aboneliğinle birlikte sunucuda yaklaşık bir saat tutulur ve sonra silinir.
           </Text>
-        </TouchableOpacity>
+
+          <TouchableOpacity onPress={onOpenPrivacyPolicy} style={styles.textBtn} accessibilityRole="link">
+            <Text style={[styles.textBtnText, { color: theme.primary, textDecorationLine: 'underline' }]}>
+              Gizlilik Politikası
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={onAccept}
+            style={[styles.primaryBtn, { backgroundColor: fillOf(theme) }]}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Kabul ediyorum</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={onDecline} style={styles.textBtn} accessibilityRole="button">
+            <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
+              Şimdi değil
+            </Text>
+          </TouchableOpacity>
+        </ModalScroll>
       </View>
     </View>
   </Modal>
@@ -182,69 +221,80 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.55)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing.xl,
+    padding: spacing.lg,
   },
   card: {
     width: '100%',
-    borderRadius: radius.xl,
-    padding: spacing.xl,
+    maxWidth: 420,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.md,
     alignItems: 'center',
-    gap: spacing.md,
-    // Subtle elevation
-    ...Platform.select({
-      ios:     { shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.18, shadowRadius: 16 },
-      android: { elevation: 10 },
-      default: {},
-    }),
+    ...shadows.lg,
   },
-  iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#FEF3C7',
+  cardContent: {
+    alignItems: 'center',
+    gap: spacing.sm + 4,
+  },
+  closeBtn: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs,
+    width: minTouch,
+    height: minTouch,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.xs,
+    zIndex: 1,
+  },
+  iconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cardTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    ...typography.h4,
+    fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
     textAlign: 'center',
+    paddingHorizontal: spacing.lg,
   },
   cardFeature: {
-    fontSize: 15,
-    fontWeight: '700',
+    ...typography.bodyBold,
     textAlign: 'center',
     marginTop: -spacing.xs,
   },
   cardDesc: {
-    fontSize: 14,
-    lineHeight: 21,
+    ...typography.body,
+    fontSize: 15,
+    lineHeight: 22,
     textAlign: 'center',
   },
-  upgradeBtn: {
+  primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#7C3AED',
     borderRadius: radius.full,
-    paddingVertical: 14,
-    paddingHorizontal: spacing.xl,
+    minHeight: 52,
+    paddingHorizontal: spacing.lg,
     width: '100%',
     marginTop: spacing.xs,
   },
-  upgradeBtnText: {
-    color: '#fff',
-    fontWeight: '800',
-    fontSize: 14,
+  primaryBtnText: {
+    ...typography.bodyBold,
+    fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
     textAlign: 'center',
   },
-  dismissLink: {
-    paddingVertical: spacing.xs,
+  textBtn: {
+    minHeight: minTouch,
+    justifyContent: 'center',
     paddingHorizontal: spacing.md,
   },
-  dismissText: {
-    fontSize: 13,
-    fontWeight: '600',
+  textBtnText: {
+    ...typography.bodyBold,
+    fontSize: 15,
   },
 });

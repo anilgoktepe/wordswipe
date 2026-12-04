@@ -5,6 +5,7 @@
  * spin freely, and fade out. Entire animation runs on the native thread.
  */
 import React, { useRef, useEffect } from 'react';
+import { useReduceMotion } from '../hooks/useReduceMotion';
 import { View, Animated, StyleSheet, Dimensions, Easing } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
@@ -50,9 +51,11 @@ export const ConfettiEffect: React.FC<Props> = ({ visible }) => {
   const particles = useRef<Particle[]>(
     Array.from({ length: PARTICLE_COUNT }, makeParticle),
   ).current;
+  // Purely decorative: skipped entirely when Reduce Motion is on.
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || reduceMotion) return;
 
     const anims = particles.map((p) => {
       // Reset to origin before animating
@@ -128,9 +131,9 @@ export const ConfettiEffect: React.FC<Props> = ({ visible }) => {
     });
 
     Animated.parallel(anims).start();
-  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visible, reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!visible) return null;
+  if (!visible || reduceMotion) return null;
 
   return (
     <View style={StyleSheet.absoluteFillObject} pointerEvents="none">

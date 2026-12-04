@@ -1187,6 +1187,129 @@ test('S5: FLAWED / REJECTED / local fail → review pulled forward, never a reco
   }
 });
 
+// ═══ U. The day changes while the app is open (Sprint 8) ═════════════════════
+// A foreground app gets no AppState change at midnight, so AppProvider arms a
+// timer for the next local midnight (msUntilNextDay) and dispatches
+// CHECK_NEW_DAY.  The day roll itself is rollDay, unchanged; CHECK_NEW_DAY
+// also ends a streak that is over, exactly like a cold start (LOAD_STATE).
+
+test('U1: the midnight timer is set for the next local midnight', () => {
+  setNow(RealDate.parse('2026-12-03T23:59:30+03:00'));
+  eq(Srs.msUntilNextDay(now()), 30_000, 'ms until midnight');
+  setNow(RealDate.parse('2026-12-03T00:00:00+03:00'));
+  eq(Srs.msUntilNextDay(now()), DAY, 'exactly at midnight → the next one');
+});
+
+test('U2: on the 23-hour spring-forward day (New York) the timer still lands on midnight', () => {
+  inTZ('America/New_York');
+  setNow(RealDate.parse('2026-03-08T00:30:00-05:00'));
+  eq(Srs.msUntilNextDay(now()), 22.5 * HOUR, 'ms until midnight');
+});
+
+test('U3: on the 25-hour fall-back day (New York) the timer still lands on midnight', () => {
+  inTZ('America/New_York');
+  setNow(RealDate.parse('2026-11-01T00:30:00-04:00'));
+  eq(Srs.msUntilNextDay(now()), 24.5 * HOUR, 'ms until midnight');
+});
+
+test('U4: when the timer fires, CHECK_NEW_DAY rolls the day — a new state, so Home re-renders', () => {
+  const s = { ...studiedToday(), dailyProgress: 5 };
+  setNow(now() + Srs.msUntilNextDay(now()));
+  const n = run(s, { type: 'CHECK_NEW_DAY' });
+  assert(n !== s, 'state must change so the screen re-renders');
+  eq(n.dailyProgress, 0, 'dailyProgress');
+  eq(n.todayDate, dayString(now()), 'todayDate');
+  eq(n.streak, s.streak, 'streak (studied yesterday: still alive)');
+});
+
+test('U5: a streak that ended while the app stayed open is cleared on CHECK_NEW_DAY', () => {
+  // Last study Tue 1 Dec; it is Thu 3 Dec — Wed was missed.
+  const s = { ...fresh(), streak: 6, lastStudyDate: 'Tue Dec 01 2026', todayDate: 'Wed Dec 02 2026' };
+  eq(run(s, { type: 'CHECK_NEW_DAY' }).streak, 0, 'streak');
+});
+
+test('U6: a live streak survives midnight (studied yesterday or today)', () => {
+  for (const last of [dayString(now(), -1), dayString(now())]) {
+    const s = { ...fresh(), streak: 6, lastStudyDate: last, todayDate: dayString(now(), -1) };
+    eq(run(s, { type: 'CHECK_NEW_DAY' }).streak, 6, `streak (last study ${last})`);
+  }
+});
+
+test('U7: warm resume and cold start agree on the streak for every gap', () => {
+  for (const gap of [0, 1, 2, 3, 30]) {
+    const last = dayString(now(), -gap);
+    const warm = run({ ...fresh(), streak: 4, lastStudyDate: last, todayDate: dayString(now(), -1) }, { type: 'CHECK_NEW_DAY' });
+    const cold = run(fresh(), { type: 'LOAD_STATE', state: { streak: 4, lastStudyDate: last } as any });
+    eq(warm.streak, cold.streak, `gap ${gap} days`);
+  }
+});
+
+test('U8: a stored day one ahead (flew west) keeps the day, the goal and the streak', () => {
+  const ahead = dayString(now(), 1);
+  const s = { ...fresh(), streak: 6, lastStudyDate: ahead, todayDate: ahead, dailyProgress: 3 };
+  assert(run(s, { type: 'CHECK_NEW_DAY' }) === s, 'state object must be unchanged');
+});
+
+// ═══ W. Word library stages (Sprint 8) ═══════════════════════════════════════
+// The library groups words by masteryOf — the same derivation the badges use.
+
+const mastered = (p: Partial<WordProgress> = {}) => graduated({ recallCorrect: 1, ...p });
+
+function stagedState(): AppState {
+  let s = fresh();
+  s = withWp(s, 1, {});                     // seeded by a lesson, never answered
+  s = run(s, learn(2));                     // one success
+  s = { ...s, wordProgress: { ...s.wordProgress, 3: graduated({}), 5: mastered() } };
+  s = run(s, wrong(4));                     // failed
+  return s;
+}
+
+test('W1: every word in the pool sits in exactly the stage masteryOf gives it', () => {
+  const s = stagedState();
+  const g = Queue.groupByStage(words(1, 2, 3, 4, 5, 6), s.wordProgress, now());
+  const where = (id: number) => (Object.keys(g) as Array<keyof typeof g>).filter(k => g[k].some(w => w.id === id));
+  for (const id of [1, 2, 3, 4, 5]) {
+    const stages = where(id);
+    eq(stages.length, 1, `word ${id}: number of stages`);
+    eq(stages[0], masteryOf(wp(s, id), now()), `word ${id}: stage`);
+  }
+  eq(where(6).length, 0, 'a word never shown is in no stage');
+});
+
+test('W2: stage counts — Yeni 1, Öğreniliyor 1, Tekrarda 1, Zorlu 1, Pekişti 1', () => {
+  const g = Queue.groupByStage(words(1, 2, 3, 4, 5, 6), stagedState().wordProgress, now());
+  eq(g.new.length, 1, 'new'); eq(g.learning.length, 1, 'learning'); eq(g.reviewing.length, 1, 'reviewing');
+  eq(g.difficult.length, 1, 'difficult'); eq(g.mastered.length, 1, 'mastered');
+});
+
+test('W3: a "Pekişti" word left far past its review shows as Tekrarda — no stale claim', () => {
+  const s = withWp(fresh(), 1, mastered());
+  setNow(wp(s, 1).nextReviewAt + 40 * DAY);
+  const g = Queue.groupByStage(words(1), s.wordProgress, now());
+  eq(g.mastered.length, 0, 'mastered');
+  eq(g.reviewing.length, 1, 'reviewing');
+});
+
+test('W4: custom words are grouped like built-in ones', () => {
+  const custom = word(900, { source: 'custom' });
+  const s = run(fresh(), wrong(900));
+  const g = Queue.groupByStage([...words(1), custom], s.wordProgress, now());
+  eq(g.difficult.map(w => w.id).join(), '900', 'difficult');
+});
+
+test('W5: Stats first-attempt rate counts quiz answers only, not verified sentence uses', () => {
+  // Word 1: first-attempt correct in the quiz, then a verified Sentence Builder
+  // use (also counted in correctCount). Word 2: first-attempt wrong. Quiz rate = 1 / 2.
+  const s = run(fresh(), learn(1), learn(1, 'use'), wrong(2));
+  eq(wp(s, 1).correctCount, 2, 'word 1 correctCount (quiz + sentence)');
+  eq(wp(s, 1).usedCorrect, 1, 'word 1 usedCorrect');
+  let Stats: { quizFirstAttemptRate(r: WordProgress[]): number | null } | null = null;
+  try { Stats = require('../src/utils/progressStats'); } catch (e) { assert(false, `progressStats loads: ${String(e).slice(0, 120)}`); }
+  eq(Stats!.quizFirstAttemptRate([wp(s, 1), wp(s, 2)]), 50, 'quiz first-attempt rate');
+  eq(Stats!.quizFirstAttemptRate([]), null, 'nothing answered → no rate');
+  eq(Stats!.quizFirstAttemptRate([wp(run(fresh(), learn(3, 'use')), 3)]), null, 'only sentence uses → no rate');
+});
+
 // ─── Run ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {

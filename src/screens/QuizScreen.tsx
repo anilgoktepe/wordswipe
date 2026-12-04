@@ -9,17 +9,22 @@ import {
   Platform,
   Modal,
   BackHandler,
+  Dimensions,
+  ScrollView,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
 import { Word, vocabulary } from '../data/vocabulary';
 import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
-import { computeAnswerXp } from '../utils/quizScoring';
-import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
+import { computeAnswerXp, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
+import { getTheme, toneColors, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
 import { SoundService } from '../utils/sound';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
+import { ProgressBar } from '../components/ProgressBar';
+import { Notice } from '../components/Notice';
+import { ModalScroll } from '../components/ModalScroll';
+import { useReduceMotion } from '../hooks/useReduceMotion';
 
 // Haptics helper — only fires on native
 function haptic(type: 'success' | 'error' | 'light') {
@@ -43,6 +48,7 @@ interface Props {
 export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const { state, dispatch } = useApp();
   const theme = getTheme(state.darkMode);
+  const reduceMotion = useReduceMotion();
   const selfRatings = route?.params?.selfRatings ?? {};
 
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
@@ -50,9 +56,26 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   // Fix 3: track which wrong indices have been tried per question
   const [wrongIndices, setWrongIndices] = useState<number[]>([]);
   const [isAnsweredCorrectly, setIsAnsweredCorrectly] = useState(false);
-  const [correctCount, setCorrectCount] = useState(0);
-  const [incorrectCount, setIncorrectCount] = useState(0);
-  const [wrongWordIds, setWrongWordIds] = useState<number[]>([]);
+  // The session score.  The ref is the truth, updated in tap order; the
+  // state only mirrors it for the header.  finishQuiz runs in a timeout and
+  // reads the ref — a closure over state could hold the counts from before a
+  // wrong tap that landed in the same render (stale "0 yanlış" on Results).
+  const [tally, setTally] = useState<QuizTally>(EMPTY_TALLY);
+  const tallyRef = useRef<QuizTally>(EMPTY_TALLY);
+  const commitTally = (next: QuizTally) => {
+    tallyRef.current = next;
+    setTally(next);
+  };
+  // Same for the question list: a re-ask scheduled by a wrong tap must be
+  // seen by the "was that the last question?" check in the same render.
+  const questionsRef = useRef<QuizQuestion[]>([]);
+  const replaceQuestions = (next: QuizQuestion[]) => {
+    questionsRef.current = next;
+    setQuestions(next);
+  };
+  // Results shows the XP this quiz actually earned (the reducer pays a word
+  // once per day), not the lifetime total.
+  const xpBeforeRef = useRef(state.xp);
   const [streak, setStreak] = useState(0);
   const [showExitModal, setShowExitModal] = useState(false);
   const shakeAnim  = useRef(new Animated.Value(0)).current;
@@ -81,7 +104,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     const words = state.sessionWords;
     if (words.length > 0 && state.level) {
       // Recognition (EN→TR) first; TR→EN once the word has been recognised.
-      setQuestions(questionsFor(words, w => chooseDirection(state.wordProgress[w.id])));
+      replaceQuestions(questionsFor(words, w => chooseDirection(state.wordProgress[w.id])));
     }
   }, []);
 
@@ -104,13 +127,19 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     return unsub;
   }, [navigation]);
 
+  // At the largest text sizes the question and four options do not fit on an
+  // iPhone SE, so the body scrolls; each new question starts at the top.
+  const bodyScrollRef = useRef<ScrollView>(null);
+
   // Reset per-question state when question advances
   useEffect(() => {
     setWrongIndices([]);
     setIsAnsweredCorrectly(false);
+    bodyScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [currentQ]);
 
   const shake = () => {
+    if (reduceMotion) return;
     Animated.sequence([
       Animated.timing(shakeAnim, { toValue: 12, duration: 60, useNativeDriver: true }),
       Animated.timing(shakeAnim, { toValue: -12, duration: 60, useNativeDriver: true }),
@@ -120,6 +149,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const bounce = () => {
+    if (reduceMotion) return;
     Animated.sequence([
       Animated.spring(scaleAnim, { toValue: 1.08, useNativeDriver: true, speed: 50 }),
       Animated.spring(scaleAnim, { toValue: 1,    useNativeDriver: true, speed: 40 }),
@@ -128,6 +158,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
   /** Brief translucent green flash — reinforces correct answer visually */
   const flashCorrect = () => {
+    if (reduceMotion) return;
     Animated.sequence([
       Animated.timing(flashAnim, { toValue: 1, duration: 60,  useNativeDriver: true }),
       Animated.timing(flashAnim, { toValue: 0, duration: 380, useNativeDriver: true }),
@@ -173,10 +204,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       }
 
       // Only count as correct if no wrong attempts for this question
-      let newCorrect = correctCount;
+      commitTally(tallyAnswer(tallyRef.current, { wordId: q.word.id, graded, isFirstAttempt, correct: true }));
       if (graded && isFirstAttempt) {
-        newCorrect = correctCount + 1;
-        setCorrectCount(newCorrect);
         dispatch({
           type: 'MARK_WORD_LEARNED',
           wordId: q.word.id,
@@ -189,8 +218,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       }
 
       setTimeout(() => {
-        if (currentQ + 1 >= questions.length) {
-          finishQuiz(newCorrect, incorrectCount, wrongWordIds);
+        if (currentQ + 1 >= questionsRef.current.length) {
+          finishQuiz(tallyRef.current);
         } else {
           setCurrentQ(prev => prev + 1);
         }
@@ -203,21 +232,17 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       SoundService.playWrong();
       setStreak(0);
       setWrongIndices(prev => [...prev, index]);
+      commitTally(tallyAnswer(tallyRef.current, { wordId: q.word.id, graded, isFirstAttempt, correct: false }));
       if (graded && isFirstAttempt) {
-        setIncorrectCount(prev => prev + 1);
-        const wid = q.word.id;
-        dispatch({ type: 'ADD_DIFFICULT_WORD', wordId: wid });
-        if (!wrongWordIds.includes(wid)) {
-          setWrongWordIds(prev => [...prev, wid]);
-        }
+        dispatch({ type: 'ADD_DIFFICULT_WORD', wordId: q.word.id });
         // Ask it once more a couple of questions later, with fresh options.
         const fresh = questionsFor([q.word], () => q.direction)[0];
-        setQuestions(prev => scheduleReask(prev, currentQ, fresh));
+        replaceQuestions(scheduleReask(questionsRef.current, currentQ, fresh));
       }
     }
   };
 
-  const finishQuiz = (correct: number, incorrect: number, wrongIds: number[]) => {
+  const finishQuiz = ({ correct, incorrect, wrongWordIds }: QuizTally) => {
     // Update streak here so it fires for ALL quiz paths:
     //   regular   → Home → Flashcard → Quiz (UPDATE_STREAK guard prevents double-count)
     //   reinforce → Home → Quiz directly (only call, would otherwise be missed)
@@ -226,7 +251,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     dispatch({ type: 'UPDATE_STREAK' });
     dispatch({
       type: 'SET_SESSION_RESULTS',
-      results: { correct, incorrect, wrongWordIds: wrongIds },
+      results: { correct, incorrect, wrongWordIds, xpBefore: xpBeforeRef.current },
     });
     navigation.replace('Results');
   };
@@ -241,8 +266,6 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const q = questions[currentQ];
   if (!q) return null; // guard: currentQ may briefly equal questions.length during finish transition
-
-  const progress = (currentQ / questions.length) * 100;
 
   // Fix 3: option coloring logic
   const getOptionColors = (index: number): { bg: string; border: string; text: string } => {
@@ -263,7 +286,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
-        {/* Header */}
+        {/* Header: fixed above the scrolling body, so its counters are capped
+            like the flashcard deck's (1.5). */}
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => setShowExitModal(true)}
@@ -274,126 +298,145 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             <Ionicons name="close" size={22} color={theme.textSecondary} />
           </TouchableOpacity>
           <View style={{ flex: 1, marginHorizontal: spacing.md }}>
-            <View style={[styles.progressBg, { backgroundColor: theme.surfaceSecondary }]}>
-              <LinearGradient
-                colors={['#6C63FF', '#9B5CF6']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={[styles.progressFill, { width: `${progress}%` }]}
-              />
-            </View>
-            <Text style={[styles.progressCount, { color: theme.textSecondary }]}>
-              {currentQ + 1} / {questions.length}
+            <ProgressBar
+              value={currentQ + 1}
+              max={questions.length}
+              theme={theme}
+              accessibilityLabel="Test ilerlemesi"
+              valueText={`Soru ${currentQ + 1} / ${questions.length}`}
+            />
+            <Text maxFontSizeMultiplier={1.5} style={[styles.progressCount, { color: theme.textSecondary }]}>
+              Soru {currentQ + 1} / {questions.length}
             </Text>
           </View>
           <View
             style={styles.scoreRow}
             accessible
-            accessibilityLabel={`${correctCount} doğru, ${incorrectCount} yanlış`}
+            accessibilityLabel={`${tally.correct} doğru, ${tally.incorrect} yanlış`}
           >
             <Ionicons name="checkmark" size={14} color={theme.correct} />
-            <Text style={[styles.scoreText, { color: theme.correct }]}>{correctCount}</Text>
-            <Text style={{ color: theme.textTertiary, marginHorizontal: 4 }}>|</Text>
+            <Text maxFontSizeMultiplier={1.5} style={[styles.scoreText, { color: theme.correct }]}>{tally.correct}</Text>
+            <Text maxFontSizeMultiplier={1.5} style={{ color: theme.textTertiary, marginHorizontal: 4 }}>|</Text>
             <Ionicons name="close" size={14} color={theme.incorrect} />
-            <Text style={[styles.scoreText, { color: theme.incorrect }]}>{incorrectCount}</Text>
+            <Text maxFontSizeMultiplier={1.5} style={[styles.scoreText, { color: theme.incorrect }]}>{tally.incorrect}</Text>
           </View>
         </View>
 
-        {/* Question Word Card */}
-        <View style={styles.questionArea}>
-          <Text style={[styles.questionLabel, { color: theme.textSecondary }]}>
-            {q.reask ? 'Tekrar · ' : ''}
-            {q.direction === 'tr-en' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}
-          </Text>
-          <Animated.View
-            style={[
-              styles.wordCard,
-              { backgroundColor: theme.surface, transform: [{ scale: scaleAnim }] },
-              shadows.lg,
-            ]}
-          >
-            <LinearGradient
-              colors={['#6C63FF10', '#9B5CF610']}
-              style={StyleSheet.absoluteFillObject}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            />
-            <Text style={[styles.questionWord, { color: theme.text }]}>
-              {q.prompt}
-            </Text>
-            {streak >= 3 && (
-              <View style={[styles.streakBadge, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
-                <MaterialCommunityIcons name="fire" size={16} color="#FF6B35" />
-                <Text style={styles.streakBadgeText}>{streak} seri</Text>
+        <ScrollView
+          ref={bodyScrollRef}
+          contentContainerStyle={styles.body}
+          showsVerticalScrollIndicator={false}
+          alwaysBounceVertical={false}
+        >
+          {/* Question Word Card */}
+          <View style={styles.questionArea}>
+            {q.reask && (
+              <View style={styles.reaskBlock}>
+                <View style={[styles.reaskBadge, { backgroundColor: toneColors(theme, 'info').bg }]}>
+                  <Ionicons name="repeat" size={14} color={toneColors(theme, 'info').fg} />
+                  <Text style={[styles.reaskBadgeText, { color: toneColors(theme, 'info').fg }]}>Yeniden soru</Text>
+                </View>
+                <Text style={[styles.reaskNote, { color: theme.textSecondary }]}>
+                  Yeniden sorulan soru — puan ve seri kazandırmaz
+                </Text>
               </View>
             )}
-          </Animated.View>
-        </View>
-
-        {/* Options */}
-        <Animated.View
-          style={[styles.optionsArea, { transform: [{ translateX: shakeAnim }] }]}
-        >
-          {q.options.map((option, index) => {
-            const colors = getOptionColors(index);
-            const isDisabled = wrongIndices.includes(index) || isAnsweredCorrectly;
-            return (
-              <TouchableOpacity
-                key={index}
-                onPress={() => handleSelect(index)}
-                activeOpacity={isDisabled ? 1 : 0.85}
-                accessibilityRole="button"
-                accessibilityLabel={`Seçenek ${String.fromCharCode(65 + index)}: ${option}${
-                  isAnsweredCorrectly && index === q.correctIndex ? ', doğru' : wrongIndices.includes(index) ? ', yanlış' : ''}`}
-                accessibilityState={{ disabled: isDisabled }}
-                style={[
-                  styles.option,
-                  {
-                    backgroundColor: colors.bg,
-                    borderColor: colors.border,
-                    ...shadows.sm,
-                    opacity: isDisabled && !wrongIndices.includes(index) && !isAnsweredCorrectly ? 0.5 : 1,
-                  },
-                ]}
-              >
+            <Text style={[styles.questionLabel, { color: theme.textSecondary }]}>
+              {q.direction === 'tr-en' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}
+            </Text>
+            <Animated.View
+              style={[
+                styles.wordCard,
+                { backgroundColor: theme.surface, borderColor: theme.border, transform: [{ scale: scaleAnim }] },
+              ]}
+            >
+              <Text maxFontSizeMultiplier={1.3} style={[styles.questionWord, { color: theme.text }]}>
+                {q.prompt}
+              </Text>
+              {streak >= 3 && (
                 <View
+                  accessible
+                  accessibilityLabel={`${streak} soruluk seri`}
+                  style={[styles.streakBadge, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                >
+                  <MaterialCommunityIcons name="fire" size={16} color={theme.streak} />
+                  <Text style={[styles.streakBadgeText, { color: theme.streak }]}>{streak} seri</Text>
+                </View>
+              )}
+            </Animated.View>
+          </View>
+
+          {/* Options */}
+          <Animated.View
+            style={[styles.optionsArea, { transform: [{ translateX: shakeAnim }] }]}
+          >
+            {q.options.map((option, index) => {
+              const colors = getOptionColors(index);
+              const isCorrectPick = isAnsweredCorrectly && index === q.correctIndex;
+              const isWrongPick = wrongIndices.includes(index);
+              const isDisabled = isWrongPick || isAnsweredCorrectly;
+              const letter = String.fromCharCode(65 + index);
+              return (
+                <TouchableOpacity
+                  key={index}
+                  onPress={() => handleSelect(index)}
+                  activeOpacity={isDisabled ? 1 : 0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${letter}: ${option}${isCorrectPick ? ', doğru' : isWrongPick ? ', yanlış' : ''}`}
+                  accessibilityState={{ disabled: isDisabled, selected: isCorrectPick || isWrongPick }}
                   style={[
-                    styles.optionBadge,
+                    styles.option,
                     {
-                      backgroundColor:
-                        colors.bg === theme.surface ? theme.surfaceSecondary : colors.bg,
+                      backgroundColor: colors.bg,
+                      borderColor: colors.border,
+                      opacity: isDisabled && !isWrongPick && !isAnsweredCorrectly ? 0.5 : 1,
                     },
                   ]}
                 >
-                  <Text style={[styles.optionBadgeText, { color: colors.text }]}>
-                    {String.fromCharCode(65 + index)}
+                  <View
+                    style={[
+                      styles.optionBadge,
+                      {
+                        backgroundColor:
+                          colors.bg === theme.surface ? theme.surfaceSecondary : colors.bg,
+                      },
+                    ]}
+                  >
+                    {/* The badge is a fixed 38 pt circle and the letter is already in
+                        the button's label, so its text is capped; uncapped it was
+                        clipped at the largest accessibility size. */}
+                    <Text maxFontSizeMultiplier={1.5} numberOfLines={1} style={[styles.optionBadgeText, { color: colors.text }]}>
+                      {letter}
+                    </Text>
+                  </View>
+                  {/* At the largest sizes the answer shrinks to fit instead of being
+                      cut off (iPhone SE).  A one-word answer keeps one line: with
+                      more, iOS breaks the word before it shrinks the text. */}
+                  <Text
+                    maxFontSizeMultiplier={2}
+                    numberOfLines={/\s/.test(option) ? 3 : 1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.6}
+                    style={[styles.optionText, { color: colors.text }]}
+                  >
+                    {option}
                   </Text>
-                </View>
-                <Text style={[styles.optionText, { color: colors.text }]}>
-                  {option}
-                </Text>
-                {isAnsweredCorrectly && index === q.correctIndex && (
-                  <Ionicons name="checkmark-circle" size={20} color={theme.correct} style={{ marginLeft: 'auto' as any }} />
-                )}
-                {wrongIndices.includes(index) && (
-                  <Ionicons name="close-circle" size={20} color={theme.incorrect} style={{ marginLeft: 'auto' as any }} />
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </Animated.View>
+                  <View style={styles.optionIconSlot}>
+                    {isCorrectPick && <Ionicons name="checkmark-circle" size={22} color={theme.correct} />}
+                    {isWrongPick && <Ionicons name="close-circle" size={22} color={theme.incorrect} />}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </Animated.View>
 
-        {/* Hint: shown only after at least one wrong attempt */}
-        {hasWrongAttempt && !isAnsweredCorrectly && (
-          <View style={styles.hintArea}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <MaterialCommunityIcons name="lightbulb-outline" size={16} color={theme.textSecondary} />
-              <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                Doğru cevabı seçmeye devam et
-              </Text>
+          {/* Hint: shown only after at least one wrong attempt */}
+          {hasWrongAttempt && !isAnsweredCorrectly && (
+            <View style={styles.hintArea}>
+              <Notice tone="neutral" icon="bulb-outline" message="Doğru cevabı seçmeye devam et" theme={theme} />
             </View>
-          </View>
-        )}
+          )}
+        </ScrollView>
       </SafeAreaView>
 
       {/* ── Green success flash overlay ── */}
@@ -402,7 +445,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         style={[
           StyleSheet.absoluteFillObject,
           {
-            backgroundColor: '#10B981',
+            backgroundColor: theme.correct,
             opacity: flashAnim.interpolate({
               inputRange: [0, 1],
               outputRange: [0, 0.18],
@@ -421,24 +464,28 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         animationType="fade"
         onRequestClose={() => setShowExitModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <Text style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
-            <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
-              Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?
-            </Text>
-            <TouchableOpacity
-              onPress={() => setShowExitModal(false)}
-              style={[styles.modalBtnPrimary, { backgroundColor: theme.primary }]}
-            >
-              <Text style={styles.modalBtnPrimaryText}>Teste Devam Et</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={confirmExit}
-              style={styles.modalBtnSecondary}
-            >
-              <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
-            </TouchableOpacity>
+            <ModalScroll>
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
+              <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+                Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowExitModal(false)}
+                accessibilityRole="button"
+                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
+              >
+                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={confirmExit}
+                accessibilityRole="button"
+                style={styles.modalBtnSecondary}
+              >
+                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
+              </TouchableOpacity>
+            </ModalScroll>
           </View>
         </View>
       </Modal>
@@ -456,19 +503,11 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   backBtn: {
-    width: 40,
-    height: 40,
+    width: minTouch,
+    height: minTouch,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  progressBg: {
-    height: 8,
-    borderRadius: radius.full,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: radius.full,
+    marginLeft: -spacing.sm,
   },
   progressCount: {
     fontSize: 12,
@@ -485,10 +524,37 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontFamily: 'Inter_800ExtraBold',
   },
+  body: {
+    flexGrow: 1,
+    paddingBottom: spacing.lg,
+  },
   questionArea: {
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
+  },
+  reaskBlock: {
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+    gap: spacing.xs,
+  },
+  reaskBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+  },
+  reaskBadgeText: {
+    fontSize: 13,
+    fontWeight: '700',
+    fontFamily: 'Inter_700Bold',
+  },
+  reaskNote: {
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
   },
   questionLabel: {
     fontSize: 13,
@@ -498,12 +564,14 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   wordCard: {
-    borderRadius: radius.xl,
-    padding: spacing.xl,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 160,
-    overflow: 'hidden',
+    // Grows with the screen (132 pt on an SE, ~190 on a Pro Max) so tall
+    // phones do not leave the lower half empty; options never move on answer.
+    minHeight: Math.max(132, Math.round(Dimensions.get('window').height * 0.2)),
   },
   questionWord: {
     ...typography.word,
@@ -512,14 +580,16 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_800ExtraBold',
   },
   streakBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     marginTop: spacing.md,
-    backgroundColor: '#FF6B3520',
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radius.full,
   },
   streakBadgeText: {
-    color: '#FF6B35',
     fontWeight: '700',
     fontSize: 13,
     fontFamily: 'Inter_700Bold',
@@ -530,10 +600,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   option: {
-    borderRadius: radius.xl,
+    borderRadius: radius.md,
     borderWidth: 2,
+    minHeight: 56,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md + 2,
+    paddingVertical: spacing.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
@@ -556,13 +627,15 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_600SemiBold',
     flex: 1,
   },
-  hintArea: {
+  optionIconSlot: {
+    width: 24,
+    height: 24,
     alignItems: 'center',
-    paddingBottom: spacing.lg,
+    justifyContent: 'center',
   },
-  hintText: {
-    fontSize: 13,
-    fontWeight: '600',
+  hintArea: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
   },
   modalOverlay: {
     flex: 1,
@@ -592,19 +665,22 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   modalBtnPrimary: {
+    minHeight: minTouch,
     paddingVertical: spacing.md,
     borderRadius: radius.lg,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   modalBtnPrimaryText: {
-    color: '#fff',
     fontSize: 16,
     fontWeight: '700',
     fontFamily: 'Inter_700Bold',
   },
   modalBtnSecondary: {
+    minHeight: minTouch,
     paddingVertical: spacing.md,
     alignItems: 'center',
+    justifyContent: 'center',
     marginTop: spacing.xs,
   },
   modalBtnSecondaryText: {

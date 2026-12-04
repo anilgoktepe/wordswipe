@@ -129,6 +129,16 @@ export function dayString(now: number, offsetDays = 0): string {
   return d.toDateString();
 }
 
+/**
+ * Milliseconds from `now` to the next local midnight, i.e. until dayString(now)
+ * changes.  Built from calendar fields, so a 23- or 25-hour DST day is exact;
+ * exactly at midnight the next one is a full day away.
+ */
+export function msUntilNextDay(now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - now;
+}
+
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
 /** Never graded (seeded by a lesson but not answered yet, or absent). */

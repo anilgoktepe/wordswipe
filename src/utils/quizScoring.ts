@@ -34,3 +34,39 @@ export function computeAnswerXp({ isFirstAttempt, streak, streakBonusEnabled }: 
     : 0;
   return { baseXp: BASE_QUIZ_XP, bonusXp, newStreak };
 }
+
+// ─── Session tally (what Results shows) ──────────────────────────────────────
+
+export interface QuizTally {
+  correct: number;
+  incorrect: number;
+  /** Words missed on the first attempt, once each — "Yanlış Kelimeleri Tekrar Et". */
+  wrongWordIds: number[];
+}
+
+export const EMPTY_TALLY: QuizTally = Object.freeze({
+  correct: 0,
+  incorrect: 0,
+  wrongWordIds: Object.freeze([]) as unknown as number[],
+});
+
+/**
+ * Apply one tap to the session tally.  Only a graded first attempt counts:
+ * a retry after a wrong tap and a re-ask are practice (Policy A).  Returns a
+ * new tally (or the same one when nothing counts); never mutates.
+ *
+ * QuizScreen applies taps to a ref in tap order, so the value Results gets is
+ * right even when a wrong and a right tap land inside one render.
+ */
+export function tallyAnswer(
+  t: QuizTally,
+  a: { wordId: number; graded: boolean; isFirstAttempt: boolean; correct: boolean },
+): QuizTally {
+  if (!a.graded || !a.isFirstAttempt) return t;
+  if (a.correct) return { ...t, correct: t.correct + 1 };
+  return {
+    ...t,
+    incorrect: t.incorrect + 1,
+    wrongWordIds: t.wrongWordIds.includes(a.wordId) ? t.wrongWordIds : [...t.wrongWordIds, a.wordId],
+  };
+}

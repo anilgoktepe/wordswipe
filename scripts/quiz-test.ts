@@ -13,7 +13,7 @@ import {
   generateQuiz, chooseDirection, scheduleReask, mulberry32,
   type QuizQuestion, type QuizDirection,
 } from '../src/utils/quizGenerator';
-import { computeAnswerXp, BASE_QUIZ_XP } from '../src/utils/quizScoring';
+import { computeAnswerXp, BASE_QUIZ_XP, tallyAnswer, EMPTY_TALLY } from '../src/utils/quizScoring';
 import { vocabulary, getWordsByLevel, type Word } from '../src/data/vocabulary';
 import { emptyProgress, type WordProgress } from '../src/utils/srs';
 
@@ -486,6 +486,40 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   // old value.  Whatever that stale value is, a retry must not write it back.
   expect('P5 retry with a stale streak of 2 does not restore it', lesson(false, 2).newStreak, null);
   expect('P5 a re-ask (ungraded) does not write the streak either', lesson(false, 5).newStreak, null);
+}
+
+// ── T: session tally — what Results shows (Sprint 8) ──────────────────────────
+//
+// QuizScreen used to hand Results the counts from its render closure, so a
+// wrong and a right tap on the last question inside one render passed the
+// pre-wrong counts (and skipped the re-ask).  The tally is now applied in tap
+// order to one synchronous value; these cases pin what that value must be.
+// (The render race itself needs a component test runner — RNTL is not installed.)
+{
+  console.log('\n\x1b[1mT: Session tally (Results)\x1b[0m');
+  type A = { wordId: number; graded: boolean; isFirstAttempt: boolean; correct: boolean };
+  const play = (...answers: A[]) => answers.reduce(tallyAnswer, EMPTY_TALLY);
+  const first = (wordId: number, correct: boolean): A => ({ wordId, graded: true, isFirstAttempt: true, correct });
+  const retry = (wordId: number): A => ({ wordId, graded: true, isFirstAttempt: false, correct: true });
+  const reask = (wordId: number, correct: boolean): A => ({ wordId, graded: false, isFirstAttempt: true, correct });
+
+  const lastWrongThenRight = play(first(1, true), first(2, false), retry(2));
+  expect('T1 wrong → right on the last question: 1 wrong', lastWrongThenRight.incorrect, 1);
+  expect('T1 … the retry is not a correct answer', lastWrongThenRight.correct, 1);
+  expect('T1 … the word is offered in "Yanlış Kelimeleri Tekrar Et"', lastWrongThenRight.wrongWordIds.join(), '2');
+
+  const withReask = play(first(1, false), retry(1), first(2, true), reask(1, true));
+  expect('T2 a re-ask (practice) does not change the score', withReask.correct, 1);
+  expect('T2 … nor the wrong count', withReask.incorrect, 1);
+
+  const wrongReask = play(first(1, true), reask(1, false));
+  expect('T3 a missed re-ask is not a second wrong answer', wrongReask.incorrect, 0);
+
+  const twoWrongTaps = play(first(3, false), { wordId: 3, graded: true, isFirstAttempt: false, correct: false }, retry(3));
+  expect('T4 two wrong taps on one question count once', twoWrongTaps.incorrect, 1);
+  expect('T4 … and list the word once', twoWrongTaps.wrongWordIds.length, 1);
+
+  expect('T5 the tally is never mutated in place', EMPTY_TALLY.incorrect + EMPTY_TALLY.correct + EMPTY_TALLY.wrongWordIds.length, 0);
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────

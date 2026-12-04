@@ -63,6 +63,10 @@ export interface SubscriptionProduct {
   localizedPrice: string;
   /** Localized product title from the store. */
   title: string;
+  /** Numeric price from the store, for comparing plans; null when the store gave none. */
+  price: number | null;
+  /** ISO currency code of `price`; null when the store gave none. */
+  currency: string | null;
 }
 
 export type PurchaseResult =
@@ -297,6 +301,8 @@ export async function loadSubscriptionProducts(): Promise<SubscriptionProduct[]>
         id:             String(product.id ?? ''),
         localizedPrice: String(product.displayPrice ?? product.localizedPrice ?? ''),
         title:          String(product.displayNameIOS ?? product.title ?? product.id ?? ''),
+        price:          typeof product.price === 'number' && Number.isFinite(product.price) && product.price > 0 ? product.price : null,
+        currency:       typeof product.currency === 'string' && product.currency.length > 0 ? product.currency : null,
       };
     }).filter(p => p.localizedPrice.length > 0);
   } catch (err) {

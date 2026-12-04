@@ -3,18 +3,18 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
   SafeAreaView,
   ScrollView,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Animated,
+  Easing,
   ActivityIndicator,
   Linking,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
@@ -32,9 +32,24 @@ import {
 import { clearSession, paidAiSession } from '../services/entitlementService';
 import { PREMIUM_DEMO_EXAMPLES } from '../data/premiumDemoExamples';
 import { PRIVACY_POLICY_URL } from '../config/legalLinks';
-import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
+import { getTheme, spacing, radius, typography, toneColors, Tone, minTouch, iconSize, motion } from '../utils/theme';
 import { FREE_SENTENCE_SESSION_CAP } from '../utils/monetization';
 import { AiConsentModal } from '../components/MonetizationModals';
+import { Button } from '../components/Button';
+import { Notice } from '../components/Notice';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { useReduceMotion } from '../hooks/useReduceMotion';
+import type { PartOfSpeech } from '../data/vocabulary';
+
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const POS_LABEL_TR: Partial<Record<PartOfSpeech, string>> = {
+  noun: 'isim',
+  verb: 'fiil',
+  adjective: 'sıfat',
+  adverb: 'zarf',
+  phrase: 'kalıp',
+};
 
 const vocabulary = getLocalWords();
 
@@ -144,6 +159,10 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // awarded once per card, in handleNext.
   const attemptIdRef = useRef(newAttemptId());
   const settledResultRef = useRef<object | null>(null);
+  // isDetailedAnalyzing lags a render: a second tap in that window would start
+  // a second paid call, and a response arriving after "Sonraki" would attach
+  // the previous sentence's verdict (and its XP) to the next card.
+  const detailedInFlightRef = useRef(false);
 
   useEffect(() => {
     AsyncStorage.getItem(AI_CONSENT_KEY)
@@ -252,30 +271,19 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     return result.feedbackTr || 'Cümlede dilbilgisi hatası var.';
   })();
 
-  // Colour tokens for the result card.
+  // Tone for the result card.
   // When a detailed verdict is available, it is used as the primary signal
-  // (FLAWED → red even if local status was partial/amber).
+  // (FLAWED → error even if local status was partial).
   // Falls back to effectiveStatus while AI is still loading or didn't run.
   const _verdict = verifiedDetail?.verdict ?? null;
-  const statusColor = _verdict === 'PERFECT'    ? theme.correct
-                    : _verdict === 'ACCEPTABLE' ? '#B45309'
-                    : _verdict !== null         ? theme.incorrect      // FLAWED or REJECTED
-                    : effectiveStatus === 'perfect' ? theme.primary        // unverified: neutral, not success green
-                    : effectiveStatus === 'partial'  ? '#B45309'
-                    :                                  theme.incorrect;
-  const statusBg    = _verdict === 'PERFECT'    ? theme.correctLight
-                    : _verdict === 'ACCEPTABLE' ? '#FEF3C7'
-                    : _verdict !== null         ? theme.incorrectLight
-                    : effectiveStatus === 'perfect' ? theme.primaryLight
-                    : effectiveStatus === 'partial'  ? '#FEF3C7'
-                    :                                  theme.incorrectLight;
-  const statusBorder = _verdict === 'PERFECT'    ? theme.correct
-                     : _verdict === 'ACCEPTABLE' ? '#F59E0B'
-                     : _verdict !== null         ? theme.incorrect
-                     : effectiveStatus === 'perfect' ? theme.primary
-                     : effectiveStatus === 'partial'  ? '#F59E0B'
-                     :                                  theme.incorrect;
-  const statusIcon   = _verdict === 'PERFECT'    ? 'checkmark-circle'
+  const statusTone: Tone = _verdict === 'PERFECT'    ? 'success'
+                         : _verdict === 'ACCEPTABLE' ? 'warning'
+                         : _verdict !== null         ? 'error'      // FLAWED or REJECTED
+                         : effectiveStatus === 'perfect' ? 'primary'  // unverified: neutral, not success green
+                         : effectiveStatus === 'partial'  ? 'warning'
+                         :                                  'error';
+  const statusColors = toneColors(theme, statusTone);
+  const statusIcon: IconName = _verdict === 'PERFECT'    ? 'checkmark-circle'
                      : _verdict === 'ACCEPTABLE' ? 'warning'
                      : _verdict !== null         ? 'close-circle'
                      : effectiveStatus === 'perfect' ? 'information-circle'
@@ -283,31 +291,72 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                      :                                  'close-circle';
 
   // ── Animations ──────────────────────────────────────────────────────────────
+  // Functional reveal only; skipped under Reduce Motion.
+  const reduceMotion = useReduceMotion();
   const cardAnim    = useRef(new Animated.Value(0)).current;
   const resultAnim  = useRef(new Animated.Value(0)).current;
-  const submitScale = useRef(new Animated.Value(1)).current;
 
-  const springIn = (anim: Animated.Value) =>
-    Animated.spring(anim, { toValue: 1, useNativeDriver: true, tension: 60, friction: 7 }).start();
+  const reveal = (anim: Animated.Value) => {
+    if (reduceMotion) { anim.setValue(1); return; }
+    anim.setValue(0);
+    Animated.timing(anim, { toValue: 1, duration: motion.base, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  };
 
   // Re-animate the word card whenever the active word changes.
-  useEffect(() => { cardAnim.setValue(0); springIn(cardAnim); }, [currentIndex]);
-  useEffect(() => { if (result) { resultAnim.setValue(0); springIn(resultAnim); } }, [result]);
+  useEffect(() => { reveal(cardAnim); }, [currentIndex]);
+  useEffect(() => { if (result) reveal(resultAnim); }, [result]);
 
   const cardSlide = (anim: Animated.Value) => ({
     opacity: anim,
-    transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
+    transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
   });
 
-  const onPressIn  = () => Animated.spring(submitScale, { toValue: 0.96, useNativeDriver: true, speed: 50, bounciness: 0 }).start();
-  const onPressOut = () => Animated.spring(submitScale, { toValue: 1,    useNativeDriver: true, speed: 40, bounciness: 6 }).start();
+  // The example hint folds away while typing so the target word, the input
+  // and the submit button fit above the keyboard on a 375×667 screen.
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  // The example sentence is opt-in, per word: shown up front it hands the
+  // learner a ready answer to copy.  Keyed by index so it closes on every new word.
+  const [hintOpenFor, setHintOpenFor] = useState<number | null>(null);
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, () => { keyboardVisibleRef.current = true; setKeyboardVisible(true); });
+    const hide = Keyboard.addListener(hideEvent, () => { keyboardVisibleRef.current = false; setKeyboardVisible(false); });
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+
+  // At the largest text sizes the folded hint is not enough: the input and
+  // "Analiz Et" stayed under the keyboard (measured on iPhone SE).  While the
+  // keyboard is up, scroll just far enough to keep the submit button above
+  // it; when it already fits — every default text size — nothing moves.
+  const scrollRef = useRef<ScrollView>(null);
+  const keyboardVisibleRef = useRef(false);
+  const scrollYRef = useRef(0);
+  const viewportHRef = useRef(0);
+  const submitBottomRef = useRef(0);
+  // Deferred one frame: the viewport and the button move in the same layout
+  // pass (the hint folds as the keyboard opens), and their onLayout events
+  // arrive one by one — measuring after the first one overshot by the hint.
+  const revealFrameRef = useRef<number | null>(null);
+  const revealSubmit = useCallback(() => {
+    if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current);
+    revealFrameRef.current = requestAnimationFrame(() => {
+      revealFrameRef.current = null;
+      if (!keyboardVisibleRef.current || viewportHRef.current === 0) return;
+      const target = submitBottomRef.current + spacing.sm - viewportHRef.current;
+      if (target > scrollYRef.current) scrollRef.current?.scrollTo({ y: target, animated: !reduceMotion });
+    });
+  }, [reduceMotion]);
+  useEffect(() => () => { if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current); }, []);
 
   // ── Actions ─────────────────────────────────────────────────────────────────
 
   // Core AI runner — called by both auto-trigger (handleSubmit) and manual tap.
   // Premium only; the server enforces it again (entitlement + daily quota).
   const _runDetailedAnalysis = useCallback(async (localResult: LocalAnalysisResult) => {
-    if (!isPremium || isDetailedAnalyzing || !currentWord) return;
+    if (!isPremium || isDetailedAnalyzing || !currentWord || detailedInFlightRef.current) return;
+    detailedInFlightRef.current = true;
     setAiError(false);
     setAiDenial(null);
     setIsDetailedAnalyzing(true);
@@ -337,6 +386,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
         setAiError(true);
       }
     } finally {
+      detailedInFlightRef.current = false;
       setIsDetailedAnalyzing(false);
     }
   }, [isPremium, currentWord, sentence, isDetailedAnalyzing, dispatch]);
@@ -381,6 +431,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   }, [result, _runDetailedAnalysis]);
 
   const handleNext = useCallback(() => {
+    if (detailedInFlightRef.current) return;
     // A double tap on "Sonraki" runs this twice with the same closure: settle
     // each result once (no second award, no skipped card).
     if (result && settledResultRef.current === result) return;
@@ -417,6 +468,11 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setCurrentIndex(prev => prev + 1);
   }, [result, detailedResult, currentWord, dispatch]);
 
+  // No in-flight guard: "Bu kelimeyi atla" renders only while there is no
+  // result. The local check sets the result synchronously in handleSubmit, and
+  // the detailed analysis starts only after a result exists.  This relies on
+  // handleNext and handleRetry, the only mid-card resets of result, refusing
+  // to run while detailedInFlightRef is set.
   const handleSkip = useCallback(() => {
     setSentence('');
     setResult(null);
@@ -428,6 +484,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   }, []);
 
   const handleRetry = useCallback(() => {
+    if (detailedInFlightRef.current) return;
     setResult(null);
     setDetailedResult(null);
     setAiError(false);
@@ -442,17 +499,15 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // ── Empty state: no learned words ───────────────────────────────────────────
   if (learnedIds.length === 0) {
     return (
-      <View style={[styles.container, { backgroundColor: theme.background, justifyContent: 'center', alignItems: 'center', padding: spacing.lg }]}>
-        <MaterialCommunityIcons name="book-open-variant" size={48} color={theme.textTertiary} style={{ marginBottom: spacing.md }} />
-        <Text style={[typography.h3, { color: theme.text, textAlign: 'center', marginBottom: spacing.sm }]}>
+      <View style={[styles.container, styles.centered, { backgroundColor: theme.background }]}>
+        <MaterialCommunityIcons name="book-open-variant" size={48} color={theme.textTertiary} style={{ marginBottom: spacing.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+        <Text style={[typography.h3, styles.centerText, { color: theme.text, marginBottom: spacing.sm }]} accessibilityRole="header">
           Henüz kelime öğrenmedin
         </Text>
-        <Text style={{ color: theme.textSecondary, textAlign: 'center', marginBottom: spacing.xl }}>
+        <Text style={[typography.body, styles.centerText, { color: theme.textSecondary, marginBottom: spacing.xl }]}>
           Önce bir ders tamamla ve kelimeleri öğren, sonra cümle kurma pratiği yap.
         </Text>
-        <TouchableOpacity onPress={goBack} style={[styles.actionBtn, { backgroundColor: theme.primary }]}>
-          <Text style={styles.actionBtnText}>Geri Dön</Text>
-        </TouchableOpacity>
+        <Button title="Geri Dön" onPress={goBack} theme={theme} />
       </View>
     );
   }
@@ -462,44 +517,35 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     const didComplete = completed > 0;
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <SafeAreaView style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.lg }}>
-          <LinearGradient colors={['#6C63FF20', '#9B5CF610']} style={StyleSheet.absoluteFillObject} />
+        <SafeAreaView style={[styles.container, styles.centered]}>
+          <Ionicons
+            name={didComplete ? 'trophy' : 'book-outline'}
+            size={56}
+            color={didComplete ? theme.xp : theme.textTertiary}
+            style={{ marginBottom: spacing.lg }}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
 
-          {didComplete ? (
-            <Ionicons name="trophy" size={64} color="#F59E0B" style={{ marginBottom: spacing.lg }} />
-          ) : (
-            <Ionicons name="book-outline" size={64} color={theme.textTertiary} style={{ marginBottom: spacing.lg }} />
-          )}
-
-          <Text style={[typography.h2, { color: theme.text, textAlign: 'center', marginBottom: spacing.sm }]}>
+          <Text style={[typography.h2, styles.centerText, { color: theme.text, marginBottom: spacing.sm }]} accessibilityRole="header">
             {didComplete ? 'Oturum Tamamlandı!' : 'Oturum Bitti'}
           </Text>
-          <Text style={{ color: theme.textSecondary, textAlign: 'center', marginBottom: spacing.xl, fontSize: 15 }}>
+          <Text style={[typography.body, styles.centerText, { color: theme.textSecondary, marginBottom: spacing.xl }]}>
             {didComplete
               ? `${queue.length} kelimeden ${completed} tanesini başarıyla cümlede kullandın.`
-              : 'Henüz cümle kurmadın. Hazır olduğunda tekrar deneyebilirsin.'}
+              : 'Henüz cümle kurmadın. Hazır olduğunda yeniden deneyebilirsin.'}
           </Text>
 
           {didComplete && totalXp > 0 && (
-            <View style={[styles.xpSummary, { backgroundColor: theme.primaryLight }]}>
-              <Ionicons name="star" size={20} color={theme.primary} />
+            <View style={[styles.xpSummary, { backgroundColor: theme.primaryLight }]} accessible accessibilityLabel={`${totalXp} puan kazandın`}>
+              <Ionicons name="star" size={iconSize.md} color={theme.primary} />
               <Text style={[styles.xpSummaryText, { color: theme.primary }]}>+{totalXp} puan kazandın!</Text>
             </View>
           )}
 
           <View style={styles.finishActions}>
-            <TouchableOpacity
-              onPress={handleRestart}
-              style={[styles.finishBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
-            >
-              <Ionicons name="refresh" size={16} color={theme.text} style={{ marginRight: 6 }} />
-              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>Tekrar Başla</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={goBack} style={[styles.finishBtnGradient, { overflow: 'hidden' }]}>
-              <LinearGradient colors={['#6C63FF', '#9B5CF6']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFillObject} />
-              <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Ana Sayfa</Text>
-              <Ionicons name="home" size={16} color="#fff" style={{ marginLeft: 6 }} />
-            </TouchableOpacity>
+            <Button title="Ana Sayfa" onPress={goBack} theme={theme} />
+            <Button title="Yeniden Başla" onPress={handleRestart} variant="outline" theme={theme} />
           </View>
         </SafeAreaView>
       </View>
@@ -507,6 +553,30 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   }
 
   // ── Main UI ─────────────────────────────────────────────────────────────────
+  const posLabel = currentWord?.partOfSpeech ? POS_LABEL_TR[currentWord.partOfSpeech] : undefined;
+  const canShowExample = !result && !!currentWord?.example && !keyboardVisible;
+  const showExample = canShowExample && hintOpenFor === currentIndex;
+  // Running total hidden while a result is on screen, so it is not confused
+  // with the current word's puan line.
+  const headerSubtitle = `Kelime ${currentIndex + 1} / ${queue.length}`
+    + (totalXp > 0 && !result ? ` · +${totalXp} puan` : '');
+  const quotaResetText = formatResetTime(quotaHit?.resetAt ?? null);
+
+  // Puan line — mirrors decideSentenceReward, the function that awards XP in
+  // handleNext.  Only a verified AI evaluation earns points; nothing is shown
+  // while loading.  Free never earns sentence points, so its zero lines say why.
+  const freePointsRule = isPremium ? '' : '. Puan yalnızca ayrıntılı analizle verilir';
+  const xpNotice: { tone: Tone; icon: IconName; text: string } | null = result && reward && !isDetailedAnalyzing ? (
+    reward.kind === 'verified-perfect'    ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
+    reward.kind === 'verified-acceptable' ? { tone: 'warning', icon: 'star-outline', text: '+5 puan (düzelt → +10 puan)' } :
+    reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
+    reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
+                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: `0 puan — hedef kelime kullanılmadı${freePointsRule}` } :
+    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : `0 puan — dilbilgisi hatası${freePointsRule}` } :
+    { tone: 'neutral', icon: 'information-circle-outline',
+      text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' }
+  ) : null;
+
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
@@ -515,70 +585,77 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
       <View style={[styles.container, { backgroundColor: theme.background }]}>
         <SafeAreaView style={{ flex: 1 }}>
 
-          {/* ── Header ── */}
-          <LinearGradient
-            colors={['#6C63FF', '#9B5CF6']}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={styles.header}
-          >
-            <TouchableOpacity onPress={goBack} style={styles.headerBackBtn}>
-              <Ionicons name="arrow-back" size={22} color="#fff" />
-            </TouchableOpacity>
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={styles.headerTitle}>Cümle Kur</Text>
-                <MaterialCommunityIcons name="pencil" size={16} color="rgba(255,255,255,0.9)" style={{ marginLeft: 6 }} />
-              </View>
-              <Text style={styles.headerSub}>Kelimeyi bir cümlede kullan</Text>
-            </View>
-            {/* Progress counter */}
-            <View style={styles.progressBadge}>
-              <Text style={styles.progressBadgeText}>{currentIndex + 1} / {queue.length}</Text>
-            </View>
-          </LinearGradient>
-
-          {/* XP running total — hidden while a result is on screen to avoid
-              confusion with the current word's inline XP badge */}
-          {totalXp > 0 && !result && (
-            <View style={[styles.xpBar, { backgroundColor: theme.primaryLight }]}>
-              <Ionicons name="star" size={13} color={theme.primary} />
-              <Text style={[styles.xpBarText, { color: theme.primary }]}>+{totalXp} puan</Text>
-            </View>
-          )}
+          <ScreenHeader title="Cümle Kur" subtitle={headerSubtitle} onBack={goBack} theme={theme} />
 
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            scrollEventThrottle={64}
+            onScroll={e => { scrollYRef.current = e.nativeEvent.contentOffset.y; }}
+            onLayout={e => { viewportHRef.current = e.nativeEvent.layout.height; revealSubmit(); }}
           >
-            {/* ── Word card ── */}
+            {/* ── Target word ── */}
             <Animated.View style={cardSlide(cardAnim)}>
-              <View style={[styles.wordCard, { backgroundColor: theme.surface, ...shadows.lg }]}>
-                <LinearGradient colors={['#6C63FF18', '#9B5CF618']} style={StyleSheet.absoluteFillObject} />
-
-                <Text style={[styles.wordCardLabel, { color: theme.textTertiary }]}>
+              <View
+                style={[styles.wordCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                accessible
+                accessibilityLabel={
+                  `Bu kelimeyi kullan: ${currentWord?.word ?? ''}, ${currentWord?.translation ?? ''}`
+                  + (posLabel ? `, ${posLabel}` : '')
+                  + (showExample ? `. Örnek: ${currentWord?.example}` : '')
+                }
+              >
+                <Text style={[typography.label, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.5}>
                   BU KELİMEYİ KULLAN
                 </Text>
 
-                {/* The word — large, central focus */}
-                <Text style={[styles.wordText, { color: theme.text }]}>
+                {/* Same rule as the flashcard word: one line, shrunk to fit, so a
+                    word never breaks mid-word ("chai / r") at the largest text sizes. */}
+                <Text
+                  style={[typography.word, styles.centerText, { color: theme.text, lineHeight: undefined }]}
+                  maxFontSizeMultiplier={1.3}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.5}
+                >
                   {currentWord?.word}
                 </Text>
 
-                {/* Translation */}
-                <View style={[styles.translationPill, { backgroundColor: theme.primaryLight }]}>
+                <View style={styles.meaningRow}>
                   <Text style={[styles.translationText, { color: theme.primary }]}>
                     {currentWord?.translation}
                   </Text>
+                  {posLabel ? (
+                    <View style={[styles.posChip, { backgroundColor: theme.surfaceSecondary }]}>
+                      <Text style={[typography.small, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>{posLabel}</Text>
+                    </View>
+                  ) : null}
                 </View>
 
-                {/* Example sentence hint (collapsed under result) */}
-                {!result && currentWord?.example ? (
-                  <Text style={[styles.exampleText, { color: theme.textTertiary }]} numberOfLines={2}>
-                    💡 {currentWord.example}
-                  </Text>
+                {showExample ? (
+                  <View style={styles.exampleRow}>
+                    <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} style={{ marginTop: 2 }} />
+                    <Text style={[styles.exampleText, { color: theme.textSecondary }]} numberOfLines={2}>
+                      {currentWord?.example}
+                    </Text>
+                  </View>
                 ) : null}
               </View>
+              {canShowExample && !showExample ? (
+                <Button
+                  title="Örnek cümleyi göster"
+                  onPress={() => setHintOpenFor(currentIndex)}
+                  variant="ghost"
+                  size="sm"
+                  theme={theme}
+                  icon={<Ionicons name="bulb-outline" size={16} color={theme.primary} />}
+                  accessibilityHint="Kelimenin kullanıldığı hazır bir örnek cümle gösterir"
+                  maxFontSizeMultiplier={1.5}
+                  style={styles.hintButton}
+                />
+              ) : null}
             </Animated.View>
 
             {/* ── Input area (hidden once result is shown) ── */}
@@ -586,6 +663,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
               <>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+                  keyboardAppearance={state.darkMode ? 'dark' : 'light'}
                   placeholder={`"${currentWord?.word ?? ''}" kelimesini kullanarak bir cümle yaz…`}
                   placeholderTextColor={theme.textTertiary}
                   value={sentence}
@@ -594,294 +672,248 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   textAlignVertical="top"
                   autoCapitalize="sentences"
                   autoCorrect={false}
+                  // The placeholder already carries the instruction; VoiceOver reads both.
+                  accessibilityLabel="Cümlen"
                 />
 
-                <Animated.View style={{ transform: [{ scale: submitScale }], opacity: sentence.trim().length === 0 ? 0.5 : 1 }}>
-                  <TouchableOpacity
+                <View
+                  onLayout={e => {
+                    const { y, height } = e.nativeEvent.layout;
+                    submitBottomRef.current = y + height;
+                    revealSubmit();
+                  }}
+                >
+                  <Button
+                    title="Analiz Et"
                     onPress={handleSubmit}
-                    onPressIn={onPressIn}
-                    onPressOut={onPressOut}
-                    disabled={sentence.trim().length === 0 || isAnalyzing}
-                    activeOpacity={1}
-                    style={{ borderRadius: radius.full, overflow: 'hidden', marginBottom: spacing.sm }}
-                  >
-                    <LinearGradient
-                      colors={['#6C63FF', '#9B5CF6']}
-                      start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                      style={styles.submitGradient}
-                    >
-                      {isAnalyzing ? (
-                        <ActivityIndicator color="#fff" size="small" />
-                      ) : (
-                        <>
-                          <Text style={styles.submitText}>Analiz Et</Text>
-                          <Ionicons name="sparkles" size={16} color="#fff" style={{ marginLeft: 8 }} />
-                        </>
-                      )}
-                    </LinearGradient>
-                  </TouchableOpacity>
-                </Animated.View>
+                    theme={theme}
+                    disabled={sentence.trim().length === 0}
+                    loading={isAnalyzing}
+                    accessibilityLabel={isAnalyzing ? 'Analiz ediliyor' : 'Analiz Et'}
+                  />
+                </View>
 
-                {/* Skip current word */}
-                <TouchableOpacity onPress={handleSkip} style={styles.skipLink}>
-                  <Text style={[styles.skipLinkText, { color: theme.textTertiary }]}>Bu kelimeyi atla</Text>
-                  <Ionicons name="chevron-forward" size={14} color={theme.textTertiary} />
-                </TouchableOpacity>
+                <Button
+                  title="Bu kelimeyi atla"
+                  onPress={handleSkip}
+                  variant="ghost"
+                  size="sm"
+                  theme={theme}
+                  style={{ marginTop: spacing.xs }}
+                />
               </>
             )}
 
-            {/* ── Result card ── */}
+            {/* ── Result ── */}
             {result && (
-              <Animated.View style={cardSlide(resultAnim)}>
-                <View style={[
-                  styles.resultCard,
-                  {
-                    backgroundColor: statusBg,
-                    borderColor:     statusBorder,
-                  },
-                ]}>
-                  {/* Status icon */}
-                  <Ionicons
-                    name={statusIcon as any}
-                    size={40}
-                    color={statusColor}
-                    style={{ alignSelf: 'center' }}
-                  />
+              <Animated.View style={[styles.resultStack, cardSlide(resultAnim)]}>
+                {/* 1. The learner's sentence */}
+                <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                  <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Yazdığın cümle</Text>
+                  <Text style={[styles.sentenceText, { color: theme.text }]}>"{sentence}"</Text>
+                </View>
 
-                  {/* Short local verdict — category-level only.
-                      Full explanation is in the AI panel (displayFeedback). */}
-                  <Text style={[styles.resultFeedback, { color: statusColor }]}>
-                    {localVerdictText}
-                  </Text>
-
-                  {/* XP preview — mirrors decideSentenceReward, the function
-                      that awards XP in handleNext.  Only a verified AI
-                      evaluation earns points; nothing is shown while loading. */}
-                  {reward && !isDetailedAnalyzing && (() => {
-                    const bad = { icon: 'close-circle-outline', fg: theme.incorrect, bg: theme.incorrect + '20' };
-                    const badge =
-                      reward.kind === 'verified-perfect'    ? { icon: 'star', fg: theme.correct, bg: theme.correct + '20', text: '+10 puan kazandın!' } :
-                      reward.kind === 'verified-acceptable' ? { icon: 'star-outline', fg: '#B45309', bg: '#FEF3C7', text: '+5 puan (düzelt → +10 puan)' } :
-                      reward.kind === 'verified-flawed'     ? { ...bad, text: '0 puan — yapısal hata düzeltilmeli' } :
-                      reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
-                                                            ? { ...bad, text: '0 puan — hedef kelime kullanılmadı' } :
-                      reward.kind === 'local-fail'          ? { ...bad, text: '0 puan — dilbilgisi hatası düzeltilmeli' } :
-                      { icon: 'information-circle-outline', fg: theme.textSecondary, bg: theme.textSecondary + '15',
-                        text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' };
-                    return (
-                      <View style={[styles.xpEarned, { backgroundColor: badge.bg }]}>
-                        <Ionicons name={badge.icon as any} size={14} color={badge.fg} style={{ marginRight: 4 }} />
-                        <Text style={[styles.xpEarnedText, { color: badge.fg }]}>{badge.text}</Text>
-                      </View>
-                    );
-                  })()}
-
-                  {/* User's sentence */}
-                  <View style={[styles.sentenceDisplay, { backgroundColor: theme.surface + 'CC' }]}>
-                    <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Yazdığın cümle:</Text>
-                    <Text style={{ color: theme.text, fontSize: 15, fontStyle: 'italic' }}>"{sentence}"</Text>
-                  </View>
-
-                  {/* Corrected version — prefer local's grammar-fix sentence when
-                      local caught an error; suppress if detailed panel shows its own.
-                      CORRECTION RELIABILITY GATE: before displaying a corrected
-                      sentence, validate that it is itself free of grammar errors.
-                      A wrong correction is worse than no correction — if the local
-                      rule only partially fixed the sentence (e.g. removed "to" but
-                      did not convert the following bare verb to -ing), suppress the
-                      correction and fall back to the word's example sentence. */}
-                  {/* Local correction — only a correction assessCorrection accepted.
-                      If the sentence has an error and no safe correction exists,
-                      a correct-usage EXAMPLE is shown instead, labelled as such:
-                      it is not a corrected version of the learner's sentence. */}
-                  {correctionDisplay?.localCorrected && (!detailedResult || result.status === 'fail') ? (
-                    <View style={[styles.correctedBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '40' }]}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Ionicons name="create-outline" size={13} color={theme.primary} />
-                        <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
-                      </View>
-                      <Text style={{ color: theme.text, fontSize: 15 }}>{correctionDisplay.localCorrected}</Text>
-                    </View>
-                  ) : !detailedResult && result.status === 'fail' && result.usedTargetWord && (correctionDisplay?.examples.length ?? 0) > 0 ? (
-                    <View style={[styles.correctedBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Ionicons name="bulb-outline" size={13} color="#B45309" />
-                        <Text style={[styles.boxLabel, { color: '#B45309' }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
-                      </View>
-                      {correctionDisplay!.examples.map((ex, i) => (
-                        <Text key={i} style={{ color: theme.text, fontSize: 15, fontStyle: 'italic' }}>{ex}</Text>
-                      ))}
-                    </View>
-                  ) : null}
-
-                  {/* ── AI hata / timeout mesajı ── */}
-                  {!detailedResult && !isDetailedAnalyzing && aiError && (
-                    <View style={styles.aiInfoRow}>
-                      <Ionicons name="warning-outline" size={14} color="#B45309" />
-                      <Text style={[styles.aiInfoText, { color: '#B45309' }]}>
-                        Detaylı analiz alınamadı. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Devam edebilirsin.
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* ── Günlük Premium kotası dolu ── */}
-                  {isPremium && quotaActive && !detailedResult && !isDetailedAnalyzing && shouldAutoAnalyze(result, sentence) && (
-                    <View style={styles.aiInfoRow}>
-                      <Ionicons name="information-circle-outline" size={14} color={theme.textSecondary} />
-                      <Text style={[styles.aiInfoText, { color: theme.textSecondary }]}>
-                        {`Bugünkü ayrıntılı analiz sınırına ulaştın${quotaHit?.limit ? ` (${quotaHit.limit} cümle)` : ''}.`}
-                        {formatResetTime(quotaHit?.resetAt ?? null) ? ` Sınır ${formatResetTime(quotaHit?.resetAt ?? null)} itibarıyla yenilenir.` : ''}
-                        {' Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez.'}
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* ── Ayrıntılı analiz geçici olarak kullanılamıyor (503) ── */}
-                  {aiDenial?.kind === 'unavailable' && !isDetailedAnalyzing && (
-                    <View style={styles.aiInfoRow}>
-                      <Ionicons name="cloud-offline-outline" size={14} color="#B45309" />
-                      <Text style={[styles.aiInfoText, { color: '#B45309' }]}>
-                        Ayrıntılı analiz şu anda geçici olarak kullanılamıyor. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Biraz sonra tekrar deneyebilirsin.
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* ── Premium artık etkin değil (402 / 403) ── */}
-                  {aiDenial?.kind === 'not_premium' && (
-                    <View style={styles.aiInfoRow}>
-                      <Ionicons name="alert-circle-outline" size={14} color="#B45309" />
-                      <Text style={[styles.aiInfoText, { color: '#B45309' }]}>
-                        Premium aboneliğin şu anda etkin görünmüyor, bu yüzden ayrıntılı analiz yapılamadı. Bu sonuç yalnızca hızlı kontrol.
-                      </Text>
-                    </View>
-                  )}
-
-                  {/* ── Premium: detailed AI analysis button ── */}
-                  {isPremium && !verifiedDetail && !isDetailedAnalyzing && !quotaActive && (
-                    <TouchableOpacity
-                      onPress={handleAiAnalysisTap}
-                      style={[styles.premiumBtn, { borderColor: '#7C3AED', backgroundColor: '#EDE9FE' }]}
-                    >
-                      <Ionicons
-                        name={aiError || aiDenial || detailedResult ? 'refresh' : 'sparkles'}
-                        size={15}
-                        color="#7C3AED"
-                      />
-                      <Text style={[styles.premiumBtnText, { color: '#7C3AED' }]}>
-                        {aiError || aiDenial || detailedResult
-                          ? 'AI Analizini Tekrar Dene'
-                          : 'Detaylı AI Analizi Al'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-
-                  {/* ── Free: compact upsell + static example analysis ── */}
-                  {!isPremium && (
-                    <View style={[styles.correctedBox, { backgroundColor: '#EDE9FE', borderColor: '#7C3AED40' }]}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <MaterialCommunityIcons name="crown" size={13} color="#7C3AED" />
-                        <Text style={[styles.boxLabel, { color: '#7C3AED' }]}>Ayrıntılı yapay zekâ analizi Premium ile</Text>
-                      </View>
-                      <Text style={[styles.aiInfoText, { color: theme.textSecondary }]}>
-                        Dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler. Puan yalnızca bu analizle verilir.
-                      </Text>
-                      <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: 4 }}>
-                        <TouchableOpacity
-                          onPress={() => navigation.navigate('Premium')}
-                          style={[styles.premiumBtn, { flex: 1, borderColor: '#7C3AED', backgroundColor: '#7C3AED' }]}
-                        >
-                          <Text style={[styles.premiumBtnText, { color: '#fff' }]}>Premium'u incele</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => setShowDemo(v => !v)}
-                          style={[styles.premiumBtn, { flex: 1, borderColor: '#7C3AED', backgroundColor: 'transparent' }]}
-                        >
-                          <Text style={[styles.premiumBtnText, { color: '#7C3AED' }]}>
-                            {showDemo ? 'Örneği gizle' : 'Örnek analizi gör'}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  )}
-
-                  {!isPremium && showDemo && (
-                    <View style={{ gap: spacing.sm }}>
-                      <View style={[styles.sentenceDisplay, { backgroundColor: theme.surface + 'CC' }]}>
-                        <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>
-                          Örnek analiz — bu senin cümlen değil, Premium analizinin nasıl göründüğünü gösteren hazır bir örnek.
-                        </Text>
-                        <Text style={{ color: theme.text, fontSize: 14 }}>
-                          Hedef kelime: <Text style={{ fontWeight: '700' }}>{demo.targetWord}</Text>
-                        </Text>
-                        <Text style={{ color: theme.text, fontSize: 15, fontStyle: 'italic' }}>"{demo.sentence}"</Text>
-                      </View>
-                      <AnalysisPanel
-                        detailed={demo.result}
-                        title="Örnek analiz"
-                        theme={theme}
-                        effectiveStatus={demo.result.status}
-                        displayFeedback={demo.result.shortFeedbackTr}
-                        correction={demoCorrection}
-                      />
-                      <TouchableOpacity onPress={() => setDemoIndex(i => i + 1)} style={styles.skipLink}>
-                        <Text style={[styles.skipLinkText, { color: '#7C3AED' }]}>Sonraki örnek</Text>
-                        <Ionicons name="chevron-forward" size={14} color="#7C3AED" />
-                      </TouchableOpacity>
-                    </View>
-                  )}
-
-                  {isDetailedAnalyzing && (
-                    <View style={styles.premiumLoading}>
-                      <ActivityIndicator size="small" color="#7C3AED" />
-                      <Text style={{ color: '#7C3AED', fontSize: 13, fontWeight: '600', marginLeft: 8 }}>
-                        AI Analizi yükleniyor…
-                      </Text>
-                    </View>
-                  )}
-
-                  {detailedResult && (
-                    <AnalysisPanel
-                      detailed={detailedResult}
-                      theme={theme}
-                      effectiveStatus={effectiveStatus}
-                      displayFeedback={displayFeedback}
-                      correction={correctionDisplay}
-                    />
-                  )}
-
-                  {/* Actions */}
-                  <View style={styles.resultActions}>
-                    <TouchableOpacity
-                      onPress={handleRetry}
-                      disabled={isDetailedAnalyzing}
-                      style={[
-                        styles.retryBtn,
-                        {
-                          borderColor: theme.border,
-                          backgroundColor: theme.surface,
-                          opacity: isDetailedAnalyzing ? 0.4 : 1,
-                        },
-                      ]}
-                    >
-                      <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>Tekrar Dene</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={handleNext}
-                      disabled={isDetailedAnalyzing}
-                      style={[styles.nextBtn, { overflow: 'hidden', opacity: isDetailedAnalyzing ? 0.5 : 1 }]}
-                    >
-                      <LinearGradient
-                        colors={['#6C63FF', '#9B5CF6']}
-                        start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                        style={StyleSheet.absoluteFillObject}
-                      />
-                      <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>
-                        {currentIndex + 1 < queue.length ? 'Sonraki Kelime' : 'Bitir'}
-                      </Text>
-                      <Ionicons name="chevron-forward" size={16} color="#fff" style={{ marginLeft: 4 }} />
-                    </TouchableOpacity>
+                {/* 2. Verdict — icon + text + tone.  Anything not verified by
+                    the AI is labelled as the quick check it is. */}
+                <View
+                  style={[styles.verdict, { backgroundColor: statusColors.bg }]}
+                  accessible
+                  accessibilityLabel={verifiedDetail ? localVerdictText : `Hızlı kontrol. ${localVerdictText}`}
+                >
+                  <Ionicons name={statusIcon} size={iconSize.lg} color={statusColors.fg} />
+                  <View style={{ flex: 1 }}>
+                    {!verifiedDetail && (
+                      <Text style={[typography.label, { color: statusColors.fg, marginBottom: 2 }]}>HIZLI KONTROL</Text>
+                    )}
+                    <Text style={[styles.verdictText, { color: theme.text }]}>{localVerdictText}</Text>
                   </View>
                 </View>
+
+                {/* 3. Local correction — only a correction assessCorrection accepted.
+                    If the sentence has an error and no safe correction exists,
+                    a correct-usage EXAMPLE is shown instead, labelled as such:
+                    it is not a corrected version of the learner's sentence. */}
+                {correctionDisplay?.localCorrected && (!detailedResult || result.status === 'fail') ? (
+                  <View style={[styles.box, { backgroundColor: theme.primaryLight }]}>
+                    <View style={styles.boxLabelRow}>
+                      <Ionicons name="create-outline" size={14} color={theme.primary} />
+                      <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
+                    </View>
+                    <Text style={[styles.boxText, { color: theme.text }]}>{correctionDisplay.localCorrected}</Text>
+                  </View>
+                ) : !detailedResult && result.status === 'fail' && result.usedTargetWord && (correctionDisplay?.examples.length ?? 0) > 0 ? (
+                  <View style={[styles.box, { backgroundColor: theme.surfaceSecondary }]}>
+                    <View style={styles.boxLabelRow}>
+                      <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} />
+                      <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
+                    </View>
+                    {correctionDisplay!.examples.map((ex, i) => (
+                      <Text key={i} style={[styles.exampleSentence, { color: theme.text }]}>{ex}</Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                {/* ── AI hata / timeout mesajı ── */}
+                {!detailedResult && !isDetailedAnalyzing && aiError && (
+                  <Notice
+                    tone="warning"
+                    icon="warning-outline"
+                    theme={theme}
+                    message="Detaylı analiz alınamadı. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Devam edebilirsin."
+                  />
+                )}
+
+                {/* ── Günlük Premium kotası dolu ── */}
+                {isPremium && quotaActive && !detailedResult && !isDetailedAnalyzing && shouldAutoAnalyze(result, sentence) && (
+                  <Notice
+                    tone="info"
+                    icon="information-circle-outline"
+                    theme={theme}
+                    message={
+                      `Bugünkü ayrıntılı analiz sınırına ulaştın${quotaHit?.limit ? ` (${quotaHit.limit} cümle)` : ''}.`
+                      + (quotaResetText ? ` Sınır ${quotaResetText} itibarıyla yenilenir.` : '')
+                      + ' Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez.'
+                    }
+                  />
+                )}
+
+                {/* ── Ayrıntılı analiz geçici olarak kullanılamıyor (503) ── */}
+                {aiDenial?.kind === 'unavailable' && !isDetailedAnalyzing && (
+                  <Notice
+                    tone="warning"
+                    icon="cloud-offline-outline"
+                    theme={theme}
+                    message="Ayrıntılı analiz şu anda geçici olarak kullanılamıyor. Bu sonuç yalnızca hızlı kontrol; doğrulanmadığı için puan verilmez. Biraz sonra yeniden deneyebilirsin."
+                  />
+                )}
+
+                {/* ── Premium artık etkin değil (402 / 403) ── */}
+                {aiDenial?.kind === 'not_premium' && (
+                  <Notice
+                    tone="info"
+                    icon="alert-circle-outline"
+                    theme={theme}
+                    message="Premium aboneliğin şu anda etkin görünmüyor, bu yüzden ayrıntılı analiz yapılamadı. Bu sonuç yalnızca hızlı kontrol."
+                  />
+                )}
+
+                {/* ── Premium: detailed AI analysis button ── */}
+                {isPremium && !verifiedDetail && !isDetailedAnalyzing && !quotaActive && (
+                  <Button
+                    title={aiError || aiDenial || detailedResult ? 'AI Analizini Yeniden Dene' : 'Detaylı AI Analizi Al'}
+                    onPress={handleAiAnalysisTap}
+                    variant="secondary"
+                    size="sm"
+                    theme={theme}
+                    icon={<Ionicons name={aiError || aiDenial || detailedResult ? 'refresh' : 'sparkles'} size={16} color={theme.primary} />}
+                  />
+                )}
+
+                {isDetailedAnalyzing && (
+                  <View style={styles.loadingRow} accessible accessibilityLabel="Analiz ediliyor">
+                    <ActivityIndicator size="small" color={theme.primary} />
+                    <Text style={[styles.loadingText, { color: theme.textSecondary }]}>Analiz ediliyor…</Text>
+                  </View>
+                )}
+
+                {/* 4–5. Explanation, safe correction and alternative */}
+                {detailedResult && (
+                  <AnalysisPanel
+                    detailed={detailedResult}
+                    theme={theme}
+                    effectiveStatus={effectiveStatus}
+                    displayFeedback={displayFeedback}
+                    correction={correctionDisplay}
+                  />
+                )}
+
+                {/* 6. Puan */}
+                {xpNotice && (
+                  <Notice tone={xpNotice.tone} icon={xpNotice.icon} message={xpNotice.text} theme={theme} />
+                )}
+
+                {/* 7. Next step */}
+                <View style={styles.resultActions}>
+                  <Button
+                    title={currentIndex + 1 < queue.length ? 'Sonraki Kelime' : 'Bitir'}
+                    onPress={handleNext}
+                    disabled={isDetailedAnalyzing}
+                    theme={theme}
+                  />
+                  <Button
+                    title="Yeniden Dene"
+                    onPress={handleRetry}
+                    disabled={isDetailedAnalyzing}
+                    variant="outline"
+                    theme={theme}
+                  />
+                </View>
+
+                {/* ── Free: compact upsell + static example analysis ── */}
+                {!isPremium && (
+                  <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                    <View style={styles.boxLabelRow}>
+                      <MaterialCommunityIcons name="crown-outline" size={18} color={theme.primary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                      <Text style={[styles.upsellTitle, { color: theme.text }]} accessibilityRole="header">
+                        Ayrıntılı yapay zekâ analizi Premium ile
+                      </Text>
+                    </View>
+                    <Text style={[styles.upsellText, { color: theme.textSecondary }]}>
+                      Hızlı kontrol cihazında çalışır ve belirgin hataları arar. Ayrıntılı analiz: dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler.
+                    </Text>
+                    <Button
+                      title="Premium'u incele"
+                      onPress={() => navigation.navigate('Premium')}
+                      variant="secondary"
+                      size="sm"
+                      theme={theme}
+                    />
+                    <Button
+                      title={showDemo ? 'Örneği gizle' : 'Örnek analizi gör'}
+                      onPress={() => setShowDemo(v => !v)}
+                      variant="ghost"
+                      size="sm"
+                      theme={theme}
+                    />
+                  </View>
+                )}
+
+                {!isPremium && showDemo && (
+                  <View style={[styles.demo, { borderColor: theme.border }]}>
+                    <View style={[styles.exampleBadge, { backgroundColor: theme.primaryLight }]}>
+                      <Text
+                        style={[typography.label, { color: theme.primary }]}
+                        maxFontSizeMultiplier={1.3}
+                        accessibilityRole="header"
+                        accessibilityLabel="Örnek"
+                      >
+                        ÖRNEK
+                      </Text>
+                    </View>
+                    <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>
+                      Örnek analiz — bu senin cümlen değil, Premium analizinin nasıl göründüğünü gösteren hazır bir örnek.
+                    </Text>
+                    <Text style={[styles.boxText, { color: theme.text }]}>
+                      Hedef kelime: <Text style={{ fontWeight: '700' }}>{demo.targetWord}</Text>
+                    </Text>
+                    <Text style={[styles.sentenceText, { color: theme.text }]}>"{demo.sentence}"</Text>
+                    <AnalysisPanel
+                      detailed={demo.result}
+                      title="Örnek analiz"
+                      theme={theme}
+                      effectiveStatus={demo.result.status}
+                      displayFeedback={demo.result.shortFeedbackTr}
+                      correction={demoCorrection}
+                    />
+                    <Button
+                      title="Sonraki örnek"
+                      onPress={() => setDemoIndex(i => i + 1)}
+                      variant="ghost"
+                      size="sm"
+                      theme={theme}
+                    />
+                  </View>
+                )}
               </Animated.View>
             )}
           </ScrollView>
@@ -915,41 +947,70 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
   displayFeedback: string;
   correction:      Pick<CorrectionDisplay, 'panelCorrected' | 'alternative' | 'examples'> | null;
 }) {
+  const scoreColors = toneColors(theme, detailed.score >= 85 ? 'success' : detailed.score >= 65 ? 'warning' : 'error');
   return (
-    <View style={[styles.premiumPanel, { backgroundColor: theme.surface, borderColor: '#7C3AED40' }]}>
-      {/* Panel header + score */}
-      <View style={styles.premiumHeader}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name={detailed.verified ? 'sparkles' : 'flash-outline'} size={15} color={detailed.verified ? '#7C3AED' : theme.textSecondary} />
-          <Text style={[styles.premiumHeaderTitle, { color: detailed.verified ? '#7C3AED' : theme.textSecondary }]}>
+    <View
+      style={[
+        styles.section,
+        detailed.verified
+          ? { backgroundColor: theme.surface, borderColor: theme.cardBorder, borderWidth: 1.5 }
+          : { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
+    >
+      {/* Panel header + score.  A verified evaluation gets the brand mark;
+          anything unverified stays visibly plain. */}
+      <View style={styles.panelHeader}>
+        <View style={[styles.boxLabelRow, { flex: 1 }]}>
+          {detailed.verified ? (
+            <View
+              style={[styles.panelMark, { backgroundColor: theme.primaryFill }]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Ionicons name="sparkles" size={14} color={theme.onPrimary} />
+            </View>
+          ) : (
+            <Ionicons name="flash-outline" size={16} color={theme.textSecondary} />
+          )}
+          <Text
+            style={[detailed.verified ? styles.panelTitleVerified : styles.panelTitle, { color: detailed.verified ? theme.text : theme.textSecondary }]}
+            accessibilityRole="header"
+          >
             {detailed.verified ? (title ?? 'AI Analizi') : 'Hızlı kontrol — AI değerlendirmesi alınamadı'}
           </Text>
         </View>
         {/* A score is shown only for a verified evaluation. */}
-        {detailed.verified && <View style={[
-          styles.scoreBadge,
-          {
-            backgroundColor:
-              detailed.score >= 85 ? theme.correct  + '25' :
-              detailed.score >= 65 ? '#F59E0B25' : theme.incorrect + '25',
-          },
-        ]}>
-          <Text style={[
-            styles.scoreBadgeText,
-            {
-              color:
-                detailed.score >= 85 ? theme.correct :
-                detailed.score >= 65 ? '#B45309'  : theme.incorrect,
-            },
-          ]}>
-            Kalite: {detailed.score}/100
-          </Text>
-        </View>}
+        {detailed.verified && (
+          <View style={[styles.scoreBadge, { backgroundColor: scoreColors.bg }]}>
+            <Text style={[styles.scoreBadgeText, { color: scoreColors.fg }]} maxFontSizeMultiplier={1.3}>
+              Kalite: {detailed.score}/100
+            </Text>
+          </View>
+        )}
       </View>
+
+      {/* AI / LT corrected sentence — shown before the explanation and the
+          issue list so the user sees "what's correct" before "why it's wrong".
+          CORRECTION RELIABILITY GATE: only what decideCorrectionDisplay passed. */}
+      {correction?.panelCorrected && (
+        <View style={[styles.box, { backgroundColor: theme.primaryLight }]}>
+          <View style={styles.boxLabelRow}>
+            <Ionicons
+              name={detailed.correctionType === 'rewrite' ? 'refresh-outline' : 'create-outline'}
+              size={14}
+              color={theme.primary}
+            />
+            <Text style={[styles.boxLabel, { color: theme.primary }]}>
+              {detailed.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
+            </Text>
+          </View>
+          <Text style={[styles.boxText, { color: theme.text }]}>{correction.panelCorrected}</Text>
+        </View>
+      )}
 
       {/* Turkish feedback — with false-praise guard:
           never show positive message when the verdict is bad. */}
-      <Text style={[styles.premiumFeedback, { color: theme.text }]}>
+      <Text style={[styles.panelFeedback, { color: theme.text }]}>
         {(() => {
           if (!detailed.verified) {
             return 'Cümlen şu an AI ile değerlendirilemedi. Aşağıdakiler yalnızca otomatik kontrollerin bulguları; cümle doğrulanmadığı için puan verilmez.';
@@ -959,40 +1020,20 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
           if (isDowngraded && /great|perfect|excellent|awesome|well done|harika|mükemmel/i.test(fb)) {
             return effectiveStatus === 'partial'
               ? 'Cümlende yapısal sorun var. Aşağıdaki geri bildirimi kontrol et.'
-              : 'Cümle önemli değişiklikler gerektiriyor. Tekrar dene.';
+              : 'Cümle önemli değişiklikler gerektiriyor. Yeniden dene.';
           }
           return fb;
         })()}
       </Text>
 
-      {/* AI / LT corrected sentence — shown BEFORE the issue list
-          so the user sees "what's correct" before "why it's wrong".
-          CORRECTION RELIABILITY GATE: validate before display. */}
-      {correction?.panelCorrected && (
-        <View style={[styles.premiumBox, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '30' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Ionicons
-              name={detailed.correctionType === 'rewrite' ? 'refresh-outline' : 'create-outline'}
-              size={13}
-              color={theme.primary}
-            />
-            <Text style={[styles.boxLabel, { color: theme.primary }]}>
-              {detailed.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
-            </Text>
-          </View>
-          <Text style={{ color: theme.text, fontSize: 14 }}>{correction.panelCorrected}</Text>
-        </View>
-      )}
-
-      {/* More natural alternative — shown before issues so the
-          user sees the better phrasing before the explanation. */}
+      {/* More natural alternative. */}
       {correction?.alternative && (
-        <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Ionicons name="bulb-outline" size={13} color="#B45309" />
-            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Alternatif — daha doğal bir ifade:</Text>
+        <View style={[styles.box, { backgroundColor: theme.surfaceSecondary }]}>
+          <View style={styles.boxLabelRow}>
+            <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} />
+            <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Alternatif — daha doğal bir ifade:</Text>
           </View>
-          <Text style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>
+          <Text style={[styles.exampleSentence, { color: theme.text }]}>
             {correction.alternative}
           </Text>
         </View>
@@ -1004,13 +1045,13 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
           corrected.  AI examples are used only from a verified
           evaluation and only if they pass the same grammar gate. */}
       {(correction?.examples.length ?? 0) > 0 && (
-        <View style={[styles.premiumBox, { backgroundColor: '#FEF3C720', borderColor: '#F59E0B40' }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <Ionicons name="bulb-outline" size={13} color="#B45309" />
-            <Text style={[styles.boxLabel, { color: '#B45309' }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
+        <View style={[styles.box, { backgroundColor: theme.surfaceSecondary }]}>
+          <View style={styles.boxLabelRow}>
+            <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} />
+            <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
           </View>
           {correction!.examples.map((ex, i) => (
-            <Text key={i} style={{ color: theme.text, fontSize: 14, fontStyle: 'italic' }}>• {ex}</Text>
+            <Text key={i} style={[styles.exampleSentence, { color: theme.text }]}>• {ex}</Text>
           ))}
         </View>
       )}
@@ -1039,15 +1080,16 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
                     issue.severity === 'error'   ? 'close-circle' :
                     issue.severity === 'warning' ? 'warning'      : 'bulb-outline'
                   }
-                  size={14}
+                  size={16}
                   color={
                     issue.severity === 'error'   ? theme.incorrect :
-                    issue.severity === 'warning' ? '#B45309'       : theme.primary
+                    issue.severity === 'warning' ? theme.warning   : theme.primary
                   }
+                  style={{ marginTop: 1 }}
                 />
                 <Text style={[styles.issueText, {
                   color: issue.severity === 'error'   ? theme.incorrect :
-                         issue.severity === 'warning' ? '#B45309'       : theme.textSecondary,
+                         issue.severity === 'warning' ? theme.warning   : theme.textSecondary,
                 }]}>
                   {issue.messageTr}
                 </Text>
@@ -1064,178 +1106,104 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  centered: { justifyContent: 'center', alignItems: 'center', padding: spacing.lg },
+  centerText: { textAlign: 'center' },
 
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
-    gap: spacing.md,
-  },
-  headerBackBtn: {
-    width: 40, height: 40,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 20,
-  },
-  headerTitle: { fontSize: 18, fontWeight: '800', color: '#fff' },
-  headerSub:   { fontSize: 12, color: 'rgba(255,255,255,0.75)', marginTop: 1 },
-  progressBadge: {
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-    minWidth: 52,
-    alignItems: 'center',
-  },
-  progressBadgeText: { color: '#fff', fontWeight: '800', fontSize: 13 },
+  scroll: { paddingHorizontal: spacing.md + 4, paddingTop: spacing.sm, paddingBottom: spacing.xl },
 
-  xpBar: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    alignSelf: 'center',
-    marginTop: spacing.sm,
-    paddingHorizontal: spacing.md, paddingVertical: 4,
-    borderRadius: radius.full,
-  },
-  xpBarText: { fontWeight: '800', fontSize: 13 },
-
-  scroll: { padding: spacing.lg, paddingBottom: spacing.xxl },
-
-  // ── Word card ──
+  // ── Target word ──
   wordCard: {
-    borderRadius: radius.xl,
-    padding: spacing.xl,
-    marginBottom: spacing.lg,
-    overflow: 'hidden',
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.md,
+    marginBottom: spacing.md,
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 6,
   },
-  wordCardLabel: {
-    fontSize: 11, fontWeight: '700', letterSpacing: 1.2,
-    textTransform: 'uppercase',
+  meaningRow: {
+    flexDirection: 'row', flexWrap: 'wrap',
+    alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
   },
-  wordText: {
-    fontSize: 40, fontWeight: '900', textAlign: 'center', letterSpacing: -0.5,
-  },
-  translationPill: {
-    paddingHorizontal: spacing.md, paddingVertical: spacing.xs,
-    borderRadius: radius.full,
-    marginTop: spacing.xs,
-  },
-  translationText: { fontSize: 15, fontWeight: '700' },
-  exampleText: {
-    fontSize: 13, fontStyle: 'italic', textAlign: 'center',
-    marginTop: spacing.sm, lineHeight: 18,
-  },
+  translationText: { ...typography.bodyBold, fontSize: 17 },
+  posChip: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.full },
+  exampleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: spacing.xs },
+  exampleText: { fontSize: 13, lineHeight: 18, fontStyle: 'italic', flexShrink: 1 },
+  hintButton: { alignSelf: 'center', marginTop: -spacing.sm, marginBottom: spacing.xs },
 
   // ── Input ──
   input: {
-    borderRadius: radius.xl,
-    borderWidth: 2,
-    padding: spacing.md,
-    fontSize: 16,
-    minHeight: 120,
-    lineHeight: 24,
+    ...typography.body,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    paddingHorizontal: spacing.md,
+    paddingTop: 12,
+    paddingBottom: 12,
+    minHeight: 96,
     marginBottom: spacing.md,
   },
-  submitGradient: {
-    height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-  },
-  submitText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-
-  skipLink: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 4, paddingVertical: spacing.md,
-  },
-  skipLinkText: { fontSize: 14, fontWeight: '600' },
 
   // ── Result ──
-  resultCard: {
-    borderRadius: radius.xl, borderWidth: 1.5,
-    padding: spacing.lg, marginBottom: spacing.lg, gap: spacing.md,
+  resultStack: { gap: spacing.md, paddingBottom: spacing.sm },
+  section: {
+    borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.md, gap: spacing.sm,
   },
-  resultFeedback: {
-    fontSize: 15, fontWeight: '700', textAlign: 'center', lineHeight: 22,
+  sentenceText: { fontSize: 16, lineHeight: 23, fontStyle: 'italic' },
+  verdict: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 12,
+    borderRadius: radius.md, padding: spacing.md,
   },
-  xpEarned: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.md, paddingVertical: spacing.xs,
-    alignSelf: 'center',
-  },
-  xpEarnedText: { fontWeight: '800', fontSize: 14 },
-  sentenceDisplay: { borderRadius: radius.md, padding: spacing.md, gap: 4 },
-  correctedBox: { borderRadius: radius.md, padding: spacing.md, gap: 4, borderWidth: 1 },
-  boxLabel: { fontSize: 12, fontWeight: '600' },
+  verdictText: { ...typography.bodyBold },
+  box: { borderRadius: radius.sm, padding: 12, gap: spacing.xs },
+  boxLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  boxLabel: { ...typography.caption, fontFamily: 'Inter_600SemiBold', fontWeight: '600', flexShrink: 1 },
+  boxText: { ...typography.body, fontSize: 15, lineHeight: 22 },
+  exampleSentence: { fontSize: 15, lineHeight: 22, fontStyle: 'italic' },
 
-  resultActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-  retryBtn: {
-    flex: 1, height: 52, borderRadius: radius.full,
-    borderWidth: 1.5, alignItems: 'center', justifyContent: 'center',
+  loadingRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
+    minHeight: minTouch,
   },
-  nextBtn: {
-    flex: 1, height: 52, borderRadius: radius.full,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+  loadingText: { ...typography.caption, fontSize: 14 },
+
+  resultActions: { gap: spacing.sm },
+
+  upsellTitle: { ...typography.bodyBold, fontSize: 15, flexShrink: 1 },
+  upsellText: { ...typography.caption, fontSize: 14, lineHeight: 20 },
+  demo: {
+    borderRadius: radius.md, borderWidth: 1,
+    padding: spacing.md, gap: spacing.sm,
+  },
+  exampleBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.sm, paddingVertical: 3,
+    borderRadius: radius.full,
   },
 
   // ── Finish screen ──
   xpSummary: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingHorizontal: spacing.xl, paddingVertical: spacing.md,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    paddingHorizontal: spacing.lg, paddingVertical: 12,
     borderRadius: radius.full, marginBottom: spacing.xl,
   },
-  xpSummaryText: { fontSize: 18, fontWeight: '800' },
-  finishActions: { flexDirection: 'row', gap: spacing.md, width: '100%' },
-  finishBtn: {
-    flex: 1, height: 52, borderRadius: radius.full,
-    borderWidth: 1.5, flexDirection: 'row',
+  xpSummaryText: { ...typography.h4 },
+  finishActions: { gap: spacing.sm, alignSelf: 'stretch' },
+
+  // ── Detailed analysis panel ──
+  panelHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  panelTitle: { ...typography.caption, fontFamily: 'Inter_700Bold', fontWeight: '700', flexShrink: 1 },
+  panelTitleVerified: { ...typography.bodyBold, fontFamily: 'Inter_700Bold', fontWeight: '700', flexShrink: 1 },
+  panelMark: {
+    width: 26, height: 26, borderRadius: 13,
     alignItems: 'center', justifyContent: 'center',
   },
-  finishBtnGradient: {
-    flex: 1, height: 52, borderRadius: radius.full,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-  },
-
-  actionBtn: { paddingHorizontal: spacing.xl, paddingVertical: spacing.md, borderRadius: radius.full },
-  actionBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
-
-  // ── AI info rows (quota / error) ──
-  aiInfoRow: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 6,
-    paddingVertical: spacing.xs,
-  },
-  aiInfoText: { fontSize: 12, flex: 1, lineHeight: 17 },
-
-  // ── Premium AI panel ──
-  premiumBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    paddingVertical: spacing.sm, paddingHorizontal: spacing.md,
-    borderRadius: radius.full, borderWidth: 1.5,
-  },
-  premiumBtnText: { fontSize: 13, fontWeight: '700' },
-  premiumLoading: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    paddingVertical: spacing.sm,
-  },
-  premiumPanel: {
-    borderRadius: radius.lg, borderWidth: 1, padding: spacing.md, gap: spacing.sm,
-  },
-  premiumHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
-  premiumHeaderTitle: { fontSize: 13, fontWeight: '800', letterSpacing: 0.3 },
   scoreBadge: {
     paddingHorizontal: spacing.sm, paddingVertical: 3,
     borderRadius: radius.full,
   },
-  scoreBadgeText: { fontSize: 13, fontWeight: '800' },
-  premiumFeedback: { fontSize: 14, lineHeight: 20 },
-  issueList: { gap: 6 },
-  issueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  issueText: { fontSize: 13, flex: 1, lineHeight: 18 },
-  premiumBox: {
-    borderRadius: radius.md, borderWidth: 1, padding: spacing.sm, gap: 4,
-  },
+  scoreBadgeText: { ...typography.caption, fontFamily: 'Inter_700Bold', fontWeight: '700' },
+  panelFeedback: { ...typography.body, fontSize: 15, lineHeight: 22 },
+  issueList: { gap: spacing.sm },
+  issueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  issueText: { ...typography.caption, fontSize: 14, lineHeight: 20, flex: 1 },
 });

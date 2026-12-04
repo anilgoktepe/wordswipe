@@ -1,75 +1,81 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   SafeAreaView,
   FlatList,
+  ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp, WordProgress } from '../context/AppContext';
 import { getLocalWords, Word, getEffectiveVocab } from '../services/vocabularyService';
 import { Button } from '../components/Button';
-import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
+import { getTheme, spacing, radius, typography, minTouch, toneColors } from '../utils/theme';
 import { FREE_SESSION_CAP } from '../utils/monetization';
-import { masteryOf, type Mastery } from '../utils/srs';
+import { masteryOf } from '../utils/srs';
+import { groupByStage } from '../utils/reviewQueue';
 
 const vocabulary = getLocalWords();
 
 interface Props {
   navigation: any;
+  route?: any;
 }
 
-type FilterTab = 'difficult' | 'learned' | 'custom';
+type FilterTab = 'difficult' | 'learning' | 'reviewing' | 'mastered' | 'new' | 'all' | 'custom';
 
-// ─── User-facing classification helpers ──────────────────────────────────────
-// These drive the Word Management UI. The internal SRS flags (isDifficult /
-// isLearned) continue to run independently for spaced-repetition scheduling.
-
-/**
- * ACTIVE difficult pool — used for the word-card badge and HomeScreen quick quiz.
- *
- * A word is "actively difficult" while the user has never answered it correctly.
- * The first correct answer exits the word from this state immediately.
- * Threshold: wrongCount > 0 AND correctCount === 0.
- */
-function isDisplayDifficult(wp: WordProgress): boolean {
-  return wp.wrongCount > 0 && wp.correctCount === 0;
-}
-
-/**
- * HISTORICAL difficult filter — used for the Word Management "Zorlu" tab.
- *
- * Any word ever answered incorrectly appears here, even after the user has
- * since recovered it.  This preserves a full history of words the user has
- * ever struggled with, separate from the active practice pool.
- * Threshold: isDifficult === true (active SRS recovery flag).
- */
-function isHistoricallyDifficult(wp: WordProgress): boolean {
-  return wp.isDifficult === true;
-}
-
-/**
- * Correct filter — used for the Word Management "Doğru bilinen" tab.
- *
- * A word appears here as soon as it has been answered correctly at least once.
- * This threshold is intentionally low: one correct answer is meaningful
- * progress — but not "learned", so the card badge shows the derived stage.
- */
-function isDisplayLearned(wp: WordProgress): boolean {
-  return wp.correctCount >= 1;
-}
-
-/** Badge for a word answered correctly at least once — a stage, never a final
- *  "learned": mastery is derived from the schedule and a later miss revokes it. */
-const STAGE_LABEL: Record<Mastery, string> = {
-  new:       'Görüldü',
+const FILTER_LABEL: Record<FilterTab, string> = {
+  difficult: 'Zorlu',
   learning:  'Öğreniliyor',
   reviewing: 'Tekrarda',
-  difficult: 'Zorlu',
   mastered:  'Pekişti',
+  new:       'Yeni',
+  all:       'Tümü',
+  custom:    'Kendi kelimelerim',
+};
+
+const FILTER_ORDER: FilterTab[] = ['difficult', 'learning', 'reviewing', 'mastered', 'new', 'all', 'custom'];
+
+const EMPTY_COPY: Record<FilterTab, { icon: React.ComponentProps<typeof Ionicons>['name']; title: string; sub: string }> = {
+  difficult: {
+    icon: 'flag-outline',
+    title: 'Şu an zorlu kelimen yok.',
+    sub: 'Testte yanlış cevapladığın kelimeler burada toplanır.',
+  },
+  learning: {
+    icon: 'book-outline',
+    title: 'Öğrenilmekte olan kelime yok.',
+    sub: 'Testte doğru cevapladığın yeni kelimeler önce burada görünür; tekrarlar birkaç gün arayla gelir.',
+  },
+  reviewing: {
+    icon: 'repeat-outline',
+    title: 'Tekrarda kelime yok.',
+    sub: 'Tekrar aralığı bir haftayı geçen kelimeler burada görünür.',
+  },
+  mastered: {
+    icon: 'checkmark-done-outline',
+    title: 'Henüz pekişen kelime yok.',
+    sub: 'Aralıklı tekrarlarda doğru bildikçe kelimeler buraya gelir. Bu zaman alır; acelesi yok.',
+  },
+  new: {
+    icon: 'add-circle-outline',
+    title: 'Yeni aşamada kelime yok.',
+    sub: 'Kartta gördüğün ama henüz testte cevaplamadığın kelimeler burada görünür.',
+  },
+  all: {
+    icon: 'library-outline',
+    title: 'Henüz kelime görmedin.',
+    sub: 'Derslerini tamamlayınca kelimeler aşamalarıyla burada görünür.',
+  },
+  custom: {
+    icon: 'create-outline',
+    title: 'Henüz kelime eklemedin.',
+    sub: 'Aşağıdan kendi kelimelerini ekleyebilirsin.',
+  },
 };
 
 // ─── Word Card ────────────────────────────────────────────────────────────────
@@ -78,78 +84,87 @@ const WordCard: React.FC<{
   word: Word;
   progress?: WordProgress;
   theme: ReturnType<typeof getTheme>;
-}> = ({ word, progress, theme }) => {
+  now: number;
+}> = ({ word, progress, theme, now }) => {
   const [expanded, setExpanded] = useState(false);
   const hasExample = !!word.example;
   const isCustom   = word.source === 'custom';
-  const difficult  = progress ? isDisplayDifficult(progress) : false;
-  const learned    = progress ? isDisplayLearned(progress)   : false;
+  const ok  = toneColors(theme, 'success').fg;
+  const bad = toneColors(theme, 'error').fg;
+  const warn = toneColors(theme, 'warning');
 
-  const badge = isCustom && !progress
-    ? { label: 'Benim',      bg: theme.primaryLight,    text: theme.primary }
-    : difficult
-    ? { label: 'Zorlu',      bg: '#FEE2E2', text: '#DC2626' }
-    : learned && masteryOf(progress, Date.now()) === 'difficult'
-    ? { label: STAGE_LABEL.difficult, bg: '#FEE2E2', text: '#DC2626' }
-    : learned
-    ? { label: STAGE_LABEL[masteryOf(progress, Date.now())], bg: '#D1FAE5', text: '#059669' }
-    : { label: 'Görüldü',    bg: theme.surfaceSecondary, text: theme.textSecondary };
-
-  return (
-    <TouchableOpacity
-      activeOpacity={hasExample ? 0.9 : 1}
-      onPress={() => hasExample && setExpanded(v => !v)}
-      style={[
-        styles.wordCard,
-        {
-          backgroundColor: theme.surface,
-          borderColor: difficult ? '#FCA5A5' : learned ? '#6EE7B7' : theme.border,
-          ...shadows.sm,
-        },
-      ]}
-    >
+  const content = (
+    <>
       {/* Top row */}
       <View style={styles.wordCardTop}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.english, { color: theme.text }]}>{word.word}</Text>
-          <Text style={[styles.turkish, { color: theme.primary }]}>{word.translation}</Text>
+          {/* A single word stays on one line and shrinks instead of breaking
+              mid-word ("windo / w", "öğretme / n") at large text sizes; a phrase
+              wraps at its spaces as before.  Same rule for the translation. */}
+          <Text
+            style={[styles.english, { color: theme.text }]}
+            numberOfLines={/\s/.test(word.word) ? undefined : 1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+          >
+            {word.word}
+          </Text>
+          <Text
+            style={[styles.turkish, { color: theme.textSecondary }]}
+            numberOfLines={/\s/.test(word.translation) ? undefined : 1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+          >
+            {word.translation}
+          </Text>
         </View>
 
-        {/* ✓ / ✗ counters — hidden for words not yet practiced */}
+        {/* ✓ / ✗ counters — first-attempt answers; hidden for words not yet practiced */}
         {progress ? (
-          <View style={styles.statsRow}>
+          <View
+            style={styles.statsRow}
+            accessible
+            accessibilityLabel={`İlk denemede doğru ${progress.correctCount}, yanlış ${progress.wrongCount}`}
+          >
             <View style={styles.statChip}>
-              <Ionicons name="checkmark" size={12} color="#059669" />
-              <Text style={[styles.statNum, { color: '#059669' }]}>{progress.correctCount}</Text>
+              <Ionicons name="checkmark" size={12} color={ok} />
+              <Text style={[styles.statNum, { color: ok }]} maxFontSizeMultiplier={1.4}>{progress.correctCount}</Text>
             </View>
             <View style={styles.statChip}>
-              <Ionicons name="close" size={12} color="#DC2626" />
-              <Text style={[styles.statNum, { color: '#DC2626' }]}>{progress.wrongCount}</Text>
+              <Ionicons name="close" size={12} color={bad} />
+              <Text style={[styles.statNum, { color: bad }]} maxFontSizeMultiplier={1.4}>{progress.wrongCount}</Text>
             </View>
           </View>
         ) : null}
       </View>
 
-      {/* Status badge + recovery pill + expand toggle (only if example exists) */}
+      {/* Stage badge + recovery pill + expand toggle (only if example exists) */}
       <View style={styles.wordCardFooter}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-          <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
-            <Text style={[styles.statusText, { color: badge.text }]}>{badge.label}</Text>
-          </View>
+        <View style={styles.badgeRow}>
+          {progress ? <StageBadge stage={masteryOf(progress, now)} theme={theme} /> : null}
+          {isCustom ? (
+            <View style={[styles.pill, { backgroundColor: theme.primaryLight }]}>
+              <Text style={[styles.pillText, { color: theme.primary }]} maxFontSizeMultiplier={1.4}>
+                Kendi kelimem
+              </Text>
+            </View>
+          ) : null}
           {progress?.isDifficult === true && (
-            <View style={styles.recoveryPill}>
-              <Text style={styles.recoveryText}>Toparlanma: {progress.consecutiveCorrect}/3</Text>
+            <View style={[styles.pill, { backgroundColor: warn.bg }]}>
+              <Text style={[styles.pillText, { color: warn.fg }]} maxFontSizeMultiplier={1.4}>
+                Toparlanma: {progress.consecutiveCorrect}/3
+              </Text>
             </View>
           )}
         </View>
         {hasExample && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={styles.expandRow}>
             <Ionicons
               name={expanded ? 'chevron-up' : 'chevron-down'}
-              size={12}
-              color={theme.textTertiary}
+              size={14}
+              color={theme.textSecondary}
             />
-            <Text style={[styles.expandHint, { color: theme.textTertiary }]}>
+            <Text style={[styles.expandHint, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.4}>
               {expanded ? 'Gizle' : 'Örnek cümle'}
             </Text>
           </View>
@@ -163,29 +178,60 @@ const WordCard: React.FC<{
           </Text>
         </View>
       )}
+    </>
+  );
+
+  const cardStyle = [styles.wordCard, { backgroundColor: theme.surface, borderColor: theme.border }];
+
+  if (!hasExample) return <View style={cardStyle}>{content}</View>;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.9}
+      onPress={() => setExpanded(v => !v)}
+      style={cardStyle}
+      accessibilityRole="button"
+      accessibilityLabel={`${word.word}, ${word.translation}`}
+      accessibilityHint={expanded ? 'Örnek cümleyi gizler' : 'Örnek cümleyi gösterir'}
+      accessibilityState={{ expanded }}
+    >
+      {content}
     </TouchableOpacity>
   );
 };
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 
-export const DifficultWordsScreen: React.FC<Props> = ({ navigation }) => {
+export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => {
   const { state, dispatch } = useApp();
   const theme = getTheme(state.darkMode);
-  const [activeTab, setActiveTab] = useState<FilterTab>('difficult');
+  const now = Date.now();
 
   // All words that have ever been encountered in a quiz session.
   // Custom words shadow built-in duplicates (same normalized English text).
   const allVocab      = getEffectiveVocab(vocabulary, state.customWords);
   const seenWords     = allVocab.filter(w => w.id in state.wordProgress);
-  const difficultList = seenWords.filter(w => isHistoricallyDifficult(state.wordProgress[w.id]));
-  const learnedList   = seenWords.filter(w => isDisplayLearned(state.wordProgress[w.id]));
+  const stageGroups   = groupByStage(allVocab, state.wordProgress, now);
+  const difficultList = stageGroups.difficult;
   const customList    = state.customWords;
 
-  const displayWords =
-    activeTab === 'difficult' ? difficultList
-    : activeTab === 'learned' ? learnedList
-    :                           customList;
+  const wordsFor = (tab: FilterTab): Word[] =>
+    tab === 'all'    ? seenWords
+    : tab === 'custom' ? customList
+    :                    stageGroups[tab];
+
+  const [activeTab, setActiveTab] = useState<FilterTab>(
+    () => route?.params?.initialFilter ?? (difficultList.length > 0 ? 'difficult' : 'all'),
+  );
+  const [legendOpen, setLegendOpen] = useState(false);
+
+  // Home / My Words / Stats can re-open this screen with another filter.
+  const requestedFilter: FilterTab | undefined = route?.params?.initialFilter;
+  useEffect(() => {
+    if (requestedFilter) setActiveTab(requestedFilter);
+  }, [requestedFilter]);
+
+  const displayWords = wordsFor(activeTab);
 
   const isPremium = state.isPremium;
 
@@ -232,243 +278,243 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation }) => {
     navigation.navigate('Flashcard');
   };
 
-  const tabs: { key: FilterTab; label: string; count: number }[] = [
-    { key: 'difficult', label: 'Zorlu',       count: difficultList.length },
-    { key: 'learned',   label: 'Doğru bilinen', count: learnedList.length },
-    { key: 'custom',    label: 'Kelimelerim', count: customList.length    },
-  ];
+  const practiceCount = isPremium ? displayWords.length : Math.min(displayWords.length, FREE_SESSION_CAP);
+
+  const legend = (
+    <View style={[styles.legend, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <TouchableOpacity
+        onPress={() => setLegendOpen(v => !v)}
+        style={styles.legendToggle}
+        accessibilityRole="button"
+        accessibilityLabel="Aşamalar ne demek?"
+        accessibilityState={{ expanded: legendOpen }}
+      >
+        <Ionicons name="help-circle-outline" size={20} color={theme.primary} />
+        {/* Disclosure chrome, capped: uncapped it broke mid-word ("Aşamala / r") on an SE;
+            the explanations it opens keep full Dynamic Type. */}
+        <Text style={[styles.legendTitle, { color: theme.text }]} maxFontSizeMultiplier={1.5}>Aşamalar ne demek?</Text>
+        <Ionicons name={legendOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.textSecondary} />
+      </TouchableOpacity>
+      {legendOpen && (
+        <View style={styles.legendBody}>
+          {STAGE_ORDER.map(stage => (
+            <View key={stage} style={styles.legendItem}>
+              <StageBadge stage={stage} theme={theme} />
+              <Text style={[styles.legendHint, { color: theme.textSecondary }]}>{STAGE_META[stage].hint}</Text>
+            </View>
+          ))}
+          <Text style={[styles.legendNote, { color: theme.textSecondary }]}>
+            Testteki çoktan seçmeli sorular tanıma ve hatırlama alıştırmasıdır; serbest konuşma ölçümü değildir.
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+
+  const empty = EMPTY_COPY[activeTab];
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <SafeAreaView style={{ flex: 1 }}>
-        {/* Header */}
-        <LinearGradient
-          colors={['#6C63FF', '#9B5CF6']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.header}
-        >
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={22} color="#fff" />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.headerTitle}>Kelime Havuzu</Text>
-            <Text style={styles.headerSub}>
-              {seenWords.length > 0
-                ? `${seenWords.length} kelime görüldü · ${difficultList.length} zorlu`
-                : 'Henüz kelime görülmedi'}
-            </Text>
-          </View>
-        </LinearGradient>
-
-        {/* Filter Tabs */}
-        <View style={[styles.tabBar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
-          {tabs.map(tab => (
-            <TouchableOpacity
-              key={tab.key}
-              onPress={() => setActiveTab(tab.key)}
-              style={[
-                styles.tabBtn,
-                activeTab === tab.key && {
-                  borderBottomWidth: 2.5,
-                  borderBottomColor: theme.primary,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabLabel,
-                  { color: activeTab === tab.key ? theme.primary : theme.textSecondary },
-                ]}
-              >
-                {tab.label}
-              </Text>
-              <View
-                style={[
-                  styles.tabCount,
-                  {
-                    backgroundColor:
-                      activeTab === tab.key ? theme.primaryLight : theme.surfaceSecondary,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.tabCountText,
-                    { color: activeTab === tab.key ? theme.primary : theme.textTertiary },
-                  ]}
-                >
-                  {tab.count}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Content area */}
-        <View style={{ flex: 1 }}>
-          {activeTab !== 'custom' && seenWords.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyEmoji}>📚</Text>
-              <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                Henüz kelime görmedin
-              </Text>
-              <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                Derslerini tamamlayınca kelimeler burada görünecek
-              </Text>
-            </View>
-          ) : displayWords.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyEmoji}>
-                {activeTab === 'difficult' ? '🎉' : activeTab === 'custom' ? '✏️' : '📖'}
-              </Text>
-              <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                {activeTab === 'difficult'
-                  ? 'Harika! Zor kelimen yok'
-                  : activeTab === 'custom'
-                  ? 'Henüz kelime eklemedin'
-                  : 'Henüz doğru bildiğin kelime yok'}
-              </Text>
-              <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                {activeTab === 'difficult'
-                  ? 'Yanlış yaptığın kelimeler burada görünecek'
-                  : activeTab === 'custom'
-                  ? 'Aşağıdan hızlıca kendi kelimelerini ekleyebilirsin'
-                  : 'Bir kelimeyi doğru yanıtlayınca burada görünecek'}
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={displayWords}
-              keyExtractor={item => item.id.toString()}
-              contentContainerStyle={styles.list}
-              showsVerticalScrollIndicator={false}
-              style={styles.flatList}
-              renderItem={({ item }) => (
-                <WordCard
-                  word={item}
-                  progress={state.wordProgress[item.id]}
-                  theme={theme}
-                />
-              )}
-            />
-          )}
-        </View>
-
-        {/* Footer — always visible */}
-        <View style={styles.footer}>
-          {displayWords.length > 0 && (
-            <Button
-              title={`Pratik Yap (${isPremium ? displayWords.length : Math.min(displayWords.length, FREE_SESSION_CAP)})`}
-              onPress={handlePractice}
-              theme={theme}
-              size="lg"
-              style={{ width: '100%' }}
-              icon={<MaterialCommunityIcons name="dumbbell" size={20} color="#fff" />}
-            />
-          )}
-          {activeTab === 'difficult' && difficultList.length > 0 && (
-            <Button
-              title="Cümle Kur"
-              variant="secondary"
-              onPress={() => navigation.navigate('SentenceBuilder', { wordIds: difficultList.map(w => w.id) })}
-              theme={theme}
-              size="lg"
-              style={{ width: '100%' }}
-              icon={<MaterialCommunityIcons name="pencil-outline" size={20} color={theme.primary} />}
-            />
-          )}
-          <Button
-            title="+ Kelime Ekle"
-            variant="secondary"
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <ScreenHeader
+        title="Kelime Havuzu"
+        subtitle={
+          seenWords.length > 0
+            ? `${seenWords.length} kelime görüldü · ${difficultList.length} zorlu`
+            : 'Henüz kelime görülmedi'
+        }
+        theme={theme}
+        onBack={() => navigation.goBack()}
+        right={
+          // Adding a word is a list-level action: it lives in the header (as
+          // in iOS lists), so the footer keeps one primary action.
+          <TouchableOpacity
             onPress={() => navigation.navigate('AddWord')}
+            accessibilityRole="button"
+            accessibilityLabel="Kelime Ekle"
+            style={styles.headerAdd}
+          >
+            <Ionicons name="add" size={26} color={theme.primary} />
+          </TouchableOpacity>
+        }
+      />
+
+      {/* Filter chips */}
+      <View style={styles.chipBarWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipBar}
+        >
+          {FILTER_ORDER.map(tab => {
+            const selected = activeTab === tab;
+            const count = wordsFor(tab).length;
+            return (
+              <TouchableOpacity
+                key={tab}
+                onPress={() => setActiveTab(tab)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={`${FILTER_LABEL[tab]}, ${count} kelime`}
+                accessibilityState={{ selected }}
+                style={[
+                  styles.chip,
+                  selected
+                    ? { backgroundColor: theme.primaryFill, borderColor: theme.primaryFill }
+                    : { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                {selected && <Ionicons name="checkmark" size={14} color={theme.onPrimary} />}
+                <Text
+                  style={[styles.chipLabel, { color: selected ? theme.onPrimary : theme.text }]}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  {FILTER_LABEL[tab]}
+                </Text>
+                <Text
+                  style={[styles.chipCount, { color: selected ? theme.onPrimary : theme.textSecondary }]}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  {count}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Content area */}
+      <FlatList
+        data={displayWords}
+        keyExtractor={item => item.id.toString()}
+        contentContainerStyle={styles.list}
+        showsVerticalScrollIndicator={false}
+        style={styles.flatList}
+        ListHeaderComponent={legend}
+        ListEmptyComponent={
+          <View style={styles.emptyState}>
+            <Ionicons name={empty.icon} size={40} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+            <Text style={[styles.emptyTitle, { color: theme.text }]} accessibilityRole="header">
+              {empty.title}
+            </Text>
+            <Text style={[styles.emptySub, { color: theme.textSecondary }]}>{empty.sub}</Text>
+          </View>
+        }
+        renderItem={({ item }) => (
+          <WordCard
+            word={item}
+            progress={state.wordProgress[item.id]}
+            theme={theme}
+            now={now}
+          />
+        )}
+      />
+
+      {/* Footer — always visible.  Its labels are capped like the flashcard
+          footer: uncapped, this sticky bar took a quarter of an SE screen. */}
+      <View style={[styles.footer, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
+        {displayWords.length > 0 && (
+          <Button
+            title={
+              activeTab === 'difficult'
+                ? `Zorlu kelimeleri çalış (${practiceCount})`
+                : `Pratik Yap (${practiceCount})`
+            }
+            onPress={handlePractice}
             theme={theme}
             size="lg"
+            maxFontSizeMultiplier={1.5}
             style={{ width: '100%' }}
+            icon={<MaterialCommunityIcons name="dumbbell" size={20} color={theme.onPrimary} />}
           />
-        </View>
-      </SafeAreaView>
-    </View>
+        )}
+        {activeTab === 'difficult' && difficultList.length > 0 && (
+          <Button
+            title="Zorlu kelimelerle cümle kur"
+            variant="ghost"
+            onPress={() => navigation.navigate('SentenceBuilder', { wordIds: difficultList.map(w => w.id) })}
+            theme={theme}
+            size="sm"
+            maxFontSizeMultiplier={1.5}
+            icon={<MaterialCommunityIcons name="pencil-outline" size={18} color={theme.primary} />}
+          />
+        )}
+      </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
 
-  /* Header */
-  header: {
+  /* Filter chips */
+  chipBarWrap: { paddingBottom: spacing.sm },
+  chipBar: {
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
+  },
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.lg,
-    gap: spacing.md,
+    gap: 6,
+    minHeight: minTouch,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  backBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    borderRadius: 20,
-  },
-  headerTitle: {
-    ...typography.h3,
-    color: '#fff',
-    fontFamily: 'Inter_700Bold',
-  },
-  headerSub: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.82)',
-    marginTop: 2,
-    fontWeight: '600',
+  chipLabel: {
+    fontSize: 14,
     fontFamily: 'Inter_600SemiBold',
   },
-
-  /* Filter Tabs */
-  tabBar: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-  },
-  tabBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.md,
-    gap: spacing.xs,
-  },
-  tabLabel: {
+  chipCount: {
     fontSize: 13,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-  },
-  tabCount: {
-    minWidth: 22,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  tabCountText: {
-    fontSize: 11,
-    fontWeight: '700',
     fontFamily: 'Inter_700Bold',
   },
 
   /* List */
   flatList: { flex: 1 },
   list: {
-    padding: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
     gap: spacing.sm,
   },
 
+  /* Legend */
+  legend: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: spacing.xs,
+  },
+  legendToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: minTouch,
+    paddingHorizontal: spacing.md,
+  },
+  legendTitle: {
+    ...typography.bodyBold,
+    flex: 1,
+  },
+  legendBody: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    gap: spacing.md,
+  },
+  legendItem: { gap: spacing.xs },
+  legendHint: {
+    ...typography.caption,
+    lineHeight: 19,
+  },
+  legendNote: {
+    ...typography.caption,
+    lineHeight: 19,
+    fontStyle: 'italic',
+  },
+
   /* Word Card */
   wordCard: {
-    borderRadius: radius.xl,
-    borderWidth: 2,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: spacing.md,
   },
   wordCardTop: {
@@ -498,8 +544,6 @@ const styles = StyleSheet.create({
     gap: 2,
     paddingHorizontal: 6,
     paddingVertical: 3,
-    borderRadius: radius.sm,
-    backgroundColor: 'transparent',
   },
   statNum: {
     fontSize: 12,
@@ -510,34 +554,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
     marginTop: spacing.xs,
   },
-  statusBadge: {
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    flexShrink: 1,
+  },
+  expandRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  pill: {
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.full,
   },
-  statusText: {
-    fontSize: 11,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-  },
-  expandHint: {
-    fontSize: 11,
-    fontWeight: '600',
+  pillText: {
+    fontSize: 12,
     fontFamily: 'Inter_600SemiBold',
   },
-  recoveryPill: {
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.full,
-  },
-  recoveryText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#D97706',
-    fontFamily: 'Inter_700Bold',
+  expandHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontFamily: 'Inter_600SemiBold',
   },
   exampleBox: {
     borderRadius: radius.sm,
@@ -553,23 +594,29 @@ const styles = StyleSheet.create({
 
   /* Footer */
   footer: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xl,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
     gap: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  headerAdd: {
+    width: minTouch,
+    height: minTouch,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   /* Empty states */
   emptyState: {
-    flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
   },
-  emptyEmoji: { fontSize: 64, marginBottom: spacing.lg },
   emptyTitle: {
-    ...typography.h3,
+    ...typography.h4,
     textAlign: 'center',
-    marginBottom: spacing.sm,
   },
   emptySub: {
     ...typography.body,

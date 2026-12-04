@@ -5,7 +5,7 @@ import { Word, getLocalWords, getWords, WordSource, getEffectiveVocab } from '..
 import { DEBUG_FORCE_PREMIUM } from '../utils/monetization';
 import {
   type WordProgress, type Evidence,
-  emptyProgress, applySuccess, applyFailure, pullReviewForward, dayString,
+  emptyProgress, applySuccess, applyFailure, pullReviewForward, dayString, msUntilNextDay,
 } from '../utils/srs';
 import { migratePersistedState, SCHEMA_VERSION } from '../utils/progressMigration';
 import { selectNewLessonWords, selectDifficultWords, buildReviewQueue, type ReviewQueue } from '../utils/reviewQueue';
@@ -40,6 +40,8 @@ export interface AppState {
     correct: number;
     incorrect: number;
     wrongWordIds: number[];
+    /** Total XP when the quiz started; Results shows the XP actually earned. */
+    xpBefore?: number;
   } | null;
   lastLessonWordIds: number[];
   lastReviewWordIds: number[];
@@ -237,6 +239,16 @@ function isCurrentDay(stored: unknown, now: number): boolean {
   return stored === dayString(now) || stored === dayString(now, 1);
 }
 
+/**
+ * A streak is alive while the last study day is today or yesterday (or one
+ * ahead, see isCurrentDay); otherwise it is over.  Cold start (LOAD_STATE)
+ * and warm resume / midnight (CHECK_NEW_DAY) share this rule.
+ */
+function liveStreak(streak: number, lastStudyDate: unknown, now: number): number {
+  const alive = isCurrentDay(lastStudyDate, now) || lastStudyDate === dayString(now, -1);
+  return alive ? streak : 0;
+}
+
 function rollDay(state: AppState, now: number): AppState {
   if (isCurrentDay(state.todayDate, now)) return state;
   const today = dayString(now);
@@ -386,8 +398,7 @@ export function reducer(state: AppState, action: Action): AppState {
       // ── Streak validation on load ────────────────────────────────────────────
       // If the user hasn't studied yesterday or today, the streak is broken.
       const savedLastStudy = loaded.lastStudyDate ?? null;
-      const streakAlive = isCurrentDay(savedLastStudy, now) || savedLastStudy === dayString(now, -1);
-      const validatedStreak = streakAlive ? (loaded.streak ?? 0) : 0;
+      const validatedStreak = liveStreak(loaded.streak ?? 0, savedLastStudy, now);
 
       return {
         ...state,
@@ -477,8 +488,15 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'MARK_BASE_SESSION_STARTED':
       return { ...rollDay(state, Date.now()), dailyBaseSessionStarted: true };
 
-    case 'CHECK_NEW_DAY':
-      return rollDay(state, Date.now());
+    case 'CHECK_NEW_DAY': {
+      // Same day rules as a cold start: roll the daily counters, and end a
+      // streak whose last study day is before yesterday.  Nothing changed →
+      // the same object, so no re-render and no storage write.
+      const now = Date.now();
+      const rolled = rollDay(state, now);
+      const streak = liveStreak(rolled.streak, rolled.lastStudyDate, now);
+      return streak === rolled.streak ? rolled : { ...rolled, streak };
+    }
 
     // ── User-added custom words ───────────────────────────────────────────────
     case 'ADD_CUSTOM_WORD':
@@ -630,15 +648,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  // Reset daily counters when the app comes back to foreground on a new day.
-  // LOAD_STATE only fires on cold start; this catches background→foreground transitions.
+  // Roll the day when it changes while the app is running.  LOAD_STATE only
+  // fires on cold start; coming back to the foreground is one trigger, and a
+  // timer at the next local midnight is the other — an app left open on Home
+  // gets no AppState change at midnight and would keep showing yesterday's
+  // goal and streak.  JS timers stop while the app is suspended, so the timer
+  // is re-armed on every return to the foreground.
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armMidnightTimer = () => {
+      if (timer) clearTimeout(timer);
+      // +1 s lands safely inside the new day.
+      timer = setTimeout(() => {
+        dispatch({ type: 'CHECK_NEW_DAY' });
+        armMidnightTimer();
+      }, msUntilNextDay(Date.now()) + 1000);
+    };
+    armMidnightTimer();
     const sub = RNAppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
         dispatch({ type: 'CHECK_NEW_DAY' });
+        armMidnightTimer();
       }
     });
-    return () => sub.remove();
+    return () => {
+      if (timer) clearTimeout(timer);
+      sub.remove();
+    };
   }, []);
 
   // Persist on every change (skip until first load to avoid clobbering saved data).

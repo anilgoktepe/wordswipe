@@ -11,16 +11,18 @@ import {
   Linking,
   Platform,
   TextInput,
+  AccessibilityState,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp, Level } from '../context/AppContext';
 import { getLocalWords } from '../services/vocabularyService';
-import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
+import { getTheme, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
 import { clearEnrichmentCache } from '../services/wordEnrichment';
 import { pickChallengeWord, buildChallengeContent } from '../services/curiosityNotification';
 import { ALL_LESSON_SIZES, FREE_SESSION_CAP } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { Notice } from '../components/Notice';
 
 const vocabulary = getLocalWords();
 
@@ -30,16 +32,38 @@ const levelLabels: Record<Level, string> = {
   hard: 'İleri (C1-C2)',
 };
 
+type AppTheme = ReturnType<typeof getTheme>;
+
 /** Maps a difficulty level to a vector icon (used in the level picker and setting row). */
-function LevelIcon({ levelKey, size = 20 }: { levelKey: Level; size?: number }) {
-  if (levelKey === 'easy')   return <MaterialCommunityIcons name="sprout" size={size} color="#43D99D" />;
-  if (levelKey === 'medium') return <MaterialCommunityIcons name="rocket" size={size} color="#6C63FF" />;
-  return <MaterialCommunityIcons name="fire" size={size} color="#EF4444" />;
+function LevelIcon({ levelKey, color, size = iconSize.md }: { levelKey: Level; color: string; size?: number }) {
+  if (levelKey === 'easy')   return <MaterialCommunityIcons name="sprout" size={size} color={color} />;
+  if (levelKey === 'medium') return <MaterialCommunityIcons name="rocket" size={size} color={color} />;
+  return <MaterialCommunityIcons name="fire" size={size} color={color} />;
 }
 
 interface Props {
   navigation: any;
 }
+
+/** An inset-grouped section: header label above, rows on one rounded surface. */
+const SettingsGroup: React.FC<{ title: string; theme: AppTheme; children: React.ReactNode }> = ({
+  title,
+  theme,
+  children,
+}) => (
+  <View style={styles.group}>
+    <Text style={[styles.sectionTitle, { color: theme.textSecondary }]} accessibilityRole="header">
+      {title}
+    </Text>
+    <View style={[styles.groupBody, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      {children}
+    </View>
+  </View>
+);
+
+const Divider: React.FC<{ theme: AppTheme; inset?: number }> = ({ theme, inset = 60 }) => (
+  <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.border, marginLeft: inset }} />
+);
 
 const SettingRow: React.FC<{
   icon: React.ReactNode;
@@ -47,57 +71,56 @@ const SettingRow: React.FC<{
   subtitle?: string;
   onPress?: () => void;
   rightElement?: React.ReactNode;
-  theme: ReturnType<typeof getTheme>;
+  theme: AppTheme;
   danger?: boolean;
-}> = ({ icon, title, subtitle, onPress, rightElement, theme, danger }) => (
-  <TouchableOpacity
-    onPress={onPress}
-    activeOpacity={onPress ? 0.8 : 1}
-    style={[
-      styles.row,
-      {
-        backgroundColor: theme.surface,
-        borderColor: theme.border,
-        ...shadows.sm,
-      },
-    ]}
-  >
-    <View
-      style={[
-        styles.rowIcon,
-        {
-          backgroundColor: danger ? theme.incorrectLight : theme.primaryLight,
-          borderWidth: 1.5,
-          borderColor: danger
-            ? (theme.incorrect + '40')
-            : (theme.primary + '30'),
-        },
-      ]}
-    >
-      {icon}
-    </View>
-    <View style={{ flex: 1 }}>
-      <Text
-        style={[
-          styles.rowTitle,
-          { color: danger ? theme.incorrect : theme.text },
-        ]}
+  accessibilityHint?: string;
+  accessibilityState?: AccessibilityState;
+}> = ({ icon, title, subtitle, onPress, rightElement, theme, danger, accessibilityHint, accessibilityState }) => {
+  const content = (
+    <>
+      <View
+        style={[styles.rowIcon, { backgroundColor: danger ? theme.incorrectLight : theme.primaryLight }]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
       >
-        {title}
-      </Text>
-      {subtitle && (
-        <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
-          {subtitle}
+        {icon}
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.rowTitle, { color: danger ? theme.incorrect : theme.text }]}>
+          {title}
         </Text>
-      )}
-    </View>
-    {rightElement ? (
-      rightElement
-    ) : onPress ? (
-      <Ionicons name="chevron-forward" size={18} color={theme.textTertiary} />
-    ) : null}
-  </TouchableOpacity>
-);
+        {subtitle && (
+          <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
+            {subtitle}
+          </Text>
+        )}
+      </View>
+      {rightElement ? (
+        rightElement
+      ) : onPress ? (
+        <Ionicons name="chevron-forward" size={18} color={theme.textTertiary} />
+      ) : null}
+    </>
+  );
+
+  if (!onPress) return <View style={styles.row}>{content}</View>;
+
+  // An explicit label: on iOS a touchable without one reads its children,
+  // icon glyphs included.
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={accessibilityState}
+      style={styles.row}
+    >
+      {content}
+    </TouchableOpacity>
+  );
+};
 
 export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const { state, dispatch } = useApp();
@@ -195,7 +218,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Tüm ilerlemeniz, puanınız ve serileriniz silinecek. Emin misiniz?',
+      'Tüm ilerlemen, puanın ve serin silinecek. Emin misin?',
       [
         { text: 'İptal', style: 'cancel' },
         {
@@ -213,33 +236,39 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     );
   };
 
+  const saveName = () => {
+    dispatch({ type: 'SET_PROFILE_NAME', name: nameInput });
+    setEditingName(false);
+  };
+
+  const learnedCount = Object.values(state.wordProgress).filter(p => p.isLearned === true).length;
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
-        {/* Header — no back button since this is a Tab */}
-        <LinearGradient
-          colors={['#6C63FF', '#9B5CF6']}
-          style={styles.header}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-        >
-          <Text style={styles.headerTitle}>Ayarlar</Text>
-        </LinearGradient>
+        {/* Tab screen: large title, no back button */}
+        <ScreenHeader title="Ayarlar" theme={theme} />
 
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
         >
           {/* Profile Summary */}
-          <View style={[styles.profileCard, { backgroundColor: theme.surface, ...shadows.md }]}>
-            <View style={[styles.avatar, { backgroundColor: theme.primaryLight, borderColor: theme.primary + '40' }]}>
-              <Text style={{ fontSize: 32 }}>🦉</Text>
+          <View style={[styles.profileCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View
+              style={[styles.avatar, { backgroundColor: theme.primaryLight }]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Ionicons name="person" size={28} color={theme.primary} />
             </View>
             <View style={{ flex: 1 }}>
               {editingName ? (
                 <View style={styles.nameEditRow}>
                   <TextInput
                     style={[styles.nameInput, { color: theme.text, borderColor: theme.border }]}
+                    keyboardAppearance={state.darkMode ? 'dark' : 'light'}
                     value={nameInput}
                     onChangeText={setNameInput}
                     autoFocus
@@ -247,21 +276,24 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     placeholder="Adını gir"
                     placeholderTextColor={theme.textTertiary}
                     returnKeyType="done"
-                    onSubmitEditing={() => {
-                      dispatch({ type: 'SET_PROFILE_NAME', name: nameInput });
-                      setEditingName(false);
-                    }}
+                    accessibilityLabel="Adın"
+                    onSubmitEditing={saveName}
                   />
                   <TouchableOpacity
-                    onPress={() => {
-                      dispatch({ type: 'SET_PROFILE_NAME', name: nameInput });
-                      setEditingName(false);
-                    }}
+                    onPress={saveName}
+                    style={styles.iconBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Adı kaydet"
                   >
-                    <Ionicons name="checkmark-circle" size={24} color={theme.primary} />
+                    <Ionicons name="checkmark-circle" size={26} color={theme.primary} />
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setEditingName(false)}>
-                    <Ionicons name="close-circle-outline" size={24} color={theme.textTertiary} />
+                  <TouchableOpacity
+                    onPress={() => setEditingName(false)}
+                    style={styles.iconBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Düzenlemeyi iptal et"
+                  >
+                    <Ionicons name="close-circle-outline" size={26} color={theme.textTertiary} />
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -272,228 +304,212 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     setEditingName(true);
                   }}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${state.profileName || 'Kelime Öğrencisi'}, adını düzenle`}
                 >
                   <Text style={[styles.profileTitle, { color: theme.text }]}>
                     {state.profileName || 'Kelime Öğrencisi'}
                   </Text>
-                  <Ionicons name="pencil-outline" size={14} color={theme.textTertiary} style={{ marginLeft: 4 }} />
+                  <Ionicons name="pencil-outline" size={16} color={theme.textTertiary} style={{ marginLeft: 6 }} />
                 </TouchableOpacity>
               )}
               <Text style={[styles.profileSub, { color: theme.textSecondary }]}>
-                {state.xp} puan · {state.streak} gün serisi · {Object.values(state.wordProgress).filter(p => p.isLearned === true).length} kelime
+                {state.xp} puan · {state.streak} gün serisi · {learnedCount} öğrenilen kelime
               </Text>
             </View>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-            ÖĞRENME
-          </Text>
+          <SettingsGroup title="ÖĞRENME" theme={theme}>
+            {/* Level */}
+            <SettingRow
+              icon={state.level
+                ? <LevelIcon levelKey={state.level} color={theme.primary} />
+                : <MaterialCommunityIcons name="target" size={iconSize.md} color={theme.primary} />
+              }
+              title="Seviye"
+              subtitle={state.level ? levelLabels[state.level] : 'Seçilmedi'}
+              onPress={() => setShowLevelPicker(!showLevelPicker)}
+              accessibilityState={{ expanded: showLevelPicker }}
+              theme={theme}
+            />
 
-          {/* Level */}
-          <SettingRow
-            icon={state.level
-              ? <LevelIcon levelKey={state.level} size={20} />
-              : <MaterialCommunityIcons name="target" size={20} color={theme.primary} />
-            }
-            title="Seviye"
-            subtitle={state.level ? levelLabels[state.level] : 'Seçilmedi'}
-            onPress={() => setShowLevelPicker(!showLevelPicker)}
-            theme={theme}
-          />
+            {/* Level Picker */}
+            {showLevelPicker && (
+              <View accessibilityRole="radiogroup" accessibilityLabel="Seviye seç">
+                {(['easy', 'medium', 'hard'] as Level[]).map(lvl => {
+                  const isSelected = state.level === lvl;
+                  return (
+                    <React.Fragment key={lvl}>
+                      <Divider theme={theme} />
+                      <TouchableOpacity
+                        onPress={() => handleChangeLevel(lvl)}
+                        accessibilityRole="radio"
+                        accessibilityLabel={levelLabels[lvl]}
+                        accessibilityState={{ selected: isSelected, checked: isSelected }}
+                        style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
+                      >
+                        <View style={styles.optionIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                          <LevelIcon levelKey={lvl} color={theme.primary} />
+                        </View>
+                        <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
+                          {levelLabels[lvl]}
+                        </Text>
+                        {isSelected && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                      </TouchableOpacity>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            )}
 
-          {/* Level Picker */}
-          {showLevelPicker && (
-            <View style={[styles.levelPicker, { backgroundColor: theme.surface, borderColor: theme.border, ...shadows.md }]}>
-              {(['easy', 'medium', 'hard'] as Level[]).map(lvl => (
-                <TouchableOpacity
-                  key={lvl}
-                  onPress={() => handleChangeLevel(lvl)}
-                  style={[
-                    styles.levelOption,
-                    {
-                      backgroundColor:
-                        state.level === lvl ? theme.primaryLight : 'transparent',
-                      borderBottomWidth: lvl !== 'hard' ? 1 : 0,
-                      borderBottomColor: theme.border,
-                    },
-                  ]}
-                >
-                  <View style={{ marginRight: spacing.md }}>
-                    <LevelIcon levelKey={lvl} size={20} />
-                  </View>
-                  <Text
-                    style={[
-                      styles.levelOptionText,
-                      {
-                        color:
-                          state.level === lvl ? theme.primary : theme.text,
-                      },
-                    ]}
-                  >
-                    {levelLabels[lvl]}
-                  </Text>
-                  {state.level === lvl && (
-                    <Ionicons name="checkmark" size={18} color={theme.primary} style={{ marginLeft: 'auto' as any }} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
+            <Divider theme={theme} />
 
-          {/* Review session size */}
-          <SettingRow
-            icon={<MaterialCommunityIcons name="refresh" size={20} color={theme.primary} />}
-            title="Tekrar Et Boyutu"
-            subtitle={`${isPremium ? lessonSize : FREE_SESSION_CAP} kelime`}
-            onPress={() => setShowSizePicker(!showSizePicker)}
-            theme={theme}
-          />
+            {/* Review session size */}
+            <SettingRow
+              icon={<MaterialCommunityIcons name="refresh" size={iconSize.md} color={theme.primary} />}
+              title="Tekrar Et Boyutu"
+              subtitle={`${isPremium ? lessonSize : FREE_SESSION_CAP} kelime`}
+              onPress={() => setShowSizePicker(!showSizePicker)}
+              accessibilityState={{ expanded: showSizePicker }}
+              theme={theme}
+            />
 
-          {/* Size Picker */}
-          {showSizePicker && (
-            <View style={[styles.levelPicker, { backgroundColor: theme.surface, borderColor: theme.border, ...shadows.md }]}>
-              {(ALL_LESSON_SIZES as number[]).map((size, idx) => {
-                const isLocked = !isPremium && size > FREE_SESSION_CAP;
-                const isSelected = isPremium
-                  ? lessonSize === size
-                  : size === FREE_SESSION_CAP;
-                return (
-                  <TouchableOpacity
-                    key={size}
-                    onPress={() => {
-                      if (isLocked) {
-                        setPremiumModal({
-                          visible: true,
-                          featureTitle: 'Daha Uzun Tekrar Seansları',
-                          featureDescription: '8, 10, 15 ve 20 kelimelik tekrar seansları Premium ile açılır.',
-                        });
-                        return;
-                      }
-                      dispatch({ type: 'SET_LESSON_SIZE', size });
-                      setShowSizePicker(false);
-                    }}
-                    style={[
-                      styles.levelOption,
-                      {
-                        backgroundColor: isSelected ? theme.primaryLight : 'transparent',
-                        borderBottomWidth: idx < ALL_LESSON_SIZES.length - 1 ? 1 : 0,
-                        borderBottomColor: theme.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.levelOptionText, { flex: 1, color: isLocked ? theme.textTertiary : isSelected ? theme.primary : theme.text }]}>
-                      {size} kelime
-                    </Text>
-                    {isLocked && <Ionicons name="lock-closed" size={14} color={theme.textTertiary} />}
-                    {isSelected && !isLocked && <Ionicons name="checkmark" size={18} color={theme.primary} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
+            {/* Size Picker */}
+            {showSizePicker && (
+              <View accessibilityRole="radiogroup" accessibilityLabel="Tekrar et boyutu">
+                {(ALL_LESSON_SIZES as number[]).map(size => {
+                  const isLocked = !isPremium && size > FREE_SESSION_CAP;
+                  const isSelected = isPremium
+                    ? lessonSize === size
+                    : size === FREE_SESSION_CAP;
+                  return (
+                    <React.Fragment key={size}>
+                      <Divider theme={theme} />
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (isLocked) {
+                            setPremiumModal({
+                              visible: true,
+                              featureTitle: 'Daha Uzun Tekrar Seansları',
+                              featureDescription: '8, 10, 15 ve 20 kelimelik tekrar seansları Premium ile açılır.',
+                            });
+                            return;
+                          }
+                          dispatch({ type: 'SET_LESSON_SIZE', size });
+                          setShowSizePicker(false);
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityLabel={isLocked ? `${size} kelime, Premium ile açılır` : `${size} kelime`}
+                        accessibilityState={{ selected: isSelected, checked: isSelected }}
+                        style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
+                      >
+                        <Text style={[styles.optionText, { color: isLocked ? theme.textSecondary : isSelected ? theme.primary : theme.text }]}>
+                          {size} kelime
+                        </Text>
+                        {isLocked && (
+                          <View style={styles.lockTag}>
+                            <Ionicons name="lock-closed" size={14} color={theme.textSecondary} />
+                            <Text style={[styles.lockText, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
+                              Premium
+                            </Text>
+                          </View>
+                        )}
+                        {isSelected && !isLocked && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                      </TouchableOpacity>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            )}
+          </SettingsGroup>
 
-          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-            GÖRÜNÜM
-          </Text>
+          <SettingsGroup title="GÖRÜNÜM" theme={theme}>
+            <SettingRow
+              icon={<MaterialCommunityIcons name="moon-waning-crescent" size={iconSize.md} color={theme.primary} />}
+              title="Karanlık Mod"
+              theme={theme}
+              rightElement={
+                <Switch
+                  value={state.darkMode}
+                  onValueChange={() => dispatch({ type: 'TOGGLE_DARK_MODE' })}
+                  trackColor={{ false: theme.border, true: theme.primaryFill }}
+                  thumbColor={theme.onPrimary}
+                  ios_backgroundColor={theme.border}
+                  accessibilityRole="switch"
+                  accessibilityLabel="Karanlık mod"
+                  accessibilityState={{ checked: state.darkMode }}
+                />
+              }
+            />
+          </SettingsGroup>
 
-          <SettingRow
-            icon={<MaterialCommunityIcons name="moon-waning-crescent" size={20} color={theme.primary} />}
-            title="Karanlık Mod"
-            subtitle={state.darkMode ? 'Açık' : 'Kapalı'}
-            theme={theme}
-            rightElement={
-              <Switch
-                value={state.darkMode}
-                onValueChange={() => dispatch({ type: 'TOGGLE_DARK_MODE' })}
-                trackColor={{ false: theme.border, true: theme.primary }}
-                thumbColor="#fff"
-              />
-            }
-          />
-
-          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-            DESTEK
-          </Text>
-
-          <SettingRow
-            icon={<Ionicons name="star" size={20} color={theme.primary} />}
-            title="Uygulamayı Değerlendir"
-            subtitle="App Store'da yorum bırak"
-            onPress={() => {
-              const url = Platform.OS === 'ios'
-                ? 'https://apps.apple.com/app/id0000000000'
-                : 'https://play.google.com/store/apps/details?id=com.wordswipe.app';
-              Linking.openURL(url).catch(() => {});
-            }}
-            theme={theme}
-          />
-
-          <SettingRow
-            icon={<MaterialCommunityIcons name="email-outline" size={20} color={theme.primary} />}
-            title="Geri Bildirim Gönder"
-            subtitle="Görüşlerinizi paylaşın"
-            onPress={() => Linking.openURL('mailto:support@wordswipe.app').catch(() => {})}
-            theme={theme}
-          />
-
-          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-            TEST
-          </Text>
-
-          <SettingRow
-            icon={<Ionicons name="notifications-outline" size={20} color={theme.primary} />}
-            title="Test Bildirimi"
-            subtitle="3 saniye içinde örnek bir bildirim gönderir"
-            onPress={handleTestNotification}
-            theme={theme}
-          />
+          <SettingsGroup title="BİLDİRİMLER" theme={theme}>
+            <SettingRow
+              icon={<Ionicons name="notifications-outline" size={iconSize.md} color={theme.primary} />}
+              title="Test Bildirimi"
+              subtitle="3 saniye sonra örnek bir bildirim gönderir. İzin verilmemişse önce izin ister."
+              onPress={handleTestNotification}
+              theme={theme}
+            />
+          </SettingsGroup>
           {testNotifStatus === 'sent' && (
-            <View style={[styles.toastBanner, { backgroundColor: theme.correctLight, borderColor: theme.correct }]}>
-              <Ionicons name="checkmark-circle" size={16} color={theme.correct} style={{ marginRight: 6 }} />
-              <Text style={{ color: theme.correct, fontWeight: '700', fontSize: 13 }}>
-                Test bildirimi gönderildi.
-              </Text>
-            </View>
+            <Notice tone="success" message="Test bildirimi gönderildi." theme={theme} style={styles.notice} />
           )}
           {testNotifStatus === 'unsupported' && (
-            <View style={[styles.toastBanner, { backgroundColor: theme.incorrectLight, borderColor: theme.incorrect }]}>
-              <Ionicons name="close-circle" size={16} color={theme.incorrect} style={{ marginRight: 6 }} />
-              <Text style={{ color: theme.incorrect, fontWeight: '700', fontSize: 13 }}>
-                Tarayıcınız bildirimleri desteklemiyor.
-              </Text>
-            </View>
+            <Notice tone="error" message="Tarayıcın bildirimleri desteklemiyor." theme={theme} style={styles.notice} />
           )}
           {testNotifStatus === 'denied' && (
-            <View style={[styles.toastBanner, { backgroundColor: theme.incorrectLight, borderColor: theme.incorrect }]}>
-              <Ionicons name="close-circle" size={16} color={theme.incorrect} style={{ marginRight: 6 }} />
-              <Text style={{ color: theme.incorrect, fontWeight: '700', fontSize: 13 }}>
-                Bildirim izni reddedildi. Tarayıcı ayarlarından izin verin.
-              </Text>
-            </View>
+            <Notice
+              tone="error"
+              message="Bildirim izni reddedildi. Tarayıcı ayarlarından izin verin."
+              theme={theme}
+              style={styles.notice}
+            />
           )}
 
-          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-            VERİ
-          </Text>
+          <SettingsGroup title="HAKKINDA" theme={theme}>
+            <SettingRow
+              icon={<Ionicons name="star-outline" size={iconSize.md} color={theme.primary} />}
+              title="Uygulamayı Değerlendir"
+              subtitle="App Store'da yorum bırak"
+              onPress={() => {
+                const url = Platform.OS === 'ios'
+                  ? 'https://apps.apple.com/app/id0000000000'
+                  : 'https://play.google.com/store/apps/details?id=com.wordswipe.app';
+                Linking.openURL(url).catch(() => {});
+              }}
+              theme={theme}
+            />
+            <Divider theme={theme} />
+            <SettingRow
+              icon={<MaterialCommunityIcons name="email-outline" size={iconSize.md} color={theme.primary} />}
+              title="Geri Bildirim Gönder"
+              subtitle="Görüşlerini paylaş"
+              onPress={() => Linking.openURL('mailto:support@wordswipe.app').catch(() => {})}
+              theme={theme}
+            />
+          </SettingsGroup>
 
-          <SettingRow
-            icon={<MaterialCommunityIcons name="delete-outline" size={20} color={theme.incorrect} />}
-            title="İlerlemeyi Sıfırla"
-            subtitle="Tüm verileriniz silinir"
-            onPress={handleReset}
-            theme={theme}
-            danger
-          />
+          <SettingsGroup title="VERİ" theme={theme}>
+            <SettingRow
+              icon={<MaterialCommunityIcons name="delete-outline" size={iconSize.md} color={theme.incorrect} />}
+              title="İlerlemeyi Sıfırla"
+              subtitle="Tüm verilerin silinir"
+              onPress={handleReset}
+              accessibilityHint="Silmeden önce onay ister"
+              theme={theme}
+              danger
+            />
+          </SettingsGroup>
 
           {/* App Info */}
-          <View style={[styles.infoCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <MaterialCommunityIcons name="cellphone" size={32} color={theme.primary} style={{ marginBottom: spacing.sm }} />
+          <View style={styles.infoFooter} accessible>
             <Text style={[styles.infoTitle, { color: theme.text }]}>WordSwipe</Text>
             <Text style={[styles.infoVersion, { color: theme.textSecondary }]}>
               Versiyon 1.0.0
             </Text>
-            <Text style={[styles.infoDesc, { color: theme.textTertiary }]}>
-              {vocabulary.length} kelime · 3 seviye · Made with ❤️
+            <Text style={[styles.infoDesc, { color: theme.textSecondary }]}>
+              {vocabulary.length} kelime · 3 seviye · Sevgiyle yapıldı
             </Text>
           </View>
         </ScrollView>
@@ -516,18 +532,9 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
-  },
-  headerTitle: {
-    ...typography.h3,
-    color: '#fff',
-  },
   content: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
     paddingBottom: spacing.xxl,
     flexGrow: 1,
   },
@@ -535,30 +542,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    borderRadius: radius.xl,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: spacing.md,
-    marginBottom: spacing.lg,
   },
   avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
   },
   profileTitle: {
     ...typography.h4,
     fontFamily: 'Inter_700Bold',
+    flexShrink: 1,
   },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: minTouch,
   },
   nameEditRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 2,
     flex: 1,
   },
   nameInput: {
@@ -567,87 +575,94 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: 'Inter_700Bold',
     borderBottomWidth: 1,
-    paddingVertical: 2,
+    paddingVertical: 6,
+  },
+  iconBtn: {
+    minWidth: minTouch,
+    minHeight: minTouch,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   profileSub: {
-    fontSize: 13,
+    ...typography.caption,
     marginTop: 2,
-    fontWeight: '500',
-    fontFamily: 'Inter_500Medium',
+  },
+  group: {
+    marginTop: spacing.lg,
   },
   sectionTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-    letterSpacing: 1.5,
+    ...typography.label,
     marginBottom: spacing.sm,
-    marginTop: spacing.md,
-    paddingLeft: spacing.xs,
+    paddingLeft: spacing.md,
+  },
+  groupBody: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
   },
   rowIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rowTitle: {
     ...typography.bodyBold,
-    fontFamily: 'Inter_600SemiBold',
   },
   rowSub: {
     ...typography.caption,
     marginTop: 2,
   },
-  levelPicker: {
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    marginBottom: spacing.sm,
-    overflow: 'hidden',
-  },
-  levelOption: {
+  option: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: spacing.md,
+    minHeight: 52,
+    paddingLeft: 60,
+    paddingRight: spacing.md,
+    paddingVertical: 10,
   },
-  levelOptionText: {
-    ...typography.bodyBold,
+  optionIcon: {
+    marginRight: spacing.sm,
   },
-  toastBanner: {
+  optionText: {
+    ...typography.body,
+    flex: 1,
+  },
+  lockTag: {
     flexDirection: 'row',
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    marginBottom: spacing.sm,
     alignItems: 'center',
+    gap: 4,
   },
-  infoCard: {
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
-    padding: spacing.lg,
+  lockText: {
+    ...typography.caption,
+  },
+  notice: {
+    marginTop: spacing.sm,
+  },
+  infoFooter: {
     alignItems: 'center',
-    marginTop: spacing.lg,
+    marginTop: spacing.xl,
+    paddingBottom: spacing.md,
   },
   infoTitle: {
-    ...typography.h4,
+    ...typography.bodyBold,
     fontFamily: 'Inter_700Bold',
   },
   infoVersion: {
-    fontSize: 13,
-    marginTop: 4,
+    ...typography.caption,
+    marginTop: 2,
   },
   infoDesc: {
-    fontSize: 12,
+    ...typography.caption,
     marginTop: 2,
   },
 });

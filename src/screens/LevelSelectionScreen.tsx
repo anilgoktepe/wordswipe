@@ -25,27 +25,28 @@ import {
   Platform,
   Dimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp, Level } from '../context/AppContext';
 import { Button } from '../components/Button';
-import { getTheme, spacing, radius, shadows } from '../utils/theme';
+import { getTheme, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
 
 const { width } = Dimensions.get('window');
 const TOTAL_STEPS = 3;
 
+type AppTheme = ReturnType<typeof getTheme>;
+
 // ─── Level data (unchanged) ───────────────────────────────────────────────────
 
-function LevelIcon({ levelKey, size = 28 }: { levelKey: Level; size?: number }) {
-  if (levelKey === 'easy')   return <MaterialCommunityIcons name="sprout" size={size} color="#fff" />;
-  if (levelKey === 'medium') return <MaterialCommunityIcons name="rocket" size={size} color="#fff" />;
-  return <MaterialCommunityIcons name="fire" size={size} color="#fff" />;
+function LevelIcon({ levelKey, color, size = 28 }: { levelKey: Level; color: string; size?: number }) {
+  if (levelKey === 'easy')   return <MaterialCommunityIcons name="sprout" size={size} color={color} />;
+  if (levelKey === 'medium') return <MaterialCommunityIcons name="rocket" size={size} color={color} />;
+  return <MaterialCommunityIcons name="fire" size={size} color={color} />;
 }
 
-const LEVELS: { key: Level; label: string; range: string; description: string; gradient: [string, string] }[] = [
-  { key: 'easy',   label: 'Başlangıç', range: 'A1-A2', description: 'Temel günlük kelimeler',   gradient: ['#43D99D', '#38BDF8'] },
-  { key: 'medium', label: 'Orta',      range: 'B1-B2', description: 'Daha gelişmiş kelimeler',  gradient: ['#6C63FF', '#9B5CF6'] },
-  { key: 'hard',   label: 'İleri',     range: 'C1-C2', description: 'Önce C1, ardından C2 kelimeleri', gradient: ['#FF6584', '#F59E0B'] },
+const LEVELS: { key: Level; label: string; range: string; description: string }[] = [
+  { key: 'easy',   label: 'Başlangıç', range: 'A1-A2', description: 'Temel günlük kelimeler' },
+  { key: 'medium', label: 'Orta',      range: 'B1-B2', description: 'Daha gelişmiş kelimeler' },
+  { key: 'hard',   label: 'İleri',     range: 'C1-C2', description: 'Önce C1, ardından C2 kelimeleri' },
 ];
 
 // ─── Onboarding data ──────────────────────────────────────────────────────────
@@ -54,47 +55,38 @@ const BENEFITS = [
   {
     iconLib: 'ion' as const,
     icon: 'flash' as const,
-    color: '#F59E0B',
-    bg: '#FEF3C7',
     title: 'Günlük kelimelerle öğren',
     desc: 'Seviyene göre seçilen kartlarla hızlıca ilerle',
   },
   {
     iconLib: 'mci' as const,
     icon: 'pencil-outline' as const,
-    color: '#7C3AED',
-    bg: '#EDE9FE',
     title: 'Kendi kelimeni ekle',
     desc: 'Merak ettiğin kelimeleri listene kaydet ve çalış',
   },
   {
     iconLib: 'ion' as const,
     icon: 'trending-up' as const,
-    color: '#10B981',
-    bg: '#D1FAE5',
-    title: 'Zorlandıklarını pekiştir',
-    desc: 'Yanıldığın kelimeleri tekrar et, öğrendiklerini kalıcı hale getir',
+    title: 'Zorlu kelimelerini pekiştir',
+    desc: 'Yanıldığın kelimeleri tekrar et, öğrendiklerini düzenli olarak tazele',
   },
 ];
 
 const HOW_IT_WORKS = [
   {
     num: '1',
-    gradient: ['#43D99D', '#38BDF8'] as [string, string],
     title: 'Kartı çevir',
-    desc: 'Kelimeyi gör, anlamını öğren. Biliyorsan sağa, bilmiyorsan sola kaydır.',
+    desc: 'Kelimeyi gör, anlamını öğren. Biliyorsan sola, öğrenmek istiyorsan sağa kaydır.',
   },
   {
     num: '2',
-    gradient: ['#6C63FF', '#9B5CF6'] as [string, string],
     title: 'Quiz ve tekrar ile pekiştir',
     desc: 'Öğrendiklerini test et, zorlandığın kelimeleri tekrar gör.',
   },
   {
     num: '3',
-    gradient: ['#FF6584', '#F59E0B'] as [string, string],
-    title: 'Cümle yaz, AI kontrol et',
-    desc: 'Kendi cümleni kur; gramer, anlam ve doğallık hatalarını öğren.',
+    title: 'Cümle yaz, geri bildirim al',
+    desc: 'Kendi cümleni kur; temel dilbilgisi kontrolü ücretsiz, ayrıntılı yapay zekâ analizi Premium\'da.',
   },
 ];
 
@@ -113,7 +105,7 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
   const [selected, setSelected] = useState<Level | null>(null);
 
   const isLastStep   = step === TOTAL_STEPS - 1;
-  const buttonTitle  = isLastStep ? 'Hadi Başlayalım! 🚀' : 'Devam Et';
+  const buttonTitle  = isLastStep ? 'Hadi Başlayalım' : 'Devam Et';
   const buttonDisabled = isLastStep && !selected;
 
   const handleNext = () => {
@@ -130,39 +122,59 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
     if (step > 0) setStep(s => s - 1);
   };
 
+  const handleSkipIntro = () => setStep(TOTAL_STEPS - 1);
+
   return (
-    <LinearGradient
-      colors={[theme.background, theme.surfaceSecondary]}
-      style={styles.container}
-    >
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={styles.safe}>
 
         {/* ── Step indicator ────────────────────────────────────────────── */}
         <View style={styles.stepRow}>
           {step > 0 ? (
-            <TouchableOpacity onPress={handleBack} style={styles.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <Ionicons name="chevron-back" size={20} color={theme.textSecondary} />
-              <Text style={[styles.backText, { color: theme.textSecondary }]}>Geri</Text>
+            <TouchableOpacity
+              onPress={handleBack}
+              style={styles.sideBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Geri"
+            >
+              <Ionicons name="chevron-back" size={22} color={theme.textSecondary} />
+              <Text style={[styles.sideText, { color: theme.textSecondary }]}>Geri</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.stepSpacer} />
           )}
 
-          <View style={styles.dots}>
+          <View
+            style={styles.dots}
+            accessible
+            accessibilityLabel={`Sayfa ${step + 1} / ${TOTAL_STEPS}`}
+          >
             {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
               <View
                 key={i}
                 style={[
                   styles.dot,
                   i === step
-                    ? { backgroundColor: '#7C3AED', width: 20, borderRadius: 4 }
-                    : { backgroundColor: theme.border },
+                    ? { backgroundColor: theme.primary, width: 20 }
+                    : { backgroundColor: theme.textTertiary, opacity: 0.4 },
                 ]}
               />
             ))}
           </View>
 
-          <View style={styles.stepSpacer} />
+          {!isLastStep ? (
+            <TouchableOpacity
+              onPress={handleSkipIntro}
+              style={[styles.sideBtn, { justifyContent: 'flex-end' }]}
+              accessibilityRole="button"
+              accessibilityLabel="Tanıtımı geç"
+              accessibilityHint="Seviye seçimine gider"
+            >
+              <Text style={[styles.sideText, { color: theme.primary }]}>Geç</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.stepSpacer} />
+          )}
         </View>
 
         {/* ── Scrollable content ────────────────────────────────────────── */}
@@ -192,55 +204,55 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
             theme={theme}
             size="lg"
             style={styles.button}
+            accessibilityHint={buttonDisabled ? 'Önce bir seviye seç' : undefined}
           />
           {step === 0 && (
-            <Text style={[styles.freeLine, { color: theme.textTertiary }]}>
+            <Text style={[styles.freeLine, { color: theme.textSecondary }]}>
               Ücretsiz başla · İstediğinde premium'a geç
             </Text>
           )}
         </View>
       </SafeAreaView>
-    </LinearGradient>
+    </View>
   );
 };
 
 // ─── Step 0: Welcome ──────────────────────────────────────────────────────────
 
-const WelcomeStep: React.FC<{ theme: ReturnType<typeof getTheme> }> = ({ theme }) => (
+const WelcomeStep: React.FC<{ theme: AppTheme }> = ({ theme }) => (
   <View style={stepStyles.wrapper}>
-    {/* Header gradient card */}
-    <LinearGradient
-      colors={['#4C1D95', '#7C3AED', '#9B5CF6']}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={stepStyles.welcomeCard}
-    >
-      <View style={stepStyles.decorCircle1} />
-      <View style={stepStyles.decorCircle2} />
-
-      <View style={stepStyles.crownWrap}>
-        <MaterialCommunityIcons name="crown" size={36} color="#FCD34D" />
+    {/* Calm hero: brand mark, title, one line */}
+    <View style={stepStyles.hero}>
+      <View
+        style={[stepStyles.heroIcon, { backgroundColor: theme.primaryLight }]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <MaterialCommunityIcons name="cards-outline" size={iconSize.xl} color={theme.primary} />
       </View>
-      <Text style={stepStyles.welcomeTitle}>WordSwipe'a{'\n'}Hoş Geldin</Text>
-      <Text style={stepStyles.welcomeSub}>
+      <Text style={[stepStyles.welcomeTitle, { color: theme.text }]} accessibilityRole="header">
+        WordSwipe'a{'\n'}Hoş Geldin
+      </Text>
+      <Text style={[stepStyles.welcomeSub, { color: theme.textSecondary }]}>
         İngilizce kelime öğrenmenin en akıllı yolu
       </Text>
-    </LinearGradient>
+    </View>
 
     {/* Benefit rows */}
-    <View style={[stepStyles.benefitCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+    <View style={[stepStyles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
       {BENEFITS.map((b, i) => (
         <View
           key={i}
+          accessible
           style={[
             stepStyles.benefitRow,
-            i < BENEFITS.length - 1 && { borderBottomWidth: 1, borderBottomColor: theme.border },
+            i < BENEFITS.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
           ]}
         >
-          <View style={[stepStyles.benefitIcon, { backgroundColor: b.bg }]}>
+          <View style={[stepStyles.benefitIcon, { backgroundColor: theme.primaryLight }]}>
             {b.iconLib === 'ion'
-              ? <Ionicons name={b.icon as any} size={20} color={b.color} />
-              : <MaterialCommunityIcons name={b.icon as any} size={20} color={b.color} />
+              ? <Ionicons name={b.icon as any} size={iconSize.md} color={theme.primary} />
+              : <MaterialCommunityIcons name={b.icon as any} size={iconSize.md} color={theme.primary} />
             }
           </View>
           <View style={{ flex: 1 }}>
@@ -255,29 +267,33 @@ const WelcomeStep: React.FC<{ theme: ReturnType<typeof getTheme> }> = ({ theme }
 
 // ─── Step 1: How It Works ─────────────────────────────────────────────────────
 
-const HowItWorksStep: React.FC<{ theme: ReturnType<typeof getTheme> }> = ({ theme }) => (
+const HowItWorksStep: React.FC<{ theme: AppTheme }> = ({ theme }) => (
   <View style={stepStyles.wrapper}>
     <View style={stepStyles.stepHeader}>
-      <Text style={[stepStyles.stepTitle, { color: theme.text }]}>Nasıl Çalışır?</Text>
+      <Text style={[stepStyles.stepTitle, { color: theme.text }]} accessibilityRole="header">
+        Nasıl Çalışır?
+      </Text>
       <Text style={[stepStyles.stepSubtitle, { color: theme.textSecondary }]}>
         3 adımda İngilizce kelime öğren
       </Text>
     </View>
 
-    <View style={stepStyles.howCards}>
+    <View style={[stepStyles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
       {HOW_IT_WORKS.map((item, i) => (
         <View
           key={i}
-          style={[stepStyles.howCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}
+          accessible
+          accessibilityLabel={`Adım ${item.num}: ${item.title}. ${item.desc}`}
+          style={[
+            stepStyles.howRow,
+            i < HOW_IT_WORKS.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
+          ]}
         >
-          <LinearGradient
-            colors={item.gradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={stepStyles.howNum}
-          >
-            <Text style={stepStyles.howNumText}>{item.num}</Text>
-          </LinearGradient>
+          <View style={[stepStyles.howNum, { backgroundColor: theme.primaryLight }]}>
+            <Text style={[stepStyles.howNumText, { color: theme.primary }]} maxFontSizeMultiplier={1.3}>
+              {item.num}
+            </Text>
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={[stepStyles.howTitle, { color: theme.text }]}>{item.title}</Text>
             <Text style={[stepStyles.howDesc, { color: theme.textSecondary }]}>{item.desc}</Text>
@@ -291,7 +307,7 @@ const HowItWorksStep: React.FC<{ theme: ReturnType<typeof getTheme> }> = ({ them
 // ─── Step 2: Level Selection ──────────────────────────────────────────────────
 
 interface LevelSelectStepProps {
-  theme: ReturnType<typeof getTheme>;
+  theme: AppTheme;
   selected: Level | null;
   onSelect: (level: Level) => void;
 }
@@ -299,7 +315,7 @@ interface LevelSelectStepProps {
 const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSelect }) => (
   <View style={stepStyles.wrapper}>
     <View style={stepStyles.stepHeader}>
-      <Text style={[stepStyles.stepTitle, { color: theme.text }]}>
+      <Text style={[stepStyles.stepTitle, { color: theme.text }]} accessibilityRole="header">
         Seviyeni Seç
       </Text>
       <Text style={[stepStyles.stepSubtitle, { color: theme.textSecondary }]}>
@@ -307,7 +323,7 @@ const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSe
       </Text>
     </View>
 
-    <View style={stepStyles.levelCards}>
+    <View style={stepStyles.levelCards} accessibilityRole="radiogroup" accessibilityLabel="Seviye">
       {LEVELS.map(lvl => {
         const isChosen = selected === lvl.key;
         return (
@@ -315,46 +331,55 @@ const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSe
             key={lvl.key}
             activeOpacity={0.85}
             onPress={() => onSelect(lvl.key)}
+            accessibilityRole="radio"
+            accessibilityLabel={`${lvl.label}, ${lvl.range}, ${lvl.description}`}
+            accessibilityState={{ selected: isChosen, checked: isChosen }}
             style={[
               stepStyles.levelCard,
               {
-                backgroundColor: theme.surface,
-                borderColor: isChosen ? lvl.gradient[0] : theme.border,
-                borderWidth: isChosen ? 2.5 : 1.5,
-                transform: [{ scale: isChosen ? 1.02 : 1 }],
+                backgroundColor: isChosen ? theme.primaryLight : theme.surface,
+                borderColor: isChosen ? theme.primary : theme.border,
+                borderWidth: isChosen ? 2 : StyleSheet.hairlineWidth,
               },
-              shadows.md,
             ]}
           >
-            <LinearGradient
-              colors={isChosen ? lvl.gradient : [theme.surfaceSecondary, theme.surfaceSecondary]}
-              style={stepStyles.levelIconBg}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
+            <View
+              style={[
+                stepStyles.levelIconBg,
+                { backgroundColor: isChosen ? theme.primaryFill : theme.primaryLight },
+              ]}
             >
-              <LevelIcon levelKey={lvl.key} size={28} />
-            </LinearGradient>
+              <LevelIcon levelKey={lvl.key} color={isChosen ? theme.onPrimary : theme.primary} size={26} />
+            </View>
 
             <View style={stepStyles.levelContent}>
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={[stepStyles.levelLabel, { color: theme.text }]}>{lvl.label}</Text>
                 <Text style={[stepStyles.levelDesc,  { color: theme.textSecondary }]}>{lvl.description}</Text>
               </View>
               <View style={[
                 stepStyles.badge,
-                { backgroundColor: isChosen ? lvl.gradient[0] + '20' : theme.surfaceSecondary },
+                { backgroundColor: isChosen ? theme.surface : theme.surfaceSecondary },
               ]}>
-                <Text style={[stepStyles.badgeText, { color: isChosen ? lvl.gradient[0] : theme.textSecondary }]}>
+                <Text
+                  style={[stepStyles.badgeText, { color: isChosen ? theme.primary : theme.textSecondary }]}
+                  maxFontSizeMultiplier={1.3}
+                >
                   {lvl.range}
                 </Text>
               </View>
             </View>
 
-            {isChosen && (
-              <View style={[stepStyles.checkmark, { backgroundColor: lvl.gradient[0] }]}>
-                <Ionicons name="checkmark" size={14} color="#fff" />
-              </View>
-            )}
+            <View
+              style={[
+                stepStyles.checkmark,
+                isChosen
+                  ? { backgroundColor: theme.primaryFill, borderColor: theme.primaryFill }
+                  : { borderColor: theme.textTertiary },
+              ]}
+            >
+              {isChosen && <Ionicons name="checkmark" size={16} color={theme.onPrimary} />}
+            </View>
           </TouchableOpacity>
         );
       })}
@@ -373,25 +398,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
   },
-  backBtn: {
+  sideBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    minWidth: 60,
+    minWidth: 72,
+    minHeight: minTouch,
+    paddingHorizontal: spacing.xs,
   },
-  backText: {
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
+  sideText: {
+    ...typography.bodyBold,
+    fontSize: 15,
   },
-  stepSpacer: { minWidth: 60 },
+  stepSpacer: { minWidth: 72, minHeight: minTouch },
   dots: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    minHeight: minTouch,
   },
   dot: {
     width: 8,
@@ -416,8 +443,9 @@ const styles = StyleSheet.create({
   },
   button: { width: '100%' },
   freeLine: {
-    fontSize: 12,
+    ...typography.caption,
     fontFamily: 'Inter_400Regular',
+    fontWeight: '400',
     textAlign: 'center',
   },
 });
@@ -427,68 +455,35 @@ const stepStyles = StyleSheet.create({
     gap: spacing.lg,
   },
 
-  /* Welcome card */
-  welcomeCard: {
-    borderRadius: radius.xl,
+  /* Welcome hero */
+  hero: {
     alignItems: 'center',
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.xxl,
-    paddingHorizontal: spacing.lg,
-    overflow: 'hidden',
-    ...Platform.select({
-      ios:     { shadowColor: '#6C63FF', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 12 },
-      android: { elevation: 6 },
-      default: {},
-    }),
+    paddingTop: spacing.md,
   },
-  decorCircle1: {
-    position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    top: -50,
-    right: -50,
-  },
-  decorCircle2: {
-    position: 'absolute',
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    bottom: -30,
-    left: -30,
-  },
-  crownWrap: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+  heroIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
   },
   welcomeTitle: {
-    fontSize: 26,
-    fontWeight: '800',
-    fontFamily: 'Inter_800ExtraBold',
-    color: '#fff',
+    ...typography.h1,
+    fontSize: 30,
+    lineHeight: 36,
     textAlign: 'center',
-    lineHeight: 34,
-    marginBottom: 8,
+    marginBottom: spacing.sm,
   },
   welcomeSub: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.80)',
-    fontFamily: 'Inter_400Regular',
+    ...typography.body,
     textAlign: 'center',
-    lineHeight: 20,
   },
 
-  /* Benefit card */
-  benefitCard: {
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
+  /* Grouped list (benefits, how it works) */
+  group: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   benefitRow: {
@@ -499,23 +494,23 @@ const stepStyles = StyleSheet.create({
     gap: spacing.md,
   },
   benefitIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   benefitTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
+    ...typography.bodyBold,
+    fontSize: 15,
+    lineHeight: 21,
     marginBottom: 2,
   },
   benefitDesc: {
-    fontSize: 12,
+    ...typography.caption,
     fontFamily: 'Inter_400Regular',
-    lineHeight: 17,
+    fontWeight: '400',
   },
 
   /* How it works */
@@ -524,59 +519,53 @@ const stepStyles = StyleSheet.create({
     gap: spacing.xs,
   },
   stepTitle: {
-    fontSize: 26,
-    fontWeight: '800',
-    fontFamily: 'Inter_800ExtraBold',
-    lineHeight: 32,
+    ...typography.h2,
   },
   stepSubtitle: {
+    ...typography.body,
     fontSize: 15,
-    fontFamily: 'Inter_400Regular',
     lineHeight: 22,
   },
-  howCards: {
-    gap: spacing.md,
-  },
-  howCard: {
+  howRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.md,
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
   },
   howNum: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   howNumText: {
-    fontSize: 16,
-    fontWeight: '800',
+    ...typography.bodyBold,
     fontFamily: 'Inter_800ExtraBold',
-    color: '#fff',
+    fontWeight: '800',
   },
   howTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-    marginBottom: 4,
+    ...typography.bodyBold,
+    fontSize: 15,
+    lineHeight: 21,
+    marginBottom: 2,
   },
   howDesc: {
-    fontSize: 13,
+    ...typography.caption,
     fontFamily: 'Inter_400Regular',
-    lineHeight: 19,
+    fontWeight: '400',
+    fontSize: 14,
+    lineHeight: 20,
   },
 
   /* Level selection */
   levelCards: {
-    gap: spacing.md,
+    gap: spacing.sm + 4,
   },
   levelCard: {
-    borderRadius: radius.xl,
+    borderRadius: radius.md,
     padding: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
@@ -584,9 +573,9 @@ const stepStyles = StyleSheet.create({
     minHeight: 80,
   },
   levelIconBg: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.lg,
+    width: 52,
+    height: 52,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -594,17 +583,16 @@ const stepStyles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   levelLabel: {
-    fontSize: 16,
-    fontWeight: '700',
+    ...typography.bodyBold,
     fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
     marginBottom: 2,
   },
   levelDesc: {
-    fontSize: 12,
-    fontFamily: 'Inter_500Medium',
+    ...typography.caption,
   },
   badge: {
     paddingHorizontal: spacing.sm,
@@ -612,14 +600,15 @@ const stepStyles = StyleSheet.create({
     borderRadius: radius.full,
   },
   badgeText: {
-    fontSize: 12,
-    fontWeight: '700',
+    ...typography.caption,
     fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
   },
   checkmark: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },

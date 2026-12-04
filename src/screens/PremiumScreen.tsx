@@ -6,17 +6,19 @@ import {
   SafeAreaView,
   ScrollView,
   TouchableOpacity,
-  Platform,
   ActivityIndicator,
   Alert,
   Linking,
 } from 'react-native';
 import { deepLinkToSubscriptions } from 'react-native-iap';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useSubscription } from '../hooks/useSubscription';
-import { getTheme, spacing, radius, shadows } from '../utils/theme';
+import { getTheme, brand, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
+import { BrandSurface } from '../components/BrandSurface';
+import { Button } from '../components/Button';
+import { Notice } from '../components/Notice';
+import { ScreenHeader } from '../components/ScreenHeader';
 import {
   PRODUCT_IDS,
   ORDERED_PLANS,
@@ -26,6 +28,7 @@ import {
 import { fetchPremiumPolicy } from '../services/entitlementService';
 import type { PremiumPolicyAnswer } from '../config/premiumPolicy';
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL, MANAGE_SUBSCRIPTIONS_URL } from '../config/legalLinks';
+import { yearlySavingsPercent } from '../utils/planSavings';
 
 interface Props {
   navigation: any;
@@ -44,7 +47,7 @@ const BENEFITS = [
     icon: 'sparkles' as const,
     iconLib: 'ion' as const,
     title: 'Ayrıntılı yapay zekâ analizi',
-    desc: 'Cümlelerin için dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler.',
+    desc: 'Cümlelerin için dilbilgisi, anlam ve doğallık geri bildirimi; Türkçe öğretici açıklamalar ve doğrulanmış, güvenli düzeltmeler.',
     // The number comes from the server (GET /api/entitlement/policy); without
     // an answer the line states that a limit exists but quotes none.
     quotaNote: true,
@@ -65,7 +68,7 @@ const BENEFITS = [
     icon: 'dumbbell' as const,
     iconLib: 'mci' as const,
     title: 'Daha uzun tekrar ve pratik oturumları',
-    desc: 'Tekrar, zorlandığın kelimeler ve cümle kurma oturumları 5 kelimeyle sınırlı değil',
+    desc: 'Tekrar, zorlu kelimeler ve cümle kurma oturumları 5 kelimeyle sınırlı değil',
   },
   {
     icon: 'ban' as const,
@@ -119,7 +122,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   // ── Show purchase errors as alerts ─────────────────────────────────────────
   useEffect(() => {
     if (purchaseError) {
-      Alert.alert('Satın alma başarısız', 'Satın alma tamamlanamadı. Lütfen tekrar dene.', [{ text: 'Tamam' }]);
+      Alert.alert('Satın alma başarısız', 'Satın alma tamamlanamadı. Lütfen yeniden dene.', [{ text: 'Tamam' }]);
     }
   }, [purchaseError]);
 
@@ -174,12 +177,20 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
     purchaseStatus === 'verified'    ? 'Premium etkin. Teşekkürler!' :
     null;
 
+  const savingsPercent = yearlySavingsPercent(
+    products.find(p => p.id === PRODUCT_IDS.MONTHLY),
+    products.find(p => p.id === PRODUCT_IDS.YEARLY),
+  );
+
+  const purchaseTitle =
+    purchaseStatus === 'verifying' ? 'Doğrulanıyor…' : isPurchasing ? 'İşleniyor…' : 'Premium\'a Geç';
+
   // ─── Sub-component: benefit row icon ───────────────────────────────────────
   const BenefitIcon: React.FC<{ item: typeof BENEFITS[0] }> = ({ item }) => {
     if (item.iconLib === 'ion') {
-      return <Ionicons name={item.icon as any} size={20} color="#7C3AED" />;
+      return <Ionicons name={item.icon as any} size={iconSize.md} color={theme.primary} />;
     }
-    return <MaterialCommunityIcons name={item.icon as any} size={20} color="#7C3AED" />;
+    return <MaterialCommunityIcons name={item.icon as any} size={iconSize.md} color={theme.primary} />;
   };
 
   // ─── Sub-component: plan card ──────────────────────────────────────────────
@@ -187,49 +198,67 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
     const key       = plan.key as Plan;
     const isChosen  = selectedPlan === key;
     const price     = getDisplayPrice(plan);
+    const savings   = key === 'yearly' ? savingsPercent : null;
+    const disabled  = isBusy || isPremium;
+
+    const a11yLabel = [
+      plan.displayName,
+      isLoadingProducts ? 'fiyat yükleniyor' : price ?? 'fiyat yüklenemedi',
+      plan.periodLabel,
+      savings !== null ? `aylık plana göre yüzde ${savings} tasarruf` : null,
+    ].filter(Boolean).join(', ');
 
     return (
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={() => setSelectedPlan(key)}
-        disabled={isBusy || isPremium}
+        disabled={disabled}
+        accessibilityRole="radio"
+        accessibilityLabel={a11yLabel}
+        accessibilityState={{ selected: isChosen, checked: isChosen, disabled }}
         style={[
           styles.planCard,
           {
-            backgroundColor: theme.surface,
-            borderColor: isChosen ? '#7C3AED' : theme.border,
-            borderWidth: isChosen ? 2.5 : 1.5,
+            backgroundColor: isChosen ? theme.primaryLight : theme.surface,
+            borderColor: isChosen ? theme.primary : theme.border,
+            borderWidth: isChosen ? 2 : StyleSheet.hairlineWidth,
           },
-          isChosen && shadows.md,
         ]}
       >
-        <View style={styles.planCardTop}>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-              <Text style={[styles.planName, { color: theme.text }]}>{plan.displayName}</Text>
-            </View>
-            {isLoadingProducts ? (
-              <ActivityIndicator
-                size="small"
-                color="#7C3AED"
-                style={{ marginVertical: 4, alignSelf: 'flex-start' }}
-              />
-            ) : price !== null ? (
-              <Text style={[styles.planPrice, { color: '#7C3AED' }]}>{price}</Text>
-            ) : (
-              <Text style={[styles.planNote, { color: theme.incorrect, marginVertical: 4 }]}>Fiyat yüklenemedi</Text>
+        <View style={{ flex: 1 }}>
+          <View style={styles.planNameRow}>
+            <Text style={[styles.planName, { color: theme.text }]}>{plan.displayName}</Text>
+            {savings !== null && (
+              <View style={[styles.savingsChip, { backgroundColor: theme.primaryFill }]}>
+                <Text style={[styles.savingsText, { color: theme.onPrimary }]} maxFontSizeMultiplier={1.3}>
+                  %{savings} tasarruf
+                </Text>
+              </View>
             )}
-            <Text style={[styles.planNote, { color: theme.textSecondary }]}>{plan.periodLabel}</Text>
           </View>
-          <View style={[
+          {isLoadingProducts ? (
+            <ActivityIndicator
+              size="small"
+              color={theme.primary}
+              style={{ marginVertical: 4, alignSelf: 'flex-start' }}
+            />
+          ) : price !== null ? (
+            <Text style={[styles.planPrice, { color: theme.text }]}>{price}</Text>
+          ) : (
+            <Text style={[styles.planNote, { color: theme.incorrect, marginVertical: 4 }]}>Fiyat yüklenemedi</Text>
+          )}
+          <Text style={[styles.planNote, { color: theme.textSecondary }]}>{plan.periodLabel}</Text>
+        </View>
+        <View
+          style={[
             styles.radio,
             {
-              borderColor: isChosen ? '#7C3AED' : theme.border,
-              backgroundColor: isChosen ? '#7C3AED' : 'transparent',
+              borderColor: isChosen ? theme.primaryFill : theme.textTertiary,
+              backgroundColor: isChosen ? theme.primaryFill : 'transparent',
             },
-          ]}>
-            {isChosen && <Ionicons name="checkmark" size={14} color="#fff" />}
-          </View>
+          ]}
+        >
+          {isChosen && <Ionicons name="checkmark" size={16} color={theme.onPrimary} />}
         </View>
       </TouchableOpacity>
     );
@@ -239,64 +268,75 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
-
-        {/* ── Header gradient ────────────────────────────────────────────── */}
-        <LinearGradient
-          colors={['#4C1D95', '#7C3AED', '#9B5CF6']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.header}
-        >
-          <View style={styles.decorCircle1} />
-          <View style={styles.decorCircle2} />
-
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Ionicons name="close" size={22} color="#fff" />
-          </TouchableOpacity>
-
-          <View style={styles.crownWrap}>
-            <MaterialCommunityIcons name="crown" size={36} color="#FCD34D" />
-          </View>
-          <Text style={styles.headerTitle}>WordSwipe Premium</Text>
-          <Text style={styles.headerSub}>Kelime ezberleme, İngilizceyi kullan</Text>
-          <Text style={styles.headerDesc}>
-            Ayrıntılı yapay zekâ analizi, daha uzun dersler ve reklamsız deneyimle daha doğru cümleler kur.
-          </Text>
-        </LinearGradient>
+        <ScreenHeader
+          title="Premium"
+          theme={theme}
+          onBack={() => navigation.goBack()}
+          backIcon="close"
+        />
 
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {/* ── Hero ──────────────────────────────────────────────────────── */}
+          <BrandSurface style={styles.hero}>
+            <View
+              style={styles.heroIcon}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <MaterialCommunityIcons name="crown" size={iconSize.xl} color={brand.xp} />
+            </View>
+            {/* Capped: uncapped, "WordSwipe" and "Premium" each broke mid-word on an SE. */}
+            <Text style={styles.heroTitle} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
+              WordSwipe Premium
+            </Text>
+            {/* The hero's lines are capped below the title's ceiling so the
+                hierarchy holds at every size; the feature list and the legal
+                text below keep full Dynamic Type. */}
+            <Text style={styles.heroSub} maxFontSizeMultiplier={2}>
+              Kelime ezberleme, İngilizceyi kullan
+            </Text>
+            <Text style={styles.heroDesc} maxFontSizeMultiplier={2}>
+              Ayrıntılı yapay zekâ analizi, daha uzun dersler ve reklamsız deneyimle daha doğru cümleler kur.
+            </Text>
+          </BrandSurface>
+
           {/* ── Already premium state ────────────────────────────────────── */}
           {isPremium && (
-            <View style={[styles.activeBanner, { backgroundColor: '#EDE9FE', borderColor: '#7C3AED' }]}>
-              <Ionicons name="checkmark-circle" size={22} color="#7C3AED" />
-              <View style={{ flex: 1, marginLeft: spacing.sm }}>
-                <Text style={styles.activeBannerTitle}>Aboneliğiniz aktif</Text>
-                <Text style={[styles.activeBannerSub, { color: theme.textSecondary }]}>
-                  Tüm premium özelliklere erişebilirsiniz.
-                </Text>
-              </View>
-            </View>
+            <Notice
+              tone="success"
+              title="Aboneliğin aktif"
+              message="Tüm premium özelliklere erişebilirsin."
+              theme={theme}
+              style={{ marginBottom: spacing.lg }}
+            />
           )}
 
           {/* ── Benefits section ──────────────────────────────────────────── */}
-          <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          <Text
+            style={[styles.sectionLabel, { color: theme.textSecondary }]}
+            accessibilityRole="header"
+          >
             PREMIUM İLE AÇILAN ÖZELLİKLER
           </Text>
 
-          <View style={[styles.benefitsCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder }]}>
+          <View style={[styles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             {BENEFITS.map((item, i) => (
               <View
                 key={i}
+                accessible
                 style={[
                   styles.benefitRow,
-                  i < BENEFITS.length - 1 && { borderBottomWidth: 1, borderBottomColor: theme.border },
+                  i < BENEFITS.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: theme.border,
+                  },
                 ]}
               >
-                <View style={[styles.benefitIconWrap, { backgroundColor: '#EDE9FE' }]}>
+                <View style={[styles.benefitIconWrap, { backgroundColor: theme.primaryLight }]}>
                   <BenefitIcon item={item} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -309,7 +349,6 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                       : item.desc}
                   </Text>
                 </View>
-                <Ionicons name="checkmark-circle" size={20} color="#7C3AED" />
               </View>
             ))}
           </View>
@@ -317,78 +356,76 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           {/* ── Plan picker (hidden when already premium) ─────────────────── */}
           {!isPremium && (
             <>
-              <Text style={[styles.sectionLabel, { color: theme.textSecondary, marginTop: spacing.lg }]}>
+              <Text
+                style={[styles.sectionLabel, { color: theme.textSecondary, marginTop: spacing.lg }]}
+                accessibilityRole="header"
+              >
                 PLAN SEÇ
               </Text>
 
-              {ORDERED_PLANS.map(plan => (
-                <PlanCard key={plan.productId} plan={plan} />
-              ))}
+              <View accessibilityRole="radiogroup" accessibilityLabel="Abonelik planı" style={styles.planList}>
+                {ORDERED_PLANS.map(plan => (
+                  <PlanCard key={plan.productId} plan={plan} />
+                ))}
+              </View>
             </>
           )}
 
           {/* ── CTA section ───────────────────────────────────────────────── */}
           {isPremium ? (
             /* Already premium — no purchase CTA */
-            <TouchableOpacity
-              activeOpacity={0.7}
+            <Button
+              title="Geri Dön"
               onPress={() => navigation.goBack()}
+              theme={theme}
+              size="lg"
               style={styles.primaryCta}
-            >
-              <LinearGradient
-                colors={['#7C3AED', '#9B5CF6']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.primaryCtaGradient}
-              >
-                <Ionicons name="checkmark-circle" size={20} color="#fff" style={{ marginRight: 8 }} />
-                <Text style={styles.primaryCtaText}>Geri Dön</Text>
-              </LinearGradient>
-            </TouchableOpacity>
+            />
           ) : (
             /* Purchase CTA */
             <>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                style={[styles.primaryCta, !canBuy && styles.primaryCtaDisabled]}
+              <Button
+                title={purchaseTitle}
                 onPress={handlePurchase}
-                disabled={!canBuy}
-              >
-                <LinearGradient
-                  colors={!canBuy ? ['#A8A4E8', '#C4B5FD'] : ['#7C3AED', '#9B5CF6']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.primaryCtaGradient}
-                >
-                  {isPurchasing ? (
-                    <ActivityIndicator size="small" color="#fff" style={{ marginRight: 8 }} />
-                  ) : (
-                    <MaterialCommunityIcons name="crown" size={20} color="#FCD34D" style={{ marginRight: 8 }} />
-                  )}
-                  <Text style={styles.primaryCtaText}>
-                    {purchaseStatus === 'verifying' ? 'Doğrulanıyor…' : isPurchasing ? 'İşleniyor…' : 'Premium\'a Geç'}
-                  </Text>
-                </LinearGradient>
-              </TouchableOpacity>
+                disabled={!canBuy && !isPurchasing}
+                loading={isPurchasing}
+                theme={theme}
+                size="lg"
+                style={styles.primaryCta}
+                icon={<MaterialCommunityIcons name="crown" size={iconSize.md} color={theme.onPrimary} />}
+              />
 
-              {/* Sales policy: not for sale (lasting) vs. not reachable (temporary). */}
-              {policy?.sales === 'not_for_sale' && (
+              {/* Sales policy: still loading, not for sale (lasting), not reachable (temporary). */}
+              {policy === null && (
                 <Text style={[styles.statusText, { color: theme.textSecondary }]}>
-                  Premium şu anda satışta değil. Mevcut aboneliğini aşağıdan geri yükleyebilir, App Store hesap ayarlarından yönetebilirsin.
+                  Satış durumu kontrol ediliyor…
                 </Text>
               )}
+              {policy?.sales === 'not_for_sale' && (
+                <Notice
+                  tone="neutral"
+                  message="Premium şu anda satışta değil. Mevcut aboneliğini aşağıdan geri yükleyebilir, App Store hesap ayarlarından yönetebilirsin."
+                  theme={theme}
+                  style={styles.notice}
+                />
+              )}
               {policy?.sales === 'unknown' && (
-                <TouchableOpacity activeOpacity={0.7} onPress={loadPolicy} disabled={isBusy}>
-                  <Text style={[styles.statusText, { color: theme.textSecondary }]}>
-                    Satın alma şu anda başlatılamıyor: sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar denemek için dokun.
-                  </Text>
-                </TouchableOpacity>
+                <Notice
+                  tone="warning"
+                  message="Satın alma şu anda başlatılamıyor: sunucuya ulaşılamadı. Bağlantını kontrol edip yeniden dene."
+                  theme={theme}
+                  style={styles.notice}
+                  action={{ label: 'Yeniden dene', onPress: loadPolicy, disabled: isBusy }}
+                />
               )}
 
               {!isLoadingProducts && selectedPrice === null && (
-                <Text style={[styles.statusText, { color: theme.textSecondary }]}>
-                  Fiyat App Store'dan yüklenemedi. İnternet bağlantını kontrol edip daha sonra tekrar dene.
-                </Text>
+                <Notice
+                  tone="neutral"
+                  message="Fiyat App Store'dan yüklenemedi. Bağlantını kontrol et, sonra bu ekranı kapatıp yeniden aç."
+                  theme={theme}
+                  style={styles.notice}
+                />
               )}
 
               {purchaseStatusText && (
@@ -401,78 +438,83 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                 Ödeme, satın alma onaylandığında Apple ID hesabından alınır. Abonelik, dönem bitmeden en az 24 saat önce iptal edilmezse aynı süre için otomatik olarak yenilenir ve yenileme ücreti dönem bitmeden önceki 24 saat içinde Apple ID hesabından tahsil edilir. Aboneliğini App Store hesap ayarlarından yönetebilir veya iptal edebilirsin.
               </Text>
 
-              {/* Restore button */}
-              <TouchableOpacity
-                activeOpacity={0.7}
+              {/* Restore — never depends on the sales policy */}
+              <Button
+                title="Satın alımları geri yükle"
                 onPress={restorePurchases}
-                disabled={isBusy}
-                style={[styles.restoreBtn, isBusy && { opacity: 0.5 }]}
-              >
-                {isRestoring ? (
-                  <ActivityIndicator size="small" color={theme.textSecondary} />
-                ) : (
-                  <Text style={[styles.restoreBtnText, { color: theme.textSecondary }]}>
-                    Satın alımları geri yükle
-                  </Text>
-                )}
-              </TouchableOpacity>
+                variant="outline"
+                size="sm"
+                disabled={isBusy && !isRestoring}
+                loading={isRestoring}
+                theme={theme}
+                style={styles.secondaryBtn}
+              />
+
+              <Button
+                title="Aboneliği yönet"
+                onPress={handleManageSubscription}
+                variant="ghost"
+                size="sm"
+                theme={theme}
+                accessibilityHint="App Store abonelik ayarlarını açar"
+              />
 
               {/* Continue free */}
-              <TouchableOpacity
-                activeOpacity={0.7}
+              <Button
+                title="Şimdilik ücretsiz devam et"
                 onPress={() => navigation.goBack()}
+                variant="ghost"
+                size="sm"
                 disabled={isBusy}
-                style={[styles.secondaryCta, isBusy && { opacity: 0.4 }]}
-              >
-                <Text style={[styles.secondaryCtaText, { color: theme.textSecondary }]}>
-                  Şimdilik ücretsiz devam et
-                </Text>
-              </TouchableOpacity>
+                theme={theme}
+              />
             </>
           )}
 
           {isPremium && (
             <>
-              <TouchableOpacity
-                activeOpacity={0.7}
+              <Button
+                title="Aboneliği yönet"
                 onPress={handleManageSubscription}
-                style={styles.restoreBtn}
-              >
-                <Text style={[styles.restoreBtnText, { color: theme.textSecondary }]}>
-                  Aboneliği yönet
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.7}
+                variant="outline"
+                size="sm"
+                theme={theme}
+                style={styles.secondaryBtn}
+                accessibilityHint="App Store abonelik ayarlarını açar"
+              />
+              <Button
+                title="Satın alımları geri yükle"
                 onPress={restorePurchases}
-                disabled={isBusy}
-                style={[styles.restoreBtn, isBusy && { opacity: 0.5 }]}
-              >
-                {isRestoring ? (
-                  <ActivityIndicator size="small" color={theme.textSecondary} />
-                ) : (
-                  <Text style={[styles.restoreBtnText, { color: theme.textSecondary }]}>
-                    Satın alımları geri yükle
-                  </Text>
-                )}
-              </TouchableOpacity>
+                variant="ghost"
+                size="sm"
+                disabled={isBusy && !isRestoring}
+                loading={isRestoring}
+                theme={theme}
+              />
             </>
           )}
 
           {/* ── Legal links ───────────────────────────────────────────────── */}
           <View style={styles.legalRow}>
-            <TouchableOpacity onPress={() => openLink(PRIVACY_POLICY_URL)}>
+            <TouchableOpacity
+              onPress={() => openLink(PRIVACY_POLICY_URL)}
+              accessibilityRole="link"
+              style={styles.legalTouch}
+            >
               <Text style={[styles.legalLink, { color: theme.textSecondary }]}>Gizlilik Politikası</Text>
             </TouchableOpacity>
-            <Text style={[styles.legalLink, { color: theme.textTertiary, textDecorationLine: 'none' }]}>·</Text>
-            <TouchableOpacity onPress={() => openLink(TERMS_OF_USE_URL)}>
+            <TouchableOpacity
+              onPress={() => openLink(TERMS_OF_USE_URL)}
+              accessibilityRole="link"
+              style={styles.legalTouch}
+            >
               <Text style={[styles.legalLink, { color: theme.textSecondary }]}>Kullanım Koşulları (EULA)</Text>
             </TouchableOpacity>
           </View>
 
           {/* ── Trust copy ────────────────────────────────────────────────── */}
           {!isPremium && (
-            <View style={styles.trustRow}>
+            <View style={styles.trustRow} accessible>
               <Ionicons name="shield-checkmark-outline" size={14} color={theme.textTertiary} />
               <Text style={[styles.trustText, { color: theme.textTertiary }]}>
                 İstediğin zaman iptal edebilirsin. Ücretsiz sürüm her zaman kullanılabilir.
@@ -492,123 +534,63 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
 
-  /* Header */
-  header: {
+  scrollContent: {
+    paddingHorizontal: spacing.md + 4,
+    paddingTop: spacing.sm,
+  },
+
+  /* Hero */
+  hero: {
     alignItems: 'center',
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.xxl,
     paddingHorizontal: spacing.lg,
-    overflow: 'hidden',
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg + 4,
+    marginBottom: spacing.lg,
   },
-  decorCircle1: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    top: -60,
-    right: -60,
-  },
-  decorCircle2: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    bottom: -30,
-    left: -40,
-  },
-  backBtn: {
-    position: 'absolute',
-    top: spacing.xl,
-    right: spacing.lg,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  crownWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+  heroIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
+    backgroundColor: brand.tint,
   },
-  headerTitle: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#fff',
-    fontFamily: 'Inter_800ExtraBold',
+  heroTitle: {
+    ...typography.h2,
+    color: brand.onBrand,
     textAlign: 'center',
-    marginBottom: 6,
+    marginBottom: spacing.xs,
   },
-  headerSub: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FCD34D',
+  heroSub: {
+    ...typography.bodyBold,
     fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
+    color: brand.onBrand,
     textAlign: 'center',
-    marginBottom: 10,
+    marginBottom: spacing.sm,
   },
-  headerDesc: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.82)',
-    fontFamily: 'Inter_400Regular',
-    textAlign: 'center',
-    lineHeight: 21,
-    maxWidth: 300,
-  },
-
-  /* Scroll */
-  scrollContent: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-  },
-
-  /* Active premium banner */
-  activeBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  activeBannerTitle: {
+  heroDesc: {
+    ...typography.body,
     fontSize: 15,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-    color: '#7C3AED',
-    marginBottom: 2,
-  },
-  activeBannerSub: {
-    fontSize: 13,
-    fontFamily: 'Inter_400Regular',
+    lineHeight: 22,
+    color: brand.onBrandSecondary,
+    textAlign: 'center',
+    maxWidth: 340,
   },
 
   /* Section label */
   sectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    fontFamily: 'Inter_700Bold',
+    ...typography.label,
     marginBottom: spacing.sm,
+    paddingLeft: spacing.xs,
   },
 
-  /* Benefits card */
-  benefitsCard: {
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
+  /* Benefits group */
+  group: {
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    ...Platform.select({
-      ios:     { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8 },
-      android: { elevation: 2 },
-      default: {},
-    }),
   },
   benefitRow: {
     flexDirection: 'row',
@@ -618,55 +600,75 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   benefitIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   benefitTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
+    ...typography.bodyBold,
+    fontSize: 15,
+    lineHeight: 21,
     marginBottom: 2,
   },
   benefitDesc: {
-    fontSize: 12,
+    ...typography.caption,
     fontFamily: 'Inter_400Regular',
-    lineHeight: 17,
+    fontWeight: '400',
   },
 
   /* Plan cards */
-  planCard: {
-    borderRadius: radius.xl,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
+  planList: {
+    gap: spacing.sm,
   },
-  planCardTop: {
+  planCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    borderRadius: radius.md,
+    padding: spacing.md,
+    minHeight: 88,
+    gap: spacing.md,
+  },
+  planNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: 2,
   },
   planName: {
-    fontSize: 15,
-    fontWeight: '700',
+    ...typography.bodyBold,
     fontFamily: 'Inter_700Bold',
-    marginBottom: 3,
+    fontWeight: '700',
+  },
+  savingsChip: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+  },
+  savingsText: {
+    ...typography.small,
+    fontFamily: 'Inter_700Bold',
+    fontWeight: '700',
   },
   planPrice: {
+    ...typography.h3,
     fontSize: 22,
-    fontWeight: '800',
+    lineHeight: 28,
     fontFamily: 'Inter_800ExtraBold',
-    marginBottom: 3,
+    fontWeight: '800',
   },
   planNote: {
-    fontSize: 12,
+    ...typography.caption,
     fontFamily: 'Inter_400Regular',
+    fontWeight: '400',
   },
   radio: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
@@ -675,71 +677,46 @@ const styles = StyleSheet.create({
 
   /* CTAs */
   primaryCta: {
-    borderRadius: radius.full,
-    overflow: 'hidden',
+    marginTop: spacing.lg,
+  },
+  secondaryBtn: {
     marginTop: spacing.md,
   },
-  primaryCtaDisabled: {
-    opacity: 0.9,
-  },
-  primaryCtaGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: spacing.xl,
-  },
-  primaryCtaText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '800',
-    fontFamily: 'Inter_800ExtraBold',
-  },
-  restoreBtn: {
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    marginTop: spacing.xs,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
-  restoreBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    fontFamily: 'Inter_600SemiBold',
-    textDecorationLine: 'underline',
-  },
-  secondaryCta: {
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-  },
-  secondaryCtaText: {
-    fontSize: 14,
-    fontWeight: '600',
-    fontFamily: 'Inter_600SemiBold',
+  notice: {
+    marginTop: spacing.sm,
   },
 
   statusText: {
-    fontSize: 13,
+    ...typography.caption,
     fontFamily: 'Inter_400Regular',
+    fontWeight: '400',
     lineHeight: 19,
     textAlign: 'center',
     marginTop: spacing.sm,
   },
   disclosureText: {
-    fontSize: 11,
+    ...typography.small,
     fontFamily: 'Inter_400Regular',
-    lineHeight: 16,
-    marginTop: spacing.sm,
+    fontWeight: '400',
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: spacing.md,
   },
   legalRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: spacing.sm,
+    flexWrap: 'wrap',
+    columnGap: spacing.md,
     marginTop: spacing.sm,
   },
+  legalTouch: {
+    minHeight: minTouch,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
   legalLink: {
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: 'Inter_600SemiBold',
     textDecorationLine: 'underline',
   },

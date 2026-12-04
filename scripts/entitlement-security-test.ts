@@ -384,6 +384,23 @@ async function units(kit: Kit): Promise<void> {
   }
 }
 
+// ─── S80: the paywall's yearly saving comes only from real store prices ────────
+
+async function savingsUnits(): Promise<void> {
+  console.log('\nS80 — yearly saving is computed only from real store prices');
+  let P: any;
+  try { P = await import('../src/utils/planSavings'); } catch (e) { check('S80 planSavings loads', false, String(e).slice(0, 160)); return; }
+  const f = P.yearlySavingsPercent as (m: unknown, y: unknown) => number | null;
+  const TRY = (price: number | null) => ({ price, currency: 'TRY' });
+  check('S80a real prices in one currency → floor of the saving', f(TRY(39.99), TRY(299.99)) === 37, String(f(TRY(39.99), TRY(299.99))));
+  check('S80b rounds down, never up (15.8 % → 15)', f(TRY(10), TRY(101)) === 15, String(f(TRY(10), TRY(101))));
+  check('S80c different currencies → no claim', f(TRY(39.99), { price: 9.99, currency: 'USD' }) === null);
+  check('S80d a missing numeric price → no claim', f(TRY(null), TRY(299.99)) === null && f(TRY(39.99), TRY(null)) === null);
+  check('S80e a missing product or currency → no claim', f(undefined, TRY(299.99)) === null && f({ price: 39.99, currency: null }, { price: 299.99, currency: null }) === null);
+  check('S80f yearly not cheaper than 12 × monthly → no claim', f(TRY(39.99), TRY(479.88)) === null && f(TRY(10), TRY(130)) === null);
+  check('S80g a saving under 1 % → no claim', f(TRY(10), TRY(119.5)) === null);
+}
+
 // ─── U7: environment rules (strict vs test mode) ───────────────────────────────
 
 async function envUnits(): Promise<void> {
@@ -1208,6 +1225,7 @@ async function main(): Promise<void> {
   try {
     await units(kit);
     await envUnits();
+    await savingsUnits();
     await httpScenarios(kit);
     await httpPolicyScenarios(kit);
     await hardeningScenarios(kit);

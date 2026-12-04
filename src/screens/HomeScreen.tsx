@@ -2,7 +2,6 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
   View,
   Text,
-  Image,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
@@ -11,14 +10,19 @@ import {
   Animated,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
 import { Button } from '../components/Button';
+import { ActionRow } from '../components/ActionRow';
+import { ProgressBar } from '../components/ProgressBar';
+import { Notice } from '../components/Notice';
+import { BrandSurface } from '../components/BrandSurface';
+import { useReduceMotion } from '../hooks/useReduceMotion';
 import { getLocalWords } from '../services/vocabularyService';
-import { getTheme, spacing, radius, typography, shadows } from '../utils/theme';
+import { getTheme, toneColors, brand, spacing, radius, typography, minTouch, motion } from '../utils/theme';
 import {
   ALL_LESSON_SIZES,
   FREE_SESSION_CAP,
@@ -46,55 +50,22 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   useIsFocused();
 
   const { state, dispatch, getDailyWords, getDifficultWordObjects, getReviewQueue } = useApp();
-  // Entrance animations — staggered fade + slide-up for each card
-  const headerAnim  = useRef(new Animated.Value(0)).current;
-  const ctaAnim     = useRef(new Animated.Value(0)).current;
-  const card2Anim   = useRef(new Animated.Value(0)).current;
-  const card3Anim   = useRef(new Animated.Value(0)).current;
-  const card4Anim   = useRef(new Animated.Value(0)).current;
-
-  // Streak fire pulse — loops when streak >= 3
-  const streakPulse = useRef(new Animated.Value(1)).current;
-  const streakLoop  = useRef<Animated.CompositeAnimation | null>(null);
+  // Entrance: one short fade, skipped under Reduce Motion.
+  const reduceMotion = useReduceMotion();
+  const fadeAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const makeAnim = (val: Animated.Value, delay: number) =>
-      Animated.timing(val, {
-        toValue: 1,
-        duration: 340,
-        delay,
-        useNativeDriver: true,
-      });
-    Animated.stagger(60, [
-      makeAnim(headerAnim, 0),
-      makeAnim(ctaAnim, 0),
-      makeAnim(card2Anim, 0),
-      makeAnim(card3Anim, 0),
-      makeAnim(card4Anim, 0),
-    ]).start();
-  }, []);
-
-  useEffect(() => {
-    // Stop any previous loop
-    streakLoop.current?.stop();
-    streakPulse.setValue(1);
-
-    if (state.streak >= 3) {
-      streakLoop.current = Animated.loop(
-        Animated.sequence([
-          Animated.timing(streakPulse, { toValue: 1.30, duration: 600, useNativeDriver: true }),
-          Animated.timing(streakPulse, { toValue: 1,    duration: 600, useNativeDriver: true }),
-        ]),
-      );
-      streakLoop.current.start();
+    if (reduceMotion) {
+      fadeAnim.setValue(1);
+      return;
     }
-    return () => { streakLoop.current?.stop(); };
-  }, [state.streak]); // eslint-disable-line react-hooks/exhaustive-deps
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: motion.base,
+      useNativeDriver: true,
+    }).start();
+  }, [reduceMotion]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const slideStyle = (anim: Animated.Value) => ({
-    opacity: anim,
-    transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
-  });
   const theme = getTheme(state.darkMode);
 
   // ── Monetization local state — must be before session-size derivations ───
@@ -203,7 +174,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const greeting = () => {
     const h = new Date().getHours();
     const base = h < 12 ? 'Günaydın' : h < 18 ? 'İyi günler' : 'İyi akşamlar';
-    return state.profileName ? `${base}, ${state.profileName} 👋` : `${base} 👋`;
+    return state.profileName ? `${base}, ${state.profileName}` : base;
   };
 
   // ── Session handlers with free-tier caps ─────────────────────────────────
@@ -218,7 +189,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     if (!isPremium && state.dailyBaseSessionStarted && !bonusWordsActive && !DEBUG_BYPASS_DAILY_LESSON_GATE) {
       showPremiumModal(
         'Günlük Limit Doldu',
-        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'a geçerek sınırsız öğren.',
+        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
       );
       return;
     }
@@ -278,14 +249,14 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       // Ineligible (e.g. stale render): show the gate instead of the ad.
       showPremiumModal(
         'Günlük Limit Doldu',
-        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'a geçerek sınırsız öğren.',
+        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
       );
       return;
     }
     if (!isRewardedAdReady()) {
       Alert.alert(
         'Reklam Hazır Değil',
-        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip tekrar dene.',
+        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
         [{ text: 'Tamam' }],
       );
       return;
@@ -308,7 +279,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           // rather than silently doing nothing after the user watched an ad.
           showPremiumModal(
             'Günlük Limit Doldu',
-            'Reklam oynarken günlük limite ulaşıldı. Premium\'a geçerek sınırsız öğren.',
+            'Reklam oynarken günlük limite ulaşıldı. Premium\'la günde istediğin kadar ders yap.',
           );
         }
       }
@@ -324,20 +295,53 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     return wp ? wp.correctCount >= 1 : false;
   }).length;
 
-  // Goal-complete bar animation: fades between purple → green
-  const goalAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(goalAnim, {
-      toValue: goalComplete ? 1 : 0,
-      duration: 600,
-      useNativeDriver: false,
-    }).start();
-  }, [goalComplete]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const barColor = goalAnim.interpolate({
-    inputRange:  [0, 1],
-    outputRange: ['#ffffff', '#ffffff'],
-  });
+  // ── Today plan ───────────────────────────────────────────────────────────
+  // Everything below is derived per render (no memo), so the midnight
+  // CHECK_NEW_DAY state change refreshes goal, due count and lesson gate.
+  const dueCount = reviewQueue.mode === 'due' ? reviewQueue.dueCount : 0;
+  const isNewUser = seenCount === 0 && state.xp === 0 && state.streak === 0;
+  const isReturning = !isNewUser
+    && state.streak === 0
+    && state.dailyProgress === 0
+    && !state.dailyBaseSessionStarted
+    && !state.dailyBonusSessionStarted;
+
+  // Mirrors the first check in handleStartLesson: when true, tapping start
+  // opens the "Günlük Limit Doldu" premium gate instead of a lesson.
+  const lessonLocked = !isPremium
+    && state.dailyBaseSessionStarted
+    && !bonusWordsActive
+    && !DEBUG_BYPASS_DAILY_LESSON_GATE;
+  const canStartLesson = cappedDailyWords.length > 0 && !lessonLocked;
+
+  type Primary = 'review' | 'lesson' | 'locked' | 'practice' | 'none';
+  const primary: Primary =
+    reviewQueue.mode === 'due' ? 'review'
+    : canStartLesson ? 'lesson'
+    : lessonLocked && !goalComplete ? 'locked'
+    : reviewQueue.mode === 'practice' ? 'practice'
+    : lessonLocked ? 'locked'
+    : 'none';
+
+  const lockedGateDescription =
+    '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun derslerle bir oturumda daha çok kelime çalışırsın.';
+  const openLessonSizeGate = () => showPremiumModal('Daha Uzun Dersler', lockedGateDescription);
+
+  const ctaTitle =
+    primary === 'review' ? 'Tekrara Başla'
+    : primary === 'lesson' ? 'Derse Başla'
+    : primary === 'practice' ? 'Ekstra Pratik'
+    : 'Premium ile Devam Et';
+  const ctaSubtitle =
+    primary === 'lesson' ? `${cappedDailyWords.length} yeni kelime`
+    : primary === 'locked' ? 'Bugünkü ücretsiz dersin tamamlandı.'
+    : reviewSubtitle(reviewQueue);
+  const ctaIcon: React.ComponentProps<typeof Ionicons>['name'] =
+    primary === 'lesson' ? 'play'
+    : primary === 'locked' ? 'star'
+    : 'refresh';
+  const ctaPress = primary === 'review' || primary === 'practice' ? handleReviewWords : handleStartLesson;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -346,317 +350,254 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scroll}
         >
-          {/* ── Header gradient ── */}
-          <Animated.View style={slideStyle(headerAnim)}>
-          <LinearGradient
-            colors={['#5B52F0', '#8B5CF6']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.headerGradient}
-          >
-            {/* Decorative circles */}
-            <View style={styles.decorCircle1} />
-            <View style={styles.decorCircle2} />
+          <Animated.View style={{ opacity: fadeAnim }}>
+            <View style={styles.body}>
+              {/* ── Brand status: greeting, streak / XP, daily goal (real data only) ── */}
+              <BrandSurface style={styles.hero}>
+                <View style={styles.heroTop}>
+                  <View style={styles.heroTitleBlock}>
+                    {/* One line, shrunk at large text sizes (same rule as ScreenHeader).
+                        The line box does not shrink with the glyphs: a fixed, scaled
+                        lineHeight left ~70 pt of empty brand field above the greeting
+                        at the largest size (measured on SE).  heroTitle drops the
+                        fixed lineHeight and the cap bounds the box. */}
+                    <Text
+                      accessibilityRole="header"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.5}
+                      maxFontSizeMultiplier={2}
+                      style={styles.heroTitle}
+                    >
+                      {greeting()}
+                    </Text>
+                    {state.level ? (
+                      <Text style={styles.heroSubtitle}>{levelLabels[state.level]}</Text>
+                    ) : null}
+                  </View>
+                  <View style={styles.logoBadge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <Image source={require('../../assets/header-logo.png')} style={styles.logoImage} />
+                  </View>
+                </View>
 
-            <View style={styles.headerTop}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.greeting}>{greeting()}</Text>
-                {state.level ? (
-                  <Text style={styles.levelBadgeText}>{levelLabels[state.level]}</Text>
-                ) : null}
-              </View>
-              <View style={styles.logoBadge}>
-                <Image
-                  source={require('../../assets/header-logo.png')}
-                  style={styles.logoImage}
+                {isNewUser ? (
+                  <Text style={styles.heroWelcome}>
+                    Hoş geldin. İlk dersinden sonra günlük hedefin, serin ve puanların burada görünecek.
+                  </Text>
+                ) : (
+                  <View style={styles.chipRow}>
+                    <View accessible accessibilityLabel={`Seri: ${state.streak} gün`} style={styles.chip}>
+                      <Ionicons name="flame" size={16} color={brand.streak} />
+                      <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.streak} gün seri</Text>
+                    </View>
+                    <View accessible accessibilityLabel={`${state.xp} puan`} style={styles.chip}>
+                      <Ionicons name="star" size={16} color={brand.xp} />
+                      <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.xp} puan</Text>
+                    </View>
+                  </View>
+                )}
+
+                {/* ── Daily goal ── */}
+                <View style={styles.goalBlock}>
+                  <View style={styles.goalHeader} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <View style={styles.goalDone}>
+                      {goalComplete && <Ionicons name="checkmark-circle" size={20} color={brand.onBrand} />}
+                      <Text style={styles.goalTitle}>{goalComplete ? 'Bugünkü hedef tamam' : 'Günlük hedef'}</Text>
+                    </View>
+                    <Text style={styles.goalValue}>{todayProgress} / {totalToday}</Text>
+                  </View>
+                  <ProgressBar
+                    value={todayProgress}
+                    max={totalToday}
+                    theme={theme}
+                    color={brand.onBrand}
+                    style={{ backgroundColor: brand.tint }}
+                    accessibilityLabel="Günlük hedef"
+                    valueText={`${todayProgress} / ${totalToday} kelime${goalComplete ? ', hedef tamam' : ''}`}
+                  />
+                  <Text style={styles.goalNote}>
+                    Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.
+                  </Text>
+                </View>
+              </BrandSurface>
+
+              {/* ── Returning after a break ── */}
+              {isReturning && (
+                <Notice
+                  tone="info"
+                  icon="hand-right-outline"
+                  theme={theme}
+                  style={{ marginTop: spacing.md }}
+                  message={dueCount > 0
+                    ? `Yeniden hoş geldin — ${dueCount} kelimenin tekrarı birikti`
+                    : 'Yeniden hoş geldin'}
+                />
+              )}
+
+              {/* ── Primary action ── */}
+              {primary !== 'none' && (
+                <View style={styles.cta}>
+                  <Text style={[styles.ctaSubtitle, { color: theme.textSecondary }]}>{ctaSubtitle}</Text>
+                  <Button
+                    title={ctaTitle}
+                    onPress={ctaPress}
+                    theme={theme}
+                    size="lg"
+                    icon={<Ionicons name={ctaIcon} size={20} color={theme.onPrimary} />}
+                  />
+                </View>
+              )}
+
+              {/* ── Bonus +5 words rewarded ad (free users, after base session) ── */}
+              {canOfferLessonBonusAd && !bonusAdLoading && (
+                <TouchableOpacity
+                  onPress={handleBonusWordsAd}
+                  style={styles.textButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reklam izleyerek 5 bonus kelime kazan"
+                >
+                  <Ionicons name="play-circle-outline" size={18} color={theme.primary} />
+                  <Text style={[styles.textButtonText, { color: theme.primary }]}>+5 Bonus Kelime — Reklam İzle</Text>
+                </TouchableOpacity>
+              )}
+              {!isPremium && bonusAdLoading && (
+                <View style={styles.textButton} accessibilityLabel="Reklam yükleniyor" accessible>
+                  <ActivityIndicator size="small" color={theme.primary} />
+                  <Text style={[styles.textButtonText, { color: theme.textSecondary }]}>Reklam yükleniyor…</Text>
+                </View>
+              )}
+              {bonusWordsActive && (
+                <View style={[styles.bonusActive, { backgroundColor: toneColors(theme, 'success').bg }]} accessible>
+                  <Ionicons name="checkmark-circle" size={16} color={theme.correct} />
+                  <Text style={[styles.bonusActiveText, { color: theme.correct }]}>+5 bonus kelime aktif</Text>
+                </View>
+              )}
+
+              {/* ── Lesson size ── */}
+              {cappedDailyWords.length > 0 && (isPremium ? (
+                <View style={styles.sizeBlock}>
+                  <Text style={[styles.sizeLabel, { color: theme.textSecondary }]}>Ders büyüklüğü</Text>
+                  <View style={[styles.segmented, { backgroundColor: theme.surfaceSecondary }]}>
+                    {ALL_LESSON_SIZES.map(size => {
+                      const isSelected = lessonSize === size;
+                      return (
+                        <TouchableOpacity
+                          key={size}
+                          onPress={() => dispatch({ type: 'SET_LESSON_SIZE', size })}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${size} kelimelik ders`}
+                          accessibilityState={{ selected: isSelected }}
+                          style={[
+                            styles.segment,
+                            isSelected && { backgroundColor: theme.primaryFill },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.segmentText, { color: isSelected ? theme.onPrimary : theme.textSecondary }]}
+                            maxFontSizeMultiplier={1.4}
+                          >
+                            {size}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={openLessonSizeGate}
+                  style={styles.textButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ders: ${FREE_SESSION_CAP} kelime. 8 ile 20 kelimelik dersler Premium'da`}
+                >
+                  <Ionicons name="lock-closed-outline" size={14} color={theme.textSecondary} />
+                  <Text style={[styles.quietLine, { color: theme.textSecondary }]}>
+                    Ders: {FREE_SESSION_CAP} kelime · 8–20 kelimelik dersler Premium'da
+                  </Text>
+                </TouchableOpacity>
+              ))}
+
+              {/* ── Secondary actions ── */}
+              <View style={styles.rows}>
+                {primary !== 'lesson' && primary !== 'locked' && cappedDailyWords.length > 0 && (
+                  <ActionRow
+                    icon="book-outline"
+                    title="Derse Başla"
+                    subtitle={lessonLocked
+                      ? 'Bugünkü ücretsiz ders tamamlandı'
+                      : `${cappedDailyWords.length} yeni kelime`}
+                    onPress={handleStartLesson}
+                    theme={theme}
+                  />
+                )}
+
+                {primary !== 'review' && primary !== 'practice' && (
+                  reviewQueue.mode === 'none'
+                    ? (reviewQueue.poolSize > 0 && (
+                      <View style={styles.calmLine} accessible>
+                        <Ionicons name="checkmark-circle-outline" size={18} color={theme.textSecondary} />
+                        <Text style={[styles.calmLineText, { color: theme.textSecondary }]}>
+                          Tekrar Et: {reviewSubtitle(reviewQueue)}
+                        </Text>
+                      </View>
+                    ))
+                    : (
+                      <ActionRow
+                        icon="refresh"
+                        title="Tekrar Et"
+                        subtitle={reviewSubtitle(reviewQueue)}
+                        badge={dueCount > 0 ? dueCount : undefined}
+                        onPress={handleReviewWords}
+                        theme={theme}
+                      />
+                    )
+                )}
+
+                {difficultWords.length > 0 ? (
+                  <ActionRow
+                    icon="barbell-outline"
+                    title="Zorlu Kelimeler"
+                    subtitle={`Teste gir · ${difficultWords.slice(0, 3).map(w => w.word).join(', ')}${difficultWords.length > 3 ? ` +${difficultWords.length - 3}` : ''}`}
+                    badge={difficultWords.length}
+                    tone="warning"
+                    onPress={handleDifficultWords}
+                    theme={theme}
+                  />
+                ) : !isNewUser && (
+                  <View style={styles.calmLine} accessible>
+                    <Ionicons name="checkmark-circle-outline" size={18} color={theme.textSecondary} />
+                    <Text style={[styles.calmLineText, { color: theme.textSecondary }]}>
+                      Zorlu kelimeler: Şu an zorlu kelimen yok
+                    </Text>
+                  </View>
+                )}
+
+                {!isNewUser && (
+                  <ActionRow
+                    icon="library-outline"
+                    title="Kelime Havuzu"
+                    subtitle="Kelimelerini aşamalarına göre gör"
+                    tone="neutral"
+                    onPress={() => navigation.navigate('DifficultWords', { initialFilter: 'all' })}
+                    theme={theme}
+                  />
+                )}
+
+                <ActionRow
+                  icon="create-outline"
+                  title="Cümle Kur"
+                  subtitle={learnedCount === 0
+                    ? 'Önce birkaç kelime öğren, sonra cümle kur'
+                    : isPremium
+                      ? 'Öğrendiğin kelimelerle cümle kur, puan kazan'
+                      // Free gets the local quick check only, which never awards points.
+                      : 'Öğrendiğin kelimelerle cümle kur'}
+                  badge={learnedCount > 0 ? `${learnedCount} kelime` : undefined}
+                  onPress={() => navigation.navigate('SentenceBuilder')}
+                  theme={theme}
                 />
               </View>
             </View>
-
-            {/* Stats Row */}
-            <View style={styles.statsRow}>
-              {/* Streak — öne çıkarılmış, milestone'a göre renk */}
-              <View style={styles.statCard}>
-                <Animated.View style={{ transform: [{ scale: streakPulse }] }}>
-                  <MaterialCommunityIcons
-                    name="fire"
-                    size={state.streak >= 7 ? 30 : 24}
-                    color={state.streak >= 7 ? '#FF6B35' : 'rgba(255,255,255,0.95)'}
-                  />
-                </Animated.View>
-                <Text style={[
-                  styles.statValue,
-                  state.streak >= 14 && { color: '#FF6B35', fontSize: 28 },
-                  state.streak >= 7  && state.streak < 14 && { color: '#FFD700', fontSize: 26 },
-                  state.streak >= 3  && state.streak < 7  && { color: '#FDE68A' },
-                ]}>
-                  {state.streak}
-                </Text>
-                <Text style={[
-                  styles.statLabel,
-                  state.streak >= 3 && { color: 'rgba(255,255,255,0.9)', fontWeight: '700' },
-                ]}>
-                  {state.streak >= 14 ? '🔥 Seri' : state.streak >= 7 ? '⚡ Seri' : 'Seri'}
-                </Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statCard}>
-                <MaterialCommunityIcons name="star" size={24} color="rgba(255,255,255,0.95)" />
-                <Text style={styles.statValue}>{state.xp}</Text>
-                <Text style={styles.statLabel}>Puan</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statCard}>
-                <MaterialCommunityIcons name="book-open-variant" size={24} color="rgba(255,255,255,0.95)" />
-                <Text style={styles.statValue}>{seenCount}</Text>
-                <Text style={styles.statLabel}>Çalışılan</Text>
-              </View>
-            </View>
-
-            {/* Progress Bar */}
-            <View style={styles.progressContainer}>
-              <View style={styles.progressHeader}>
-                {goalComplete ? (
-                  <View style={styles.goalCompleteRow}>
-                    <MaterialCommunityIcons name="check-circle" size={16} color="#ffffff" />
-                    <Text style={[styles.progressLabel, { color: '#ffffff' }]}>Günlük hedef tamamlandı!</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.progressLabel}>Günlük hedef</Text>
-                )}
-                <Text style={[styles.progressValue, goalComplete && { color: '#ffffff' }]}>
-                  {todayProgress}/{totalToday}
-                </Text>
-              </View>
-              <View style={styles.progressBarBg}>
-                <Animated.View style={[
-                  styles.progressBarFill,
-                  { width: `${progressPct}%`, backgroundColor: barColor },
-                ]} />
-              </View>
-            </View>
-          </LinearGradient>
-          </Animated.View>
-
-          {/* ── Main CTA ── */}
-          <Animated.View style={slideStyle(ctaAnim)}>
-          <View style={[styles.ctaCard, { backgroundColor: theme.surface, borderColor: theme.cardBorder, ...shadows.lg }]}>
-            <View style={styles.ctaHeader}>
-              <Text style={[styles.ctaTitle, { color: theme.text }]}>
-                {cappedDailyWords.length > 0 ? 'Bugünün dersi hazır!' : 'Yeni kelime kalmadı'}
-              </Text>
-              {cappedDailyWords.length > 0 ? (
-                <View style={[styles.wordCountBadge, { backgroundColor: theme.primaryLight }]}>
-                  <Text style={[styles.wordCountText, { color: theme.primary }]}>{cappedDailyWords.length} kelime</Text>
-                </View>
-              ) : null}
-            </View>
-            {cappedDailyWords.length === 0 && (
-              <Text style={[styles.ctaSubtitle, { color: theme.textSecondary, marginBottom: spacing.sm }]}>
-                Bu seviyedeki tüm kelimeleri gördün. Tekrar Et ile pekiştir!
-              </Text>
-            )}
-            {/* Lesson size picker — hidden when no new words remain */}
-            <View style={[styles.sizePicker, cappedDailyWords.length === 0 && { display: 'none' }]}>
-              <Text style={[styles.sizeLabel, { color: theme.textSecondary, marginBottom: spacing.xs }]}>
-                Ders büyüklüğü:
-              </Text>
-
-              <View style={styles.sizeOptions}>
-                {ALL_LESSON_SIZES.map(size => {
-                  const isLocked   = !isPremium && size > FREE_SESSION_CAP;
-                  const isSelected = lessonSize === size && !isLocked;
-                  return (
-                    <TouchableOpacity
-                      key={size}
-                      onPress={() => {
-                        if (isLocked) {
-                          showPremiumModal(
-                            'Daha Uzun Dersler',
-                            '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun oturumlarla çok daha hızlı ilerle.',
-                          );
-                          return;
-                        }
-                        dispatch({ type: 'SET_LESSON_SIZE', size });
-                      }}
-                      style={[
-                        styles.sizeOption,
-                        {
-                          backgroundColor: isSelected ? theme.primary : theme.surfaceSecondary,
-                          borderColor:     isSelected ? theme.primary : theme.border,
-                          opacity:         isLocked ? 0.45 : 1,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.sizeOptionText, { color: isSelected ? '#fff' : theme.textSecondary }]}>
-                        {size}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-              {!isPremium && (
-                <TouchableOpacity
-                  onPress={() => showPremiumModal(
-                    'Daha Uzun Dersler',
-                    '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun oturumlarla çok daha hızlı ilerle.',
-                  )}
-                  style={styles.premiumSizeLink}
-                >
-                  <Ionicons name="lock-closed" size={11} color="#7C3AED" />
-                  <Text style={styles.premiumSizeLinkText}>8, 10, 15 ve 20 — Premium ile aç</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            <Button
-              title="Derse Başla"
-              onPress={handleStartLesson}
-              theme={theme}
-              size="lg"
-              style={{ marginTop: spacing.lg }}
-              icon={<Ionicons name="play" size={20} color="#fff" />}
-              disabled={cappedDailyWords.length === 0}
-            />
-
-            {/* ── Bonus +5 words rewarded ad (free users, after base session) ── */}
-            {/* Offer: shown only when base 5 are done and bonus not yet claimed  */}
-            {canOfferLessonBonusAd && !bonusAdLoading && (
-              <TouchableOpacity onPress={handleBonusWordsAd} style={styles.bonusAdLink}>
-                <Ionicons name="play-circle-outline" size={15} color="#7C3AED" />
-                <Text style={[styles.bonusAdLinkText, { color: '#7C3AED' }]}>
-                  +5 Bonus Kelime — Reklam İzle
-                </Text>
-              </TouchableOpacity>
-            )}
-            {/* Loading: shown while the ad is fetching/playing */}
-            {!isPremium && bonusAdLoading && (
-              <View style={styles.bonusAdLoading}>
-                <ActivityIndicator size="small" color="#7C3AED" />
-                <Text style={[styles.bonusAdLinkText, { color: '#7C3AED' }]}>Reklam yükleniyor…</Text>
-              </View>
-            )}
-            {/* Active badge: bonus claimed, extra words not yet played */}
-            {bonusWordsActive && (
-              <View style={[styles.bonusActiveBadge, { backgroundColor: '#EDE9FE' }]}>
-                <Ionicons name="checkmark-circle" size={14} color="#7C3AED" />
-                <Text style={[styles.bonusAdLinkText, { color: '#7C3AED' }]}>+5 bonus kelime aktif!</Text>
-              </View>
-            )}
-          </View>
-          </Animated.View>
-
-          {/* ── Öğrendiklerim ── */}
-          {/* ── Difficult Words Quick Quiz ── */}
-          <Animated.View style={slideStyle(card3Anim)}>
-          <TouchableOpacity
-            onPress={handleDifficultWords}
-            activeOpacity={difficultWords.length > 0 ? 0.85 : 1}
-            style={[
-              styles.actionCard,
-              {
-                backgroundColor: theme.surface,
-                borderColor: difficultWords.length > 0 ? '#FCA5A5' : theme.border,
-                opacity: difficultWords.length === 0 ? 0.55 : 1,
-                ...shadows.sm,
-              },
-            ]}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: '#FEE2E2', borderWidth: 1.5, borderColor: '#DC26264D' }]}>
-              <MaterialCommunityIcons name="dumbbell" size={24} color="#DC2626" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.actionTitle, { color: theme.text }]}>Zorlandıklarım</Text>
-              <Text style={[styles.actionSub, { color: theme.textSecondary }]}>
-                {difficultWords.length > 0
-                  ? `${difficultWords.length} kelime · Hemen teste gir`
-                  : 'Henüz zor kelimen yok'}
-              </Text>
-              {difficultWords.length > 0 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScrollInline}>
-                  {difficultWords.slice(0, 4).map(word => (
-                    <View key={word.id} style={[styles.miniChip, { backgroundColor: '#FEE2E2' }]}>
-                      <Text style={{ color: '#DC2626', fontSize: 11, fontWeight: '600', fontFamily: 'Inter_600SemiBold' }}>
-                        {word.word}
-                      </Text>
-                    </View>
-                  ))}
-                  {difficultWords.length > 4 && (
-                    <View style={[styles.miniChip, { backgroundColor: theme.surfaceSecondary }]}>
-                      <Text style={{ color: theme.textSecondary, fontSize: 11, fontWeight: '600' }}>
-                        +{difficultWords.length - 4}
-                      </Text>
-                    </View>
-                  )}
-                </ScrollView>
-              )}
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={theme.textTertiary} />
-          </TouchableOpacity>
-          </Animated.View>
-
-          {/* ── Sentence Builder ── */}
-          <Animated.View style={slideStyle(card2Anim)}>
-          <TouchableOpacity
-            onPress={() => navigation.navigate('SentenceBuilder')}
-            activeOpacity={0.85}
-            style={[styles.actionCard, { backgroundColor: theme.surface, borderColor: '#C4B5FD', ...shadows.sm }]}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: '#EDE9FE', borderWidth: 1.5, borderColor: '#7C3AED4D' }]}>
-              <MaterialCommunityIcons name="pencil" size={24} color="#7C3AED" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: theme.text }]}>Cümle Kur</Text>
-                {learnedCount > 0 && (
-                  <View style={styles.learnedBadge}>
-                    <Text style={styles.learnedBadgeText}>{learnedCount} kelime hazır</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={[styles.actionSub, { color: theme.textSecondary }]}>
-                {learnedCount > 0
-                  ? 'AI ile cümle kur, puan kazan ve İngilizceni geliştir'
-                  : 'Önce birkaç kelime öğren, sonra cümle kur'}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={theme.textTertiary} />
-          </TouchableOpacity>
-          </Animated.View>
-
-          {/* ── Tekrar Et (voluntary review) ── */}
-          <Animated.View style={slideStyle(card4Anim)}>
-          <TouchableOpacity
-            onPress={handleReviewWords}
-            activeOpacity={reviewSessionSize > 0 ? 0.85 : 1}
-            style={[
-              styles.actionCard,
-              {
-                backgroundColor: theme.surface,
-                borderColor: reviewSessionSize > 0 ? '#93C5FD' : theme.border,
-                opacity: reviewSessionSize === 0 ? 0.55 : 1,
-                ...shadows.sm,
-              },
-            ]}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: '#DBEAFE', borderWidth: 1.5, borderColor: '#2563EB4D' }]}>
-              <MaterialCommunityIcons name="refresh" size={24} color="#2563EB" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: theme.text }]}>Tekrar Et</Text>
-                {reviewSessionSize > 0 && (
-                  <View style={styles.reviewCapBadge}>
-                    <Text style={styles.reviewCapBadgeText}>{reviewSessionSize} kelime</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={[styles.actionSub, { color: theme.textSecondary }]}>
-                {reviewSubtitle(reviewQueue)}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={theme.textTertiary} />
-          </TouchableOpacity>
           </Animated.View>
         </ScrollView>
       </SafeAreaView>
@@ -680,176 +621,196 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingBottom: spacing.xxl, flexGrow: 1 },
+  body: { paddingHorizontal: spacing.md + 4 },
+  logoBadge: { width: 44, height: 44, borderRadius: 14, overflow: 'hidden' },
+  logoImage: { width: 44, height: 44 },
 
-  /* Header */
-  headerGradient: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.xxl,
-    borderBottomLeftRadius: radius.xl,
-    borderBottomRightRadius: radius.xl,
-    overflow: 'hidden',
+  /* Brand status block */
+  hero: {
+    marginTop: spacing.sm,
+    padding: spacing.md + 4,
+    gap: spacing.md,
   },
-  decorCircle1: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    top: -60,
-    left: -60,
-  },
-  decorCircle2: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    bottom: -30,
-    left: -30,
-  },
-  headerTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-  },
-  greeting: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#fff',
-    fontFamily: 'Inter_800ExtraBold',
-  },
-  levelBadgeText: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.78)',
-    marginTop: 3,
-    fontWeight: '600',
-    fontFamily: 'Inter_600SemiBold',
-  },
-  logoBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  logoImage: {
-    width: 44,
-    height: 44,
-  },
-
-  /* Stats row */
-  statsRow: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: radius.lg,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    marginBottom: spacing.lg,
-  },
-  statCard: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 5,
-  },
-  statValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#fff',
-    fontFamily: 'Inter_800ExtraBold',
-  },
-  statLabel: {
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.75)',
-    fontWeight: '600',
-    fontFamily: 'Inter_600SemiBold',
-  },
-  statDivider: {
-    width: 1,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    marginVertical: 4,
-  },
-
-  /* Progress */
-  progressContainer: {},
-  progressHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs + 2,
-  },
-  progressLabel: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.82)',
-    fontWeight: '600',
-    fontFamily: 'Inter_600SemiBold',
-  },
-  progressValue: {
-    fontSize: 13,
-    color: '#fff',
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-  },
-  progressBarBg: {
-    height: 10,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    borderRadius: radius.full,
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#fff',
-    borderRadius: radius.full,
-  },
-
-  /* CTA Card */
-  ctaCard: {
-    margin: spacing.lg,
-    marginBottom: spacing.sm,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    borderWidth: 1.5,
-  },
-  ctaHeader: {
+  heroTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs,
+    gap: spacing.md,
   },
-  ctaTitle: {
-    ...typography.h3,
-    flex: 1,
-    fontFamily: 'Inter_800ExtraBold',
+  heroTitleBlock: { flex: 1 },
+  heroTitle: {
+    ...typography.h2,
+    lineHeight: undefined,
+    color: brand.onBrand,
   },
-  wordCountBadge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+  heroSubtitle: {
+    ...typography.caption,
+    fontSize: 14,
+    lineHeight: 19,
+    color: brand.onBrandSecondary,
+    marginTop: 2,
+  },
+  heroWelcome: {
+    ...typography.body,
+    fontSize: 15,
+    lineHeight: 22,
+    color: brand.onBrandSecondary,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.full,
-    marginLeft: spacing.sm,
+    backgroundColor: brand.tint,
   },
-  wordCountText: {
-    fontSize: 12,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
+  chipText: {
+    ...typography.bodyBold,
+    fontSize: 14,
+    lineHeight: 19,
+    color: brand.onBrand,
+  },
+
+  /* Daily goal (inside the brand block) */
+  goalBlock: {
+    gap: spacing.sm,
+  },
+  // Wraps instead of squeezing: at the largest text sizes "Günlük hedef" and the
+  // count do not fit on one line, and without wrap the title broke mid-word.
+  goalHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  goalDone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  // The title wraps between words at large text sizes; the count then takes
+  // its own line instead of going off-screen.
+  goalTitle: {
+    ...typography.bodyBold,
+    color: brand.onBrand,
+    flexShrink: 1,
+  },
+  goalValue: {
+    ...typography.bodyBold,
+    color: brand.onBrand,
+  },
+  goalNote: {
+    ...typography.caption,
+    fontSize: 13,
+    lineHeight: 18,
+    color: brand.onBrandSecondary,
+  },
+
+  /* Primary action */
+  cta: {
+    marginTop: spacing.lg,
+    gap: spacing.sm,
   },
   ctaSubtitle: {
     ...typography.caption,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 19,
   },
 
-  /* Lesson size picker */
-  sizePicker: {
-    marginTop: spacing.md,
+  /* Quiet text buttons and lines */
+  textButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: minTouch,
+    marginTop: spacing.xs,
   },
+  textButtonText: {
+    ...typography.bodyBold,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  quietLine: {
+    ...typography.caption,
+    fontSize: 14,
+    lineHeight: 19,
+    flexShrink: 1,
+  },
+  bonusActive: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    marginTop: spacing.xs,
+  },
+  bonusActiveText: {
+    ...typography.bodyBold,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+
+  /* Lesson size (Premium) */
+  sizeBlock: {
+    marginTop: spacing.md,
+    gap: spacing.xs,
+  },
+  sizeLabel: {
+    ...typography.caption,
+    fontSize: 14,
+  },
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: radius.full,
+    padding: 3,
+  },
+  segment: {
+    flex: 1,
+    minHeight: minTouch - 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.full,
+  },
+  segmentText: {
+    ...typography.bodyBold,
+  },
+
+  /* Secondary rows */
+  rows: {
+    marginTop: spacing.lg,
+    gap: spacing.sm,
+  },
+  calmLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.xs,
+  },
+  calmLineText: {
+    ...typography.caption,
+    fontSize: 14,
+    lineHeight: 19,
+    flex: 1,
+  },
+
+  /* Pre-existing styles no longer referenced by this screen (left untouched) */
   sizeLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.xs,
-  },
-  sizeLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    fontFamily: 'Inter_600SemiBold',
   },
   freeCapBadge: {
     paddingHorizontal: 6,
@@ -861,58 +822,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
   },
-  sizeOptions: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  sizeOption: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    gap: 2,
-  },
-  sizeOptionText: {
-    fontSize: 13,
-    fontWeight: '700',
-    fontFamily: 'Inter_700Bold',
-  },
-
-  /* Bonus words ad row */
-  bonusAdLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  bonusAdLoading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  bonusActiveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.full,
-    marginTop: spacing.xs,
-    alignSelf: 'center',
-  },
-  bonusAdLinkText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-
-  /* Learned card */
   learnedCard: {
     marginHorizontal: spacing.lg,
     marginBottom: spacing.sm,
@@ -942,10 +851,6 @@ const styles = StyleSheet.create({
   chipScroll: {
     marginTop: spacing.xs,
   },
-  chipScrollInline: {
-    marginTop: spacing.xs,
-    flexGrow: 0,
-  },
   wordChip: {
     borderRadius: radius.md,
     padding: spacing.sm,
@@ -962,94 +867,5 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 2,
     fontFamily: 'Inter_400Regular',
-  },
-
-  /* Goal complete row */
-  goalCompleteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-
-  premiumSizeLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: spacing.xs,
-    alignSelf: 'flex-start',
-  },
-  premiumSizeLinkText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#7C3AED',
-    fontFamily: 'Inter_600SemiBold',
-  },
-
-  /* Sentence builder card badge */
-  actionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    flexWrap: 'wrap',
-  },
-  learnedBadge: {
-    backgroundColor: '#EDE9FE',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radius.full,
-  },
-  learnedBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#7C3AED',
-    fontFamily: 'Inter_700Bold',
-  },
-
-  /* Tekrar Et session-size badge */
-  reviewCapBadge: {
-    backgroundColor: '#DBEAFE',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radius.full,
-  },
-  reviewCapBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#2563EB',
-    fontFamily: 'Inter_700Bold',
-  },
-
-  /* Action cards */
-  actionCard: {
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    borderRadius: radius.xl,
-    borderWidth: 1.5,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  actionIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  actionTitle: {
-    ...typography.bodyBold,
-    fontFamily: 'Inter_700Bold',
-  },
-  actionSub: {
-    ...typography.caption,
-    marginTop: 2,
-  },
-  miniChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-    marginRight: spacing.xs,
   },
 });

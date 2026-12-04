@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
   SafeAreaView,
   Alert,
@@ -12,9 +11,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { Button } from '../components/Button';
 import { useApp } from '../context/AppContext';
 import { Word } from '../data/vocabulary';
-import { getTheme, spacing, radius, typography } from '../utils/theme';
+import { getTheme, spacing, radius, typography, minTouch } from '../utils/theme';
 import { getLocalWords, normalizeWordKey } from '../services/vocabularyService';
 import { translateWord } from '../services/translationService';
 import { useDebouncedCallback } from '../hooks/useDebouncedCallback';
@@ -140,14 +141,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* Header */}
-        <View style={[styles.header, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Ionicons name="chevron-back" size={24} color={theme.text} />
-          </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: theme.text }]}>Kelime Ekle</Text>
-          <View style={{ width: 40 }} />
-        </View>
+        <ScreenHeader title="Kelime Ekle" theme={theme} onBack={() => navigation.goBack()} />
 
         <View style={styles.content}>
           <Text style={[styles.hint, { color: theme.textSecondary }]}>
@@ -164,6 +158,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
             </View>
             <TextInput
               style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+              keyboardAppearance={state.darkMode ? 'dark' : 'light'}
               placeholder="örn. perseverance"
               placeholderTextColor={theme.textTertiary}
               value={wordEn}
@@ -172,6 +167,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
               autoCorrect={false}
               returnKeyType="next"
               autoFocus
+              accessibilityLabel="İngilizce kelime"
             />
           </View>
 
@@ -185,6 +181,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
             </View>
             <TextInput
               style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+              keyboardAppearance={state.darkMode ? 'dark' : 'light'}
               placeholder="örn. azim, ısrar"
               placeholderTextColor={theme.textTertiary}
               value={wordTr}
@@ -193,18 +190,19 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
               autoCorrect={false}
               returnKeyType="done"
               onSubmitEditing={handleSave}
+              accessibilityLabel="Türkçe anlam"
             />
           </View>
 
           {/* Kaydet butonu */}
-          <TouchableOpacity
-            style={[styles.saveBtn, { backgroundColor: theme.primary }]}
+          <Button
+            title="Kaydet"
             onPress={handleSave}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="checkmark-circle" size={20} color="#fff" />
-            <Text style={styles.saveBtnText}>Kaydet</Text>
-          </TouchableOpacity>
+            theme={theme}
+            size="lg"
+            style={{ marginTop: spacing.sm }}
+            icon={<Ionicons name="checkmark-circle" size={20} color={theme.onPrimary} />}
+          />
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -213,16 +211,6 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-  },
-  backBtn: { width: 40, alignItems: 'flex-start' },
-  headerTitle: { ...typography.h3, fontWeight: '700' },
   content: {
     padding: spacing.lg,
     gap: spacing.lg,
@@ -241,16 +229,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 2,
-    fontSize: 15,
+    minHeight: minTouch + 4,
+    fontSize: 16,
   },
-  saveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.md,
-    borderRadius: radius.lg,
-    marginTop: spacing.sm,
-  },
-  saveBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
 });
