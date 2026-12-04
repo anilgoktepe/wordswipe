@@ -361,7 +361,7 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
         ListHeaderComponent={legend}
         ListEmptyComponent={
           <View style={styles.emptyState}>
-            <Ionicons name={empty.icon} size={40} color={theme.textTertiary} accessible={false} />
+            <Ionicons name={empty.icon} size={40} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text style={[styles.emptyTitle, { color: theme.text }]} accessibilityRole="header">
               {empty.title}
             </Text>

@@ -283,8 +283,8 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           <View style={styles.hero}>
             <View
               style={[styles.heroIcon, { backgroundColor: theme.primaryLight }]}
-              accessible={false}
-              importantForAccessibility="no"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
             >
               <MaterialCommunityIcons name="crown" size={iconSize.xl} color={theme.primary} />
             </View>
@@ -417,7 +417,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               {!isLoadingProducts && selectedPrice === null && (
                 <Notice
                   tone="neutral"
-                  message="Fiyat App Store'dan yüklenemedi. İnternet bağlantını kontrol edip daha sonra tekrar dene."
+                  message="Fiyat App Store'dan yüklenemedi. Bağlantını kontrol et, sonra bu ekranı kapatıp yeniden açarak tekrar dene."
                   theme={theme}
                   style={styles.notice}
                 />
@@ -498,13 +498,6 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
             >
               <Text style={[styles.legalLink, { color: theme.textSecondary }]}>Gizlilik Politikası</Text>
             </TouchableOpacity>
-            <Text
-              style={[styles.legalLink, { color: theme.textTertiary, textDecorationLine: 'none' }]}
-              importantForAccessibility="no"
-              accessible={false}
-            >
-              ·
-            </Text>
             <TouchableOpacity
               onPress={() => openLink(TERMS_OF_USE_URL)}
               accessibilityRole="link"
@@ -702,7 +695,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: spacing.xs,
+    columnGap: spacing.md,
     marginTop: spacing.sm,
   },
   legalTouch: {

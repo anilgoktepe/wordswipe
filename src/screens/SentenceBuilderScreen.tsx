@@ -440,6 +440,9 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setCurrentIndex(prev => prev + 1);
   }, [result, detailedResult, currentWord, dispatch]);
 
+  // No in-flight guard: "Bu kelimeyi atla" renders only while there is no
+  // result. The local check sets the result synchronously in handleSubmit, and
+  // the detailed analysis starts only after a result exists.
   const handleSkip = useCallback(() => {
     setSentence('');
     setResult(null);
@@ -467,7 +470,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   if (learnedIds.length === 0) {
     return (
       <View style={[styles.container, styles.centered, { backgroundColor: theme.background }]}>
-        <MaterialCommunityIcons name="book-open-variant" size={48} color={theme.textTertiary} style={{ marginBottom: spacing.md }} accessible={false} />
+        <MaterialCommunityIcons name="book-open-variant" size={48} color={theme.textTertiary} style={{ marginBottom: spacing.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
         <Text style={[typography.h3, styles.centerText, { color: theme.text, marginBottom: spacing.sm }]} accessibilityRole="header">
           Henüz kelime öğrenmedin
         </Text>
@@ -490,7 +493,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
             size={56}
             color={didComplete ? theme.xp : theme.textTertiary}
             style={{ marginBottom: spacing.lg }}
-            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           />
 
           <Text style={[typography.h2, styles.centerText, { color: theme.text, marginBottom: spacing.sm }]} accessibilityRole="header">
@@ -611,7 +615,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   textAlignVertical="top"
                   autoCapitalize="sentences"
                   autoCorrect={false}
-                  accessibilityLabel={`Cümlen: "${currentWord?.word ?? ''}" kelimesini kullanarak bir cümle yaz`}
+                  // The placeholder already carries the instruction; VoiceOver reads both.
+                  accessibilityLabel="Cümlen"
                 />
 
                 <Button
@@ -783,13 +788,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 {!isPremium && (
                   <View style={[styles.section, { backgroundColor: theme.surface, borderColor: theme.border }]}>
                     <View style={styles.boxLabelRow}>
-                      <MaterialCommunityIcons name="crown-outline" size={18} color={theme.primary} accessible={false} />
+                      <MaterialCommunityIcons name="crown-outline" size={18} color={theme.primary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                       <Text style={[styles.upsellTitle, { color: theme.text }]} accessibilityRole="header">
                         Ayrıntılı yapay zekâ analizi Premium ile
                       </Text>
                     </View>
                     <Text style={[styles.upsellText, { color: theme.textSecondary }]}>
-                      Hızlı kontrol cihazında çalışır ve belirgin hataları arar. Ayrıntılı analiz: dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler. Puan yalnızca bu analizle verilir.
+                      Hızlı kontrol cihazında çalışır ve belirgin hataları arar. Ayrıntılı analiz: dilbilgisi, anlam ve doğallık geri bildirimi, Türkçe açıklamalar ve güvenli düzeltmeler.
                     </Text>
                     <Button
                       title="Premium'u incele"

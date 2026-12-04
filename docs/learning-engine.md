@@ -260,7 +260,7 @@ Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
 
 | Süit | Sonuç | Kırmızı (önce) | Mutasyon |
 |---|---|---|---|
-| `test:srs` | 141/141 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3; bağımsız inceleme bulguları 5/129; Sprint 8 gece yarısı/seri/aşama 10/141 (131/141) | 18/18 + 6/6 + 10/10 öldürüldü; Sprint 8: saf 24 saatlik gece yarısı U2/U3'te öldü |
+| `test:srs` | 142/142 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3; bağımsız inceleme bulguları 5/129; Sprint 8 gece yarısı/seri/aşama 10/141 (131/141); Stats oranı W5 1/142 (modül yokken) | 18/18 + 6/6 + 10/10 öldürüldü; Sprint 8: saf 24 saatlik gece yarısı U2/U3'te öldü; `usedCorrect` çıkarılmayan oran W5'te öldü (67 ≠ 50) |
 | `test:quiz` | 77/77 | Policy A 6/14; seçenek kalitesi 21/65; retry serisi 3/68; Sprint 8 oturum sayımı: `tallyAnswer` yokken 68. kontrolden sonra çöktü | 19/19 + 1/1 öldürüldü; Sprint 8: retry'ı sayan tally T1/T2/T4'te öldü |
 
 Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtlamaz.

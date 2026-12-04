@@ -105,7 +105,7 @@ güncellenir.
 | `StageBadge` + `STAGE_META` | SRS aşaması nerede görünürse | İkon + metin; "Aşama: Öğreniliyor" |
 | `Notice` | Satır içi durum, bilgi, hata, kesinti | Ton ikonu + metin, tek erişilebilir öğe; isteğe bağlı eylem butonu |
 | `ActionRow` | Ana ekrandaki ikincil girişler, listeler | `button` rolü; etiket = başlık + sayı + alt başlık |
-| `ScreenHeader` | Tab ekranlarında büyük başlık; itilen ekranlarda satır içi başlık + 44 pt geri/kapat | Başlık `header` rolünde; geri "Geri", kapat "Kapat" |
+| `ScreenHeader` | Tab ekranlarında büyük başlık; itilen ekranlarda satır içi başlık + 44 pt geri/kapat. Büyük başlık tek satırdır, büyük yazı boyutunda küçülür, kelime ortasından bölünmez. | Başlık `header` rolünde; geri "Geri", kapat "Kapat" |
 
 Aynı amaçlı öğe her yerde aynı görünür. Bir ekranda farklı bir "kaydet" butonu varsa biri
 yanlıştır.
@@ -131,7 +131,11 @@ Dürüstlük kuralları:
 ## 7. Metin
 
 - Türkçe, kısa, dürüst, cesaretlendirici; hiçbir zaman utandırmaz.
+- Hitap her yerde "sen"dir: arayüz, uyarılar, bildirimler.
 - XP kullanıcıya "puan" olarak gösterilir.
+- "Sınırsız" denmez:
+  - Premium'un ders vaadi "günde istediğin kadar ders"tir.
+  - AI analizinin sunucu kotası vardır.
 - Sahte sayı, sahte grafik, örnek istatistik, sahte indirim, eski fiyat ya da aciliyet yok.
 - Free yerel kontrol hiçbir zaman "doğru" ya da ustalık gibi okunmaz.
 - Premium demosu her yerde "Örnek" olarak işaretlidir.
@@ -140,8 +144,11 @@ Dürüstlük kuralları:
 
 - Her dokunulabilir öğede rol + Türkçe etiket, gerekiyorsa durum (selected, disabled, busy,
   checked).
-- Ekran ve bölüm başlıkları `header` rolünde; dekoratif ikonlar erişilebilirlik ağacının
-  dışında.
+- Ekran ve bölüm başlıkları `header` rolünde.
+- Dekoratif ikonlar erişilebilirlik ağacının dışında:
+  - Gizlemek için `accessibilityElementsHidden` (iOS) ile `importantForAccessibility="no-hide-descendants"` (Android) birlikte kullanılır.
+  - `accessible={false}` yetmez. Ölçüldü (Sprint 8): ikon fontunun glifi ağaçta ayrı bir `StaticText` olarak kaldı ("󱇐").
+- İçinde ikon olan dokunulabilir satırların açık bir `accessibilityLabel`'ı olur (başlık, alt başlık). Etiketsiz bir touchable, çocuklarını ikon glifleri dahil okur.
 - Modallarda `accessibilityViewIsModal` ve etiketli, 44 pt'lik kapatma düğmesi.
 - Klavye: giriş alanı ve gönder düğmesi, iPhone SE'de (375×667) klavye açıkken görünür kalır.
 - Güvenli alan: tab bar, alt güvenli alan payını kullanır. Ana ekran çubuğu olmayan

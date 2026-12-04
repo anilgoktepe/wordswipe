@@ -82,7 +82,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
               accessible
               accessibilityLabel={`Seri: ${state.streak} gün`}
             >
-              <Ionicons name="flame" size={20} color={theme.streak} accessible={false} />
+              <Ionicons name="flame" size={20} color={theme.streak} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View>
                 <Text style={[styles.metricValue, { color: theme.text }]}>{state.streak} gün</Text>
                 <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Seri</Text>
@@ -93,7 +93,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
               accessible
               accessibilityLabel={`${state.xp} puan`}
             >
-              <Ionicons name="star" size={20} color={theme.xp} accessible={false} />
+              <Ionicons name="star" size={20} color={theme.xp} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View>
                 <Text style={[styles.metricValue, { color: theme.text }]}>{state.xp} puan</Text>
                 <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Toplam</Text>
@@ -107,7 +107,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
 
         {metCount === 0 ? (
           <View style={[card, styles.emptyCard]}>
-            <Ionicons name="stats-chart-outline" size={40} color={theme.textTertiary} accessible={false} />
+            <Ionicons name="stats-chart-outline" size={40} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text style={[styles.emptyTitle, { color: theme.text }]} accessibilityRole="header">
               Henüz istatistik yok
             </Text>

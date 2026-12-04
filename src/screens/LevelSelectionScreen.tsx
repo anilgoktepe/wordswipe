@@ -225,8 +225,8 @@ const WelcomeStep: React.FC<{ theme: AppTheme }> = ({ theme }) => (
     <View style={stepStyles.hero}>
       <View
         style={[stepStyles.heroIcon, { backgroundColor: theme.primaryLight }]}
-        accessible={false}
-        importantForAccessibility="no"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
       >
         <MaterialCommunityIcons name="cards-outline" size={iconSize.xl} color={theme.primary} />
       </View>

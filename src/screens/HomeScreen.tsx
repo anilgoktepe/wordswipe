@@ -10,6 +10,7 @@ import {
   Animated,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
@@ -188,7 +189,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     if (!isPremium && state.dailyBaseSessionStarted && !bonusWordsActive && !DEBUG_BYPASS_DAILY_LESSON_GATE) {
       showPremiumModal(
         'Günlük Limit Doldu',
-        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'a geçerek sınırsız öğren.',
+        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
       );
       return;
     }
@@ -248,7 +249,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       // Ineligible (e.g. stale render): show the gate instead of the ad.
       showPremiumModal(
         'Günlük Limit Doldu',
-        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'a geçerek sınırsız öğren.',
+        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
       );
       return;
     }
@@ -278,7 +279,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           // rather than silently doing nothing after the user watched an ad.
           showPremiumModal(
             'Günlük Limit Doldu',
-            'Reklam oynarken günlük limite ulaşıldı. Premium\'a geçerek sınırsız öğren.',
+            'Reklam oynarken günlük limite ulaşıldı. Premium\'la günde istediğin kadar ders yap.',
           );
         }
       }
@@ -324,7 +325,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     : 'none';
 
   const lockedGateDescription =
-    '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun oturumlarla çok daha hızlı ilerle.';
+    '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun derslerle bir oturumda daha çok kelime çalışırsın.';
   const openLessonSizeGate = () => showPremiumModal('Daha Uzun Dersler', lockedGateDescription);
 
   const ctaTitle =
@@ -356,6 +357,11 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               title={greeting()}
               subtitle={state.level ? levelLabels[state.level] : undefined}
               theme={theme}
+              right={
+                <View style={styles.logoBadge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Image source={require('../../assets/header-logo.png')} style={styles.logoImage} />
+                </View>
+              }
             />
 
             <View style={styles.body}>
@@ -618,6 +624,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingBottom: spacing.xxl, flexGrow: 1 },
   body: { paddingHorizontal: spacing.md + 4 },
+  logoBadge: { width: 44, height: 44, borderRadius: 14, overflow: 'hidden', alignSelf: 'center' },
+  logoImage: { width: 44, height: 44 },
 
   /* Streak / XP chips */
   welcome: {
@@ -664,8 +672,10 @@ const styles = StyleSheet.create({
     gap: 6,
     flexShrink: 1,
   },
+  // The title wraps at large text sizes; the count never shrinks off-screen.
   goalTitle: {
     ...typography.bodyBold,
+    flexShrink: 1,
   },
   goalValue: {
     ...typography.bodyBold,

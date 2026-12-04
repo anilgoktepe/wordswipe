@@ -72,9 +72,52 @@ seviyesi değildir" notu daha kolay anlaşılır.
 - **Öneri:** Pazarlama metinlerinde ve İstatistik'te CEFR iddiası kullanılmasın; seviye
   seçiminde içerik etiketi olarak kalabilir.
 
+### A8. Kelime Havuzu'nda "Doğru bilinen" filtresi kalktı
+
+- **Önce:** "Doğru bilinen" sekmesi, testte en az bir kez doğru cevaplanan kelimeleri
+  (`correctCount >= 1`) tek bir set olarak gösteriyor ve "Pratik Yap" ile çalıştırıyordu.
+- **Şimdi:** Sekmeler aşamaya göre: Zorlu, Öğreniliyor, Tekrarda, Pekişti, Yeni, Tümü,
+  Kendi kelimelerim. "Pratik Yap" seçili filtreyi çalıştırır; `handlePractice` aynı kaldı.
+  "En az bir kez doğru" kümesi artık tek parça çalışılamıyor. Öğreniliyor, Tekrarda ve Pekişti
+  ayrı ayrı çalışılabiliyor; Tümü bunlara Yeni ve Zorlu'yu da ekler.
+- **Öneri:** Olduğu gibi kalsın; aşamalar daha anlamlı. Kullanıcılar eski seti isterse
+  "Cevapladıklarım" filtresi eklenebilir.
+
+### A9. İstatistik'teki ilk deneme oranı ve eski kayıtlar
+
+Oran, `correctCount − usedCorrect` (quiz doğruları) bölü quiz cevapları olarak hesaplanır
+(`src/utils/progressStats.ts`). Şema v2 öncesinden taşınan kayıtlarda `correctCount` başka
+başarıları da içerebilir; bu kullanıcılarda oran biraz iyimser olabilir. Doğrulanmadı, ölçülemez:
+eski kayıtta ayrım yok.
+
+### A10. Yarıda bırakılan ders, günün ücretsiz dersini kullanmış sayılıyor
+
+- **Bugün:** Free kullanıcıda "Derse Başla", `MARK_BASE_SESSION_STARTED`'ı dersin başında
+  gönderir. Kartlardan ya da testten çıkılırsa ders kullanılmış sayılır. Ana ekran sonra
+  "Bugünkü ücretsiz ders tamamlandı" der (simülatörde görüldü).
+- Bu kural baseline'da da aynıydı ve Sprint 8'de değişmedi. Amacı, başlatıp çıkarak yeni
+  kelimeleri önceden görmeyi engellemek.
+- **Seçenekler:**
+  1. Kural kalsın, çıkış diyaloğu Free kullanıcıya bunu söylesin ("Bugünkü ücretsiz dersin
+     kullanılmış sayılır").
+  2. Ders yalnızca tamamlanınca kullanılmış sayılsın.
+- **Öneri:** 1. Ancak diyalog metni yalnızca gerçekten günün ücretsiz dersi olan oturumda
+  görünmeli; bonus, tekrar ve pratik oturumlarında görünmemeli. Bu ayrım bugün çıkış
+  diyaloğuna taşınmıyor, bu yüzden metin bu sprintte eklenmedi.
+
 ## B. Bildirim stratejisi
 
 ### B1. Bugünkü durum (koddan okundu; cihazda bildirim teslimi test edilmedi)
+
+> **Simülatör kanıtı geçersiz.** Sprint 8 simülatör turlarında izin istemi hiç çıkmadı ve
+> "Test Bildirimi" "Bildirim gönderilemedi" dedi. Bunun nedeni uygulama değil, test ortamı.
+> - Kod `expo-notifications`'ı dinamik `import()` ile yüklüyor. Metro geliştirme modunda bunu
+>   ayrı bir paket olarak istiyor.
+> - İzole worktree'nin `node_modules`'u ana depoya bir symlink. Bu yüzden istenen yol proje
+>   kökünün dışında kalıyor ve Metro 404 `UnableToResolveError` döndürüyor (cihaz log'u ve
+>   `curl` ile görüldü).
+> - Release derlemesinde ayrı paket yoktur. Bildirimler bu sprintte hiçbir ortamda
+>   doğrulanmadı; doğrulama gerçek cihazda veya TestFlight'ta yapılmalı.
 
 - **İzin.** Uygulamanın ilk açılışında, onboarding'den önce, bağlam olmadan istenir
   (`App.js` `setUpNotifications`).

@@ -190,7 +190,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
 
   const listEmpty = (
     <View style={styles.empty}>
-      <Ionicons name="bookmark-outline" size={48} color={theme.textTertiary} accessible={false} />
+      <Ionicons name="bookmark-outline" size={48} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
       <Text style={[styles.emptyTitle, { color: theme.text }]}>Henüz kelime eklemedin</Text>
       <Text style={[styles.emptyDesc, { color: theme.textSecondary }]}>
         Dışarıda karşılaştığın İngilizce kelimeleri buraya ekle.{'\n'}

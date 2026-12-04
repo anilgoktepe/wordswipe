@@ -80,8 +80,8 @@ const SettingRow: React.FC<{
     <>
       <View
         style={[styles.rowIcon, { backgroundColor: danger ? theme.incorrectLight : theme.primaryLight }]}
-        accessible={false}
-        importantForAccessibility="no"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
       >
         {icon}
       </View>
@@ -105,11 +105,14 @@ const SettingRow: React.FC<{
 
   if (!onPress) return <View style={styles.row}>{content}</View>;
 
+  // An explicit label: on iOS a touchable without one reads its children,
+  // icon glyphs included.
   return (
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
+      accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
       accessibilityHint={accessibilityHint}
       accessibilityState={accessibilityState}
       style={styles.row}
@@ -215,7 +218,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Tüm ilerlemeniz, puanınız ve serileriniz silinecek. Emin misiniz?',
+      'Tüm ilerlemen, puanın ve serin silinecek. Emin misin?',
       [
         { text: 'İptal', style: 'cancel' },
         {
@@ -255,8 +258,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           <View style={[styles.profileCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <View
               style={[styles.avatar, { backgroundColor: theme.primaryLight }]}
-              accessible={false}
-              importantForAccessibility="no"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
             >
               <Ionicons name="person" size={28} color={theme.primary} />
             </View>
@@ -311,7 +314,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                 </TouchableOpacity>
               )}
               <Text style={[styles.profileSub, { color: theme.textSecondary }]}>
-                {state.xp} puan · {state.streak} gün serisi · {learnedCount} kelime
+                {state.xp} puan · {state.streak} gün serisi · {learnedCount} öğrenilen kelime
               </Text>
             </View>
           </View>
@@ -341,10 +344,11 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                       <TouchableOpacity
                         onPress={() => handleChangeLevel(lvl)}
                         accessibilityRole="radio"
+                        accessibilityLabel={levelLabels[lvl]}
                         accessibilityState={{ selected: isSelected, checked: isSelected }}
                         style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
                       >
-                        <View style={styles.optionIcon} accessible={false} importantForAccessibility="no">
+                        <View style={styles.optionIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                           <LevelIcon levelKey={lvl} color={theme.primary} />
                         </View>
                         <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
@@ -452,7 +456,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <Notice tone="success" message="Test bildirimi gönderildi." theme={theme} style={styles.notice} />
           )}
           {testNotifStatus === 'unsupported' && (
-            <Notice tone="error" message="Tarayıcınız bildirimleri desteklemiyor." theme={theme} style={styles.notice} />
+            <Notice tone="error" message="Tarayıcın bildirimleri desteklemiyor." theme={theme} style={styles.notice} />
           )}
           {testNotifStatus === 'denied' && (
             <Notice
@@ -480,7 +484,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <SettingRow
               icon={<MaterialCommunityIcons name="email-outline" size={iconSize.md} color={theme.primary} />}
               title="Geri Bildirim Gönder"
-              subtitle="Görüşlerinizi paylaşın"
+              subtitle="Görüşlerini paylaş"
               onPress={() => Linking.openURL('mailto:support@wordswipe.app').catch(() => {})}
               theme={theme}
             />
@@ -490,7 +494,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <SettingRow
               icon={<MaterialCommunityIcons name="delete-outline" size={iconSize.md} color={theme.incorrect} />}
               title="İlerlemeyi Sıfırla"
-              subtitle="Tüm verileriniz silinir"
+              subtitle="Tüm verilerin silinir"
               onPress={handleReset}
               accessibilityHint="Silmeden önce onay ister"
               theme={theme}

@@ -103,8 +103,8 @@ export const PremiumGateModal: React.FC<PremiumGateModalProps> = ({
 
         <View
           style={[styles.iconCircle, { backgroundColor: theme.primaryLight }]}
-          accessible={false}
-          importantForAccessibility="no"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
         >
           <MaterialCommunityIcons name="crown" size={28} color={theme.primary} />
         </View>

@@ -32,7 +32,14 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
     return (
       <View style={styles.large}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.largeTitle, { color: theme.text }]} accessibilityRole="header">
+          {/* One line, shrunk at large text sizes: a one-word title must not break mid-word. */}
+          <Text
+            style={[styles.largeTitle, { color: theme.text }]}
+            accessibilityRole="header"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+          >
             {title}
           </Text>
           {subtitle ? (

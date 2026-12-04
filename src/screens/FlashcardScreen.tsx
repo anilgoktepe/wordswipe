@@ -558,7 +558,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
   if (words.length === 0) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background, justifyContent: 'center', alignItems: 'center' }]}>
-        <Ionicons name="checkmark-circle" size={40} color={theme.correct} accessible={false} />
+        <Ionicons name="checkmark-circle" size={40} color={theme.correct} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
         <Text
           accessibilityRole="header"
           style={{ color: theme.text, fontSize: 18, textAlign: 'center', padding: spacing.lg }}
