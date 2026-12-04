@@ -172,3 +172,35 @@ eski kayıtta ayrım yok.
 - Free kullanıcıya AI vaadi yok.
 - Seri uyarısı yalnızca seri gerçekten tehlikedeyse gönderilir (B2.1).
 - Bildirimdeki sayı gerçek veriden gelir (tekrar sayısı, seri günü).
+
+## C. Kalan tasarım işleri (Sprint 8 sonunda açık)
+
+Bağımsız tasarım incelemesi ve simülatör turlarında bulundu. Düzeltilmedi; her birinin nedeni
+yanında.
+
+1. **Paywall'da fiyat yüklenemezse yerinde "tekrar dene" yok.**
+   - Not, ekranı kapatıp açmanın yeniden denediğini söylüyor. Bu doğru, çünkü ürünler ekran
+     açılınca yükleniyor.
+   - Buton için `useSubscription`'a yeniden yükleme eklemek gerekir. Bu abonelik kodudur ve
+     Sandbox olmadan test edilemez.
+2. **En büyük yazı boyutlarında seçili sekme etiketi kısalıyor** ("Kelimeler…").
+   - Baseline'da kelime ortadan bölünüyordu.
+   - Yerel UITabBar Dynamic Type ile büyümez. Ölçeği sınırlamak ayrı bir karar.
+3. **Birden çok eşit görünen eylem:**
+   - Results: bir dolu birincil, iki çerçeveli buton ve bir metin bağlantısı.
+   - Etkin Ana ekran: Tekrara Başla, Derse Başla satırı ve bonus reklam bağlantısı.
+   - Kelime Havuzu: SE'de iki yapışkan buton ekranın yaklaşık dörtte birini kaplıyor.
+4. **Metin sözlüğü.**
+   - "Tekrar" birkaç anlamda kullanılıyor.
+   - "Zorlu", "Zorlandıklarım" ve "Zor kelime" aynı kümeyi anlatıyor.
+   - Yalnızca metin değişikliği gerektiren bir geçiş öneriliyor.
+5. **Tab bar'sız ekranlarda kaydırma içeriği ana ekran çubuğunun üstünde bitiyor**
+   (paywall, Results …).
+   - Tüm ekranlar RN `SafeAreaView` kullanıyor. Bu baseline'dan kalma.
+   - Tek ekranlık yama değil, uygulama geneli bir düzen değişikliği olarak ele alınmalı.
+6. **Flashcard ön yüzünün alt yarısı boş.**
+   - "Sakin kart" kararının sonucu.
+   - İnceleme bunu kişilik kaybı olarak okudu.
+7. **Pro Max'te Quiz ve Cümle Kur ekranlarının alt yarısı boş kalıyor.**
+8. **AX-XXXL'de "Analiz Et" butonunun alt kenarı klavyeye değiyor.** Etiket görünür ve
+   dokunulabilir.
