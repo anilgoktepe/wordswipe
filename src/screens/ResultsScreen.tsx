@@ -9,6 +9,8 @@ import {
   ScrollView,
   Alert,
   Dimensions,
+  Linking,
+  Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
@@ -21,6 +23,8 @@ import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
 import { showRewardedAd, isRewardedAdReady } from '../utils/monetization';
+import { shouldOfferReminder } from '../utils/reminderPlan';
+import { requestReminderPermission } from '../services/streakNotification';
 
 const { width } = Dimensions.get('window');
 const vocabulary = getLocalWords();
@@ -162,6 +166,37 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // §5: the daily reminder is offered once, here, after the first finished
+  // quiz — not at launch.  Either answer is final; Settings can change it.
+  useEffect(() => {
+    if (Platform.OS === 'web' || total === 0 || !shouldOfferReminder(state.reminder)) return;
+    const timer = setTimeout(() => {
+      const time = `${String(state.reminder.hour).padStart(2, '0')}:${String(state.reminder.minute).padStart(2, '0')}`;
+      Alert.alert(
+        'Günlük hatırlatma',
+        `Günde en fazla bir hatırlatma gönderelim mi (saat ${time})? Tekrar zamanı gelen kelimen varsa sayısını söyler; o gün çalıştıysan gelmez. Saati Ayarlar'dan değiştirebilirsin.`,
+        [
+          { text: 'Şimdi değil', style: 'cancel', onPress: () => dispatch({ type: 'SET_REMINDER', patch: { prompted: true } }) },
+          {
+            text: 'Hatırlat',
+            onPress: async () => {
+              const permission = await requestReminderPermission();
+              dispatch({ type: 'SET_REMINDER', patch: { prompted: true, enabled: permission === 'granted' } });
+              if (permission === 'denied') {
+                Alert.alert(
+                  'Bildirimler kapalı',
+                  "Hatırlatma için iPhone Ayarları'nda WordSwipe bildirimlerine izin verebilirsin.",
+                  [{ text: 'Tamam', style: 'cancel' }, { text: 'Ayarları Aç', onPress: () => { Linking.openSettings().catch(() => {}); } }],
+                );
+              }
+            },
+          },
+        ],
+      );
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const isPremium = state.isPremium;
 
   // Track which retry button is currently waiting on an ad ('retry' | 'wrong' | null).
@@ -174,7 +209,8 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
   const _execRetry = () => {
     dispatch({ type: 'SET_SESSION_WORDS', words: state.sessionWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
-    navigation.replace('Flashcard');
+    // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    navigation.replace('Flashcard', { kind: 'redo' });
   };
 
   const _execRetryWrong = () => {
@@ -183,7 +219,8 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     if (wrongWords.length === 0) return;
     dispatch({ type: 'SET_SESSION_WORDS', words: wrongWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
-    navigation.replace('Flashcard');
+    // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    navigation.replace('Flashcard', { kind: 'redo' });
   };
 
   // ── Ad-gate helper ──────────────────────────────────────────────────────────
@@ -295,9 +332,9 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
             {/* Policy A */}
             {incorrect > 0 && (
               <View style={styles.noteRow}>
-                <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} />
+                <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                 <Text style={[styles.note, styles.noteFlex, { color: theme.textSecondary }]}>
-                  Yanlıştan sonra bulduğun doğru cevaplar puan ve seri kazandırmaz; o kelimeler tekrar listene eklenir.
+                  Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz; o kelimeler tekrar listene eklenir.
                 </Text>
               </View>
             )}

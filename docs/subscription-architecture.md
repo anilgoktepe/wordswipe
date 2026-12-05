@@ -114,6 +114,7 @@ istemci restore'u `restored`).
 | 402 | `entitlement_inactive` (+`reason`) |
 | 403 | `environment_not_allowed` |
 | 409 | `analysis_in_progress` — aynı istek zaten işleniyor (`Retry-After: 2`) |
+| 422 | `example_copy` — örnek / gösterilen cümlenin birebir kopyası (Sprint 8.5, A11); kota ve model çağrısı **yok** |
 | 429 | `quota_exhausted` `{limit, used, resetAt}` |
 | 503 | `paid_ai_unavailable`, `budget_exhausted`, `store_unavailable` |
 | 200 | Sonuç. `X-Quota-Limit`, `X-Quota-Remaining`, `X-Quota-Reset`; tekrar isteğinde `X-Idempotent-Replay` |
@@ -122,7 +123,30 @@ istemci restore'u `restored`).
 kartı için yeni bir kimlik üretir, aynı kartta "Tekrar Dene" aynı kimliği kullanır. Kimlik
 tekrar önbelleği anahtarının parçasıdır, prompt'a girmez. Sonuç: önbellekten dönen yanıt
 yalnızca **aynı denemenin** tekrarını cevaplar; yeni bir kartta aynı cümle yeni bir
-değerlendirmedir (kota düşer). XP kart başına bir kez, `handleNext`'te verilir.
+değerlendirmedir (kota düşer). ~~XP kart başına bir kez, `handleNext`'te verilir.~~
+**Sprint 8.5 (A3):** XP'yi sunucu defteri belirler. Doğrulanmış sonuç bir `reward` taşır
+(`{awardId, attemptId, day, wordKey, xp, verdictXp, evidence}`); uygulama her `awardId`'yi
+geldiği anda bir kez uygular. Ayrıntı: `docs/learning-engine.md` §6a.
+
+İsteğe bağlı `shown` (Sprint 8.5, A11): bu kartta gösterilen cümleler, en fazla 8 × 800
+karakter. Yalnızca kopya kontrolü için okunur; prompt'a, dedupe anahtarına ve loglara girmez
+(log yalnızca sayıyı yazar). Sunucu kelimenin yerleşik örneklerini kendisi ekler; `shown`
+yalnızca referans **ekleyebilir**, çıkaramaz. Kopya kontrolü oturum kontrolünden (adım 1–6)
+**sonra**, rezervasyondan **önce** çalışır: anonim veya Free istek kopya cevabı bile almaz
+(401/402), kopya ne kota ne bütçe harcar.
+
+**Kapı sırası (Sprint 8.5).** `authorizePaidCall` ikiye ayrıldı, davranış aynı:
+`authorizePaidSession` (1 kimlik bilgisi, 2 yapılandırma, 3 token, 4 fiyat, 5 cihaz,
+6 yetki/ortam) + `reservePaidCall` (7 atomik dedupe/kota/bütçe). Kopya kontrolü ikisinin
+arasındadır.
+
+### `POST /api/sentence-analysis/awards` (Premium, Sprint 8.5)
+
+Yanıtı kaybolmuş denemelerin ödüllerini sorar. Gövde `{attemptIds: string[]}` (1–20,
+`/^[A-Za-z0-9_-]{8,64}$/`). Kapı adım 1–6 (fiyat kontrolü yok, kota ve model çağrısı yok).
+Yalnızca **çağıranın abonelik kimliği + cihazı** için kayıtlı ödüller döner:
+`200 {awards: [...]}`. Hata kodları analizle aynı (401/402/403/503); 400 `invalid_request`.
+Hız sınırı IP başına 15 dakikada 60 (yalnızca yerel okuma).
 
 Kota ve maliyetin hangi sonuçta düştüğü § 5'teki tabloda.
 
@@ -456,22 +480,20 @@ hız sınırı yoktu), L2 (çeviri sağlayıcı URL'leri üretimde değiştirile
 önek eşleşmesi), L5 (bildirim boyut sınırı), T2/T3 (tek nedenli testler, gerçek hız
 sınırı testi). Her biri önce kırmızı görülen bir testle.
 
-Açık kalanlar:
-- **M3 — Apple API yükseltmesi.** Her `verify` App Store Server API'yi çağırır. Geçerli bir
-  JWS, çok sayıda IP'den tekrar gönderilirse uygulamanın Apple API kotası tükenebilir;
-  Apple 429 verirse yeni satın alanlar Premium'u açamaz. Mevcut aboneler etkilenmez
-  (ücretli çağrı yerel kayda bakar). Önerilen çözüm: son ~60 saniyede Apple'ın doğruladığı
-  kaydı yeniden kullanmak veya abonelik başına verify sınırı. Apple'ın gerçek sınır
-  sayıları doğrulanmadı.
+Açık kalanlar (Sprint 8.5'te kapananlar aşağıda, "Sprint 8.5" alt bölümünde):
+- **M3 — Apple API yükseltmesi. Sprint 8.5'te düzeltildi.** Her `verify` App Store Server
+  API'yi çağırıyordu; geçerli bir JWS çok sayıda IP'den tekrar gönderilirse uygulamanın
+  Apple API kotası tükenebilirdi. Mekanizma aşağıda. Apple'ın gerçek sınır sayıları
+  doğrulanmadı.
 - **M2 — Node sürümü.** `node:sqlite` Node ≥ 22.13 ister; `package.json`'da `engines`
   yok. Railway'de `NIXPACKS_NODE_VERSION=22` ayarlanmazsa ücretli özellikler kapalı açılır
   (fail-closed, 503). § 9'daki adım.
 - **L1 — Katı mod tespiti.** Railway dışında katı mod yalnızca `NODE_ENV=production` ile
   açılır. Tek üretim ortamı Railway olduğu ve orada katı mod her zaman açık olduğu için
   bugün etkisiz; başka bir sunucuya taşınırsa varsayılan katı olmalı.
-- **L4 — Bildirim işaretleme ile uygulama aynı transaction'da değil.** Aradaki pencere
-  senkron koddur, SIGTERM bölemez; yalnızca SIGKILL veya donanım arızası bir REFUND'u
-  kaybettirebilir.
+- **L4 — Bildirim işaretleme ile uygulama aynı transaction'da değil. Sprint 8.5'te
+  düzeltildi** (aşağıda). Eskiden aradaki pencere senkron koddu; yalnızca SIGKILL veya
+  donanım arızası bir REFUND'u kaybettirebilirdi.
 - **L6 — Çeviri muhasebesi.** DeepL timeout'unun 0 maliyet yazması **Sprint 6.1'de
   düzeltildi** (faturası bilinmeyen istek tahminle kalır). Açık kalan: çökme sonrası kalan
   rezervasyonlar budanmaz (bütçe tarafında muhafazakâr); DeepL sonucu paylaşılan bellek
@@ -506,14 +528,78 @@ Sprint 6.1 bağımsız incelemesi (`cd9b190..07244f9`, Kritik/Yüksek yok):
 - **C-L2 düzeltildi:** onay metni artık sunucuya ulaşılamadığında cümlenin cihazdan doğrudan
   LanguageTool'a gidebileceğini söylüyor (`privacy.html` ile aynı). *Sprint 6.2: o yol
   kapatıldı; iki metin de LanguageTool'u artık anmıyor.*
-- **C-L1 açık:** satın alma sırasında StoreKit eski, bitmemiş bir işlemi araya sokarsa
-  paywall bekleyen satın almayı ilk gelen işlemle sonuçlandırır ve "doğrulanamadı"
-  gösterebilir. Yeni satın alma doğrulanınca Premium yine açılır; zarar yanlış durum
-  mesajıdır, kayıp satın alma değil. Önerilen düzeltme (ürün ve tarih eşleştirme) StoreKit
-  ortamında test edilemediği için uygulanmadı; Sandbox doğrulamasında kontrol edilmeli.
+- **C-L1 — Sprint 8.5'te düzeltildi (mock ile; Sandbox doğrulaması bekliyor).** Satın alma
+  sırasında StoreKit eski, bitmemiş bir işlemi araya sokarsa paywall bekleyen satın almayı
+  ilk gelen işlemle sonuçlandırıyor ve "doğrulanamadı" gösterebiliyordu. Mekanizma
+  aşağıda.
 - **Bilgi:** çevrimdışı ayrıcalıklar ve önbellekten tekrar XP Sprint 6.1'de düzeltildi
   (yukarıda). Açık kalan: bildirim rotasında 80 KB'lık gövde, hız sınırından önce
   ayrıştırılır.
+
+### Sprint 8.5 — M3, L4 ve C-L1 kapatıldı
+
+Her biri önce kırmızı görülen bir testle; testler `scripts/entitlement-security-test.ts`
+içinde, sonuçlar mock + yerel (loopback) düzeydedir. **Apple Sandbox ve production
+doğrulaması yapılmadı** (`docs/launch-readiness.md`).
+
+- **M3 — Apple yeniden kontrolünün sınırlanması** (`entitlementPolicy.ts`
+  `reusableAppleCheck`, `entitlementRoutes.ts`).
+  - Kayıt Apple'ın kendi cevabıysa (API veya imzalı bildirim), 60 saniyeden
+    (`APPLE_RECHECK_REUSE_MS`, kod sabiti) yeniyse, ortam aynıysa ve cihaz daha yeni bir
+    işlem getirmiyorsa verify Apple'ı yeniden çağırmaz.
+  - Şu durumlarda Apple'a yine sorulur:
+    - yenileme veya yeni satın alma (daha geç bitiş);
+    - Apple'ın cevabından beri biten ödeme veya ek süre (faturalama geçişi);
+    - yalnızca cihaz kopyasından yazılmış kayıt;
+    - saatin geri gitmesi;
+    - cihaz kopyasında iptal tarihi (`revocationDate`). Bu sonuncusu bağımsız incelemenin
+      bulgusuydu ve kırmızı-önce düzeltildi: düzeltmeden önce, pencere içinde iade
+      edilmiş bir işlem Apple'a sorulmadan yeni oturum token'ı alıyordu.
+  - Aynı abonelik için eşzamanlı verify'lar tek Apple çağrısını paylaşır (single-flight).
+    Anahtar `ortam:otid`; başka aboneliğin cevabı paylaşılamaz.
+  - Davranış değişikliği: Sprint 6 testlerinden K7 ve S61, kaydın `updated_at` değerini
+    61 saniye geriye çekerek Apple'ın yeniden sorulduğu yolu sınıyor. Kasıtlıdır.
+- **L4 — bildirim tam bir kez uygulanır** (`notificationsRoute.ts`, `paidAiStore.ts`).
+  - `notificationUUID` işareti ile yetki güncellemesi **aynı** SQLite transaction'ında.
+    `tx()` yeniden girilebilir; iç çağrı dıştakine katılır.
+  - İmza kontrolleri işaretten önce yapılır. Uygulama başarısızsa işaret de yazılmaz;
+    Apple'ın tekrar denemesi bildirimi uygular.
+  - Kanıt: `scripts/support/notification-crash-worker.ts` yetki yazılmadan hemen önce
+    süreci SIGKILL ile öldürür. Ardından gelen tekrar deneme bildirimi uygular.
+- **C-L1 — satın almayı yalnızca kendi işlemi cevaplar** (`subscriptionService.ts`).
+  - Uçuştaki satın alma `{sku, startedAt}` tutar. Kendi işlem şu koşulları sağlar:
+    - aynı ürün;
+    - bekleyen ya da `transactionDate ≥ startedAt − 5 dk`.
+  - Başka işlemlerin cevabı **bekletilir** (Premium olan tercih edilir). Bekletilen cevap
+    yalnızca StoreKit akışı bittikten sonra kullanılır: `requestPurchase` sonuçlanmış
+    olmalı, üstüne 1,5 sn geçmeli ve kendi işlem görülmemiş olmalı.
+  - Önceki bir satın almanın geç cevabı yok sayılır. "Doğrulanıyor" durumu yalnızca kendi
+    işlem için gösterilir.
+  - **Native varsayımlar cihazda doğrulanmadı.** Kurulu OpenIAP pod'unun kaynağından
+    okundu:
+    - `emitPurchaseUpdate`, `return .purchase`'tan önce gelir;
+    - `transactionDate` = satın alma tarihi;
+    - bekleme ve iptal hata olayıyla gelir.
+  - Bilerek kullanılmadı: `appAccountToken` eşleştirmesi (hesap sistemi yok).
+  - **Kalan risk (bağımsız inceleme, not):** kendi işlem JS'e `requestPurchase`
+    sonuçlandıktan 1,5 sn'den **sonra** ulaşırsa ve o sırada başka bir işlemin cevabı
+    bekletiliyorsa, satın alma bekletilen cevapla sonuçlanır. Premium kaybolmaz, çünkü
+    kendi işlem yine `_onEntitlementChanged(true)` çalıştırır; yalnızca sonuç ekranı
+    yanlış olabilir. Sandbox'ta kontrol edilmeli (`docs/launch-readiness.md`).
+
+Sprint 8.5 bağımsız incelemesinin diğer notları (engelleyici yok):
+- **Kaybolan cümle ödülü, Premium bittikten sonra kurtarılamaz.** Ödül yanıtı kaybolur ve
+  bir sonraki açılıştan önce abonelik biterse veya iade edilirse, kurtarma çağrısı
+  (`POST /api/sentence-analysis/awards`) 402 alır ve o ödül uygulanmaz. "Ağ kaybı ödülü
+  kaybettirmez" kuralının dar bir istisnasıdır.
+- **Tekrarlanan ödül, yeni bir değerlendirmeyle çelişebilir.** Aynı kart, aynı cümle ve aynı
+  `attemptId`, 1 saatlik sonuç önbelleği dolduktan sonra yeniden gönderilirse ödül kimliği
+  aynı kalır ve saklı ödül döner. Model ise yeni ve farklı bir karar verebilir. Örnek:
+  - İlk değerlendirme FLAWED (0 XP), yenisi PERFECT olursa ekranda "bugünkü puanını zaten
+    aldın" görünür ve SRS ilerlemez.
+  - Çift ödeme ve yapısal hataya XP **olmaz**.
+- **Yarıda kalan Premium dersi, Premium bittikten sonra da tamamlanabilir.** Yeni hak
+  yaratmaz.
 
 ## 15. LanguageTool değerlendirmesi (Sprint 6.1) ve karar (Sprint 6.2)
 
@@ -628,16 +714,17 @@ kapatılamaz; App Store Connect geçmişinde kontrol edilmeli. Sunucu, eski iste
 Eski onay yeni akışın üst kümesini kapsıyor; herkese yeniden sormak gereksiz sürtünme olur.
 Akış genişlerse (ör. lisanslı LT açılırsa) anahtar yükseltilmeli.
 
-## 17. Lansman kontrol listesi (Sprint 6.2 itibarıyla açık)
+## 17. Lansman kontrol listesi (Sprint 8.5 itibarıyla)
 
-Hiçbiri bu sprintte yapılmadı; her biri ya onay ya gerçek Apple/Railway ortamı ister.
+İşaretli maddeler **kodda** kapandı (mock + yerel test). Açık maddeler onay veya gerçek
+Apple/Railway ortamı ister. Sıralı operatör adımları: `docs/launch-readiness.md`.
 
 - [ ] **M2 — Node sürümü:** Railway'de `NIXPACKS_NODE_VERSION=22` (≥ 22.13) — § 9, § 14.
-- [ ] **M3 — Apple API yükseltmesi:** verify başına App Store Server API çağrısı; kısa
-      süreli yeniden kullanım veya abonelik başına sınır — § 14.
-- [ ] **L4 — bildirim işaretleme / uygulama aynı transaction'da değil** — § 14.
-- [ ] **C-L1 — satın alma sırasında eski bitmemiş işlem** yanlış durum mesajı; Sandbox'ta
-      kontrol — § 14.
+      `engines` alanı hâlâ eklenmedi (öneri; `package.json` değişikliği onay ister).
+- [x] **M3 — Apple API yükseltmesi:** 60 sn yeniden kullanım + single-flight (Sprint 8.5) — § 14.
+- [x] **L4 — bildirim işaretleme ve uygulama tek transaction'da** (Sprint 8.5) — § 14.
+- [x] **C-L1 — satın almayı yalnızca kendi işlemi cevaplar** (Sprint 8.5, mock). Native
+      varsayımlar **Sandbox'ta doğrulanmalı** — § 14.
 - [ ] **Abonelik sahipliği:** imzalı işlem taşınabilir bir belge; 5 cihaz sınırı tek
       önlem. Ölçülen kötüye kullanım olursa App Attest + `deviceVerification` (onay ister) — § 14.
 - [ ] **Gerçek Apple Sandbox doğrulaması:** § 13'ün 12 maddesi, TestFlight + Sandbox test

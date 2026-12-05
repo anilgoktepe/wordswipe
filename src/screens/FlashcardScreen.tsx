@@ -182,6 +182,8 @@ const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; 
 
 interface Props {
   navigation: any;
+  /** Set for sessions that use no daily right and are not saved (A1 / A10). */
+  route?: { params?: { kind?: 'redo' | 'practice' } };
 }
 
 const FlashCard: React.FC<{
@@ -484,13 +486,18 @@ const FlashCard: React.FC<{
   );
 };
 
-export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
+export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   const { state, dispatch, getDailyWords } = useApp();
+  // A lesson started (or resumed) from Home is saved and resumes at its card
+  // (A10).  Redo and practice sessions pass their kind and are not saved.
+  const transientKind = route?.params?.kind;
+  const lessonRef = useRef(transientKind || state.activeLesson?.quiz ? null : state.activeLesson);
   const theme = getTheme(state.darkMode);
   const reduceMotion = useReduceMotion();
   const reduceMotionRef = useRef(reduceMotion);
   reduceMotionRef.current = reduceMotion;
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() =>
+    lessonRef.current ? Math.min(lessonRef.current.cardIndex, Math.max(state.sessionWords.length - 1, 0)) : 0);
   const [swipeCommand, setSwipeCommand] = useState<'left' | 'right' | null>(null);
   const [showExitModal, setShowExitModal] = useState(false);
   const [showKnowHintModal, setShowKnowHintModal] = useState(false);
@@ -555,16 +562,21 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
     const seenWords = words.slice(0, seenUpToIndex + 1);
     dispatch({ type: 'SET_LAST_LESSON_WORDS', wordIds: seenWords.map(w => w.id) });
     // XP and streak are awarded in QuizScreen after validated learning — not here.
-    navigation.navigate('Quiz', { selfRatings: selfRatingsRef.current, source: 'lesson' });
-  }, [words, dispatch, navigation]);
+    navigation.navigate('Quiz', {
+      selfRatings: selfRatingsRef.current,
+      source: 'lesson',
+      kind: transientKind ?? lessonRef.current?.kind,
+    });
+  }, [words, dispatch, navigation, transientKind]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < words.length - 1) {
       setCurrentIndex(prev => prev + 1);
+      if (lessonRef.current) dispatch({ type: 'LESSON_CARD', id: lessonRef.current.id, index: currentIndex + 1 });
     } else {
       finishLesson(currentIndex);
     }
-  }, [currentIndex, words.length, finishLesson]);
+  }, [currentIndex, words.length, finishLesson, dispatch]);
 
   const handleFinish = useCallback(async () => {
     await showInterstitial();
@@ -800,6 +812,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation }) => {
               <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Dersten çıkılsın mı?</Text>
               <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 Bu derste {words.length - currentIndex} kelime kaldı.
+                {lessonRef.current ? ' Ana Sayfa\'dan kaldığın yerden devam edebilirsin.' : ''}
               </Text>
               <TouchableOpacity
                 onPress={() => setShowExitModal(false)}

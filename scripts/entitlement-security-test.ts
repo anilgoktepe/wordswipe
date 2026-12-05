@@ -28,7 +28,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 
-import { signJws, txPayload, renewalPayload, TEST_BUNDLE_ID, MONTHLY } from './support/testApplePki';
+import { signJws, txPayload, renewalPayload, TEST_BUNDLE_ID, MONTHLY, YEARLY } from './support/testApplePki';
 import {
   createKit, activeSub, verifyEntitlement, premiumToken, postJson, TEST_TOKEN_SECRET,
   type Kit,
@@ -71,7 +71,7 @@ function completion(content: string = JSON.stringify(PERFECT)): string {
   });
 }
 
-type Fake = { hits: number; port: number; server: http.Server | null; held: http.ServerResponse[]; mode: 'ok' | 'hold' | 'error500' | 'error500once' | 'unusable'; lastBody?: string };
+type Fake = { hits: number; port: number; server: http.Server | null; held: http.ServerResponse[]; mode: 'ok' | 'hold' | 'error500' | 'error500once' | 'unusable' | 'acceptable' | 'flawed'; lastBody?: string };
 const model: Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
 const lt:    Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
 const deepl: Fake = { hits: 0, port: 0, server: null, held: [], mode: 'ok' };
@@ -105,9 +105,9 @@ function freePort(): Promise<number> {
   });
 }
 
-async function startApi(env: Record<string, string>): Promise<Api> {
-  const port = await freePort();
-  const full: Record<string, string> = {
+/** The environment the test server runs with (fake providers, no rate limit), plus `env`. */
+function serverEnv(port: number, env: Record<string, string>): Record<string, string> {
+  return {
     PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '',
     PORT: String(port),
     OPENAI_API_KEY:   FAKE_OPENAI_KEY,
@@ -119,6 +119,11 @@ async function startApi(env: Record<string, string>): Promise<Api> {
     DISABLE_RATE_LIMIT: 'true',
     ...env,
   };
+}
+
+async function startApi(env: Record<string, string>): Promise<Api> {
+  const port = await freePort();
+  const full = serverEnv(port, env);
   const child = spawn(TSX, [path.join(ROOT, 'server.ts')], { cwd: os.tmpdir(), env: full as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   let buf = '';
   child.stdout!.on('data', d => { buf += d; });
@@ -298,6 +303,18 @@ async function units(kit: Kit): Promise<void> {
     const c = S.openPaidAiStore(dbFile);
     check('U4 K13 counters survive closing and reopening the database', c.usage(base.subject, base.day) === 3 && c.spend('d:2026-12-02') > 0);
     check('U4 notification ids are processed once', c.markNotification('n-1', now) === true && c.markNotification('n-1', now) === false);
+    let threw = false;
+    try {
+      c.applyNotificationOnce('n-2', now, () => {
+        c.upsertEntitlement(ent({ originalTransactionId: '778' }));
+        throw new Error('apply failed');
+      });
+    } catch { threw = true; }
+    check('U4 L4 a failing apply rolls back its mark and its writes together', threw && c.getEntitlement('778') === null &&
+      c.applyNotificationOnce('n-2', now, () => { c.upsertEntitlement(ent({ originalTransactionId: '778' })); }) === true &&
+      c.getEntitlement('778') !== null);
+    let ranAgain = false;
+    check('U4 L4 a notification already applied does not run again', c.applyNotificationOnce('n-2', now, () => { ranAgain = true; }) === false && !ranAgain);
     // Privacy: a stored analysis result may outlive its hour only until the
     // next prune — and a prune must not need a new paid request to happen.
     const storedResults = () => {
@@ -626,6 +643,9 @@ async function httpScenarios(kit: Kit): Promise<void> {
     const tokE = await premiumToken(kit, api.port, '6001', 'install-E');
     const expired = { status: 2, tx: txPayload({ otid: '6001', expiresDate: Date.now() - 1000 }), renewal: renewalPayload({ otid: '6001', autoRenewStatus: 0 }) };
     kit.apple.set(expired);
+    // Apple's answer changes with no newer transaction on the device: seen once
+    // the M3 reuse window (60 s) has passed since Apple's previous answer.
+    writeDb(kit.dbPath, `UPDATE entitlements SET updated_at = updated_at - 61000 WHERE otid = '6001'`);
     const reV = await verifyEntitlement(api.port, 'install-E', [signJws(kit.pki.good, expired.tx)]);
     const aE = await analyze(api, tokE);
     check('K7 expiry seen on re-verify → the old token is refused (402), no model call', reV.json?.premium === false && aE.status === 402 &&
@@ -849,6 +869,12 @@ function readDb(file: string, q: string): any[] {
   const db = new DatabaseSync(file);
   try { return db.prepare(q).all() as any[]; } finally { db.close(); }
 }
+/** Test-only write to a running server's store (simulates what time would do, e.g. a pruned result). */
+function writeDb(file: string, q: string): void {
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(file);
+  try { db.exec('PRAGMA busy_timeout = 5000'); db.exec(q); } finally { db.close(); }
+}
 // The server answers before it settles the reservation (settle runs in the
 // route's finally), so a spend read right after a response can still see the
 // worst-case booking.  Wait until no reservation is pending.
@@ -998,6 +1024,8 @@ async function hardeningScenarios(kit: Kit): Promise<void> {
     // Grace period: the client needs the date access really ends.
     const grace = { status: 4, tx: txPayload({ otid: '17002', expiresDate: Date.now() - 3600_000 }), renewal: renewalPayload({ otid: '17002', gracePeriodExpiresDate: Date.now() + 3 * 86_400_000 }) };
     kit.apple.set(grace);
+    // 17002 was verified above; Apple's new answer is seen after the M3 reuse window.
+    writeDb(db, `UPDATE entitlements SET updated_at = updated_at - 61000 WHERE otid = '17002'`);
     const vG = await verifyEntitlement(api.port, 'install-17002', [signJws(kit.pki.good, grace.tx)]);
     const until = Date.parse(vG.json?.entitlement?.accessUntil ?? '');
     check('S61 verify reports accessUntil = the grace period end while in grace', vG.json?.premium === true && Math.abs(until - (Date.now() + 3 * 86_400_000)) < 120_000,
@@ -1083,16 +1111,25 @@ async function salesScenarios(kit: Kit): Promise<void> {
     [r(503, { paidAiAvailable: false }).sales, r(200, {}).sales, r(200, { paidAiAvailable: 'true' }).sales].join());
 
   // ── Client purchase / restore flow against the real server (StoreKit faked)
-  const store = require('./support/store-fakes.cjs') as { calls: { requestPurchase: number; getAvailablePurchases: number }; state: any };
+  const store = require('./support/store-fakes.cjs') as {
+    calls: { requestPurchase: number; getAvailablePurchases: number };
+    state: any;
+    listeners: { purchase: ((p: Record<string, unknown>) => Promise<void>) | null };
+  };
   let svc: any = null;
   try { svc = require('../src/services/subscriptionService'); } catch (e) { check('S62 subscriptionService loads under the store fakes', false, String(e).slice(0, 200)); return; }
   const realFetch = globalThis.fetch;
   let target: number | null = null;
+  /** A verify request carrying this JWS is answered 3 s late (a slow server). */
+  let slowJws: string | null = null;
   const requested: string[] = [];
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
     requested.push(url.replace('http://localhost:8787', ''));
     if (target === null) throw new TypeError('network request failed');
+    if (slowJws && url.endsWith('/api/entitlement/verify') && String(init?.body ?? '').includes(slowJws)) {
+      await new Promise(r => setTimeout(r, 3_000));
+    }
     return realFetch(url.replace('http://localhost:8787', `http://127.0.0.1:${target}`), init);
   }) as typeof fetch;
   try {
@@ -1128,6 +1165,163 @@ async function salesScenarios(kit: Kit): Promise<void> {
       const b2 = store.calls.requestPurchase;
       const p = await svc.purchaseSubscription(MONTHLY);
       check('S62 client control: for sale → the StoreKit sheet opens', store.calls.requestPurchase === b2 + 1 && p.status === 'cancelled', JSON.stringify(p));
+
+      // ── C-L1: StoreKit delivers another transaction while a purchase is in
+      // flight (an unfinished one from an earlier session, a renewal, another
+      // product).  Its answer must not become this purchase's answer; and the
+      // purchase must never hang.
+      const DAY = 86_400_000;
+      const deliver = (p: Record<string, unknown>) => {
+        if (!store.listeners.purchase) throw new Error('no purchase listener attached');
+        return store.listeners.purchase(p);
+      };
+      const txOf = (productId: string, otid: string, sub: { tx: Record<string, unknown> }, at: number) =>
+        ({ id: `${otid}1`, productId, transactionDate: at, purchaseState: 'purchased', purchaseToken: signJws(kit.pki.good, sub.tx) });
+      const lapsed = (otid: string, productId: string) => {
+        const sub = { status: 2, tx: txPayload({ otid, productId, expiresDate: Date.now() - DAY }), renewal: renewalPayload({ otid, autoRenewStatus: 0 }) };
+        kit.apple.set(sub);
+        return sub;
+      };
+      const startPurchase = async (sku: string, onVerifying?: () => void) => {
+        let endFlow: (() => void) | null = null;
+        let failFlow: ((e: unknown) => void) | null = null;
+        store.state.requestPurchase = () => new Promise<void>((r, f) => { endFlow = r; failFlow = f; });
+        const result = svc.purchaseSubscription(sku, onVerifying) as Promise<any>;
+        for (let i = 0; i < 300 && !endFlow; i++) await new Promise(r => setTimeout(r, 10));
+        return { result, endFlow: () => endFlow?.(), failFlow: (e: unknown) => failFlow?.(e) };
+      };
+      const within = (p: Promise<unknown>, ms: number) =>
+        Promise.race([p, new Promise(r => setTimeout(() => r('still in flight'), ms))]) as Promise<any>;
+
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(YEARLY, '19101', lapsed('19101', YEARLY), Date.now() - 3 * DAY));
+        const early = await within(f.result, 100);
+        check('C-L1 a lapsed transaction of another product does not end the purchase in flight', early === 'still in flight', JSON.stringify(early));
+        await deliver(txOf(MONTHLY, '19102', activeSub(kit, '19102'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …the purchase ends with its own transaction: verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(MONTHLY, '19111', lapsed('19111', MONTHLY), Date.now() - 2 * DAY));
+        const early = await within(f.result, 100);
+        check('C-L1 an earlier transaction of the same product (redelivered, lapsed) does not end the purchase', early === 'still in flight', JSON.stringify(early));
+        await deliver(txOf(MONTHLY, '19112', activeSub(kit, '19112'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …the new transaction answers it: verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver({ id: '191211', productId: YEARLY, transactionDate: Date.now() - DAY, purchaseState: 'purchased', purchaseToken: '191211' });
+        const early = await within(f.result, 100);
+        check('C-L1 another transaction without a signed form does not end the purchase as "unverified"', early === 'still in flight', JSON.stringify(early));
+        await deliver(txOf(MONTHLY, '19122', activeSub(kit, '19122'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …its own transaction answers it: verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // The purchase's own transaction, misread as another (this device's
+        // clock an hour ahead of Apple's).  Premium applies at once; the
+        // purchase ends when StoreKit's flow ends.
+        const seen: boolean[] = [];
+        await svc.initSubscriptions((v: boolean) => { seen.push(v); });
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(MONTHLY, '19131', activeSub(kit, '19131'), Date.now() - 60 * 60_000));
+        check('C-L1 a Premium answer from a transaction not recognised as this purchase still applies at once', seen.includes(true), JSON.stringify(seen));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 no hang: without a transaction of its own, the purchase ends when StoreKit\'s flow ends, with the answer it got', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        f.endFlow();
+        await new Promise(r => setTimeout(r, 2_000));
+        await deliver(txOf(YEARLY, '19141', lapsed('19141', YEARLY), Date.now() - DAY));
+        const r = await within(f.result, 1_000);
+        check('C-L1 no hang: an answer arriving after StoreKit\'s flow ended still ends the purchase', r?.status === 'not_premium', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(YEARLY, '19151', lapsed('19151', YEARLY), Date.now() - DAY));
+        const ownTx = txOf(MONTHLY, '19152', activeSub(kit, '19152'), Date.now());
+        slowJws = ownTx.purchaseToken;
+        const own = deliver(ownTx);
+        f.endFlow();
+        const r = await within(f.result, 6_000);
+        slowJws = null;
+        await own;
+        check('C-L1 a slow verification of its own transaction is waited for; another transaction\'s answer does not win', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // …also when the other answer arrives after StoreKit's flow ended.
+        const f = await startPurchase(MONTHLY);
+        const ownTx = txOf(MONTHLY, '19153', activeSub(kit, '19153'), Date.now());
+        slowJws = ownTx.purchaseToken;
+        const own = deliver(ownTx);
+        f.endFlow();
+        await new Promise(r => setTimeout(r, 2_000));
+        await deliver(txOf(YEARLY, '19154', lapsed('19154', YEARLY), Date.now() - DAY));
+        const r = await within(f.result, 3_000);
+        slowJws = null;
+        await own;
+        check('C-L1 an answer arriving after the flow ended does not beat its own transaction still being verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // Without an own transaction, a Premium answer outranks a later "not Premium":
+        // the user is Premium (another active subscription of ours).
+        const f = await startPurchase(MONTHLY);
+        const active = { status: 1, tx: txPayload({ otid: '19161', productId: YEARLY, expiresDate: Date.now() + 20 * DAY }), renewal: renewalPayload({ otid: '19161' }) };
+        kit.apple.set(active);
+        await deliver(txOf(YEARLY, '19161', active, Date.now() - DAY));
+        await deliver(txOf(YEARLY, '19162', lapsed('19162', YEARLY), Date.now() - 2 * DAY));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 of the other transactions\' answers a Premium one is kept, not the last one', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // A purchase that already ended (cancelled) is not answered again by
+        // its transaction's late verification — and neither is the next one.
+        const a = await startPurchase(MONTHLY);
+        const lateTx = txOf(MONTHLY, '19171', activeSub(kit, '19171'), Date.now());
+        slowJws = lateTx.purchaseToken;
+        const late = deliver(lateTx);
+        a.failFlow(Object.assign(new Error('cancelled'), { code: 'user-cancelled' }));
+        const ra = await within(a.result, 1_000);
+        const b = await startPurchase(MONTHLY);
+        await late;
+        slowJws = null;
+        const early = await within(b.result, 100);
+        check('C-L1 an earlier purchase\'s late answer does not end the next purchase', ra?.status === 'cancelled' && early === 'still in flight', `${JSON.stringify(ra)} ${JSON.stringify(early)}`);
+        await deliver(txOf(MONTHLY, '19172', lapsed('19172', MONTHLY), Date.now()));
+        b.endFlow();
+        const rb = await within(b.result, 5_000);
+        check('C-L1 …the next purchase ends with its own answer', rb?.status === 'not_premium', JSON.stringify(rb));
+      }
+      {
+        let verifying = 0;
+        const f = await startPurchase(MONTHLY, () => { verifying++; });
+        await deliver(txOf(YEARLY, '19181', lapsed('19181', YEARLY), Date.now() - DAY));
+        check('C-L1 another transaction does not switch the paywall to "verifying"', verifying === 0, `${verifying}`);
+        await deliver(txOf(MONTHLY, '19182', activeSub(kit, '19182'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …its own transaction does', verifying === 1 && r?.status === 'verified', `${verifying} ${JSON.stringify(r)}`);
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver({ id: '', productId: YEARLY, transactionDate: 0, purchaseState: 'pending', purchaseToken: '' });
+        const early = await within(f.result, 100);
+        check('C-L1 another product\'s pending transaction does not end the purchase', early === 'still in flight', JSON.stringify(early));
+        await deliver({ id: '', productId: MONTHLY, transactionDate: 0, purchaseState: 'pending', purchaseToken: '' });
+        const r = await within(f.result, 1_000);
+        check('C-L1 …its own pending transaction (Ask to Buy) ends it as pending', r?.status === 'pending', JSON.stringify(r));
+        f.endFlow();
+      }
+      store.state.requestPurchase = cancelled;
     } finally { await on.stop(); }
   } finally {
     globalThis.fetch = realFetch;
@@ -1202,6 +1396,566 @@ function logHygiene(kit: Kit): void {
   check('L no session token in any log', !/ws1\.[A-Za-z0-9_-]{20,}\./.test(logs));
 }
 
+// ─── SB: Sentence Builder XP ledger and example copies (Sprint 8.5, A3 / A11) ──
+//
+//   A3 — XP for a sentence is decided on the server: PERFECT 10, ACCEPTABLE 5,
+//   everything else 0, and at most 10 per target word per day per
+//   subscription (the day's best reward, paid as the difference).  The award
+//   has an id derived from the evaluation's duplicate key, so a replay returns
+//   the same award and the client applies it once.  The ledger survives a
+//   restart and serialises parallel writers.
+//   A11 — an exact copy of the word's example (or of a sentence the app showed
+//   on this card) earns nothing and costs no paid call.
+
+// ─── M3: verify does not turn into one Apple API call per replay ─────────────
+// A valid signed transaction replayed from many IPs used to cost one App Store
+// Server API call each (Apple's quota is the app's, a 429 blocks new buyers).
+// Apple's answer is reused for APPLE_RECHECK_REUSE_MS unless the device brings
+// a newer transaction; concurrent verifies of one subscription share one call.
+
+async function appleRecheckScenarios(kit: Kit): Promise<void> {
+  console.log('\nM3 — Apple re-check reuse and single flight');
+  const P = require('../backend/entitlement/entitlementPolicy');
+  const t = 1_800_000_000_000;
+  const rec = (o: Record<string, unknown> = {}) => ({ originalTransactionId: '1', environment: 'Production', productId: MONTHLY,
+    expiresAt: t + 9e6, graceExpiresAt: null, revokedAt: null, autoRenew: true, status: 1, source: 'api', signedAt: t, updatedAt: t, ...o });
+  const txOf = (o: Record<string, unknown> = {}) => ({ environment: 'Production', expiresAt: t + 9e6, revokedAt: null, ...o });
+  check('M3 the reuse window is 60 s', P.APPLE_RECHECK_REUSE_MS === 60_000, String(P.APPLE_RECHECK_REUSE_MS));
+  check('M3 Apple\'s answer seconds ago, same transaction → reused', P.reusableAppleCheck(rec(), txOf(), t + 59_000) === true);
+  check('M3 …a signed notification counts as Apple\'s answer', P.reusableAppleCheck(rec({ source: 'notification' }), txOf(), t + 1000) === true);
+  check('M3 60 s or older → asked again', P.reusableAppleCheck(rec(), txOf(), t + 60_000) === false);
+  check('M3 a newer transaction (renewal, new purchase) → asked at once', P.reusableAppleCheck(rec(), txOf({ expiresAt: t + 9e6 + 1 }), t + 1000) === false);
+  check('M3 a record from the device\'s copy alone (development) → asked', P.reusableAppleCheck(rec({ source: 'jws' }), txOf(), t + 1000) === false);
+  check('M3 another App Store environment → asked', P.reusableAppleCheck(rec(), txOf({ environment: 'Sandbox' }), t + 1000) === false);
+  check('M3 a record stamped in the future (clock moved back) → asked', P.reusableAppleCheck(rec(), txOf(), t - 1000) === false);
+  check('M3 no record → asked', P.reusableAppleCheck(null, txOf(), t) === false);
+  // The device's own signed copy says the transaction was revoked (refund): never answered from the
+  // active record, even inside the window — Apple is asked.
+  check('M3 a transaction carrying a revocation date → asked, never reused',
+    P.reusableAppleCheck(rec(), txOf({ revokedAt: t + 500 }), t + 1000) === false);
+  // At a billing transition the device brings no newer transaction, but Apple's answer may have changed
+  // (renewed, grace period): an expiry passed since that answer → asked, never answered from the old record.
+  check('M3 the paid period ended since Apple\'s answer → asked (renewal or grace may have started)',
+    P.reusableAppleCheck(rec({ expiresAt: t + 30_000 }), txOf({ expiresAt: t + 30_000 }), t + 40_000) === false);
+  check('M3 the grace period ended since Apple\'s answer → asked',
+    P.reusableAppleCheck(rec({ status: 4, expiresAt: t - 9e6, graceExpiresAt: t + 30_000 }), txOf({ expiresAt: t - 9e6 }), t + 40_000) === false);
+  check('M3 …an expiry already past at Apple\'s answer is no transition → reused',
+    P.reusableAppleCheck(rec({ status: 2, expiresAt: t - 9e6 }), txOf({ expiresAt: t - 9e6 }), t + 40_000) === true);
+
+  const dbFile = freshDb('m3');
+  const api = await startApi(kit.env({ PAID_AI_DB_PATH: dbFile }));
+  try {
+    const sub = activeSub(kit, '8001');
+    const jws = signJws(kit.pki.good, sub.tx);
+    let hits = kit.apple.hits;
+    const first = await verifyEntitlement(api.port, 'install-M3-0', [jws]);
+    check('M3 the first verify asks Apple', first.json?.premium === true && kit.apple.hits === hits + 1, `${kit.apple.hits - hits}`);
+    hits = kit.apple.hits;
+    const replays = [];
+    for (let i = 1; i <= 6; i++) replays.push(await verifyEntitlement(api.port, `install-M3-${i}`, [jws]));
+    check('M3 the same transaction replayed from six devices within 60 s → no further Apple call, still Premium',
+      kit.apple.hits === hits && replays.every(r => r.json?.premium === true), `apple=${kit.apple.hits - hits}`);
+
+    const sub2 = activeSub(kit, '8002');
+    const jws2 = signJws(kit.pki.good, sub2.tx);
+    hits = kit.apple.hits;
+    const burst = await Promise.all(Array.from({ length: 8 }, (_, i) => verifyEntitlement(api.port, `install-M3-b${i}`, [jws2])));
+    check('M3 eight concurrent verifies of a new subscription → one Apple call', kit.apple.hits === hits + 1 &&
+      burst.every(r => r.json?.premium === true), `apple=${kit.apple.hits - hits}`);
+
+    // A refund inside the window: the device brings its revoked copy of 8002 seconds after Apple's
+    // answer.  Apple is asked again (not answered from the active record) and the revocation applies.
+    kit.apple.set({ ...sub2, status: 5, tx: { ...sub2.tx, revocationDate: Date.now() - 500, revocationReason: 0 } });
+    hits = kit.apple.hits;
+    const refunded = await verifyEntitlement(api.port, 'install-M3-b0',
+      [signJws(kit.pki.good, { ...sub2.tx, revocationDate: Date.now() - 500, revocationReason: 0 })]);
+    check('M3 a revoked transaction inside the window → Apple asked, revoked, no session', kit.apple.hits === hits + 1 &&
+      refunded.json?.premium === false && refunded.json?.reason === 'revoked' && !refunded.json?.token,
+      `apple=${kit.apple.hits - hits} ${JSON.stringify(refunded.json)}`);
+
+    // A renewal: a newer transaction of the same subscription is checked with Apple at once.
+    const renewed = { ...sub, tx: txPayload({ otid: '8001', tid: '80012', expiresDate: Date.now() + 50 * 86_400_000 }) };
+    kit.apple.set(renewed);
+    hits = kit.apple.hits;
+    const r = await verifyEntitlement(api.port, 'install-M3-0', [signJws(kit.pki.good, renewed.tx)]);
+    check('M3 a newer transaction is checked with Apple at once and its new expiry applies', kit.apple.hits === hits + 1 &&
+      r.json?.premium === true && Date.parse(r.json?.entitlement?.expiresAt) === renewed.tx.expiresDate, `apple=${kit.apple.hits - hits} ${r.json?.entitlement?.expiresAt}`);
+
+    // 61 s later (aged in the store): Apple is asked again and its change is seen.
+    kit.apple.set({ ...renewed, status: 5, tx: { ...renewed.tx, revocationDate: Date.now() - 1000, revocationReason: 0 } });
+    writeDb(dbFile, `UPDATE entitlements SET updated_at = updated_at - 61000 WHERE otid = '8001'`);
+    hits = kit.apple.hits;
+    const later = await verifyEntitlement(api.port, 'install-M3-0', [signJws(kit.pki.good, renewed.tx)]);
+    check('M3 after the window Apple is asked again and a revocation it reports applies', kit.apple.hits === hits + 1 &&
+      later.json?.premium === false && later.json?.reason === 'revoked', `apple=${kit.apple.hits - hits} ${JSON.stringify(later.json)}`);
+  } finally {
+    await api.stop();
+  }
+}
+
+// ─── L4: a crash between "notification seen" and "applied" ───────────────────
+// Before Sprint 8.5 the route marked the notificationUUID in its own write and
+// applied the entitlement in a later one: a SIGKILL in between left the UUID
+// marked, so Apple's retry was answered "duplicate" and a REFUND was lost.
+// The worker runs the real route on the same database and dies (SIGKILL) as
+// it writes the entitlement.
+
+async function notificationCrashScenario(kit: Kit): Promise<void> {
+  const dbFile = freshDb('l4');
+  const api = await startApi(kit.env({ PAID_AI_DB_PATH: dbFile }));
+  let worker: ChildProcess | null = null;
+  try {
+    const tok = await premiumToken(kit, api.port, '7101', 'install-L4');
+    const refundTx = txPayload({ otid: '7101', expiresDate: Date.now() + 20 * 86_400_000, revocationDate: Date.now() - 1000 });
+    const payload = signJws(kit.pki.good, {
+      notificationType: 'REFUND', notificationUUID: 'uuid-l4-crash', version: '2.0', signedDate: Date.now(),
+      data: { bundleId: TEST_BUNDLE_ID, environment: 'Production', signedTransactionInfo: signJws(kit.pki.good, refundTx) },
+    });
+
+    const port = await freePort();
+    const w = spawn(TSX, [path.join(ROOT, 'scripts', 'support', 'notification-crash-worker.ts')], {
+      cwd: os.tmpdir(), env: serverEnv(port, kit.env({ PAID_AI_DB_PATH: dbFile })) as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    worker = w;
+    let out = '';
+    w.stdout!.on('data', d => { out += d; });
+    w.stderr!.on('data', d => { out += d; });
+    if (!(await waitFor(() => out.includes('ready') || w.exitCode !== null, 20_000)) || w.exitCode !== null) {
+      throw new Error(`crash worker did not start:\n${out.slice(-1500)}`);
+    }
+    const crashed = await postJson(port, '/api/apple/notifications', { signedPayload: payload }).catch(() => null);
+    await waitFor(() => w.signalCode !== null || w.exitCode !== null, 5000);
+    // tsx runs the worker in a child node process and reports its SIGKILL as exit 137.
+    check('L4 the worker died (SIGKILL) while applying the REFUND, without answering',
+      (w.signalCode === 'SIGKILL' || w.exitCode === 137) && crashed === null,
+      `signal=${w.signalCode} exit=${w.exitCode} reply=${JSON.stringify(crashed)}`);
+
+    const before = await analyze(api, tok);
+    check('L4 …the crash applied nothing: Premium still on', before.status === 200, `${before.status}`);
+    const retry = await postJson(api.port, '/api/apple/notifications', { signedPayload: payload });
+    const after = await analyze(api, tok);
+    check("L4 Apple's retry of the same notification is applied — the crash did not leave it marked as handled",
+      retry.status === 200 && after.status === 402, `${retry.status} ${after.status}`);
+    const marks = Number(readDb(dbFile, `SELECT COUNT(*) AS n FROM notifications WHERE uuid = 'uuid-l4-crash'`)[0]?.n ?? -1);
+    check('L4 the notification is recorded once, with the refund', marks === 1, `marks=${marks}`);
+  } finally {
+    if (worker && worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
+    await api.stop();
+  }
+}
+
+async function sentenceAwardUnits(): Promise<void> {
+  console.log('\nSB — units: example-copy check, Sentence Builder XP ledger');
+  let C: any = null, S: any = null, A: any = null;
+  try { C = await import('../src/utils/exampleCopy'); } catch (e) { check('SB0 module utils/exampleCopy loads', false, String(e).slice(0, 160)); }
+  try { A = await import('../backend/paidAi/sentenceAwards'); } catch (e) { check('SB0 module paidAi/sentenceAwards loads', false, String(e).slice(0, 160)); }
+  S = await import('../backend/store/paidAiStore');
+
+  if (C) {
+    const ex = 'The company decided to open a new branch in a different city.';
+    check('SB1 an exact copy is a copy (case, spaces, punctuation ignored)',
+      C.isExampleCopy('  the company decided to open a new branch in a different city ', [ex]) === true);
+    check('SB1 curly and straight apostrophes are the same', C.isExampleCopy('If you don’t hurry, you’ll miss it!', ["If you don't hurry, you'll miss it."]) === true);
+    check('SB1 one changed word is NOT a copy (exact match only, no fuzzy rejection)',
+      C.isExampleCopy('The company decided to open a new office in a different city.', [ex]) === false);
+    check('SB1 an added word is NOT a copy', C.isExampleCopy('The big company decided to open a new branch in a different city.', [ex]) === false);
+    check('SB1 an apostrophe typed or left out is punctuation ("dont" copies "don\'t")',
+      C.isExampleCopy('If you dont hurry, youll miss it', ["If you don't hurry, you'll miss it."]) === true);
+    check('SB1 any of several references can match', C.isExampleCopy('I decided.', ['She decided.', null, 'I decided!']) === true);
+    check('SB1 nothing to compare with → not a copy', C.isExampleCopy('I decided.', []) === false && C.isExampleCopy('I decided.', [null, '', '  ']) === false);
+    check('SB1 an empty / punctuation-only sentence never matches an empty reference', C.isExampleCopy('...', ['!!']) === false);
+
+    // Which texts a Sentence Builder card keeps as copy references.  A
+    // correction is the learner's OWN sentence, minimally edited: typing it
+    // is fixing that sentence, which the result card invites ("düzeltirsen
+    // +5 puan daha", "yapısal hata düzeltilmeli") — not copying a model.
+    const refsOf = (shown: unknown, own: string): string[] | null =>
+      typeof C.cardCopyReferences === 'function' ? C.cardCopyReferences(shown, own) : null;
+    const typoCard = { localCorrected: 'She decided to leave early.', panelCorrected: 'She decided to leave early.', alternative: null, examples: [] };
+    const typoRefs = refsOf(typoCard, 'She decidd to leave early.');
+    check('SB1c a correction of the learner\'s own sentence (typo fix) is not a copy reference',
+      typoRefs !== null && typoRefs.length === 0 && !C.isExampleCopy('She decided to leave early.', typoRefs), JSON.stringify(typoRefs));
+    const structRefs = refsOf({ localCorrected: null, panelCorrected: 'She goes to school every day.', alternative: null, examples: [] }, 'She go to school every day.');
+    check('SB1c a structural correction of the learner\'s sentence is not a copy reference either',
+      structRefs !== null && structRefs.length === 0, JSON.stringify(structRefs));
+    const otherCard = { localCorrected: null, panelCorrected: 'I decided to stay.', alternative: 'I made up my mind to stay.', examples: ['The company decided to open a new branch.', 'We decided to wait.'] };
+    const otherRefs = refsOf(otherCard, 'I decide to stay.');
+    check('SB1c an alternative phrasing and the examples stay copy references',
+      otherRefs !== null && otherRefs.join('|') === 'I made up my mind to stay.|The company decided to open a new branch.|We decided to wait.', JSON.stringify(otherRefs));
+    const sameRefs = refsOf({ localCorrected: null, panelCorrected: null, alternative: 'i decided to stay', examples: ['We decided to wait.'] }, 'I decided to stay!');
+    check('SB1c a shown text equal to the learner\'s own sentence (case/punctuation) is not a reference',
+      sameRefs !== null && sameRefs.join('|') === 'We decided to wait.', JSON.stringify(sameRefs));
+  }
+
+  if (A) {
+    check('SB2 the target word key is trimmed, lower-cased and NFKC-normalised', A.sentenceWordKey('  Decide ') === 'decide' && A.sentenceWordKey('ＤＥＣＩＤＥ') === 'decide');
+    check('SB2 the award id is a 32-hex hash of the evaluation key, never the key itself',
+      /^[0-9a-f]{32}$/.test(A.awardIdFor('k'.repeat(64))) && A.awardIdFor('a') !== A.awardIdFor('b') && !A.awardIdFor('abc').includes('abc'));
+    check('SB2 the award id is stable: the same evaluation key always gives the same id', A.awardIdFor('k'.repeat(64)) === A.awardIdFor('k'.repeat(64)));
+    check('SB2 the built-in examples of a word are found (case-insensitive)', A.builtInExamplesFor('Decide').some((e: string) => e.startsWith('The company decided')));
+    check('SB2 an unknown word has no built-in example', A.builtInExamplesFor('zebraquokka').length === 0);
+    const r = (verdict: string, verified = true, local = 'perfect') => A.verdictReward({ verdict, verified }, { status: local });
+    check('SB2 verdict rewards: PERFECT 10 + evidence, ACCEPTABLE 5 + evidence, FLAWED / REJECTED 0, unverified 0',
+      JSON.stringify([r('PERFECT'), r('ACCEPTABLE'), r('FLAWED'), r('REJECTED'), r('PERFECT', false)]) ===
+      JSON.stringify([{ verdictXp: 10, evidence: true }, { verdictXp: 5, evidence: true }, { verdictXp: 0, evidence: false }, { verdictXp: 0, evidence: false }, { verdictXp: 0, evidence: false }]));
+  }
+
+  // ── Ledger arithmetic, idempotency, restart ─────────────────────────────────
+  const file = freshDb('sbledger');
+  let st = S.openPaidAiStore(file);
+  const rec = (o: Record<string, unknown>) => {
+    try {
+      return st.recordSentenceAward({ subject: 'sub:5001', installId: 'install-a', attemptId: 'attempt-00000001', day: '2026-12-05', wordKey: 'decide', verdictXp: 10, evidence: true, now: Date.now(), ...o });
+    } catch (e) { return { error: String(e).slice(0, 120) }; }
+  };
+  const id = (n: number) => n.toString(16).padStart(32, '0');
+  const p1 = rec({ awardId: id(1) });
+  check('SB3 first PERFECT of the day for a word → +10', p1.xp === 10 && p1.verdictXp === 10 && p1.evidence === true && p1.awardId === id(1), JSON.stringify(p1));
+  const p2 = rec({ awardId: id(2), attemptId: 'attempt-00000002' });
+  check('SB3 PERFECT then PERFECT → the second pays 0 (evidence still recorded)', p2.xp === 0 && p2.evidence === true, JSON.stringify(p2));
+  const p1again = rec({ awardId: id(1), verdictXp: 5 });
+  check('SB3 the same award id again returns the stored award, unchanged (replay, double tap)',
+    p1again.xp === 10 && p1again.verdictXp === 10, JSON.stringify(p1again));
+  const a1 = rec({ awardId: id(3), wordKey: 'adopt', verdictXp: 5 });
+  const a2 = rec({ awardId: id(4), wordKey: 'adopt', verdictXp: 10 });
+  const a3 = rec({ awardId: id(5), wordKey: 'adopt', verdictXp: 10 });
+  check('SB3 ACCEPTABLE → +5, then PERFECT → +5, then PERFECT → 0', a1.xp === 5 && a2.xp === 5 && a3.xp === 0, `${a1.xp} ${a2.xp} ${a3.xp}`);
+  const f1 = rec({ awardId: id(6), wordKey: 'number', verdictXp: 0, evidence: false });
+  const f2 = rec({ awardId: id(7), wordKey: 'number', verdictXp: 10 });
+  check('SB3 FLAWED → 0 (no evidence), then PERFECT → +10', f1.xp === 0 && f1.evidence === false && f2.xp === 10, `${f1.xp} ${f2.xp}`);
+  const down = rec({ awardId: id(8), wordKey: 'number', verdictXp: 5 });
+  check('SB3 ACCEPTABLE after PERFECT → 0 (the best of the day stays 10)', down.xp === 0, `${down.xp}`);
+  const nextDay = rec({ awardId: id(9), day: '2026-12-06' });
+  check('SB3 the next UTC day the word can earn again', nextDay.xp === 10, `${nextDay.xp}`);
+  const otherSub = rec({ awardId: id(10), subject: 'sub:5002' });
+  const sandbox  = rec({ awardId: id(11), subject: 'sbx:5001' });
+  check('SB3 another subscription and the Sandbox subject have their own ledgers', otherSub.xp === 10 && sandbox.xp === 10, `${otherSub.xp} ${sandbox.xp}`);
+  st.close();
+  st = S.openPaidAiStore(file);
+  const afterRestart = rec({ awardId: id(1) });
+  const newAfterRestart = rec({ awardId: id(12), attemptId: 'attempt-00000003' });
+  check('SB3 after a restart a replay returns the same award, and the day\'s cap still holds',
+    afterRestart.xp === 10 && afterRestart.awardId === id(1) && newAfterRestart.xp === 0, `${afterRestart.xp} ${newAfterRestart.xp}`);
+  const rows = readDb(file, `SELECT COUNT(*) AS n FROM sb_awards WHERE award_id = '${id(1)}'`)[0]?.n;
+  check('SB3 one stored row per award id', Number(rows) === 1, String(rows));
+
+  // ── Recovery lookup: only the caller's own subscription and device ─────────
+  const ids = (list: any[]) => list.map(a => a.awardId).sort().join(',');
+  const mine = st.findSentenceAwards('sub:5001', 'install-a', ['attempt-00000001', 'attempt-00000002']);
+  const expectMine = readDb(file, `SELECT award_id AS awardId FROM sb_awards WHERE subject = 'sub:5001' AND install_id = 'install-a'
+    AND attempt_id IN ('attempt-00000001', 'attempt-00000002')`);
+  check('SB5 the caller\'s attempts are found (every award of each attempt, and only those)',
+    mine.length >= 2 && ids(mine) === ids(expectMine) && mine.some((a: any) => a.attemptId === 'attempt-00000002') &&
+    !mine.some((a: any) => a.awardId === id(10) || a.awardId === id(11)), `${ids(mine)} vs ${ids(expectMine)}`);
+  check('SB5 another device of the same subscription gets nothing', st.findSentenceAwards('sub:5001', 'install-b', ['attempt-00000001']).length === 0);
+  const theirs = st.findSentenceAwards('sub:5002', 'install-a', ['attempt-00000001', 'attempt-00000002']);
+  check('SB5 another subscription gets only its own award, never the caller\'s', ids(theirs) === id(10), ids(theirs));
+  check('SB5 the Sandbox subject is a different subscription', ids(st.findSentenceAwards('sbx:5001', 'install-a', ['attempt-00000001'])) === id(11));
+  check('SB5 no attempt ids → nothing', st.findSentenceAwards('sub:5001', 'install-a', []).length === 0);
+  const capped = rec({ awardId: id(14), wordKey: 'cap', verdictXp: 50 });
+  check('SB3 the store never grants more than the daily cap, whatever it is asked', capped.xp === 10 && capped.verdictXp === 10, JSON.stringify(capped));
+
+  // ── Pruning ─────────────────────────────────────────────────────────────────
+  const old = Date.UTC(2026, 11, 1);
+  rec({ awardId: id(13), day: '2026-12-01', wordKey: 'old', now: old });
+  st.prune(Date.UTC(2026, 11, 5, 12));
+  check('SB6 awards older than three days and their ledger days are pruned',
+    Number(readDb(file, `SELECT COUNT(*) AS n FROM sb_awards WHERE award_id = '${id(13)}'`)[0]?.n) === 0 &&
+    Number(readDb(file, `SELECT COUNT(*) AS n FROM sb_xp_ledger WHERE day = '2026-12-01'`)[0]?.n) === 0);
+  check('SB6 …today\'s ledger stays', Number(readDb(file, `SELECT COUNT(*) AS n FROM sb_xp_ledger WHERE day = '2026-12-05'`)[0]?.n) > 0);
+  st.close();
+
+  // ── Opening while another process holds the file ──────────────────────────
+  //   The busy timeout must be set before the first statement that touches
+  //   the file: otherwise a second process opening the store at the same
+  //   moment fails at once with "database is locked" instead of waiting.
+  const lockFile = freshDb('sblock');
+  S.openPaidAiStore(lockFile).close();
+  const holder = spawn(process.execPath, ['--no-warnings', '-e', `
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(${JSON.stringify(lockFile)});
+    db.exec('PRAGMA locking_mode = EXCLUSIVE');
+    db.exec('BEGIN EXCLUSIVE'); db.exec('COMMIT');
+    process.stdout.write('locked\\n');
+    const until = Date.now() + 1200; while (Date.now() < until) {}
+    db.exec('PRAGMA locking_mode = NORMAL'); db.prepare('SELECT 1').get();
+    db.close();
+  `], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await new Promise(resolve => holder.stdout!.once('data', resolve));
+  let lockErr = '';
+  const lockT0 = Date.now();
+  try { S.openPaidAiStore(lockFile).close(); } catch (e) { lockErr = String(e).slice(0, 120); }
+  check('SB4 opening the store while another process briefly holds the file waits for it instead of failing',
+    lockErr === '' && Date.now() - lockT0 >= 500, lockErr || `${Date.now() - lockT0} ms`);
+  await new Promise(resolve => { if (holder.exitCode !== null) resolve(null); else holder.once('exit', resolve); });
+
+  // ── Two processes racing on one file ───────────────────────────────────────
+  const raceFile = freshDb('sbrace');
+  S.openPaidAiStore(raceFile).close();
+  const worker = path.join(ROOT, 'scripts', 'support', 'award-race-worker.ts');
+  const startAt = Date.now() + 3000;                  // both start together (as U4b)
+  const runWorker = (tag: string) => new Promise<string>(resolve => {
+    const c = spawn(TSX, [worker, raceFile, tag, '25', String(startAt)], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    c.stdout!.on('data', d => { out += d; });
+    c.stderr!.on('data', d => { err += d; });
+    c.on('exit', code => resolve(code === 0 ? out.trim() : `exit ${code}: ${err.slice(-200)}`));
+  });
+  const [ra, rb] = await Promise.all([runWorker('a'), runWorker('b')]);
+  const total = Number(ra) + Number(rb);
+  check('SB4 two processes recording 50 PERFECT awards for one word together pay exactly 10', total === 10, `a=${ra} b=${rb}`);
+  check('SB4 …and every award was stored', Number(readDb(raceFile, `SELECT COUNT(*) AS n FROM sb_awards`)[0]?.n) === 50);
+}
+
+async function sentenceAwardScenarios(kit: Kit): Promise<void> {
+  console.log('\nSB — HTTP: rewards in the analysis response, recovery, example copies');
+  const db = freshDb('sbhttp');
+  const env = kit.env({ PAID_AI_DB_PATH: db, PREMIUM_DAILY_AI_ANALYSES: '30' });
+  let api = await startApi(env);
+  const awards = (token: string | null, body: unknown) =>
+    postJson(api.port, '/api/sentence-analysis/awards', body, token ? { authorization: `Bearer ${token}` } : {});
+  const used = () => Number(readDb(db, `SELECT COALESCE(SUM(used), 0) AS n FROM usage`)[0]?.n ?? 0);
+  try {
+    const tok = await premiumToken(kit, api.port, '18001', 'install-sb1');
+    const s1 = freshSentence();
+    model.hits = 0; model.mode = 'ok';
+    const r1 = await analyzeRaw(api, tok, analysisBody(s1, { attemptId: 'attempt-sb000001' }));
+    const w1 = r1.json?.reward;
+    check('SB7 a PERFECT evaluation carries its reward: +10, use evidence, award id, attempt, word',
+      r1.status === 200 && w1?.xp === 10 && w1?.verdictXp === 10 && w1?.evidence === true && /^[0-9a-f]{32}$/.test(w1?.awardId ?? '') &&
+      w1?.attemptId === 'attempt-sb000001' && w1?.wordKey === 'decide', JSON.stringify(w1));
+    const r2 = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000002' }));
+    check('SB8 a second PERFECT for the same word the same day pays 0 — the analysis still runs (cap never blocks practice)',
+      r2.status === 200 && r2.json?.verdict === 'PERFECT' && r2.json?.reward?.xp === 0 && r2.json?.reward?.evidence === true &&
+      r2.json?.reward?.awardId !== w1?.awardId && model.hits === 2, JSON.stringify(r2.json?.reward));
+    await settledDb(db);
+    const r1again = await analyzeRaw(api, tok, analysisBody(s1, { attemptId: 'attempt-sb000001' }));
+    check('SB9 a replay of the same attempt returns the SAME award (the client applies it once)',
+      r1again.replay === 'true' && r1again.json?.reward?.awardId === w1?.awardId && r1again.json?.reward?.xp === 10 && model.hits === 2,
+      `replay=${r1again.replay} ${JSON.stringify(r1again.json?.reward)}`);
+    check('SB9 …and no second award row', Number(readDb(db, `SELECT COUNT(*) AS n FROM sb_awards WHERE award_id = '${w1?.awardId}'`)[0]?.n) === 1);
+    // shown[] is reference material for the copy check, not part of the
+    // evaluation: the same attempt sent with what the card showed since is
+    // still the same request.
+    const r1shown = await analyzeRaw(api, tok, analysisBody(s1, { attemptId: 'attempt-sb000001', shown: ['A sentence the card showed after the first answer.'] }));
+    check('SB9 the same attempt with a different shown[] is still a replay (same award, no model call)',
+      r1shown.replay === 'true' && r1shown.json?.reward?.awardId === w1?.awardId && model.hits === 2,
+      `replay=${r1shown.replay} hits=${model.hits} ${JSON.stringify(r1shown.json?.reward)}`);
+    // The stored result lives an hour; after that the same request is evaluated
+    // again.  It is the same evaluation, so it must be the same award.
+    await settledDb(db);
+    writeDb(db, `DELETE FROM reservations WHERE state = 'done'`);
+    const r1late = await analyzeRaw(api, tok, analysisBody(s1, { attemptId: 'attempt-sb000001' }));
+    check('SB9 after the stored result expired, the same attempt is evaluated again but keeps its award id and pays nothing new',
+      r1late.status === 200 && r1late.replay !== 'true' && model.hits === 3 && r1late.json?.reward?.awardId === w1?.awardId && r1late.json?.reward?.xp === 10 &&
+      Number(readDb(db, `SELECT COUNT(*) AS n FROM sb_awards WHERE award_id = '${w1?.awardId}'`)[0]?.n) === 1,
+      `replay=${r1late.replay} hits=${model.hits} ${JSON.stringify(r1late.json?.reward)}`);
+
+    model.mode = 'acceptable';
+    const acc = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000003', targetWord: 'adopt' }));
+    model.mode = 'ok';
+    const per = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000004', targetWord: 'adopt' }));
+    check('SB10 ACCEPTABLE → +5, then PERFECT → +5 (the day\'s total equals the best reward)',
+      acc.json?.verdict === 'ACCEPTABLE' && acc.json?.reward?.xp === 5 && per.json?.reward?.xp === 5,
+      `${acc.json?.verdict} ${acc.json?.reward?.xp} ${per.json?.reward?.xp}`);
+    model.mode = 'flawed';
+    const fl = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000005', targetWord: 'number' }));
+    model.mode = 'ok';
+    const fp = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000006', targetWord: 'number' }));
+    check('SB11 FLAWED → 0 and no evidence, then PERFECT → +10',
+      fl.json?.verdict === 'FLAWED' && fl.json?.reward?.xp === 0 && fl.json?.reward?.evidence === false && fp.json?.reward?.xp === 10,
+      `${fl.json?.verdict} ${JSON.stringify(fl.json?.reward)} ${fp.json?.reward?.xp}`);
+
+    model.mode = 'error500';
+    const fb = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000007', targetWord: 'yesterday' }));
+    model.mode = 'ok';
+    model.mode = 'unusable';
+    const un = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000008', targetWord: 'yesterday' }));
+    model.mode = 'ok';
+    check('SB12 an unusable model answer (unverified) carries no reward and stores no award',
+      un.status === 200 && un.json?.verified !== true && (un.json?.reward ?? null) === null &&
+      Number(readDb(db, `SELECT COUNT(*) AS n FROM sb_awards WHERE attempt_id = 'attempt-sb000008'`)[0]?.n) === 0,
+      `${un.json?.verified} ${JSON.stringify(un.json?.reward)}`);
+    check('SB12 a fallback (model unavailable) carries no reward and stores no award',
+      fb.status === 200 && fb.json?.verified === false && (fb.json?.reward ?? null) === null &&
+      Number(readDb(db, `SELECT COUNT(*) AS n FROM sb_awards WHERE attempt_id = 'attempt-sb000007'`)[0]?.n) === 0,
+      JSON.stringify(fb.json?.reward));
+
+    // ── Recovery ──────────────────────────────────────────────────────────────
+    const hitsBefore = model.hits;
+    const rec = await awards(tok, { attemptIds: ['attempt-sb000001', 'attempt-sb000002', 'attempt-sb000007'] });
+    const got = (rec.json?.awards ?? []) as any[];
+    check('SB13 the recovery endpoint returns this device\'s awards for its attempt ids',
+      rec.status === 200 && got.length === 2 && got.some(a => a.awardId === w1?.awardId && a.xp === 10) && got.some(a => a.attemptId === 'attempt-sb000002' && a.xp === 0),
+      `${rec.status} ${JSON.stringify(rec.json)}`);
+    const tokOtherDevice = await premiumToken(kit, api.port, '18001', 'install-sb2');
+    const recOther = await awards(tokOtherDevice, { attemptIds: ['attempt-sb000001'] });
+    const tokOtherSub = await premiumToken(kit, api.port, '18002', 'install-sb3');
+    const recOtherSub = await awards(tokOtherSub, { attemptIds: ['attempt-sb000001'] });
+    check('SB13 another device or another subscription recovers nothing',
+      recOther.status === 200 && (recOther.json?.awards ?? []).length === 0 && recOtherSub.status === 200 && (recOtherSub.json?.awards ?? []).length === 0,
+      `${JSON.stringify(recOther.json)} ${JSON.stringify(recOtherSub.json)}`);
+    const recAnon = await awards(null, { attemptIds: ['attempt-sb000001'] });
+    const recBad = await awards(tok, { attemptIds: ['x'] });
+    const recMany = await awards(tok, { attemptIds: Array.from({ length: 21 }, (_, i) => `attempt-many${String(i).padStart(4, '0')}`) });
+    check('SB13 anonymous → 401; malformed or oversized → 400', recAnon.status === 401 && recBad.status === 400 && recMany.status === 400,
+      `${recAnon.status} ${recBad.status} ${recMany.status}`);
+    check('SB13 recovery never calls the model', model.hits === hitsBefore, `${model.hits - hitsBefore}`);
+
+    // ── Example copies (A11) ──────────────────────────────────────────────────
+    await settledDb(db);
+    const usedBefore = used();
+    const hitsCopy = model.hits;
+    const copy = await analyzeRaw(api, tok, analysisBody('the company decided to open a new branch in a different city', { attemptId: 'attempt-sbcopy01' }));
+    check('SB14 an exact copy of the word\'s built-in example → 422 example_copy',
+      copy.status === 422 && copy.json?.code === 'example_copy', `${copy.status} ${JSON.stringify(copy.json)}`);
+    const shownCopy = await analyzeRaw(api, tok, analysisBody(`I decided to keep the ${MARKER} at home.`, {
+      attemptId: 'attempt-sbcopy02', shown: [`I decided to keep the ${MARKER} at home!`, 'Another shown sentence.'],
+    }));
+    check('SB14 an exact copy of a sentence the app showed on this card (shown[]) → 422 example_copy',
+      shownCopy.status === 422 && shownCopy.json?.code === 'example_copy', `${shownCopy.status} ${JSON.stringify(shownCopy.json)}`);
+    await settledDb(db);
+    check('SB14 a copy makes no model call and uses no quota', model.hits === hitsCopy && used() === usedBefore, `hits=${model.hits - hitsCopy} used=${used() - usedBefore}`);
+    const near = await analyzeRaw(api, tok, analysisBody('The company decided to open a new office in a different city.', { attemptId: 'attempt-sbcopy03' }));
+    check('SB14 a sentence one word away from the example is evaluated normally (no fuzzy rejection)',
+      near.status === 200 && near.json?.verified === true && model.hits === hitsCopy + 1, `${near.status} hits=${model.hits - hitsCopy}`);
+    const anonCopy = await analyze(api, null, analysisBody('The company decided to open a new branch in a different city.'));
+    check('SB14 the copy check does not bypass the Premium gate (anonymous → 401)', anonCopy.status === 401, `${anonCopy.status}`);
+    const tooMany = await analyze(api, tok, analysisBody(freshSentence(), { shown: Array.from({ length: 9 }, (_, i) => `Shown ${i}.`) }));
+    const tooLong = await analyze(api, tok, analysisBody(freshSentence(), { shown: ['a'.repeat(801)] }));
+    check('SB15 shown[] is bounded (≤ 8 entries, ≤ 800 characters each) → 400 otherwise',
+      tooMany.status === 400 && tooLong.status === 400, `${tooMany.status} ${tooLong.status}`);
+
+    // ── Parallel requests for one word ────────────────────────────────────────
+    const par = await Promise.all([1, 2, 3].map(i =>
+      analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: `attempt-sbpar00${i}`, targetWord: 'yesterday' }))));
+    const parXp = par.reduce((a, r) => a + (r.json?.reward?.xp ?? 0), 0);
+    check('SB17 three parallel PERFECT evaluations of one word pay 10 in total', par.every(r => r.status === 200) && parXp === 10,
+      par.map(r => `${r.status}:${r.json?.reward?.xp}`).join(' '));
+  } finally { await api.stop(); }
+
+  // ── Restart ───────────────────────────────────────────────────────────────
+  api = await startApi(env);
+  try {
+    const tok = await premiumToken(kit, api.port, '18001', 'install-sb1');
+    const again = await postJson(api.port, '/api/sentence-analysis/awards', { attemptIds: ['attempt-sb000001'] }, { authorization: `Bearer ${tok}` });
+    const fresh = await analyzeRaw(api, tok, analysisBody(freshSentence(), { attemptId: 'attempt-sb000009' }));
+    check('SB16 after a server restart the award is still recoverable and the day\'s cap still holds',
+      (again.json?.awards ?? []).some((a: any) => a.xp === 10) && fresh.status === 200 && fresh.json?.reward?.xp === 0,
+      `${JSON.stringify(again.json)} ${JSON.stringify(fresh.json?.reward)}`);
+  } finally { await api.stop(); }
+}
+
+// ─── SC: the app's Sentence Builder service against the real server ──────────
+//
+// src/services/detailedAnalysisService.ts as the app runs it (react-native
+// faked to Platform only), its requests redirected to a real server with the
+// fake model.  The award the screen applies is the one this service parses.
+async function sentenceAwardClientScenarios(kit: Kit): Promise<void> {
+  console.log('\nSC — the app\'s Sentence Builder service against the real server');
+  require('./support/store-fakes.cjs');
+  let svc: any = null;
+  let base = '';
+  try {
+    svc = require('../src/services/detailedAnalysisService');
+    base = require('../src/config/apiConfig').API_BASE_URL;
+  } catch (e) { check('SC0 detailedAnalysisService loads under the fakes', false, String(e).slice(0, 200)); return; }
+  const db = freshDb('sbclient');
+  const api = await startApi(kit.env({ PAID_AI_DB_PATH: db, PREMIUM_DAILY_AI_ANALYSES: '30' }));
+  const realFetch = globalThis.fetch;
+  const sent: Array<{ path: string; body: any; auth: string | null }> = [];
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    // Only the app's requests are redirected; the test kit's own go as they are.
+    if (!url.startsWith(base)) return realFetch(input as string, init);
+    const path = url.slice(base.length);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    sent.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null, auth: headers.Authorization ?? null });
+    return realFetch(`http://127.0.0.1:${api.port}${path}`, init);
+  }) as typeof fetch;
+  const session = (otid: string, install: string, first?: string) => {
+    const calls = { fresh: 0, renew: 0 };
+    return {
+      calls,
+      async getToken(renew: boolean) {
+        if (renew) calls.renew++; else calls.fresh++;
+        if (!renew && first) return { kind: 'token', token: first };
+        return { kind: 'token', token: await premiumToken(kit, api.port, otid, install) };
+      },
+    };
+  };
+  const input = (sentence: string, extra: Record<string, unknown> = {}) =>
+    ({ ...analysisBody(sentence), userLevel: 'medium', ...extra });
+  const refusal = async (p: Promise<unknown>) => {
+    try { await p; return 'resolved'; } catch (e: any) { return e?.name === 'PaidAiDeniedError' ? e.denial?.kind : `threw ${String(e).slice(0, 80)}`; }
+  };
+  try {
+    const me = session('18501', 'install-sc1');
+    model.hits = 0; model.mode = 'ok';
+    const s1 = freshSentence();
+    const r1 = await svc.analyzeSentenceDetailed(input(s1, { attemptId: 'attempt-sc000001' }), me);
+    check('SC1 a verified PERFECT carries the server\'s award, parsed: +10, use evidence, this attempt',
+      r1.verified === true && r1.verdict === 'PERFECT' && r1.reward?.xp === 10 && r1.reward?.evidence === true &&
+      /^[0-9a-f]{32}$/.test(r1.reward?.awardId ?? '') && r1.reward?.attemptId === 'attempt-sc000001',
+      `${r1.verified} ${r1.verdict} ${JSON.stringify(r1.reward)}`);
+    const req1 = sent.find(r => r.path === '/api/sentence-analysis/detailed');
+    check('SC1 the request carries the attempt id and the session token', req1?.body?.attemptId === 'attempt-sc000001' && /^Bearer /.test(req1?.auth ?? ''));
+    const r1again = await svc.analyzeSentenceDetailed(input(s1, { attemptId: 'attempt-sc000001' }), me);
+    check('SC2 the same attempt again → the same award id (the app applies it once)', r1again.reward?.awardId === r1.reward?.awardId && model.hits === 1,
+      `${r1again.reward?.awardId} hits=${model.hits}`);
+    const r2 = await svc.analyzeSentenceDetailed(input(freshSentence(), { attemptId: 'attempt-sc000002' }), me);
+    check('SC2 another PERFECT for the word the same day → a new award worth 0, still use evidence',
+      r2.reward?.xp === 0 && r2.reward?.evidence === true && r2.reward?.awardId !== r1.reward?.awardId, JSON.stringify(r2.reward));
+
+    const hitsCopy = model.hits;
+    sent.length = 0;
+    const shownSentence = `We decided to bring the ${MARKER} along.`;
+    const copied = await refusal(svc.analyzeSentenceDetailed(
+      input(`we decided to bring the ${MARKER} along`, { attemptId: 'attempt-sc000003', shown: ['Something else.', shownSentence] }), me));
+    check('SC3 copying a sentence the card showed → refused as example_copy (no fallback analysis)', copied === 'example_copy', String(copied));
+    check('SC3 the shown sentences travel with the request', JSON.stringify(sent[0]?.body?.shown) === JSON.stringify(['Something else.', shownSentence]));
+    const builtIn = await refusal(svc.analyzeSentenceDetailed(
+      input('The company decided to open a new branch in a different city.', { attemptId: 'attempt-sc000004' }), me));
+    check('SC4 copying the word\'s built-in example → example_copy, even with no shown list', builtIn === 'example_copy', String(builtIn));
+    check('SC4 a copy makes no model call', model.hits === hitsCopy, `${model.hits - hitsCopy}`);
+
+    model.mode = 'error500';
+    const fb = await svc.analyzeSentenceDetailed(input(freshSentence(), { attemptId: 'attempt-sc000005', targetWord: 'adopt' }), me);
+    model.mode = 'unusable';
+    const un = await svc.analyzeSentenceDetailed(input(freshSentence(), { attemptId: 'attempt-sc000006', targetWord: 'adopt' }), me);
+    model.mode = 'ok';
+    check('SC5 a fallback or an unusable model answer is unverified and carries no award (the app never makes AI XP)',
+      fb.verified !== true && fb.reward === undefined && un.verified !== true && un.reward === undefined,
+      `${fb.verified} ${JSON.stringify(fb.reward)} ${un.verified} ${JSON.stringify(un.reward)}`);
+
+    const hitsRec = model.hits;
+    const rec = await svc.recoverSentenceAwards(['attempt-sc000001', 'attempt-sc000002', 'attempt-sc000005', 'attempt-unknown1'], me);
+    check('SC6 recovery returns this device\'s awards, parsed, for the attempts that have one',
+      Array.isArray(rec) && rec.length === 2 && rec.some((a: any) => a.awardId === r1.reward?.awardId && a.xp === 10) &&
+      rec.some((a: any) => a.awardId === r2.reward?.awardId && a.xp === 0), JSON.stringify(rec));
+    const other = await svc.recoverSentenceAwards(['attempt-sc000001'], session('18501', 'install-sc2'));
+    check('SC6 another device of the subscription recovers nothing', Array.isArray(other) && other.length === 0, JSON.stringify(other));
+    const stale = session('18501', 'install-sc1', 'not-a-valid-token');
+    const renewed = await svc.recoverSentenceAwards(['attempt-sc000001'], stale);
+    check('SC7 a refused token is renewed once and the recovery succeeds',
+      Array.isArray(renewed) && renewed.length === 1 && renewed[0].awardId === r1.reward?.awardId && stale.calls.renew === 1,
+      `${JSON.stringify(renewed)} renew=${stale.calls.renew}`);
+    const many = ['attempt-sc000001', ...Array.from({ length: 24 }, (_, i) => `attempt-scmany${String(i).padStart(3, '0')}`)];
+    const capped = await svc.recoverSentenceAwards(many, me);
+    check('SC9 more pending attempts than the server takes → the app asks for at most 20 (no 400)',
+      Array.isArray(capped) && capped.length === 1 && capped[0].awardId === r1.reward?.awardId, JSON.stringify(capped));
+    sent.length = 0;
+    const notPremium = await svc.recoverSentenceAwards(['attempt-sc000001'], { getToken: async () => ({ kind: 'not_premium', reason: 'expired' }) });
+    check('SC8 without Premium the recovery is not attempted (null, no request)', notPremium === null && sent.length === 0, `${JSON.stringify(notPremium)} ${sent.length}`);
+    check('SC8 recovery never calls the model', model.hits === hitsRec, `${model.hits - hitsRec}`);
+  } finally {
+    globalThis.fetch = realFetch;
+    model.mode = 'ok';
+    await api.stop();
+  }
+}
+
 async function main(): Promise<void> {
   await startFake(model, (_req, res) => {
     if (model.mode === 'hold') { model.held.push(res); return; }
@@ -1211,6 +1965,9 @@ async function main(): Promise<void> {
     // A billed completion whose content is unusable — what a prompt-steered
     // model returns to force the fallback path.
     if (model.mode === 'unusable') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion('{"status":"partial","issues":[]}')); return; }
+    // Sentence Builder rewards (SB): a surface-only issue → ACCEPTABLE, a tense error → FLAWED.
+    if (model.mode === 'acceptable') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion(JSON.stringify({ ...PERFECT, issues: [{ type: 'capitalization', severity: 'warning', span: 'She', messageTr: 'Büyük harf kullanımını kontrol et.' }] }))); return; }
+    if (model.mode === 'flawed') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion(JSON.stringify({ ...PERFECT, status: 'partial', score: 55, grammarScore: 50, shortFeedbackTr: 'Fiil zamanı hatalı.', issues: [{ type: 'tense', severity: 'error', span: 'decided', messageTr: '"decided" zaman hatası.' }] }))); return; }
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(completion());
   });
   await startFake(lt, (_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"matches":[]}'); });
@@ -1229,6 +1986,11 @@ async function main(): Promise<void> {
     await httpScenarios(kit);
     await httpPolicyScenarios(kit);
     await hardeningScenarios(kit);
+    await notificationCrashScenario(kit);
+    await appleRecheckScenarios(kit);
+    await sentenceAwardUnits();
+    await sentenceAwardScenarios(kit);
+    await sentenceAwardClientScenarios(kit);
     await salesScenarios(kit);
     await productionScenarios(kit);
     logHygiene(kit);

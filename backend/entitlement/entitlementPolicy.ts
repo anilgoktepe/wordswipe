@@ -56,6 +56,37 @@ export function usableDuringAppleOutage(rec: EntitlementRecord | null, now: numb
   return rec !== null && rec.source !== 'jws' && now - rec.updatedAt <= APPLE_OUTAGE_GRACE_MS;
 }
 
+/**
+ * M3: how long verify answers from Apple's last word on a subscription
+ * instead of asking the App Store Server API again.  Without it, one valid
+ * signed transaction replayed from many IPs costs one Apple call each, and
+ * Apple's per-app quota is shared by every buyer.
+ */
+export const APPLE_RECHECK_REUSE_MS = 60_000;
+
+/**
+ * The stored record may stand in for a new Apple call when Apple itself
+ * produced it (API answer or signed notification) less than
+ * APPLE_RECHECK_REUSE_MS ago, for the same App Store environment, and the
+ * device brings nothing newer: a renewal or new purchase has a later expiry
+ * and is always checked with Apple at once.  A paid or grace period that
+ * ended since Apple's answer is a billing transition (renewed? grace?) with
+ * no newer transaction on the device: Apple is asked.  So is a device copy
+ * that carries a revocation date (a refund the stored answer predates).  A
+ * refund or revocation in the window also arrives by notification.
+ */
+export function reusableAppleCheck(
+  rec: EntitlementRecord | null,
+  tx: { environment: string; expiresAt: number; revokedAt: number | null },
+  now: number,
+): boolean {
+  if (!rec || rec.source === 'jws' || rec.environment !== tx.environment || tx.revokedAt !== null) return false;
+  const age = now - rec.updatedAt;
+  if (age < 0 || age >= APPLE_RECHECK_REUSE_MS || tx.expiresAt > rec.expiresAt) return false;
+  const endedSinceAnswer = (end: number | null) => end !== null && rec.updatedAt < end && end <= now;
+  return !endedSinceAnswer(rec.expiresAt) && !endedSinceAnswer(rec.graceExpiresAt);
+}
+
 export function evaluateEntitlement(
   rec: EntitlementRecord,
   now: number,

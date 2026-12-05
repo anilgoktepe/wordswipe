@@ -16,6 +16,7 @@
  *   const {
  *     products,           // SubscriptionProduct[] from the store
  *     isLoadingProducts,  // true while fetchProducts is in flight
+ *     reloadProducts,     // () => Promise<void> — retry after a failed load
  *     purchaseStatus,     // see PurchaseStatus
  *     isRestoring,        // true while a restore is in flight
  *     purchaseError,      // string | null — last purchase error
@@ -41,6 +42,9 @@ import {
   type SubscriptionProduct,
 } from '../services/subscriptionService';
 import { useApp } from '../context/AppContext';
+import { recoverSentenceAwards } from '../services/detailedAnalysisService';
+import { paidAiSession } from '../services/entitlementService';
+import { attemptsToRecover, attemptsSettledByRecovery } from '../utils/sentenceAwardLedger';
 
 const REFRESH_THROTTLE_MS = 60_000;
 
@@ -85,6 +89,53 @@ export function useEntitlementSync(isLoaded: boolean): void {
   }, [isLoaded, dispatch]);
 }
 
+// ─── Sentence Builder award recovery (Sprint 8.5, A3) ─────────────────────────
+
+/**
+ * Call once, below AppProvider.  On launch and on return to the foreground,
+ * asks the server for the awards of Sentence Builder attempts whose response
+ * may have been lost (network cut, app killed) and adds each award id's XP
+ * once.  Runs only while Premium and only when something is pending; no
+ * quota, no paid call.  A failed request leaves the attempts pending.
+ */
+export function useSentenceAwardRecovery(isLoaded: boolean): void {
+  const { state, dispatch } = useApp();
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const runningRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoaded || Platform.OS === 'web') return;
+    let active = true;
+
+    const recover = () => {
+      const s = stateRef.current;
+      if (!s.isPremium || runningRef.current) return;
+      const asked = attemptsToRecover(s.pendingSentenceAttempts, Date.now());
+      if (asked.length === 0) return;
+      runningRef.current = true;
+      recoverSentenceAwards(asked, paidAiSession)
+        .then(awards => {
+          if (!active || awards === null) return;
+          for (const a of awards) dispatch({ type: 'APPLY_SENTENCE_AWARD', awardId: a.awardId, xp: a.xp });
+          const settled = attemptsSettledByRecovery(stateRef.current.pendingSentenceAttempts, asked, awards, Date.now());
+          if (settled.length > 0) dispatch({ type: 'SENTENCE_ATTEMPTS_RESOLVED', attemptIds: settled });
+        })
+        .catch(() => {})
+        .finally(() => { runningRef.current = false; });
+    };
+
+    recover();
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active') recover();
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [isLoaded, dispatch]);
+}
+
 // ─── Hook return type ──────────────────────────────────────────────────────────
 
 /**
@@ -107,8 +158,10 @@ export type PurchaseStatus =
 export interface UseSubscriptionReturn {
   /** Store-localized product metadata.  Empty array while loading or on error. */
   products: SubscriptionProduct[];
-  /** True while the initial fetchProducts call is in flight. */
+  /** True while a fetchProducts call is in flight. */
   isLoadingProducts: boolean;
+  /** Loads the products again (the paywall's retry after a failed load). */
+  reloadProducts: () => Promise<void>;
   purchaseStatus: PurchaseStatus;
   /**
    * True while restorePurchases() is in flight.
@@ -151,31 +204,23 @@ export function useSubscription(): UseSubscriptionReturn {
 
   // ── Initialize IAP + load products ─────────────────────────────────────────
 
-  useEffect(() => {
-    let cancelled = false;
+  // Each load has a number; only the latest one's answer is applied.
+  const _productLoad = useRef(0);
 
-    async function init() {
-      // Already connected by useEntitlementSync in the normal case; the
-      // entitlement callback registered there stays in place.
-      const ok = await initSubscriptions();
-
-      if (cancelled) return;
-
-      if (ok) {
-        const storeProducts = await loadSubscriptionProducts();
-        if (!cancelled && _mounted.current) {
-          setProducts(storeProducts);
-        }
-      }
-
-      if (!cancelled && _mounted.current) {
-        setIsLoadingProducts(false);
-      }
-    }
-
-    init();
-    return () => { cancelled = true; };
+  const reloadProducts = useCallback(async () => {
+    const load = ++_productLoad.current;
+    setIsLoadingProducts(true);
+    // Already connected by useEntitlementSync in the normal case; the
+    // entitlement callback registered there stays in place.  After a failed
+    // connection this tries again.
+    const ok = await initSubscriptions();
+    const storeProducts = ok ? await loadSubscriptionProducts() : [];
+    if (load !== _productLoad.current || !_mounted.current) return;
+    setProducts(storeProducts);
+    setIsLoadingProducts(false);
   }, []);
+
+  useEffect(() => { reloadProducts(); }, [reloadProducts]);
 
   const isPurchaseInFlight = purchaseStatus === 'purchasing' || purchaseStatus === 'verifying';
 
@@ -240,6 +285,7 @@ export function useSubscription(): UseSubscriptionReturn {
   return {
     products,
     isLoadingProducts,
+    reloadProducts,
     purchaseStatus,
     isRestoring,
     purchaseError,

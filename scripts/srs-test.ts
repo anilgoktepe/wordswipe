@@ -743,6 +743,19 @@ test('X6 [criterion 13]: XP and SRS are independent — XP never touches progres
   sameJSON(c.wordProgress, run(fresh(), learn(1)).wordProgress, 'progress with and without the XP award');
 });
 
+test('X7 [A1]: a separate redo session the same day pays a word missed earlier, once; a known word never twice', () => {
+  // Lesson: word 1 first-attempt correct (+5), word 2 first-attempt wrong (no
+  // award), its in-session re-ask is practice (QuizScreen sends nothing).
+  let s = run(fresh(), quizXp(1), learn(1), wrong(2));
+  eq(s.xp, 5, 'xp after the lesson');
+  // Redo session ("Yanlış Kelimeleri Tekrar Et" / "Tekrar Et") later that day.
+  s = run(s, quizXp(1), quizXp(2));
+  eq(s.xp, 10, 'word 1 pays nothing again, word 2 pays its first +5');
+  // A third session the same day pays neither.
+  s = run(s, quizXp(1), quizXp(2));
+  eq(s.xp, 10, 'xp after a third session');
+});
+
 // ═══ M. Migration and data integrity ═════════════════════════════════════════
 
 test('M1 [criterion 17]: a pre-Sprint 7 save keeps every value', () => {
@@ -1308,6 +1321,672 @@ test('W5: Stats first-attempt rate counts quiz answers only, not verified senten
   eq(Stats!.quizFirstAttemptRate([wp(s, 1), wp(s, 2)]), 50, 'quiz first-attempt rate');
   eq(Stats!.quizFirstAttemptRate([]), null, 'nothing answered → no rate');
   eq(Stats!.quizFirstAttemptRate([wp(run(fresh(), learn(3, 'use')), 3)]), null, 'only sentence uses → no rate');
+});
+
+// ═══ P. Paused lesson — resume (Sprint 8.5, A10) ═════════════════════════════
+//
+// A lesson the user leaves (exit, app killed, phone restarted) resumes where it
+// stopped.  The daily free right is used when the lesson starts — in the same
+// reducer step that creates it — and resuming never uses another one.
+
+const startLesson = (kind: string, ids: number[], id = 'L1', extra: Record<string, unknown> = {}) =>
+  act({ type: 'START_LESSON', id, kind, words: ids.map(i => word(i, extra)) });
+const lessonCard = (index: number, id = 'L1') => act({ type: 'LESSON_CARD', id, index });
+const lessonQuizStart = (quiz: object, id = 'L1') => act({ type: 'LESSON_QUIZ_START', id, quiz });
+const lessonQuizProgress = (patch: object, id = 'L1') => act({ type: 'LESSON_QUIZ_PROGRESS', id, patch });
+const finishLesson = (id = 'L1') => act({ type: 'FINISH_LESSON', id });
+const reloadState = (s: AppState) =>
+  run(fresh(), { type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(App.persistableState(s))) });
+const lessonOf = (s: AppState) => (s as any).activeLesson ?? null;
+function storedQuiz(ids: number[], xpBefore = 0) {
+  return {
+    questions: ids.map(i => ({ wordId: i, direction: 'en-tr', prompt: `w${i}`, options: [`t${i}`, 'a', 'b', 'c'], correctIndex: 0 })),
+    currentQ: 0, tried: [] as number[], answered: false,
+    tally: { correct: 0, incorrect: 0, wrongWordIds: [] as number[] }, streak: 0, xpBefore,
+  };
+}
+function lessonModule(): any {
+  try { return require('../src/utils/activeLesson'); }
+  catch (e) { throw new Error(`src/utils/activeLesson loads: ${String(e).slice(0, 120)}`); }
+}
+
+test('P1 [A10]: starting a free lesson records it and uses today\'s free right in the same step', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3]));
+  const l = lessonOf(s);
+  assert(l, 'activeLesson is set');
+  eq(l.id, 'L1', 'id');
+  eq(l.kind, 'free-base', 'kind');
+  eq(l.day, dayString(now()), 'day');
+  eq(l.wordIds.join(), '1,2,3', 'wordIds');
+  eq(l.cardIndex, 0, 'cardIndex');
+  eq(l.quiz, null, 'quiz not started');
+  eq(s.dailyBaseSessionStarted, true, 'free right used');
+  eq(s.sessionWords.length, 3, 'session words');
+  eq(Object.keys(s.wordProgress).length, 3, 'words seeded like SET_SESSION_WORDS');
+});
+
+test('P2 [A10]: the bonus lesson uses the bonus flag; a Premium lesson uses no free right', () => {
+  const b = run(fresh(), startLesson('free-bonus', [1]));
+  eq(b.dailyBonusSessionStarted, true, 'bonus flag');
+  eq(b.dailyBaseSessionStarted, false, 'base flag untouched');
+  const p = run({ ...fresh(), isPremium: true }, startLesson('premium', [1]));
+  eq(p.dailyBaseSessionStarted || p.dailyBonusSessionStarted, false, 'premium uses no flag');
+  eq(lessonOf(p).kind, 'premium', 'kind');
+});
+
+test('P3 [A10]: a free lesson never replaces an unfinished one; a Premium lesson may', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2]), startLesson('free-bonus', [3, 4], 'L2'));
+  eq(lessonOf(s).id, 'L1', 'the unfinished lesson stays');
+  eq(s.dailyBonusSessionStarted, false, 'the refused start uses no bonus right');
+  s = run(s, startLesson('premium', [5], 'L3'));
+  eq(lessonOf(s).id, 'L3', 'premium replaces');
+});
+
+test('P4 [A10]: the current card and the used right survive a restart the same day', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3]), lessonCard(2));
+  advance(HOUR);
+  const n = reloadState(s);
+  eq(lessonOf(n)?.cardIndex, 2, 'cardIndex after restart');
+  eq(lessonOf(n)?.kind, 'free-base', 'kind after restart');
+  eq(n.dailyBaseSessionStarted, true, 'the right stays used — no new free lesson');
+});
+
+test('P5 [A10]: updates for another lesson id change nothing', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3]), lessonCard(1));
+  const t = run(s, lessonCard(2, 'other'), lessonQuizStart(storedQuiz([1]), 'other'), lessonQuizProgress({ currentQ: 1 }, 'other'), finishLesson('other'));
+  sameJSON(lessonOf(t), lessonOf(s), 'lesson after foreign updates');
+  // Same once the quiz runs: another lesson's answer must not move this one.
+  const q = run(s, lessonQuizStart(storedQuiz([1, 2, 3])));
+  sameJSON(lessonOf(run(q, lessonQuizProgress({ currentQ: 2, answered: true }, 'other'))), lessonOf(q), 'quiz after a foreign answer');
+  eq(lessonOf(run(fresh(), lessonCard(1))), null, 'no lesson → nothing created');
+});
+
+test('P6 [A10]: the quiz starts once — a resumed quiz keeps its saved questions and order', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3]), lessonQuizStart(storedQuiz([1, 2, 3], 7)));
+  eq(lessonOf(s).quiz.questions.map((q: any) => q.wordId).join(), '1,2,3', 'saved order');
+  eq(lessonOf(s).quiz.xpBefore, 7, 'xpBefore');
+  const t = run(s, lessonQuizStart(storedQuiz([3, 2, 1])));
+  eq(lessonOf(t).quiz.questions.map((q: any) => q.wordId).join(), '1,2,3', 'a second start is ignored');
+});
+
+test('P7 [A10]: an answered question is saved with its learning step and is not asked again after a restart', () => {
+  const L = lessonModule();
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3]), lessonQuizStart(storedQuiz([1, 2, 3])));
+  // QuizScreen's correct first tap on word 1: XP, SRS and the snapshot in one handler.
+  s = run(s, quizXp(1), learn(1, 'recognition'),
+    lessonQuizProgress({ answered: true, tally: { correct: 1, incorrect: 0, wrongWordIds: [] }, streak: 1 }));
+  const n = reloadState(s);
+  const q = lessonOf(n).quiz;
+  eq(q.answered, true, 'answered saved');
+  eq(q.tally.correct, 1, 'tally saved');
+  eq(q.streak, 1, 'streak saved');
+  const point = L.resumeQuizPoint(q);
+  eq(point.currentQ, 1, 'resume moves past the answered question');
+  eq(point.tried.length, 0, 'fresh attempt on the next question');
+  eq(point.done, false, 'not done');
+  eq(n.xp, 5, 'xp not paid twice');
+  eq(wp(n, 1).correctCount, 1, 'SRS step not applied twice');
+});
+
+test('P8 [A10]: resume points — a tried wrong option stays tried; an answered last question finishes', () => {
+  const L = lessonModule();
+  const base = storedQuiz([1, 2]);
+  const mid = L.resumeQuizPoint({ ...base, currentQ: 1, tried: [2] });
+  eq(mid.currentQ, 1, 'same question');
+  eq(mid.tried.join(), '2', 'the wrong tap stays (no fresh first attempt)');
+  eq(mid.done, false, 'not done');
+  const end = L.resumeQuizPoint({ ...base, currentQ: 1, answered: true });
+  eq(end.done, true, 'answered last question → done');
+  eq(L.resumeQuizPoint({ ...base, currentQ: 9 }).done, true, 'out of range → done');
+});
+
+test('P9 [A10]: finishing clears the lesson; nothing is left to resume', () => {
+  const s = run(fresh(), startLesson('free-base', [1]), lessonQuizStart(storedQuiz([1])), finishLesson());
+  eq(lessonOf(s), null, 'cleared');
+  eq(lessonOf(reloadState(s)), null, 'cleared after restart');
+  eq(s.dailyBaseSessionStarted, true, 'the right stays used');
+});
+
+test('P10 [A10]: yesterday\'s lesson resumes the next day without using the new day\'s right', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2]), lessonCard(1));
+  const yesterday = dayString(now());
+  advance(DAY);
+  s = reloadState(s);
+  eq(lessonOf(s)?.day, yesterday, 'the lesson is kept, dated yesterday');
+  eq(s.dailyBaseSessionStarted, false, 'today\'s right is still free');
+  s = run(s, finishLesson());
+  eq(s.dailyBaseSessionStarted, false, 'finishing yesterday\'s lesson does not use today\'s right');
+  s = run(s, startLesson('free-base', [3], 'L2'));
+  eq(lessonOf(s)?.id, 'L2', 'today\'s lesson starts');
+  eq(s.dailyBaseSessionStarted, true, 'and uses today\'s right');
+});
+
+test('P11 [A10]: midnight with the app open keeps the lesson and frees the new day\'s right', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2]));
+  advance(DAY);
+  s = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(lessonOf(s)?.id, 'L1', 'lesson kept');
+  eq(s.dailyBaseSessionStarted, false, 'new day\'s right');
+});
+
+test('P12 [A10]: flying west after midnight does not open a second free lesson', () => {
+  setNow(T0 + 14 * HOUR); // 00:00 Istanbul, 4 Dec
+  let s = run(fresh(), startLesson('free-base', [1]), finishLesson());
+  process.env.TZ = 'America/New_York'; // 16:00, 3 Dec there
+  s = reloadState(s);
+  eq(s.dailyBaseSessionStarted, true, 'the stored day is one ahead → still today, right stays used');
+});
+
+test('P13 [A10]: migration — missing, malformed and valid saved lessons', () => {
+  const ok = run(fresh(), startLesson('free-base', [1, 2]), lessonQuizStart(storedQuiz([1, 2])));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(ok)));
+  // Valid: round-trips unchanged; migrating twice changes nothing.
+  const once = Mig.migratePersistedState(saved, now());
+  sameJSON(once.loaded.activeLesson, saved.activeLesson, 'valid lesson kept');
+  sameJSON(Mig.migratePersistedState(once.loaded, now()).loaded, once.loaded, 'idempotent');
+  eq(once.report.invalidFields.includes('activeLesson'), false, 'valid lesson not reported');
+  // Missing (an older save): no lesson, nothing reported.
+  const { activeLesson: _drop, ...older } = saved;
+  const old = Mig.migratePersistedState(older, now());
+  eq('activeLesson' in old.loaded, false, 'older save has no lesson');
+  eq(lessonOf(reloadState({ ...fresh(), ...(older as any) })), null, 'older save loads with no lesson');
+  // Malformed: dropped and reported, everything else still loads.
+  for (const bad of [
+    { ...saved.activeLesson, kind: 'redo' },
+    { ...saved.activeLesson, wordIds: ['1'] },
+    { ...saved.activeLesson, id: 42 },
+    { ...saved.activeLesson, quiz: { ...saved.activeLesson.quiz, currentQ: -1 } },
+    { ...saved.activeLesson, quiz: { ...saved.activeLesson.quiz, questions: [{ wordId: 1 }] } },
+    'lesson',
+  ]) {
+    const m = Mig.migratePersistedState({ ...saved, activeLesson: bad }, now());
+    eq('activeLesson' in m.loaded, false, `malformed ${JSON.stringify(bad).slice(0, 40)} dropped`);
+    eq(m.report.invalidFields.includes('activeLesson'), true, 'and reported');
+    eq((m.loaded as any).xp, saved.xp, 'the rest still loads');
+  }
+  eq(Mig.migratePersistedState({ ...saved, activeLesson: null }, now()).report.invalidFields.length, 0, 'null is a valid "no lesson"');
+});
+
+test('P14 [A10]: the saved lesson holds ids and quiz state only — no example sentences', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2], 'L1', { example: 'A private example sentence.' }));
+  const json = JSON.stringify(App.persistableState(s).activeLesson);
+  assert(!json.includes('private example'), 'no sentence text in the saved lesson');
+});
+
+test('P16 [A10]: restoring the saved quiz — words resolve by id; a word deleted meanwhile drops its questions', () => {
+  const L = lessonModule();
+  const quiz = { ...storedQuiz([1, 2, 3]), currentQ: 2, tried: [1] };
+  const byId = new Map(words(1, 2, 3).map(w => [w.id, w]));
+  const all = L.restoreQuestions(quiz, byId);
+  eq(all.questions.map((q: any) => q.word.id).join(), '1,2,3', 'all resolved');
+  eq(all.currentQ, 2, 'same question');
+  eq(all.tried.join(), '1', 'tried kept');
+  eq(all.questions[0].options.join(), 't1,a,b,c', 'options as saved');
+  // Word 1 (already answered) was deleted: question 3 is now index 1.
+  const gone = L.restoreQuestions(quiz, new Map([[2, word(2)], [3, word(3)]]));
+  eq(gone.questions.map((q: any) => q.word.id).join(), '2,3', 'deleted word dropped');
+  eq(gone.currentQ, 1, 'current question keeps its place');
+  eq(gone.tried.join(), '1', 'tried kept');
+  // The current word was deleted: the next question starts fresh.
+  const cur = L.restoreQuestions(quiz, new Map([[1, word(1)], [2, word(2)]]));
+  eq(cur.done, true, 'nothing left after the deleted current question');
+  // Round trip: a live question saves as ids, never the word object.
+  const stored = L.toStoredQuestion({ word: word(5, { example: 'Secret.' }), direction: 'tr-en', prompt: 't5', options: ['w5', 'x'], correctIndex: 0, reask: true });
+  sameJSON(stored, { wordId: 5, direction: 'tr-en', prompt: 't5', options: ['w5', 'x'], correctIndex: 0, reask: true }, 'stored question');
+});
+
+test('P17 [A10]: a lesson started on a stale state past midnight uses the new day\'s right', () => {
+  let s = run(fresh(), startLesson('free-base', [1]), finishLesson());
+  advance(DAY); // no CHECK_NEW_DAY: the app stayed in memory
+  s = run(s, startLesson('free-base', [2], 'L2'));
+  eq(s.todayDate, dayString(now()), 'day rolled first');
+  eq(lessonOf(s)?.day, dayString(now()), 'lesson dated today');
+  eq(s.dailyBaseSessionStarted, true, 'today\'s right used');
+  const reopened = reloadState(s);
+  eq(reopened.dailyBaseSessionStarted, true, 'and still used after a restart');
+});
+
+test('P15 [A10]: RESET_PROGRESS clears the saved lesson', () => {
+  const s = run(fresh(), startLesson('free-base', [1]), { type: 'RESET_PROGRESS' });
+  eq(lessonOf(s), null, 'cleared');
+});
+
+// ─── SB — Sentence Builder awards on the device (Sprint 8.5, A3) ─────────────
+//
+// The server decides what a verified evaluation pays and sends it as an
+// award with an id.  The app adds each award id once — a replay, a double tap
+// or a recovered award that already arrived adds nothing — and remembers the
+// attempts whose response may have been lost until the server is asked.
+
+function ledgerModule(): any {
+  try { return require('../src/utils/sentenceAwardLedger'); }
+  catch (e) { throw new Error(`src/utils/sentenceAwardLedger loads: ${String(e).slice(0, 120)}`); }
+}
+const awardId = (n: number) => n.toString(16).padStart(32, '0');
+const applyAward = (n: number, xp: number) => act({ type: 'APPLY_SENTENCE_AWARD', awardId: awardId(n), xp });
+const pending = (attemptId: string) => act({ type: 'SENTENCE_ATTEMPT_PENDING', attemptId });
+const resolved = (...attemptIds: string[]) => act({ type: 'SENTENCE_ATTEMPTS_RESOLVED', attemptIds });
+const pendingIds = (s: AppState) => ((s as any).pendingSentenceAttempts ?? []).map((p: any) => p.attemptId).join(',');
+
+test('SB1 [A3]: an award adds its XP once; the same award id again adds nothing', () => {
+  const s = run(fresh(), applyAward(1, 10));
+  eq(s.xp, 10, 'first time');
+  eq(run(s, applyAward(1, 10)).xp, 10, 'replay / double tap');
+  eq(((s as any).appliedSentenceAwards ?? []).join(), awardId(1), 'remembered');
+});
+
+test('SB2 [A3]: ACCEPTABLE then PERFECT on one card — both awards count (+5 +5), not only the last', () => {
+  const s = run(fresh(), applyAward(1, 5), applyAward(2, 5));
+  eq(s.xp, 10, 'the day\'s best for the word');
+  eq(run(s, applyAward(1, 5), applyAward(2, 5)).xp, 10, 'replays add nothing');
+});
+
+test('SB3 [A3]: applied award ids survive a restart — a replay after relaunch adds nothing', () => {
+  const s = reloadState(run(fresh(), applyAward(7, 10)));
+  eq(s.xp, 10, 'xp kept');
+  eq(run(s, applyAward(7, 10)).xp, 10, 'not paid twice after restart');
+});
+
+test('SB4 [A3]: the applied list is bounded and keeps the most recent ids', () => {
+  const L = ledgerModule();
+  let s = fresh();
+  for (let i = 1; i <= L.MAX_APPLIED_AWARDS + 5; i++) s = run(s, applyAward(i, 0));
+  const list = (s as any).appliedSentenceAwards as string[];
+  eq(list.length, L.MAX_APPLIED_AWARDS, 'bounded');
+  eq(list[list.length - 1], awardId(L.MAX_APPLIED_AWARDS + 5), 'newest kept');
+  eq(list.includes(awardId(1)), false, 'oldest dropped');
+});
+
+test('SB5 [A3]: an award never subtracts or adds a fraction', () => {
+  const s = run(fresh(), applyAward(1, -10), applyAward(2, 2.7));
+  eq(s.xp, 2, 'negative → 0, fraction floored');
+});
+
+test('SB6 [A3]: a sent attempt stays pending until resolved; re-sending replaces its mark; marks expire after three days', () => {
+  const L = ledgerModule();
+  let s = run(fresh(), pending('attempt-aaaaaaa1'), pending('attempt-bbbbbbb2'), pending('attempt-aaaaaaa1'));
+  eq(pendingIds(s), 'attempt-bbbbbbb2,attempt-aaaaaaa1', 're-sent attempt moves to the end, once');
+  s = run(s, resolved('attempt-bbbbbbb2'));
+  eq(pendingIds(s), 'attempt-aaaaaaa1', 'resolved removed');
+  eq(pendingIds(reloadState(s)), 'attempt-aaaaaaa1', 'kept across a restart');
+  advance(L.PENDING_ATTEMPT_TTL_MS);
+  eq(pendingIds(run(s, pending('attempt-ccccccc3'))), 'attempt-ccccccc3', 'expired mark dropped');
+  eq(pendingIds(run(s, resolved())), '', 'expired mark dropped on resolve too');
+});
+
+test('SB7 [A3]: the pending list is bounded', () => {
+  const L = ledgerModule();
+  let s = fresh();
+  for (let i = 0; i < L.MAX_PENDING_ATTEMPTS + 3; i++) s = run(s, pending(`attempt-${String(i).padStart(8, '0')}`));
+  eq((s as any).pendingSentenceAttempts.length, L.MAX_PENDING_ATTEMPTS, 'bounded');
+});
+
+test('SB8 [A3]: recovery asks for the most recent live attempts, at most one request\'s worth', () => {
+  const L = ledgerModule();
+  const t = now();
+  const list = Array.from({ length: 25 }, (_, i) => ({ attemptId: `attempt-${String(i).padStart(8, '0')}`, at: t - (25 - i) * 1000 }));
+  const asked = L.attemptsToRecover([{ attemptId: 'attempt-expired0', at: t - L.PENDING_ATTEMPT_TTL_MS - 1 }, ...list], t);
+  eq(asked.length, L.MAX_RECOVERY_IDS, 'one request');
+  eq(asked[0], 'attempt-00000024', 'newest first');
+  eq(asked.includes('attempt-expired0'), false, 'expired not asked');
+});
+
+test('SB9 [A3]: recovery settles found attempts and old unfound ones, but not a young one that may still be in flight', () => {
+  const L = ledgerModule();
+  const t = now();
+  const list = [
+    { attemptId: 'attempt-found001', at: t - 1000 },
+    { attemptId: 'attempt-young001', at: t - 1000 },
+    { attemptId: 'attempt-old00001', at: t - L.RECOVERY_MIN_AGE_MS },
+    { attemptId: 'attempt-notasked', at: t - L.RECOVERY_MIN_AGE_MS * 10 },
+  ];
+  const award = { awardId: awardId(1), attemptId: 'attempt-found001', day: '2026-12-03', wordKey: 'decide', xp: 10, verdictXp: 10, evidence: true };
+  const settled = L.attemptsSettledByRecovery(list, ['attempt-found001', 'attempt-young001', 'attempt-old00001'], [award], t);
+  eq(settled.join(), 'attempt-found001,attempt-old00001', 'settled');
+});
+
+test('SB10 [A3]: a recovered award and the late response carrying it are applied once', () => {
+  const s = run(fresh(), pending('attempt-late0001'), applyAward(3, 10), resolved('attempt-late0001'), applyAward(3, 10));
+  eq(s.xp, 10, 'once');
+  eq(pendingIds(s), '', 'resolved');
+});
+
+test('SB11 [A3]: parseSentenceAward accepts only a well-formed server award', () => {
+  const L = ledgerModule();
+  const ok = { awardId: awardId(9), attemptId: 'attempt-sb000001', day: '2026-12-03', wordKey: 'decide', xp: 5, verdictXp: 10, evidence: true };
+  sameJSON(L.parseSentenceAward({ ...ok, extra: 'dropped' }), ok, 'valid, unknown fields dropped');
+  sameJSON(L.parseSentenceAward({ ...ok, attemptId: null }), { ...ok, attemptId: null }, 'no attempt id is valid');
+  for (const bad of [null, 'x', [], { ...ok, awardId: 'short' }, { ...ok, awardId: awardId(0xabcdef).toUpperCase() }, { ...ok, xp: 11 }, { ...ok, xp: -1 },
+    { ...ok, xp: 2.5 }, { ...ok, verdictXp: 20 }, { ...ok, evidence: 'yes' }, { ...ok, attemptId: 'bad id!' }, { ...ok, day: 3 }]) {
+    eq(L.parseSentenceAward(bad), null, `rejected ${JSON.stringify(bad).slice(0, 60)}`);
+  }
+});
+
+test('SB12 [A3]: the app adds the server\'s grant, never more than its own reading of the result is worth', () => {
+  const L = ledgerModule();
+  const a = (xp: number) => ({ awardId: awardId(1), attemptId: null, day: 'd', wordKey: 'w', xp, verdictXp: 10, evidence: true });
+  eq(L.awardXpToApply(a(10), 10), 10, 'agree');
+  eq(L.awardXpToApply(a(5), 10), 5, 'cap remainder');
+  eq(L.awardXpToApply(a(0), 10), 0, 'cap reached');
+  eq(L.awardXpToApply(a(10), 0), 0, 'the app\'s stricter reading wins');
+});
+
+test('SB13 [A3]: migration — missing, malformed and valid award lists', () => {
+  const ok = run(fresh(), applyAward(1, 10), pending('attempt-mig00001'));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(ok)));
+  const once = Mig.migratePersistedState(saved, now());
+  sameJSON(once.loaded.appliedSentenceAwards, saved.appliedSentenceAwards, 'valid applied list kept');
+  sameJSON(once.loaded.pendingSentenceAttempts, saved.pendingSentenceAttempts, 'valid pending list kept');
+  sameJSON(Mig.migratePersistedState(once.loaded, now()).loaded, once.loaded, 'idempotent');
+  const { appliedSentenceAwards: _a, pendingSentenceAttempts: _p, ...older } = saved;
+  const old = run(fresh(), { type: 'LOAD_STATE', state: older as any });
+  eq(((old as any).appliedSentenceAwards ?? null)?.length, 0, 'older save → empty applied list');
+  eq(((old as any).pendingSentenceAttempts ?? null)?.length, 0, 'older save → empty pending list');
+  for (const [field, bad] of [
+    ['appliedSentenceAwards', ['not-an-id']], ['appliedSentenceAwards', 'x'],
+    ['pendingSentenceAttempts', [{ attemptId: 'x', at: 1 }]], ['pendingSentenceAttempts', [{ attemptId: 'attempt-mig00001' }]],
+  ] as const) {
+    const m = Mig.migratePersistedState({ ...saved, [field]: bad }, now());
+    eq(field in m.loaded, false, `${field} dropped`);
+    eq(m.report.invalidFields.includes(field), true, `${field} reported`);
+    eq(m.loaded.xp, saved.xp, 'xp still loads');
+  }
+});
+
+test('SB14 [A3]: RESET_PROGRESS clears pending attempts but keeps applied award ids — an old award never pays into the new start', () => {
+  const s = run(fresh(), applyAward(1, 10), pending('attempt-rst00001'), { type: 'RESET_PROGRESS' });
+  eq(s.xp, 0, 'xp reset');
+  eq(pendingIds(s), '', 'pending cleared');
+  eq(run(s, applyAward(1, 10)).xp, 0, 'a replay of an award applied before the reset adds nothing');
+});
+
+test('SB15 [A2]: a meaningful Sentence Builder attempt — at least three words and the target word used — is daily activity', () => {
+  const R = Reward as any;
+  assert(typeof R.isMeaningfulSentenceAttempt === 'function', 'isMeaningfulSentenceAttempt exists');
+  const used = { usedTargetWord: true }, missing = { usedTargetWord: false };
+  eq(R.isMeaningfulSentenceAttempt('She decided to stay.', used), true, 'own sentence');
+  eq(R.isMeaningfulSentenceAttempt('I decided it.', used), true, 'three words');
+  eq(R.isMeaningfulSentenceAttempt('decided it', used), false, 'two words');
+  eq(R.isMeaningfulSentenceAttempt('   ', used), false, 'empty');
+  eq(R.isMeaningfulSentenceAttempt('a b c d e', missing), false, 'target word not used');
+  eq(R.isMeaningfulSentenceAttempt('decide, decide... decide!', used), true, 'punctuation is not a word but words are');
+  eq(R.isMeaningfulSentenceAttempt('123 456 789 decide', used), false, 'numbers are not words');
+});
+
+test('SB16 [A2]: the activity a meaningful attempt records is the daily study day — once per day, no XP', () => {
+  const s = run(fresh(), { type: 'UPDATE_STREAK' }, { type: 'UPDATE_STREAK' });
+  eq(s.streak, 1, 'one study day, however many attempts');
+  eq(s.xp, 0, 'activity is not XP');
+});
+
+// ═══ QS. First-attempt rate from reliable data only (Sprint 8.5, A9) ══════════
+//
+// Records migrated from the pre-Sprint 7 format carry made-up counts, and the
+// counts cannot tell those apart from real answers.  So the rate comes from a
+// counter that starts with this version: graded first answers only.  A user
+// with earlier quiz history sees it as "since this version"; below the minimum
+// the screen says there is not enough data instead of a percentage.
+
+function statsModule(): any {
+  try { return require('../src/utils/progressStats'); } catch (e) { assert(false, `progressStats loads: ${String(e).slice(0, 120)}`); }
+}
+const quizAnswer = (correct: boolean) => act({ type: 'COUNT_QUIZ_ANSWER', correct });
+const qs = (s: AppState) => (s as any).quizStats ?? null;
+
+test('QS1 [A9]: a fresh install counts every quiz answer from the start', () => {
+  const S = statsModule();
+  sameJSON(S.startQuizStats([], dayString(now())), { answered: 0, correct: 0, since: null }, 'no history');
+  const onlySentences = run(fresh(), learn(3, 'use'));
+  sameJSON(S.startQuizStats([wp(onlySentences, 3)], dayString(now())), { answered: 0, correct: 0, since: null }, 'sentence uses are not quiz history');
+  sameJSON(qs(fresh()), { answered: 0, correct: 0, since: null }, 'initial state');
+});
+
+test('QS2 [A9]: earlier quiz history cannot be separated → counting starts today, the earlier answers are not used', () => {
+  const S = statsModule();
+  const old = run(fresh(), learn(1), wrong(2));
+  sameJSON(S.startQuizStats([wp(old, 1), wp(old, 2)], dayString(now())), { answered: 0, correct: 0, since: dayString(now()) }, 'since today');
+  // A save from before this version: progress but no counter.
+  const { quizStats: _q, ...older } = JSON.parse(JSON.stringify(App.persistableState(old)));
+  // Loaded as stored: spreading it over fresh() would bring the new field back.
+  const loaded = run(fresh(), { type: 'LOAD_STATE', state: older as any });
+  sameJSON(qs(loaded), { answered: 0, correct: 0, since: dayString(now()) }, 'older save → counter since today');
+  advance(3 * DAY);
+  sameJSON(qs(reloadState(loaded)), { answered: 0, correct: 0, since: dayString(now() - 3 * DAY) }, 'the start day does not move on later loads');
+});
+
+test('QS3 [A9]: each graded first answer counts once; the counter survives a restart', () => {
+  const s = run(fresh(), quizAnswer(true), quizAnswer(false), quizAnswer(true));
+  sameJSON(qs(s), { answered: 3, correct: 2, since: null }, 'counted');
+  sameJSON(qs(reloadState(s)), qs(s), 'restart');
+  eq(s.xp, 0, 'counting is not XP');
+});
+
+test('QS4 [A9]: no percentage below 10 answers; at 10 and above, a whole percent', () => {
+  const S = statsModule();
+  eq(S.QUIZ_RATE_MIN_ANSWERS, 10, 'minimum');
+  sameJSON(S.quizStatsRate({ answered: 0, correct: 0, since: null }), { percent: null, answered: 0, needed: 10 }, 'nothing yet');
+  sameJSON(S.quizStatsRate({ answered: 9, correct: 9, since: null }), { percent: null, answered: 9, needed: 10 }, '9 is not enough');
+  sameJSON(S.quizStatsRate({ answered: 10, correct: 7, since: null }), { percent: 70, answered: 10, needed: 10 }, '70%');
+  sameJSON(S.quizStatsRate({ answered: 3, correct: 2, since: null }).percent, null, 'small samples never show a rate');
+  eq(S.quizStatsRate({ answered: 12, correct: 5, since: '2026-12-05' }).percent, 42, 'rounded');
+});
+
+test('QS5 [A9]: RESET_PROGRESS starts the counter over, covering the new start completely', () => {
+  const s = run(fresh(), quizAnswer(true), { type: 'RESET_PROGRESS' });
+  sameJSON(qs(s), { answered: 0, correct: 0, since: null }, 'reset');
+});
+
+test('QS6 [A9]: migration keeps a valid counter, drops a malformed one (and loading then starts it as for an older save)', () => {
+  const S = statsModule();
+  const ok = run(fresh(), learn(1), quizAnswer(true));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(ok)));
+  const once = Mig.migratePersistedState(saved, now());
+  sameJSON(once.loaded.quizStats, saved.quizStats, 'valid kept');
+  sameJSON(Mig.migratePersistedState(once.loaded, now()).loaded, once.loaded, 'idempotent');
+  for (const bad of [
+    { answered: 1, correct: 2, since: null }, { answered: -1, correct: 0, since: null }, { answered: 1.5, correct: 0, since: null },
+    { answered: 1, correct: 0 }, { answered: 1, correct: 0, since: 5 }, 'x', null,
+  ]) {
+    eq(S.isQuizStats(bad), false, `invalid ${JSON.stringify(bad)}`);
+    const m = Mig.migratePersistedState({ ...saved, quizStats: bad }, now());
+    eq('quizStats' in m.loaded, false, `dropped ${JSON.stringify(bad)}`);
+    eq(m.report.invalidFields.includes('quizStats'), true, 'reported');
+  }
+  const dropped = run(fresh(), { type: 'LOAD_STATE', state: { ...saved, quizStats: 'x' } });
+  sameJSON(qs(dropped), { answered: 0, correct: 0, since: dayString(now()) }, 'malformed → since today (the history has quiz answers)');
+});
+
+// ─── NR: daily reminder (Sprint 8.5B, §5) ────────────────────────────────────
+// The plan is pure: at most one reminder a day, at the chosen local time,
+// none on a day already studied, review words first with their real count.
+// applyReminderPlan takes the notification API as a parameter, so the
+// cancel / schedule bookkeeping runs here against a recording fake.
+
+function reminderModule(): any {
+  try { return require('../src/utils/reminderPlan'); } catch (e) { assert(false, `reminderPlan loads: ${String(e).slice(0, 120)}`); }
+}
+const ON = { enabled: true, hour: 20, minute: 0, prompted: true };
+const at = (iso: string) => RealDate.parse(iso);
+const localHM = (ms: number) => { const d = new Date(ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function planOf(input: Record<string, unknown>): any[] {
+  const R = reminderModule();
+  return R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [], ...input });
+}
+
+/** A recording stand-in for the expo-notifications calls the app makes. */
+function fakeNotifications(opts: { granted?: boolean; scheduled?: string[]; delay?: number } = {}) {
+  const scheduled = new Map<string, any>((opts.scheduled ?? []).map(id => [id, { identifier: id }]));
+  const log: string[] = [];
+  const wait = () => new Promise(r => setTimeout(r, opts.delay ?? 0));
+  return {
+    scheduled, log,
+    api: {
+      getPermissionsAsync: async () => { await wait(); return { status: opts.granted === false ? 'denied' : 'granted' }; },
+      getAllScheduledNotificationsAsync: async () => { await wait(); return [...scheduled.values()]; },
+      cancelScheduledNotificationAsync: async (id: string) => { await wait(); log.push(`cancel ${id}`); scheduled.delete(id); },
+      scheduleNotificationAsync: async (r: any) => {
+        await wait();
+        log.push(`schedule ${r.identifier}`);
+        // iOS replaces a pending request with the same identifier.
+        scheduled.set(r.identifier, r);
+        return r.identifier;
+      },
+    },
+  };
+}
+
+test('NR1 [§5]: reminders are off until the user turns them on', () => {
+  const R = reminderModule();
+  sameJSON(R.DEFAULT_REMINDER, { enabled: false, hour: 20, minute: 0, prompted: false }, 'default');
+  eq(planOf({ prefs: R.DEFAULT_REMINDER }).length, 0, 'off → nothing planned');
+  eq(planOf({ prefs: { ...ON, enabled: false } }).length, 0, 'turned off after the prompt → nothing planned');
+  sameJSON((fresh() as any).reminder, R.DEFAULT_REMINDER, 'initial state');
+});
+
+test('NR2 [§5]: at most one reminder a day, at the chosen local time, for the next three days', () => {
+  const plan = planOf({});
+  eq(plan.length, 3, 'three days');
+  eq(plan.map(p => p.id).join(','), 'ws_reminder_2026-12-03,ws_reminder_2026-12-04,ws_reminder_2026-12-05', 'one id per local day');
+  eq(plan.map(p => localHM(p.fireAt)).join(','), '20:00,20:00,20:00', 'at 20:00 local');
+  eq(plan[0].fireAt, at('2026-12-03T20:00:00+03:00'), 'today 20:00 Istanbul');
+  eq(new Set(plan.map(p => p.id)).size, plan.length, 'no two on one day');
+  eq(planOf({ prefs: { ...ON, hour: 9, minute: 30 } }).map(p => localHM(p.fireAt)).join(','), '9:30,9:30', 'a time already passed today waits for tomorrow');
+  eq(planOf({ prefs: { ...ON, hour: 9, minute: 30 } })[0].id, 'ws_reminder_2026-12-04', 'first is tomorrow');
+});
+
+test('NR3 [§5]: a day already studied gets no reminder; the next days still do', () => {
+  const plan = planOf({ lastStudyDate: dayString(now()) });
+  eq(plan.map(p => p.id).join(','), 'ws_reminder_2026-12-04,ws_reminder_2026-12-05', 'today skipped');
+  // Flying west: the stored study day is one ahead of the clock — still today (isCurrentDay).
+  const ahead = planOf({ lastStudyDate: dayString(now(), 1) });
+  eq(ahead.some(p => p.id === 'ws_reminder_2026-12-03'), false, 'a study day one ahead counts as today');
+  eq(planOf({ lastStudyDate: dayString(now(), -1) }).length, 3, 'studied yesterday → today is still reminded');
+  // The reducer side: studying today removes today's reminder from the plan.
+  const R = reminderModule();
+  const studied = run(fresh(), { type: 'UPDATE_STREAK' } as Action);
+  const p2 = R.planReminders({ now: now(), prefs: ON, lastStudyDate: studied.lastStudyDate, reviewTimes: [] });
+  eq(p2[0].id, 'ws_reminder_2026-12-04', 'after study the first reminder is tomorrow');
+});
+
+test('NR4 [§5]: review words come first, with the real number due at that moment', () => {
+  const R = reminderModule();
+  // Word 1 due now, word 2 due tomorrow 08:00, word 3 due in a week; word 4 never graded.
+  let s = run(fresh(), learn(1), learn(2), learn(3));
+  s = withWp(s, 1, { ...wp(s, 1), nextReviewAt: now() - HOUR });
+  s = withWp(s, 2, { ...wp(s, 2), nextReviewAt: at('2026-12-04T08:00:00+03:00') });
+  s = withWp(s, 3, { ...wp(s, 3), nextReviewAt: now() + 7 * DAY });
+  s = withWp(s, 4, { nextReviewAt: 0 }); // seeded by a lesson, never answered
+  const vocab = words(1, 2, 3, 4);
+  const times = R.reviewTimes(vocab, s.wordProgress);
+  eq(times.length, 3, 'only graded words have a review time');
+  const plan = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: times });
+  eq(plan.map(p => `${p.kind}:${p.dueCount}`).join(','), 'review:1,review:2,review:2', 'counts per day');
+  for (const p of plan) {
+    eq(p.dueCount, Queue.buildReviewQueue(vocab, s.wordProgress, { now: p.fireAt, cap: 5 }).dueCount, `${p.id}: same count Tekrar Et would show`);
+    assert(p.body.includes(String(p.dueCount)), `${p.id}: the body says the real count — ${p.body}`);
+  }
+  const none = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [now() + 30 * DAY] });
+  eq(none.map(p => `${p.kind}:${p.dueCount}`).join(','), 'study:0,study:0,study:0', 'nothing due → a plain study reminder');
+  assert(!/\d/.test(none[0].title + none[0].body), 'a study reminder states no number');
+  // A deleted custom word's progress is not counted.
+  eq(R.reviewTimes(words(1), s.wordProgress).length, 1, 'only words still in the vocabulary');
+});
+
+test('NR5 [§5]: reminder copy — no urgency, shaming, streak-loss claim or AI promise', () => {
+  const R = reminderModule();
+  const texts: string[] = [];
+  for (const reviewTimes of [[], [now() - HOUR], [now() - HOUR, now() - 2 * HOUR, now() - 3 * HOUR]]) {
+    for (const p of R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes })) texts.push(p.title, p.body);
+  }
+  assert(texts.length >= 6, 'copy collected');
+  for (const t of texts) {
+    assert(!/!/.test(t), `no exclamation: ${t}`);
+    assert(!/seri|tehlike|kaybed|sıfırlan|hemen|son şans|acele|kaçırma|AI|yapay|zeka|cümle/i.test(t), `banned wording: ${t}`);
+  }
+});
+
+test('NR6 [§5]: local time holds across a DST change and after a time-zone change', () => {
+  const R = reminderModule();
+  inTZ('Europe/Berlin');
+  setNow(at('2027-03-27T10:00:00+01:00')); // Sat; summer time starts Sun 28 Mar 02:00
+  const plan = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [] });
+  eq(plan.map(p => p.id).join(','), 'ws_reminder_2027-03-27,ws_reminder_2027-03-28,ws_reminder_2027-03-29', 'calendar days');
+  eq(plan.map(p => localHM(p.fireAt)).join(','), '20:00,20:00,20:00', '20:00 on both sides of the change');
+  eq(plan[1].fireAt - plan[0].fireAt, 23 * HOUR, 'the short day is 23 hours');
+  // Re-planned after a move to New York: 20:00 there, not 20:00 Istanbul.
+  inTZ('America/New_York');
+  setNow(at('2026-12-03T10:00:00-05:00'));
+  const ny = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [] });
+  eq(ny[0].fireAt, at('2026-12-03T20:00:00-05:00'), 'today 20:00 New York');
+});
+
+test('NR7 [§5]: settings — valid times only; kept across restart, migration and reset', () => {
+  const R = reminderModule();
+  for (const bad of [
+    { ...ON, hour: 24 }, { ...ON, hour: -1 }, { ...ON, minute: 60 }, { ...ON, hour: 7.5 },
+    { ...ON, enabled: 'yes' }, { enabled: true, hour: 20, minute: 0 }, null, 'x',
+  ]) eq(R.isReminderPrefs(bad), false, `invalid ${JSON.stringify(bad)}`);
+  eq(R.isReminderPrefs(ON), true, 'valid');
+  const s = run(fresh(), act({ type: 'SET_REMINDER', patch: { enabled: true, hour: 9, minute: 0, prompted: true } }));
+  sameJSON((s as any).reminder, { enabled: true, hour: 9, minute: 0, prompted: true }, 'set');
+  sameJSON((run(s, act({ type: 'SET_REMINDER', patch: { hour: 25 } })) as any).reminder, (s as any).reminder, 'an invalid time is ignored');
+  sameJSON((reloadState(s) as any).reminder, (s as any).reminder, 'restart');
+  sameJSON((run(s, { type: 'RESET_PROGRESS' }) as any).reminder, (s as any).reminder, 'a progress reset keeps the setting');
+  const saved = JSON.parse(JSON.stringify(App.persistableState(s)));
+  sameJSON(Mig.migratePersistedState(saved, now()).loaded.reminder, (s as any).reminder, 'migration keeps a valid setting');
+  const bad = Mig.migratePersistedState({ ...saved, reminder: { enabled: true, hour: 99, minute: 0, prompted: true } }, now());
+  eq('reminder' in bad.loaded, false, 'a malformed setting is dropped');
+  const { reminder: _r, ...older } = saved;
+  sameJSON((run(fresh(), { type: 'LOAD_STATE', state: older as any }) as any).reminder, R.DEFAULT_REMINDER, 'an older save starts with reminders off');
+});
+
+test('NR8 [§5]: the permission is offered once, after the first lesson, never at launch', () => {
+  const R = reminderModule();
+  eq(R.shouldOfferReminder(R.DEFAULT_REMINDER), true, 'not asked yet');
+  eq(R.shouldOfferReminder({ ...R.DEFAULT_REMINDER, prompted: true }), false, 'declined → not again');
+  eq(R.shouldOfferReminder(ON), false, 'accepted → not again');
+  eq(R.shouldOfferReminder({ ...R.DEFAULT_REMINDER, enabled: true }), false, 'already on (Settings) → not offered');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8');
+  eq(/requestPermissionsAsync/.test(app), false, 'App.js does not ask for the permission at launch');
+});
+
+test('NR9 [§5]: applying a plan replaces the old reminders — no duplicate, legacy channels gone, others untouched', async () => {
+  const R = reminderModule();
+  const n = fakeNotifications({ scheduled: ['ws_daily_challenge', 'ws_streak_reminder', 'ws_add_word_reminder', 'ws_sentence_reminder', 'ws_reminder_2026-12-01', 'someone_else'] });
+  const plan = planOf({});
+  await R.applyReminderPlan(plan, n.api);
+  eq([...n.scheduled.keys()].sort().join(','), ['someone_else', ...plan.map(p => p.id)].sort().join(','), 'exactly the plan, plus what is not ours');
+  const req = n.scheduled.get('ws_reminder_2026-12-03');
+  eq(req.fireAt, plan[0].fireAt, 'fires at the planned moment');
+  eq(req.title, plan[0].title, 'title');
+  await R.applyReminderPlan(plan, n.api);
+  eq(n.scheduled.size, plan.length + 1, 'applying twice adds nothing');
+  // After studying today: today's reminder is cancelled, the rest stay.
+  await R.applyReminderPlan(planOf({ lastStudyDate: dayString(now()) }), n.api);
+  eq(n.scheduled.has('ws_reminder_2026-12-03'), false, 'today cancelled after study');
+  eq(n.scheduled.has('ws_reminder_2026-12-04'), true, 'tomorrow kept');
+  // Turned off: every reminder of ours is cancelled.
+  await R.applyReminderPlan([], n.api);
+  eq([...n.scheduled.keys()].join(','), 'someone_else', 'off → none of ours left');
+});
+
+test('NR10 [§5]: without the permission nothing is scheduled; concurrent applies end with the last plan', async () => {
+  const R = reminderModule();
+  const denied = fakeNotifications({ granted: false, scheduled: ['ws_streak_reminder'] });
+  await R.applyReminderPlan(planOf({}), denied.api);
+  eq(denied.scheduled.size, 0, 'nothing scheduled, the legacy reminder still cancelled');
+  const n = fakeNotifications({ delay: 2 });
+  const sync = R.createReminderSync(async () => n.api);
+  const first = planOf({});
+  const second = planOf({ lastStudyDate: dayString(now()) });
+  await Promise.all([sync(first), sync(second)]);
+  eq([...n.scheduled.keys()].sort().join(','), second.map((p: any) => p.id).sort().join(','), 'the later plan wins');
+  // A failing API does not break the next sync.
+  let fail = true;
+  const flaky = R.createReminderSync(async () => { if (fail) { fail = false; throw new Error('unavailable'); } return n.api; });
+  await flaky(first);
+  await flaky(first);
+  eq(n.scheduled.has('ws_reminder_2026-12-03'), true, 'recovers after a failure');
 });
 
 // ─── Run ─────────────────────────────────────────────────────────────────────

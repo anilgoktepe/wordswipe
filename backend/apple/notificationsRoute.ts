@@ -15,7 +15,8 @@
  *
  * Responses: 200 when handled or deliberately ignored (Apple stops retrying),
  * 400 when the signature or shape is wrong, 503 / 500 when we could not apply
- * it (Apple retries later).  Each notificationUUID is applied once.
+ * it (Apple retries later).  Each notificationUUID is applied once: its mark
+ * and its entitlement change are one transaction (L4).
  */
 
 import { Router, Request, Response } from 'express';
@@ -66,47 +67,62 @@ function _handle(rt: PaidAiRuntime, req: Request, res: Response): void {
     return;
   }
 
-  if (!store.markNotification(uuid, now)) {
-    log.info('apple_notification_duplicate', reqId, { type });
-    res.json({ ok: true });
+  // Everything that only reads the payload happens first; the mark and the
+  // entitlement write then commit together (L4): a crash in between leaves
+  // neither, and Apple's retry applies the notification.
+  let tx: ReturnType<typeof parseSubscriptionTransaction> | null;
+  let renewal: ReturnType<typeof parseRenewalInfo> | null = null;
+  try {
+    tx = data.signedTransactionInfo
+      ? parseSubscriptionTransaction(rt.verifier.verify(data.signedTransactionInfo, now), cfg.bundleId)
+      : null;
+    if (tx && tx.environment === environment && data.signedRenewalInfo) {
+      renewal = parseRenewalInfo(rt.verifier.verify(data.signedRenewalInfo, now));
+    }
+  } catch {
+    log.error('apple_notification_failed', reqId, { type });
+    res.status(500).json({ error: 'not applied' });
     return;
   }
 
+  let applied = false;
+  let fresh: boolean;
   try {
-    const tx = data.signedTransactionInfo
-      ? parseSubscriptionTransaction(rt.verifier.verify(data.signedTransactionInfo, now), cfg.bundleId)
-      : null;
-    if (!tx || tx.environment !== environment) {
-      // TEST notifications, other products, consumables: nothing to apply.
-      log.info('apple_notification_ignored', reqId, { type });
-      res.json({ ok: true });
-      return;
-    }
-    const renewal = data.signedRenewalInfo ? parseRenewalInfo(rt.verifier.verify(data.signedRenewalInfo, now)) : null;
-    const prior = store.getEntitlement(tx.originalTransactionId);
-    const signedAt = typeof p.signedDate === 'number' ? p.signedDate : tx.signedAt;
-    const revokedAt = type === 'REFUND_REVERSED' ? null
-      : tx.revokedAt ?? (REVOKING_TYPES.has(type) ? signedAt : null);
-    const status = Number.isInteger(data.status) && data.status >= 1 && data.status <= 5 ? data.status : null;
-
-    const applied = store.upsertEntitlement({
-      originalTransactionId: tx.originalTransactionId,
-      environment,
-      productId:      tx.productId,
-      expiresAt:      tx.expiresAt,
-      graceExpiresAt: renewal?.graceExpiresAt ?? null,
-      revokedAt,
-      autoRenew:      renewal ? renewal.autoRenew : prior?.autoRenew ?? false,
-      status:         revokedAt !== null ? 5 : status,
-      source:         'notification',
-      signedAt,
-      updatedAt:      now,
+    fresh = store.applyNotificationOnce(uuid, now, () => {
+      // TEST notifications, other products, consumables: recorded, nothing to apply.
+      if (!tx || tx.environment !== environment) return;
+      const prior = store.getEntitlement(tx.originalTransactionId);
+      const signedAt = typeof p.signedDate === 'number' ? p.signedDate : tx.signedAt;
+      const revokedAt = type === 'REFUND_REVERSED' ? null
+        : tx.revokedAt ?? (REVOKING_TYPES.has(type) ? signedAt : null);
+      const status = Number.isInteger(data.status) && data.status >= 1 && data.status <= 5 ? data.status : null;
+      applied = store.upsertEntitlement({
+        originalTransactionId: tx.originalTransactionId,
+        environment,
+        productId:      tx.productId,
+        expiresAt:      tx.expiresAt,
+        graceExpiresAt: renewal?.graceExpiresAt ?? null,
+        revokedAt,
+        autoRenew:      renewal ? renewal.autoRenew : prior?.autoRenew ?? false,
+        status:         revokedAt !== null ? 5 : status,
+        source:         'notification',
+        signedAt,
+        updatedAt:      now,
+      });
     });
-    log.info('apple_notification_applied', reqId, { type, applied, subject: subjectRef(tx.originalTransactionId), environment });
-    res.json({ ok: true });
   } catch {
-    store.forgetNotification(uuid);   // let Apple's retry apply it
+    // Rolled back with its mark: Apple's retry applies it.
     log.error('apple_notification_failed', reqId, { type });
     res.status(500).json({ error: 'not applied' });
+    return;
   }
+
+  if (!fresh) {
+    log.info('apple_notification_duplicate', reqId, { type });
+  } else if (!tx || tx.environment !== environment) {
+    log.info('apple_notification_ignored', reqId, { type });
+  } else {
+    log.info('apple_notification_applied', reqId, { type, applied, subject: subjectRef(tx.originalTransactionId), environment });
+  }
+  res.json({ ok: true });
 }

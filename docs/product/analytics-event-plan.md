@@ -103,3 +103,51 @@ kullanılır.
   hedefe göre ayar yapılmaz.
 - **Retry yorumu.** Retry ile doğru bir öğrenme anıdır, bağımsız hatırlama değildir. İlk
   denemeyle aynı ağırlıkta raporlanmaz.
+
+## 6. Sprint 8.5 — ürün kuralları (yalnızca tanım)
+
+Durum yine **yalnızca plan**: olay gönderilmiyor, SDK yok, yeni bağımlılık yok. §1'deki
+yasaklar aynen geçerli; özellikle cümle metni, `attemptId`, `awardId` ve kelime **metni**
+hiçbir olaya girmez (kelime metni, kullanıcının neyi çalıştığını cümle olmadan da açığa
+çıkarır; gerekirse yalnızca seviye kovası).
+
+| Olay | Ne zaman | Alanlar (sabit küme) |
+|---|---|---|
+| `study_activity` | Günün ilk etkinliği yazıldı (`UPDATE_STREAK` gerçekten değişti) | `source`: `quiz`, `sentence_free_local`, `sentence_premium`, `sentence_copy`; `streak_bucket`: `1`, `2_6`, `7_29`, `30_plus` |
+| `sentence_award` | Sunucu ödülü uygulandı (`APPLY_SENTENCE_AWARD` ilk kez) | `verdict_xp`: `0`, `5`, `10`; `granted`: `0`, `5`, `10`; `evidence`: `true`, `false`; `via`: `response`, `recovery` |
+| `sentence_example_copy` | Kopya reddedildi | `where`: `local`, `server` |
+| `sentence_award_recovery` | Kurtarma isteği bitti | `result`: `found`, `none`, `failed`; `asked_bucket`: `1`, `2_5`, `6_20` |
+| `lesson_resumed` | Yarıda kalan ders açıldı | `kind`: `free_base`, `free_bonus`, `premium`; `stage`: `cards`, `quiz`; `day`: `same`, `later` |
+| `lesson_abandoned` | Ders kaydı yeni bir dersle değişmeden kaldı ve 7 gün geçti (cihaz içinde hesaplanır) | `kind`; `stage` |
+| `reminder_offer` | Results'taki tek seferlik hatırlatıcı teklifi cevaplandı | `answer`: `accepted`, `declined`; `permission`: `granted`, `denied`, `unavailable` |
+| `reminder_setting_changed` | Ayarlar'da hatırlatıcı açıldı/kapandı veya saat değişti | `enabled`: `true`, `false`; `hour`: `REMINDER_HOURS` içinden bir değer; `permission`: `granted`, `denied`, `unavailable` |
+| `reminder_opened` | Kullanıcı hatırlatıcı bildirimine dokunarak uygulamayı açtı | `kind`: `review`, `study`; `due_bucket`: `0`, `1_5`, `6_20`, `21_plus` |
+| `purchase_answered_by` | Paywall satın alması sonuçlandı (C-L1 Sandbox ölçümü) | `by`: `own`, `held_after_flow_end`; `result`: `verified`, `not_premium`, `pending`, `cancelled`, `error` |
+
+### Bu olaylarla cevaplanacak sorular
+
+- **Etkinlik ile XP ayrımı işliyor mu?** `study_activity` `sentence_free_local` payı: Free
+  kullanıcılar cümle kurarak gün tutuyor mu?
+- **Kelime başına günlük sınır pratiği engelliyor mu?** `sentence_award` `granted = 0` ve
+  `evidence = true` oranı yüksekse kullanıcılar sınırdan sonra da pratik yapıyor demektir;
+  sınırdan sonra cümle kurmayı bırakıyorlarsa bu oran düşer. Karşılaştırma için gerçek veri
+  gerekir; hedef değer sabitlenmedi.
+- **Kopya ne kadar sık?** `sentence_example_copy` / tüm gönderimler. Yüksekse örnek cümlenin
+  gösterilme biçimi tartışılır (UI kararı; bu sprintte değişmedi).
+- **Kurtarma gerekli mi?** `sentence_award` `via = recovery` oranı, ağ kopmasıyla kaybolan
+  yanıtların gerçek sıklığını gösterir.
+- **Devam etme işe yarıyor mu?** `lesson_resumed` / (`lesson_resumed` + `lesson_abandoned`).
+- **Hatırlatıcı istenmiyor mu, izin mi engelliyor?** `reminder_offer` içinde
+  `accepted` + `denied` payı, iOS izninin teklifi boşa çıkardığı durumdur. Bildirim
+  **teslimi** bu olaylarla ölçülmez. `reminder_opened` yalnızca dokunulan bildirimi sayar.
+- **C-L1 varsayımı gerçek StoreKit'te tutuyor mu?** `purchase_answered_by` içinde
+  `held_after_flow_end` hiç görülmemeli ya da çok seyrek olmalı. Görülürse kendi işlem,
+  akış bittikten 1,5 sn sonra da gelmemiş demektir (`docs/subscription-architecture.md`
+  §14). Ürün kimliği ve işlem kimliği olaya girmez.
+
+### Yorum kuralları (ek)
+
+- `streak_bucket` bir çalışma serisidir (gün); test içi "üst üste doğru" serisi ile
+  karıştırılmaz ve bu planda hiç ölçülmez.
+- Gerçek kullanıcı verisi olmadan elde tutma (retention), dönüşüm veya gelir etkisi iddia
+  edilmez.

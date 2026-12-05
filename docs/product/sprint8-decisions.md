@@ -5,6 +5,24 @@ kuralları) bilerek dokunulmadı. Bu belge, ekranlar düzenlenirken görünür h
 karar gerektiren konuları toplar. Her madde için **bugünkü davranış** kodla doğrulanmıştır,
 **öneri** yalnızca öneridir; uygulanması kullanıcı kararı ister.
 
+> **Sprint 8.5 (2026-12-05):** A1–A11 kullanıcı tarafından onaylanmış hedef politikalardır ve
+> uygulandı. Aşağıdaki "Bugün" satırları Sprint 8 sonundaki durumu anlatır; uygulanan kural
+> ve testleri `docs/learning-engine.md` §5–§8'de, kısa özeti burada:
+>
+> | Madde | Sprint 8.5 kararı | Durum |
+> |---|---|---|
+> | A1 | Policy A aynen; ödenmemiş yanlış kelime aynı gün ayrı bir gerçek oturumda bir kez +5 alabilir; "Yeniden" ve pratik oturumları seri bonusu almaz | Uygulandı (`lessonEarnsStreakBonus`) |
+> | A2 | Free yerel anlamlı gönderim etkinliktir; XP/kanıt/SRS/ücretli çağrı yok | Uygulandı (`isMeaningfulSentenceAttempt`) |
+> | A3 | SB XP sunucu defteri: kelime başına günde en fazla 10, en iyi sonuç; idempotent ödül kimliği; kurtarma | Uygulandı (`sb_awards`, `sb_xp_ledger`, `/api/sentence-analysis/awards`) |
+> | A4 | SRS değişmedi | Değişiklik yok |
+> | A5 | Etkinlik ≠ XP; günlük hedef kelime sayısı olarak kaldı; test içi seri "N doğru üst üste", çalışma serisi "Çalışma serisi" | Uygulandı (metin) |
+> | A6 | Tekrar soru XP vermez, seriyi ne artırır ne sıfırlar | Uygulandı |
+> | A7 | CEFR etiketi içerik seviyesidir; "C1-C2" tireden bölünmez | Uygulandı (görünmez U+2060) |
+> | A8 | Aşama filtreleri kaldı; "Kelime Ekle" görünür "Ekle" etiketi aldı; "Cevapladıklarım" filtresi yalnızca öneri | Uygulandı / öneri |
+> | A9 | İlk deneme oranı yalnızca güvenilir veriden: `quizStats`, eski geçmişte "bu sürümden sonra", 10 cevaptan önce "Yeterli veri yok" | Uygulandı |
+> | A10 | Yarıda kalan ders kaydedilir ve devam eder; yeni hak yaratmaz | Uygulandı (`activeLesson`) |
+> | A11 | Kelimenin örneğinin veya kartta gösterilen alternatif/örnek cümlenin birebir kopyası: kota ve model çağrısından önce 422, XP/kanıt yok, etkinlik sayılır. Öğrencinin kendi cümlesinin düzeltmesi kopya sayılmaz (yorum, aşağıda) | Uygulandı |
+
 ## A. Ürün ekonomisi
 
 ### A1. Aynı gün yanlış bilinen kelime, "Yanlışlarını Yeniden Çalış"ta (Sprint 8: "Yanlış Kelimeleri Tekrar Et") puan kazanıyor
@@ -158,7 +176,20 @@ eski kayıtta ayrım yok.
   Free kullanıcıya "AI seni değerlendirsin". Hitap da "sen"e birleştirildi. Yalnızca metin
   değişti; zamanlama değişmedi.
 
-### B2. Öneri (uygulanmadı)
+### B2. Öneri (Sprint 8.5'te uygulandı — `src/utils/reminderPlan.ts`)
+
+> **Sprint 8.5 (§5):** öneri şu farklarla uygulandı:
+> - Açılıştaki izin istemi ve dört kanal (09:00 meydan okuma, 11:00/14:00/20:00 seri) kalktı.
+> - Günde en fazla **bir** hatırlatıcı var. Önümüzdeki 3 yerel gün planlanır ve her günün
+>   kendi kimliği vardır.
+> - O gün çalışıldıysa hatırlatıcı gelmez. Sayı, bildirim anında vadesi gelen tekrar
+>   sayısıdır.
+> - Metinde seri kaybı uyarısı **yok** (B2.1'in "seri hatırlatması" bilerek uygulanmadı;
+>   B3 aciliyet yasağı).
+> - Teklif, ilk dersten sonra Results'ta bir kez yapılır. Ayarlar'da aç/kapat ve saat
+>   seçimi var.
+> - Kanıt: `test:srs` NR1–NR10. **Teslim cihazda doğrulanmadı**
+>   (`docs/launch-readiness.md` §4).
 
 1. **Yanlış seri uyarısını kapat.** Seri güncellendiğinde (`lastStudyDate` değişince)
    `scheduleStreakReminder` yeniden çağrılsın; fonksiyon bugün çalışıldıysa bildirimi zaten
@@ -265,3 +296,27 @@ kalan ve bu sprintte düzeltilmeyenler:
   mor bir "dikiş" gibi görünüyordu. Artık nötr yüzeydeler.
 - AX5'te sığmayan modal kaydırılabildiğini belli etmiyordu. Artık açılışta kaydırma çubuğunu
   bir kez gösteriyor.
+
+### Sprint 8.5 sonrası durum
+
+Kod düzeyinde kapananlar (commit `0943a3a`, `8db5da1`, `1df8933`, `451f775`). Simülatör:
+S8-SE (iPhone SE, varsayılan ve AX5), S8-Std ve S8-Max'te tümü gözlendi. **VoiceOver ile
+gerçek geçiş yapılmadı**; erişilebilirlik ağacı Mobile MCP ile okundu.
+
+| Madde | Durum |
+|---|---|
+| Boş etiketli ikon glifleri (Results bilgi ikonu, quiz "Yeniden soru" ikonu, Sentence Builder ikonları; QA'nın bulduğu "+N puan" yıldızı) | Kapandı: §8 gizleme kuralı uygulandı. Dilbilgisi satırları tek öğe, etiket önem derecesini söylüyor ("Hata: …", "Uyarı: …", "Öneri: …"). Simülatörde ağaçta boş öğe yok; Premium'a özgü "Hata/Uyarı/Öneri" satırları simülatörde görülemedi |
+| Quiz'de "isim" çeldiricisi | Kapandı, kaynağında: kelime 90 (name) çevirisi "ad"; `validate:vocab` POS etiketine eşit çeviriyi hata sayıyor |
+| "İleri (C1-C2)" tireden kırılıyor (A7) | Kapandı: görünmez kelime birleştirici (U+2060) |
+| AX5'te klavye açıkken hedef kelime görünmüyor | Kapandı: kelime yukarı kayınca klavye açık kaldıkça listenin üstünde tek satır "Hedef kelime: …". Varsayılan yazı boyutunda kayma olmadığı için değişiklik görünmez |
+| Kelime Havuzu "Kelime Ekle" yalnızca "+" ikonu (A8) | Kapandı: görünür "Ekle" etiketi, erişilebilirlik etiketi "Kelime ekle" |
+| Paywall fiyatı yüklenemezse "kapatıp aç" | Kapandı: bildirimde "Yeniden dene" (`reloadProducts`) |
+| 5 — tab bar'sız ekranlarda içerik ana ekran çubuğunun üstünde bitiyor | **Açık, belgelendi** (`docs/design-system.md` §8). Uygulama geneli düzen değişikliği; bu sprintte yapılmadı |
+
+**A11 yorumu (bağımsız inceleme bulgusu):** ilk uygulama kartta gösterilen düzeltmeyi de
+kopya referansı sayıyordu. Yazım hatasını düzelten öğrenci "Örnek cümleyi doğru tekrar
+ettin" görüyor ve kartın vaat ettiği "+5 puan daha"yı alamıyordu. Düzeltme, öğrencinin kendi
+cümlesinin en küçük düzenlemesidir; onu yazmak kendi cümlesini düzeltmektir. Artık kopya
+referansı yalnızca kelimenin örneği, kartta gösterilen alternatif ve örnek cümlelerdir.
+Yapısal hataya XP verilmez kuralı değişmedi: hatalı cümle 0 XP alır, düzeltilmiş hali ayrı
+bir değerlendirmedir ve kelime başına günlük 10 XP sınırı geçerlidir.

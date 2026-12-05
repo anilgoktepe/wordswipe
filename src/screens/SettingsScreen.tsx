@@ -19,6 +19,8 @@ import { getLocalWords } from '../services/vocabularyService';
 import { getTheme, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
 import { clearEnrichmentCache } from '../services/wordEnrichment';
 import { pickChallengeWord, buildChallengeContent } from '../services/curiosityNotification';
+import { requestReminderPermission } from '../services/streakNotification';
+import { REMINDER_HOURS } from '../utils/reminderPlan';
 import { ALL_LESSON_SIZES, FREE_SESSION_CAP } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -27,9 +29,11 @@ import { Notice } from '../components/Notice';
 const vocabulary = getLocalWords();
 
 const levelLabels: Record<Level, string> = {
-  easy: 'Başlangıç (A1-A2)',
-  medium: 'Orta (B1-B2)',
-  hard: 'İleri (C1-C2)',
+  // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
+  // wrapped as "C1-" / "C2)" (A7).  The joiner itself is invisible.
+  easy: 'Başlangıç (A1-\u2060A2)',
+  medium: 'Orta (B1-\u2060B2)',
+  hard: 'İleri (C1-\u2060C2)',
 };
 
 type AppTheme = ReturnType<typeof getTheme>;
@@ -131,8 +135,36 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const [nameInput, setNameInput] = useState('');
   const [premiumModal, setPremiumModal] = useState({ visible: false, featureTitle: '', featureDescription: '' });
   const [testNotifStatus, setTestNotifStatus] = useState<'idle' | 'sent' | 'unsupported' | 'denied'>('idle');
+  const [showReminderTimes, setShowReminderTimes] = useState(false);
 
   const isPremium = state.isPremium;
+  const reminder = state.reminder;
+  const hhmm = (hour: number, minute = 0) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+  // §5: turning the reminder on asks for the permission here when iOS still
+  // can; after an earlier "Don't Allow" it points to the system settings.
+  const handleReminderToggle = async (on: boolean) => {
+    if (!on) {
+      dispatch({ type: 'SET_REMINDER', patch: { enabled: false, prompted: true } });
+      setShowReminderTimes(false);
+      return;
+    }
+    const permission = await requestReminderPermission();
+    if (permission === 'granted') {
+      dispatch({ type: 'SET_REMINDER', patch: { enabled: true, prompted: true } });
+      return;
+    }
+    dispatch({ type: 'SET_REMINDER', patch: { prompted: true } });
+    if (permission === 'denied') {
+      Alert.alert(
+        'Bildirimler kapalı',
+        "Hatırlatma için iPhone Ayarları'nda WordSwipe bildirimlerine izin verebilirsin.",
+        [{ text: 'Tamam', style: 'cancel' }, { text: 'Ayarları Aç', onPress: () => { Linking.openSettings().catch(() => {}); } }],
+      );
+    } else {
+      Alert.alert('Bildirim kullanılamıyor', 'Bu cihazda hatırlatma kurulamadı.', [{ text: 'Tamam' }]);
+    }
+  };
   const lessonSize = state.lessonSize ?? 20;
 
   const handleTestNotification = async () => {
@@ -444,6 +476,72 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           </SettingsGroup>
 
           <SettingsGroup title="BİLDİRİMLER" theme={theme}>
+            {Platform.OS !== 'web' && (
+              <>
+                <SettingRow
+                  icon={<Ionicons name="alarm-outline" size={iconSize.md} color={theme.primary} />}
+                  title="Günlük hatırlatma"
+                  subtitle={reminder.enabled
+                    ? `Her gün ${hhmm(reminder.hour, reminder.minute)} · o gün çalıştıysan gelmez`
+                    : 'Kapalı'}
+                  theme={theme}
+                  rightElement={
+                    <Switch
+                      value={reminder.enabled}
+                      onValueChange={handleReminderToggle}
+                      trackColor={{ false: theme.border, true: theme.primaryFill }}
+                      thumbColor={theme.onPrimary}
+                      ios_backgroundColor={theme.border}
+                      accessibilityRole="switch"
+                      accessibilityLabel="Günlük hatırlatma"
+                      accessibilityHint="Günde en fazla bir hatırlatma; tekrar zamanı gelen kelime varsa sayısını söyler"
+                      accessibilityState={{ checked: reminder.enabled }}
+                    />
+                  }
+                />
+                {reminder.enabled && (
+                  <>
+                    <Divider theme={theme} />
+                    <SettingRow
+                      icon={<Ionicons name="time-outline" size={iconSize.md} color={theme.primary} />}
+                      title="Hatırlatma saati"
+                      subtitle={hhmm(reminder.hour, reminder.minute)}
+                      onPress={() => setShowReminderTimes(!showReminderTimes)}
+                      accessibilityState={{ expanded: showReminderTimes }}
+                      theme={theme}
+                    />
+                    {showReminderTimes && (
+                      <View accessibilityRole="radiogroup" accessibilityLabel="Hatırlatma saati">
+                        {REMINDER_HOURS.map(hour => {
+                          const isSelected = reminder.hour === hour && reminder.minute === 0;
+                          return (
+                            <React.Fragment key={hour}>
+                              <Divider theme={theme} />
+                              <TouchableOpacity
+                                onPress={() => {
+                                  dispatch({ type: 'SET_REMINDER', patch: { hour, minute: 0 } });
+                                  setShowReminderTimes(false);
+                                }}
+                                accessibilityRole="radio"
+                                accessibilityLabel={hhmm(hour)}
+                                accessibilityState={{ selected: isSelected, checked: isSelected }}
+                                style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
+                              >
+                                <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
+                                  {hhmm(hour)}
+                                </Text>
+                                {isSelected && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                              </TouchableOpacity>
+                            </React.Fragment>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </>
+                )}
+                <Divider theme={theme} />
+              </>
+            )}
             <SettingRow
               icon={<Ionicons name="notifications-outline" size={iconSize.md} color={theme.primary} />}
               title="Test Bildirimi"

@@ -22,6 +22,7 @@ import { requestIdMiddleware }  from './backend/middleware/requestId';
 import { errorHandler }         from './backend/middleware/errorHandler';
 import { AiBudget }             from './backend/aiBudget';
 import { createAnalyzeSentenceRouter } from './backend/analyzeSentence';
+import { createSentenceAwardsRouter } from './backend/sentenceAwardsRoute';
 import { createTranslateRouter }  from './backend/translateRoute';
 import { createPaidAiRuntime }    from './backend/paidAi/runtime';
 import { createEntitlementRouter } from './backend/entitlement/entitlementRoutes';
@@ -134,6 +135,10 @@ app.use('/api/apple/notifications', createAppleNotificationsRouter(paidAi));
 const aiBudget = new AiBudget(config.aiBudget);
 app.use('/api/sentence-analysis/detailed', createAnalyzeSentenceRouter(aiBudget, paidAi));
 
+//   POST /api/sentence-analysis/awards — recovery of Sentence Builder awards
+//   whose response was lost (same session check, no quota, no paid call).
+app.use('/api/sentence-analysis/awards', createSentenceAwardsRouter(paidAi));
+
 // ── Word translation proxy ────────────────────────────────────────────────────
 //
 //   POST /api/translate
@@ -169,6 +174,7 @@ app.listen(config.port, () => {
   process.stdout.write(
     `\n🚀  API running on http://localhost:${config.port}\n` +
     `   POST /api/sentence-analysis/detailed\n` +
+    `   POST /api/sentence-analysis/awards\n` +
     `   POST /api/translate\n` +
     `   POST /api/entitlement/verify · GET /api/entitlement/status\n` +
     `   POST /api/apple/notifications\n` +

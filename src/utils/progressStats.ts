@@ -20,3 +20,52 @@ export function quizFirstAttemptRate(records: Counts[]): number | null {
   const answered = correct + wrong;
   return answered > 0 ? Math.round((correct / answered) * 100) : null;
 }
+
+// ─── First-attempt rate from reliable data (Sprint 8.5, A9) ──────────────────
+//
+// Records migrated from the pre-Sprint 7 format carry made-up counts (a
+// "learned" flag became correctCount 1), and nothing in a record tells them
+// apart from real answers.  So Stats reads a counter that starts with this
+// version and counts graded first answers only — no retries, no re-asks, no
+// sentences.  quizFirstAttemptRate above is no longer shown.
+
+export interface QuizStats {
+  /** Graded first answers counted. */
+  answered: number;
+  /** Of those, correct. */
+  correct: number;
+  /**
+   * null: the counter covers every quiz answer of this install.  A day
+   * string: counting started that day; earlier answers exist but are not used.
+   */
+  since: string | null;
+}
+
+/** Below this many answers Stats says there is not enough data. */
+export const QUIZ_RATE_MIN_ANSWERS = 10;
+
+/** The counter for a save that has none: since today if quiz history exists. */
+export function startQuizStats(records: Counts[], today: string): QuizStats {
+  const hasQuizHistory = records.some(p => p.wrongCount > 0 || p.correctCount - p.usedCorrect > 0);
+  return { answered: 0, correct: 0, since: hasQuizHistory ? today : null };
+}
+
+export function countQuizFirstAnswer(stats: QuizStats, correct: boolean): QuizStats {
+  return { ...stats, answered: stats.answered + 1, correct: stats.correct + (correct ? 1 : 0) };
+}
+
+/** The rate to show, as a whole percent — null until the minimum is reached. */
+export function quizStatsRate(stats: QuizStats): { percent: number | null; answered: number; needed: number } {
+  const percent = stats.answered >= QUIZ_RATE_MIN_ANSWERS
+    ? Math.round((stats.correct / stats.answered) * 100)
+    : null;
+  return { percent, answered: stats.answered, needed: QUIZ_RATE_MIN_ANSWERS };
+}
+
+export function isQuizStats(v: unknown): v is QuizStats {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const q = v as Record<string, unknown>;
+  const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+  return isCount(q.answered) && isCount(q.correct) && q.correct <= q.answered
+    && (q.since === null || typeof q.since === 'string');
+}

@@ -22,15 +22,13 @@ SplashScreen.preventAutoHideAsync().catch(() => {
   // Fails gracefully on web
 });
 
-// Notification handler + the one launch-time permission request (native only).
-// The reminders themselves are scheduled by AppNavigator (services/
-// streakNotification, curiosityNotification) with stable identifiers.  This
+// Notification handler (native only).  The permission is no longer asked at
+// launch (Sprint 8.5, §5): Results offers the daily reminder once after the
+// first lesson, and Settings can turn it on.  The reminder itself is planned
+// by utils/reminderPlan.ts and applied by hooks/useDailyReminder.ts.  This
 // used to cancel ALL scheduled notifications and then schedule a
 // `{ hour, minute, repeats }` trigger with no `type`, which expo-notifications
-// 55 rejects (parseTrigger → TypeError, swallowed below): the 20:00 reminder
-// never existed, and the cancel could wipe AppNavigator's reminders when it
-// ran after them.  ws_streak_reminder already covers 20:00, and only when the
-// user has not studied today.
+// 55 rejects (parseTrigger → TypeError, swallowed below).
 async function setUpNotifications() {
   if (Platform.OS === 'web') return;
   try {
@@ -42,11 +40,6 @@ async function setUpNotifications() {
         shouldSetBadge: false,
       }),
     });
-    // Check existing permission before prompting to avoid repeated iOS dialogs.
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    if (existingStatus !== 'granted') {
-      await Notifications.requestPermissionsAsync();
-    }
   } catch (e) {
     // Notifications not available in this environment
   }
@@ -75,7 +68,7 @@ export default function App() {
   useEffect(() => {
     async function prepare() {
       try {
-        // Notification handler and permission, in background
+        // Notification handler, in background
         setUpNotifications();
         // Preload native sounds (no-op on web)
         SoundService.init();

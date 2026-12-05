@@ -13,7 +13,7 @@ import {
   generateQuiz, chooseDirection, scheduleReask, mulberry32,
   type QuizQuestion, type QuizDirection,
 } from '../src/utils/quizGenerator';
-import { computeAnswerXp, BASE_QUIZ_XP, tallyAnswer, EMPTY_TALLY } from '../src/utils/quizScoring';
+import { computeAnswerXp, wrongAnswerStreak, BASE_QUIZ_XP, tallyAnswer, EMPTY_TALLY } from '../src/utils/quizScoring';
 import { vocabulary, getWordsByLevel, type Word } from '../src/data/vocabulary';
 import { emptyProgress, type WordProgress } from '../src/utils/srs';
 
@@ -486,6 +486,34 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   // old value.  Whatever that stale value is, a retry must not write it back.
   expect('P5 retry with a stale streak of 2 does not restore it', lesson(false, 2).newStreak, null);
   expect('P5 a re-ask (ungraded) does not write the streak either', lesson(false, 5).newStreak, null);
+
+  // A6 (Sprint 8.5): a re-ask is practice.  Missing it earns nothing and must
+  // not cost the streak either; a normal (graded) wrong answer still resets.
+  expect('P6 a graded wrong tap resets the streak', wrongAnswerStreak({ graded: true }), 0);
+  expect('P6 a wrong tap on a re-ask leaves the streak alone', wrongAnswerStreak({ graded: false }), null);
+  // Replay: two first-attempt corrects, a missed re-ask, then a correct —
+  // the third first-attempt correct in a row still earns the bonus.
+  streak = 0; xp = 0;
+  answer(true);
+  answer(true);
+  const afterReask = wrongAnswerStreak({ graded: false });
+  if (afterReask !== null) streak = afterReask;
+  answer(true);
+  expect('P6 correct, correct, missed re-ask, correct → streak 3', streak, 3);
+  expect('P6 … and the third earns the +3 bonus', xp, 5 + 5 + 5 + 3);
+
+  // A1 (Sprint 8.5): the streak bonus belongs to new-word lessons.  A redo
+  // session (Results "Tekrar Et" / "Yanlış Kelimeleri Tekrar Et") and a
+  // Zorlandıklarım practice pay the plain +5 a word may still earn today.
+  let Lesson: any = null;
+  try { Lesson = require('../src/utils/activeLesson'); } catch {}
+  const bonus = (kind: string | undefined) => (Lesson ? Lesson.lessonEarnsStreakBonus(kind) : 'module missing');
+  expect('P7 free lesson earns the streak bonus', bonus('free-base'), true);
+  expect('P7 free bonus lesson earns the streak bonus', bonus('free-bonus'), true);
+  expect('P7 Premium lesson earns the streak bonus', bonus('premium'), true);
+  expect('P7 redo session earns no streak bonus', bonus('redo'), false);
+  expect('P7 Zorlandıklarım practice earns no streak bonus', bonus('practice'), false);
+  expect('P7 no lesson kind → no streak bonus', bonus(undefined), false);
 }
 
 // ── T: session tally — what Results shows (Sprint 8) ──────────────────────────

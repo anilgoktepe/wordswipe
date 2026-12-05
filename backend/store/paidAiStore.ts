@@ -27,6 +27,17 @@
  *   before the provider is called; settlement replaces the estimate with the
  *   actual cost.  A call that never happened (cancel) removes the estimate.
  *
+ * ─── Sentence Builder XP ledger (Sprint 8.5, A3) ─────────────────────────────
+ *
+ *   A verified Sentence Builder evaluation earns 10 (PERFECT) or 5
+ *   (ACCEPTABLE) XP, at most 10 per target word per UTC day per subscription.
+ *   The ledger keeps the day's best reward per word; an award pays the part of
+ *   its reward above that best.  Each award has an id derived from the
+ *   evaluation's duplicate key and is stored once: the same id again (replay,
+ *   double tap, a retry after a lost response) returns the stored award.
+ *   The XP itself lives on the device — this is the server's record of what
+ *   each evaluation may add, not an XP account.
+ *
  * `node:sqlite` is loaded on first use, not at import: on a runtime without it
  * the paid features turn off and the rest of the API keeps working.
  */
@@ -74,6 +85,39 @@ export interface SettleInput {
   result:         string | null;
 }
 
+/** At most this much Sentence Builder XP per target word per UTC day per subscription. */
+export const SENTENCE_WORD_DAILY_XP_CAP = 10;
+
+export interface SentenceAwardInput {
+  /** 32 hex characters, derived from the evaluation's duplicate key. */
+  awardId:   string;
+  /** Account subject: "sub:<otid>" or "sbx:<otid>" (not per feature). */
+  subject:   string;
+  installId: string;
+  /** The client's attempt id (one word card); null for clients that send none. */
+  attemptId: string | null;
+  /** UTC day, YYYY-MM-DD. */
+  day:       string;
+  /** Normalised target word. */
+  wordKey:   string;
+  /** What the verdict is worth before the daily cap: 10, 5 or 0. */
+  verdictXp: number;
+  /** The evaluation counts as verified use of the word (SRS). */
+  evidence:  boolean;
+  now:       number;
+}
+
+export interface SentenceAward {
+  awardId:   string;
+  attemptId: string | null;
+  day:       string;
+  wordKey:   string;
+  /** XP this award adds — the verdict's worth above the day's best for the word. */
+  xp:        number;
+  verdictXp: number;
+  evidence:  boolean;
+}
+
 export interface PaidAiStore {
   reserve(input: ReserveInput): ReserveOutcome;
   settle(id: string, outcome: SettleInput): void;
@@ -95,7 +139,23 @@ export interface PaidAiStore {
 
   /** true the first time `uuid` is seen. */
   markNotification(uuid: string, now: number): boolean;
-  forgetNotification(uuid: string): void;
+  /**
+   * Marks `uuid` and runs `apply` in one transaction (L4): false, without
+   * running `apply`, when the uuid was seen before.  If `apply` throws — or
+   * the process dies before the commit — the mark goes with it, so Apple's
+   * retry applies the notification.
+   */
+  applyNotificationOnce(uuid: string, now: number, apply: () => void): boolean;
+
+  /**
+   * Records a Sentence Builder award in one transaction and returns it.  An
+   * award id seen before returns the stored award unchanged (nothing is paid
+   * twice); otherwise the award pays max(0, verdictXp − the day's best for
+   * the word), the best rises, and the award is stored.
+   */
+  recordSentenceAward(input: SentenceAwardInput): SentenceAward;
+  /** The awards of these attempts made by this subscription on this device. */
+  findSentenceAwards(subject: string, installId: string, attemptIds: readonly string[]): SentenceAward[];
 
   /**
    * Deletes stored results past their hour, old usage rows and old
@@ -120,6 +180,10 @@ const STALE_PENDING_MS = 2 * 60 * 1000;
 const PRUNE_EVERY_MS   = 10 * 60 * 1000;
 const KEEP_USAGE_DAYS  = 40;
 const KEEP_NOTIFICATIONS_MS = 60 * 24 * 60 * 60 * 1000;
+/** Long enough for a device that lost a response to recover the award on a later launch. */
+const KEEP_AWARDS_MS = 3 * 24 * 60 * 60 * 1000;
+/** The ledger only answers "today"; yesterday is kept for a request that straddled midnight. */
+const KEEP_LEDGER_DAYS = 2;
 
 // ─── SQLite implementation ────────────────────────────────────────────────────
 
@@ -170,7 +234,38 @@ CREATE TABLE IF NOT EXISTS notifications (
   uuid        TEXT PRIMARY KEY,
   received_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sb_awards (
+  award_id   TEXT PRIMARY KEY,
+  subject    TEXT NOT NULL,
+  install_id TEXT NOT NULL,
+  attempt_id TEXT,
+  day        TEXT NOT NULL,
+  word_key   TEXT NOT NULL,
+  verdict_xp INTEGER NOT NULL,
+  xp_granted INTEGER NOT NULL,
+  evidence   INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sb_awards_attempt ON sb_awards (subject, install_id, attempt_id);
+CREATE INDEX IF NOT EXISTS sb_awards_created ON sb_awards (created_at);
+CREATE TABLE IF NOT EXISTS sb_xp_ledger (
+  subject  TEXT NOT NULL,
+  day      TEXT NOT NULL,
+  word_key TEXT NOT NULL,
+  best_xp  INTEGER NOT NULL,
+  PRIMARY KEY (subject, day, word_key)
+);
 `;
+
+interface AwardRow {
+  award_id: string; attempt_id: string | null; day: string; word_key: string;
+  verdict_xp: number; xp_granted: number; evidence: number;
+}
+
+const toAward = (r: AwardRow): SentenceAward => ({
+  awardId: r.award_id, attemptId: r.attempt_id ?? null, day: r.day, wordKey: r.word_key,
+  xp: r.xp_granted, verdictXp: r.verdict_xp, evidence: r.evidence === 1,
+});
 
 interface ReservationRow {
   id: string; subject: string; day: string; daily_period: string; monthly_period: string;
@@ -182,7 +277,20 @@ class SqlitePaidAiStore implements PaidAiStore {
 
   constructor(private readonly db: DatabaseSync) {}
 
+  /** Depth of tx() calls: a nested call joins the outer transaction. */
+  private txDepth = 0;
+
   private tx<T>(fn: () => T): T {
+    if (this.txDepth > 0) return fn();
+    this.txDepth++;
+    try {
+      return this.txOnce(fn);
+    } finally {
+      this.txDepth--;
+    }
+  }
+
+  private txOnce<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const out = fn();
@@ -219,6 +327,9 @@ class SqlitePaidAiStore implements PaidAiStore {
     const oldestDay = new Date(now - KEEP_USAGE_DAYS * 86_400_000).toISOString().slice(0, 10);
     this.db.prepare(`DELETE FROM usage WHERE day < ?`).run(oldestDay);
     this.db.prepare(`DELETE FROM notifications WHERE received_at < ?`).run(now - KEEP_NOTIFICATIONS_MS);
+    this.db.prepare(`DELETE FROM sb_awards WHERE created_at < ?`).run(now - KEEP_AWARDS_MS);
+    const oldestLedgerDay = new Date(now - KEEP_LEDGER_DAYS * 86_400_000).toISOString().slice(0, 10);
+    this.db.prepare(`DELETE FROM sb_xp_ledger WHERE day < ?`).run(oldestLedgerDay);
   }
 
   reserve(i: ReserveInput): ReserveOutcome {
@@ -355,8 +466,45 @@ class SqlitePaidAiStore implements PaidAiStore {
     return Number(r.changes) > 0;
   }
 
-  forgetNotification(uuid: string): void {
-    this.db.prepare(`DELETE FROM notifications WHERE uuid = ?`).run(uuid);
+  applyNotificationOnce(uuid: string, now: number, apply: () => void): boolean {
+    return this.tx(() => {
+      if (!this.markNotification(uuid, now)) return false;
+      apply();
+      return true;
+    });
+  }
+
+  recordSentenceAward(i: SentenceAwardInput): SentenceAward {
+    return this.tx(() => {
+      const prior = this.db.prepare(`SELECT * FROM sb_awards WHERE award_id = ?`).get(i.awardId) as unknown as AwardRow | undefined;
+      if (prior) return toAward(prior);
+
+      const worth = Math.min(Math.max(0, Math.floor(i.verdictXp)), SENTENCE_WORD_DAILY_XP_CAP);
+      const row = this.db.prepare(`SELECT best_xp FROM sb_xp_ledger WHERE subject = ? AND day = ? AND word_key = ?`)
+        .get(i.subject, i.day, i.wordKey) as { best_xp: number } | undefined;
+      const best = row?.best_xp ?? 0;
+      const granted = Math.max(0, worth - best);
+      if (worth > best) {
+        this.db.prepare(
+          `INSERT INTO sb_xp_ledger (subject, day, word_key, best_xp) VALUES (?, ?, ?, ?)
+           ON CONFLICT (subject, day, word_key) DO UPDATE SET best_xp = excluded.best_xp`,
+        ).run(i.subject, i.day, i.wordKey, worth);
+      }
+      this.db.prepare(
+        `INSERT INTO sb_awards (award_id, subject, install_id, attempt_id, day, word_key, verdict_xp, xp_granted, evidence, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(i.awardId, i.subject, i.installId, i.attemptId, i.day, i.wordKey, worth, granted, i.evidence ? 1 : 0, i.now);
+      return { awardId: i.awardId, attemptId: i.attemptId, day: i.day, wordKey: i.wordKey, xp: granted, verdictXp: worth, evidence: i.evidence };
+    });
+  }
+
+  findSentenceAwards(subject: string, installId: string, attemptIds: readonly string[]): SentenceAward[] {
+    if (attemptIds.length === 0) return [];
+    const rows = this.db.prepare(
+      `SELECT * FROM sb_awards WHERE subject = ? AND install_id = ? AND attempt_id IN (${attemptIds.map(() => '?').join(', ')})
+       ORDER BY created_at, award_id`,
+    ).all(subject, installId, ...attemptIds) as unknown as AwardRow[];
+    return rows.map(toAward);
   }
 
   close(): void {
@@ -375,9 +523,11 @@ export function openPaidAiStore(file: string): PaidAiStore {
   const { DatabaseSync: Db } = require('node:sqlite') as typeof import('node:sqlite');
   const db = new Db(file);
   try {
+    // The busy timeout first: it touches no file, and every later statement
+    // then waits for another process's lock instead of failing at once.
+    db.exec('PRAGMA busy_timeout = 5000');
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA synchronous = FULL');
-    db.exec('PRAGMA busy_timeout = 5000');
     db.exec(SCHEMA);
   } catch (err) {
     db.close();

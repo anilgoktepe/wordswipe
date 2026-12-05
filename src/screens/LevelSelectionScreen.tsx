@@ -44,9 +44,11 @@ function LevelIcon({ levelKey, color, size = 28 }: { levelKey: Level; color: str
 }
 
 const LEVELS: { key: Level; label: string; range: string; description: string }[] = [
-  { key: 'easy',   label: 'Başlangıç', range: 'A1-A2', description: 'Temel günlük kelimeler' },
-  { key: 'medium', label: 'Orta',      range: 'B1-B2', description: 'Daha gelişmiş kelimeler' },
-  { key: 'hard',   label: 'İleri',     range: 'C1-C2', description: 'Önce C1, ardından C2 kelimeleri' },
+  // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
+  // wrapped as "C1-" / "C2)" (A7).  The joiner itself is invisible.
+  { key: 'easy',   label: 'Başlangıç', range: 'A1-\u2060A2', description: 'Temel günlük kelimeler' },
+  { key: 'medium', label: 'Orta',      range: 'B1-\u2060B2', description: 'Daha gelişmiş kelimeler' },
+  { key: 'hard',   label: 'İleri',     range: 'C1-\u2060C2', description: 'Önce C1, ardından C2 kelimeleri' },
 ];
 
 // ─── Onboarding data ──────────────────────────────────────────────────────────

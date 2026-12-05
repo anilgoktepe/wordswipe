@@ -275,7 +275,8 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
 
     dispatch({ type: 'SET_PRACTICE_SEEN_IDS', ids: newSeenIds });
     dispatch({ type: 'SET_SESSION_WORDS', words: batch });
-    navigation.navigate('Flashcard');
+    // Practice: no daily right, not saved, no streak bonus (A1 / A10).
+    navigation.navigate('Flashcard', { kind: 'practice' });
   };
 
   const practiceCount = isPremium ? displayWords.length : Math.min(displayWords.length, FREE_SESSION_CAP);
@@ -326,15 +327,17 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
         onBack={() => navigation.goBack()}
         right={
           // Adding a word is a list-level action: it lives in the header (as
-          // in iOS lists), so the footer keeps one primary action.
-          <TouchableOpacity
+          // in iOS lists), so the footer keeps one primary action.  A visible
+          // label like Kelimelerim's "Ekle" (A8): the bare "+" was hard to find.
+          <Button
+            title="Ekle"
+            size="sm"
+            variant="secondary"
+            theme={theme}
             onPress={() => navigation.navigate('AddWord')}
-            accessibilityRole="button"
-            accessibilityLabel="Kelime Ekle"
-            style={styles.headerAdd}
-          >
-            <Ionicons name="add" size={26} color={theme.primary} />
-          </TouchableOpacity>
+            accessibilityLabel="Kelime ekle"
+            icon={<Ionicons name="add" size={20} color={theme.primary} />}
+          />
         }
       />
 
@@ -600,13 +603,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  headerAdd: {
-    width: minTouch,
-    height: minTouch,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
   /* Empty states */
   emptyState: {
     alignItems: 'center',

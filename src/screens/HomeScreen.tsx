@@ -32,14 +32,17 @@ import {
 } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
 import { reviewSubtitle } from '../utils/reviewQueue';
+import { newLessonId, type SavedLessonKind } from '../utils/activeLesson';
 
 const { width } = Dimensions.get('window');
 const vocabulary = getLocalWords();
 
 const levelLabels = {
-  easy: 'Başlangıç (A1-A2)',
-  medium: 'Orta (B1-B2)',
-  hard: 'İleri (C1-C2)',
+  // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
+  // wrapped as "C1-" / "C2)" (A7).  The joiner itself is invisible.
+  easy: 'Başlangıç (A1-\u2060A2)',
+  medium: 'Orta (B1-\u2060B2)',
+  hard: 'İleri (C1-\u2060C2)',
 };
 
 interface Props {
@@ -49,7 +52,7 @@ interface Props {
 export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   useIsFocused();
 
-  const { state, dispatch, getDailyWords, getDifficultWordObjects, getReviewQueue } = useApp();
+  const { state, dispatch, getDailyWords, getDifficultWordObjects, getReviewQueue, getActiveLessonWords } = useApp();
   // Entrance: one short fade, skipped under Reduce Motion.
   const reduceMotion = useReduceMotion();
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -179,7 +182,29 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 
   // ── Session handlers with free-tier caps ─────────────────────────────────
 
+  // ── Paused lesson (A10, utils/activeLesson.ts) ────────────────────────────
+  // A lesson the user left resumes where it stopped; resuming uses no daily
+  // right (the lesson used its right when it started).
+  const activeLesson = state.activeLesson;
+  const handleResumeLesson = () => {
+    if (!activeLesson) return;
+    const words = getActiveLessonWords();
+    if (words.length === 0) {
+      // Every word of it is gone (deleted custom words): nothing to resume.
+      dispatch({ type: 'FINISH_LESSON', id: activeLesson.id });
+      return;
+    }
+    dispatch({ type: 'SET_SESSION_WORDS', words });
+    if (activeLesson.quiz) navigation.navigate('Quiz', { source: 'lesson', kind: activeLesson.kind });
+    else navigation.navigate('Flashcard');
+  };
+
   const handleStartLesson = () => {
+    // A paused free lesson holds today's right: it resumes, never restarts.
+    if (!isPremium && activeLesson) {
+      handleResumeLesson();
+      return;
+    }
     // Free-user daily cap: 5 base + optional rewarded +5 = 10 max per day.
     // Block when dailyProgress has reached or passed the base cap AND the
     // bonus bypass is no longer active.
@@ -195,20 +220,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     }
     const words = cappedDailyWords;
     if (words.length === 0) return;
-    if (!isPremium && bonusWordsActive) {
-      // Mark the bonus session as started the moment it is dispatched.
-      // This closes the re-entry window: once fired, bonusWordsActive becomes
-      // false on the next render and the gate blocks all subsequent starts,
-      // even if dailyProgress has not yet reached FREE_SESSION_CAP + 5.
-      dispatch({ type: 'MARK_BONUS_SESSION_STARTED' });
-    } else if (!isPremium && !state.dailyBaseSessionStarted) {
-      // Mark the base session as started. This is the reliable gate sentinel:
-      // dailyProgress alone cannot be trusted because it only increments on
-      // first-attempt-correct answers, so a session with any wrong answer
-      // would leave dailyProgress < FREE_SESSION_CAP and allow re-entry.
-      dispatch({ type: 'MARK_BASE_SESSION_STARTED' });
-    }
-    dispatch({ type: 'SET_SESSION_WORDS', words });
+    // START_LESSON records the lesson and marks its right used in one step
+    // (dailyBonusSessionStarted / dailyBaseSessionStarted).  Those flags are
+    // the reliable gate sentinels: dailyProgress only counts first-attempt
+    // correct answers, so a session with any wrong answer would leave it
+    // below FREE_SESSION_CAP and allow re-entry.
+    const kind: SavedLessonKind = isPremium ? 'premium' : bonusWordsActive ? 'free-bonus' : 'free-base';
+    dispatch({ type: 'START_LESSON', id: newLessonId(), kind, words });
     navigation.navigate('Flashcard');
   };
 
@@ -315,9 +333,10 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     && !DEBUG_BYPASS_DAILY_LESSON_GATE;
   const canStartLesson = cappedDailyWords.length > 0 && !lessonLocked;
 
-  type Primary = 'review' | 'lesson' | 'locked' | 'practice' | 'none';
+  type Primary = 'resume' | 'review' | 'lesson' | 'locked' | 'practice' | 'none';
   const primary: Primary =
-    reviewQueue.mode === 'due' ? 'review'
+    activeLesson ? 'resume'
+    : reviewQueue.mode === 'due' ? 'review'
     : canStartLesson ? 'lesson'
     : lessonLocked && !goalComplete ? 'locked'
     : reviewQueue.mode === 'practice' ? 'practice'
@@ -328,20 +347,28 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun derslerle bir oturumda daha çok kelime çalışırsın.';
   const openLessonSizeGate = () => showPremiumModal('Daha Uzun Dersler', lockedGateDescription);
 
+  const resumeSubtitle = activeLesson && activeLesson.day !== state.todayDate
+    ? (isPremium ? 'Önceki günden kalan ders' : 'Önceki günden kalan ders · bugünkü hakkını kullanmaz')
+    : 'Kaldığın yerden devam et';
   const ctaTitle =
-    primary === 'review' ? 'Tekrara Başla'
+    primary === 'resume' ? 'Derse Devam Et'
+    : primary === 'review' ? 'Tekrara Başla'
     : primary === 'lesson' ? 'Derse Başla'
     : primary === 'practice' ? 'Ekstra Pratik'
     : 'Premium ile Devam Et';
   const ctaSubtitle =
-    primary === 'lesson' ? `${cappedDailyWords.length} yeni kelime`
+    primary === 'resume' ? resumeSubtitle
+    : primary === 'lesson' ? `${cappedDailyWords.length} yeni kelime`
     : primary === 'locked' ? 'Bugünkü ücretsiz dersin tamamlandı.'
     : reviewSubtitle(reviewQueue);
   const ctaIcon: React.ComponentProps<typeof Ionicons>['name'] =
-    primary === 'lesson' ? 'play'
+    primary === 'lesson' || primary === 'resume' ? 'play'
     : primary === 'locked' ? 'star'
     : 'refresh';
-  const ctaPress = primary === 'review' || primary === 'practice' ? handleReviewWords : handleStartLesson;
+  const ctaPress =
+    primary === 'resume' ? handleResumeLesson
+    : primary === 'review' || primary === 'practice' ? handleReviewWords
+    : handleStartLesson;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -386,7 +413,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   </Text>
                 ) : (
                   <View style={styles.chipRow}>
-                    <View accessible accessibilityLabel={`Seri: ${state.streak} gün`} style={styles.chip}>
+                    <View accessible accessibilityLabel={`Çalışma serisi: ${state.streak} gün`} style={styles.chip}>
                       <Ionicons name="flame" size={16} color={brand.streak} />
                       <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.streak} gün seri</Text>
                     </View>
@@ -415,8 +442,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                     accessibilityLabel="Günlük hedef"
                     valueText={`${todayProgress} / ${totalToday} kelime${goalComplete ? ', hedef tamam' : ''}`}
                   />
+                  {/* Free sentence checks are local: study activity, never a verified
+                      use, so they never move the goal (A2/A5). */}
                   <Text style={styles.goalNote}>
-                    Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.
+                    {isPremium
+                      ? 'Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.'
+                      : 'Testte ilk denemede doğru bildiğin kelimeler sayılır.'}
                   </Text>
                 </View>
               </BrandSurface>
@@ -519,7 +550,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 
               {/* ── Secondary actions ── */}
               <View style={styles.rows}>
-                {primary !== 'lesson' && primary !== 'locked' && cappedDailyWords.length > 0 && (
+                {primary !== 'lesson' && primary !== 'locked' && cappedDailyWords.length > 0
+                  && !(primary === 'resume' && !isPremium) && (
                   <ActionRow
                     icon="book-outline"
                     title="Derse Başla"

@@ -125,6 +125,9 @@ export const entitlementVerifyLimiter = _makeLimiter({ max: 20 });
 /** GET /api/entitlement/status — local reads only. */
 export const entitlementStatusLimiter = _makeLimiter({ max: 60 });
 
+/** POST /api/sentence-analysis/awards — local reads only (award recovery). */
+export const sentenceAwardsLimiter = _makeLimiter({ max: 60 });
+
 /**
  * POST /api/apple/notifications — unauthenticated; each request parses a
  * certificate chain and a refused one is logged.  Apple sends from a few

@@ -6,6 +6,9 @@
  *   react-native                               → Platform only
  *   react-native-iap                           → a StoreKit stand-in that
  *                                                counts requestPurchase calls
+ *                                                and keeps the purchase
+ *                                                listener (a test delivers
+ *                                                transactions through it)
  *   @react-native-async-storage/async-storage  → in-memory map
  *
  * Nothing here can be reached from the app: it is loaded only by a test.
@@ -19,6 +22,8 @@ const state = {
   /** requestPurchase behaviour; default: resolves without an event. */
   requestPurchase: async () => undefined,
 };
+/** The listener the service attached last (null once removed). */
+const listeners = { purchase: null };
 const memory = new Map();
 
 const fakes = {
@@ -30,7 +35,10 @@ const fakes = {
     requestPurchase:         (...args) => { calls.requestPurchase++; return state.requestPurchase(...args); },
     getAvailablePurchases:   async () => { calls.getAvailablePurchases++; return state.purchases; },
     finishTransaction:       async () => undefined,
-    purchaseUpdatedListener: () => ({ remove() {} }),
+    purchaseUpdatedListener: (cb) => {
+      listeners.purchase = cb;
+      return { remove() { if (listeners.purchase === cb) listeners.purchase = null; } };
+    },
     purchaseErrorListener:   () => ({ remove() {} }),
     ErrorCode:               { UserCancelled: 'user-cancelled' },
   },
@@ -56,4 +64,4 @@ Module._resolveFilename = function (request, ...rest) {
   return ids[request] ?? resolve.call(this, request, ...rest);
 };
 
-module.exports = { calls, state };
+module.exports = { calls, state, listeners };
