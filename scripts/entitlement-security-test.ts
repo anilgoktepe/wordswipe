@@ -1550,6 +1550,27 @@ async function sentenceAwardUnits(): Promise<void> {
     check('SB1 any of several references can match', C.isExampleCopy('I decided.', ['She decided.', null, 'I decided!']) === true);
     check('SB1 nothing to compare with → not a copy', C.isExampleCopy('I decided.', []) === false && C.isExampleCopy('I decided.', [null, '', '  ']) === false);
     check('SB1 an empty / punctuation-only sentence never matches an empty reference', C.isExampleCopy('...', ['!!']) === false);
+
+    // Which texts a Sentence Builder card keeps as copy references.  A
+    // correction is the learner's OWN sentence, minimally edited: typing it
+    // is fixing that sentence, which the result card invites ("düzeltirsen
+    // +5 puan daha", "yapısal hata düzeltilmeli") — not copying a model.
+    const refsOf = (shown: unknown, own: string): string[] | null =>
+      typeof C.cardCopyReferences === 'function' ? C.cardCopyReferences(shown, own) : null;
+    const typoCard = { localCorrected: 'She decided to leave early.', panelCorrected: 'She decided to leave early.', alternative: null, examples: [] };
+    const typoRefs = refsOf(typoCard, 'She decidd to leave early.');
+    check('SB1c a correction of the learner\'s own sentence (typo fix) is not a copy reference',
+      typoRefs !== null && typoRefs.length === 0 && !C.isExampleCopy('She decided to leave early.', typoRefs), JSON.stringify(typoRefs));
+    const structRefs = refsOf({ localCorrected: null, panelCorrected: 'She goes to school every day.', alternative: null, examples: [] }, 'She go to school every day.');
+    check('SB1c a structural correction of the learner\'s sentence is not a copy reference either',
+      structRefs !== null && structRefs.length === 0, JSON.stringify(structRefs));
+    const otherCard = { localCorrected: null, panelCorrected: 'I decided to stay.', alternative: 'I made up my mind to stay.', examples: ['The company decided to open a new branch.', 'We decided to wait.'] };
+    const otherRefs = refsOf(otherCard, 'I decide to stay.');
+    check('SB1c an alternative phrasing and the examples stay copy references',
+      otherRefs !== null && otherRefs.join('|') === 'I made up my mind to stay.|The company decided to open a new branch.|We decided to wait.', JSON.stringify(otherRefs));
+    const sameRefs = refsOf({ localCorrected: null, panelCorrected: null, alternative: 'i decided to stay', examples: ['We decided to wait.'] }, 'I decided to stay!');
+    check('SB1c a shown text equal to the learner\'s own sentence (case/punctuation) is not a reference',
+      sameRefs !== null && sameRefs.join('|') === 'We decided to wait.', JSON.stringify(sameRefs));
   }
 
   if (A) {

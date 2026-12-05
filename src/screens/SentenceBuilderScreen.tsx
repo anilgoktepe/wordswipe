@@ -22,7 +22,7 @@ import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary } fro
 import { decideCorrectionDisplay, CorrectionDisplay } from '../utils/correctionDisplay';
 import { decideSentenceReward, sentenceSrsAction, isMeaningfulSentenceAttempt } from '../utils/sentenceReward';
 import { awardXpToApply } from '../utils/sentenceAwardLedger';
-import { isExampleCopy, normalizeForCopy } from '../utils/exampleCopy';
+import { cardCopyReferences, isExampleCopy } from '../utils/exampleCopy';
 import {
   analyzeSentenceDetailed,
   DetailedAnalysisResult,
@@ -221,14 +221,12 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     ? decideCorrectionDisplay({ sentence, targetWord: currentWord.word, wordExample: currentWord.example, local: result, detailed: detailedResult })
     : null;
 
-  // A11: remember what this card showed.  A correction that only changes case
-  // or punctuation equals the learner's own sentence once normalised — typing
-  // it again is not a copy, so it is not kept as a reference.
+  // A11: remember what this card showed (the alternative and the examples;
+  // a correction of the learner's own sentence is not a copy reference).
   useEffect(() => {
     if (!correctionDisplay || !result) return;
-    const own = normalizeForCopy(sentence);
-    for (const t of [correctionDisplay.localCorrected, correctionDisplay.panelCorrected, correctionDisplay.alternative, ...correctionDisplay.examples]) {
-      if (t && normalizeForCopy(t) !== own && !shownRef.current.includes(t)) shownRef.current.push(t);
+    for (const t of cardCopyReferences(correctionDisplay, sentence)) {
+      if (!shownRef.current.includes(t)) shownRef.current.push(t);
     }
   });
   // The references sent with a paid analysis: the word's example (custom
