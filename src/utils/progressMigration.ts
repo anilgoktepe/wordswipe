@@ -19,6 +19,7 @@ import { sanitizeWordProgress, emptyProgress, legacyIntervalDays, MS_PER_DAY, ty
 import { isValidActiveLesson } from './activeLesson';
 import { isAppliedAwardList, isPendingAttemptList } from './sentenceAwardLedger';
 import { isQuizStats } from './progressStats';
+import { isReminderPrefs } from './reminderPlan';
 
 export const SCHEMA_VERSION = 2;
 
@@ -113,6 +114,8 @@ export function migratePersistedState(
   // First-answer counter (Sprint 8.5, A9): a malformed one is dropped and
   // LOAD_STATE starts it as for a save from before it existed.
   keep('quizStats', isQuizStats);
+  // Daily reminder setting (§5): a malformed one is dropped → reminders off.
+  keep('reminder', isReminderPrefs);
   for (const key of ['lastLessonWordIds', 'lastReviewWordIds', 'dailyLearnedIds', 'practiceSeenIds', 'quizXpWordIds']) {
     idArray(key);
   }

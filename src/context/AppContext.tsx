@@ -14,6 +14,7 @@ import {
   withAppliedAward, withPendingAttempt, withoutPendingAttempts, type PendingSentenceAttempt,
 } from '../utils/sentenceAwardLedger';
 import { startQuizStats, countQuizFirstAnswer, type QuizStats } from '../utils/progressStats';
+import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -167,6 +168,8 @@ export interface AppState {
    * by the pre-Sprint 7 migration (utils/progressStats.ts).
    */
   quizStats: QuizStats;
+  /** Daily reminder setting (§5) — a setting, kept across a progress reset. */
+  reminder: ReminderPrefs;
 }
 
 // ─── Actions (unchanged surface API so all screens keep working) ─────────────
@@ -208,7 +211,8 @@ export type Action =
   | { type: 'SENTENCE_ATTEMPT_PENDING'; attemptId: string }
   | { type: 'SENTENCE_ATTEMPTS_RESOLVED'; attemptIds: string[] }
   // Stats first-answer counter (Sprint 8.5, A9)
-  | { type: 'COUNT_QUIZ_ANSWER'; correct: boolean };
+  | { type: 'COUNT_QUIZ_ANSWER'; correct: boolean }
+  | { type: 'SET_REMINDER'; patch: Partial<ReminderPrefs> };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -246,6 +250,7 @@ export const initialState: AppState = {
   appliedSentenceAwards: [],
   pendingSentenceAttempts: [],
   quizStats: { answered: 0, correct: 0, since: null },
+  reminder: DEFAULT_REMINDER,
 };
 
 /**
@@ -483,6 +488,9 @@ export function reducer(state: AppState, action: Action): AppState {
         // First-answer counter — a save from before it starts it today when
         // it already has quiz answers (those cannot be told apart, A9).
         quizStats: loaded.quizStats ?? startQuizStats(Object.values(wordProgress), today),
+        // A save from before the setting (or a malformed one, dropped by the
+        // migration): reminders off until the user turns them on.
+        reminder: loaded.reminder ?? DEFAULT_REMINDER,
       };
     }
 
@@ -603,6 +611,12 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'COUNT_QUIZ_ANSWER':
       return { ...state, quizStats: countQuizFirstAnswer(state.quizStats, action.correct) };
 
+    // An invalid time (or field) leaves the setting as it was.
+    case 'SET_REMINDER': {
+      const reminder = { ...state.reminder, ...action.patch };
+      return isReminderPrefs(reminder) ? { ...state, reminder } : state;
+    }
+
     case 'CHECK_NEW_DAY': {
       // Same day rules as a cold start: roll the daily counters, and end a
       // streak whose last study day is before yesterday.  Nothing changed →
@@ -663,6 +677,7 @@ export function reducer(state: AppState, action: Action): AppState {
         isPremium:   state.isPremium,   // preserve subscription across resets
         customWords: state.customWords, // preserve user's own word list across resets
         profileName: state.profileName, // preserve display name across learning resets
+        reminder:    state.reminder,    // a setting, like dark mode
         // An award applied before the reset must not pay again into the new start.
         appliedSentenceAwards: state.appliedSentenceAwards,
         // initialState.todayDate is computed once at module load and can be

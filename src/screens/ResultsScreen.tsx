@@ -9,6 +9,8 @@ import {
   ScrollView,
   Alert,
   Dimensions,
+  Linking,
+  Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
@@ -21,6 +23,8 @@ import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
 import { showRewardedAd, isRewardedAdReady } from '../utils/monetization';
+import { shouldOfferReminder } from '../utils/reminderPlan';
+import { requestReminderPermission } from '../services/streakNotification';
 
 const { width } = Dimensions.get('window');
 const vocabulary = getLocalWords();
@@ -160,6 +164,37 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
       adRecorded.current = true;
       dispatch({ type: 'RECORD_AD_SHOWN' });
     }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // §5: the daily reminder is offered once, here, after the first finished
+  // quiz — not at launch.  Either answer is final; Settings can change it.
+  useEffect(() => {
+    if (Platform.OS === 'web' || total === 0 || !shouldOfferReminder(state.reminder)) return;
+    const timer = setTimeout(() => {
+      const time = `${String(state.reminder.hour).padStart(2, '0')}:${String(state.reminder.minute).padStart(2, '0')}`;
+      Alert.alert(
+        'Günlük hatırlatma',
+        `Günde en fazla bir hatırlatma gönderelim mi (saat ${time})? Tekrar zamanı gelen kelimen varsa sayısını söyler; o gün çalıştıysan gelmez. Saati Ayarlar'dan değiştirebilirsin.`,
+        [
+          { text: 'Şimdi değil', style: 'cancel', onPress: () => dispatch({ type: 'SET_REMINDER', patch: { prompted: true } }) },
+          {
+            text: 'Hatırlat',
+            onPress: async () => {
+              const permission = await requestReminderPermission();
+              dispatch({ type: 'SET_REMINDER', patch: { prompted: true, enabled: permission === 'granted' } });
+              if (permission === 'denied') {
+                Alert.alert(
+                  'Bildirimler kapalı',
+                  "Hatırlatma için iPhone Ayarları'nda WordSwipe bildirimlerine izin verebilirsin.",
+                  [{ text: 'Tamam', style: 'cancel' }, { text: 'Ayarları Aç', onPress: () => { Linking.openSettings().catch(() => {}); } }],
+                );
+              }
+            },
+          },
+        ],
+      );
+    }, 1500);
+    return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isPremium = state.isPremium;

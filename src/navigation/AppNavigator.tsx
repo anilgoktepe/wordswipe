@@ -15,15 +15,7 @@ import { PremiumScreen } from '../screens/PremiumScreen';
 import { MyWordsScreen } from '../screens/MyWordsScreen';
 import { AddWordScreen } from '../screens/AddWordScreen';
 import { TabNavigator } from './TabNavigator';
-import {
-  pickChallengeWord,
-  scheduleDailyChallengeNotification,
-} from '../services/curiosityNotification';
-import {
-  scheduleStreakReminder,
-  scheduleAddWordReminder,
-  scheduleSentenceBuilderReminder,
-} from '../services/streakNotification';
+import { useDailyReminder } from '../hooks/useDailyReminder';
 
 const vocabulary = getLocalWords();
 
@@ -52,6 +44,8 @@ export const AppNavigator: React.FC = () => {
   useEntitlementSync(isLoaded);
   // Sentence Builder awards whose response was lost (launch and foreground).
   useSentenceAwardRecovery(isLoaded);
+  // The one daily reminder (§5): re-planned on load, after study and on foreground.
+  useDailyReminder(isLoaded);
 
   /**
    * Stores a wordId from a tapped challenge notification.
@@ -96,31 +90,6 @@ export const AppNavigator: React.FC = () => {
     [dispatch, navigationRef],
   );
 
-  // ── Schedule today's challenge notification ──────────────────────────────────
-  // Runs once after the persisted state is loaded, ensuring the word is chosen
-  // from the user's actual progress (unseen → difficult → review-due → random).
-  // Safe to run on every app open: scheduleDailyChallengeNotification cancels
-  // and replaces the previous notification using a stable identifier.
-  useEffect(() => {
-    if (!isLoaded || Platform.OS === 'web') return;
-
-    // Daily challenge notification (9 AM)
-    if (state.level) {
-      const word = pickChallengeWord(state);
-      if (word) scheduleDailyChallengeNotification(word);
-    }
-
-    // Streak reminder — 20:00 (cancels if user already studied today)
-    scheduleStreakReminder(state);
-
-    // Add word reminder — 14:00
-    scheduleAddWordReminder();
-
-    // Sentence builder reminder — 11:00 (only if enough learned words)
-    scheduleSentenceBuilderReminder(state);
-  }, [isLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Intentionally only re-run when isLoaded flips true (once per session).
-
   // ── Notification tap handler ─────────────────────────────────────────────────
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -131,6 +100,8 @@ export const AppNavigator: React.FC = () => {
       try {
         const Notif = await import('expo-notifications');
 
+        // Challenge notifications are no longer scheduled (Sprint 8.5, one daily
+        // reminder); one delivered before the update still opens its quiz.
         // ── Case 1: app was killed and user tapped the notification to launch it ──
         // getLastNotificationResponseAsync returns the tap that cold-started the app.
         // We guard with a 30-second freshness check to avoid stale navigation when

@@ -1796,6 +1796,199 @@ test('QS6 [A9]: migration keeps a valid counter, drops a malformed one (and load
   sameJSON(qs(dropped), { answered: 0, correct: 0, since: dayString(now()) }, 'malformed → since today (the history has quiz answers)');
 });
 
+// ─── NR: daily reminder (Sprint 8.5B, §5) ────────────────────────────────────
+// The plan is pure: at most one reminder a day, at the chosen local time,
+// none on a day already studied, review words first with their real count.
+// applyReminderPlan takes the notification API as a parameter, so the
+// cancel / schedule bookkeeping runs here against a recording fake.
+
+function reminderModule(): any {
+  try { return require('../src/utils/reminderPlan'); } catch (e) { assert(false, `reminderPlan loads: ${String(e).slice(0, 120)}`); }
+}
+const ON = { enabled: true, hour: 20, minute: 0, prompted: true };
+const at = (iso: string) => RealDate.parse(iso);
+const localHM = (ms: number) => { const d = new Date(ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function planOf(input: Record<string, unknown>): any[] {
+  const R = reminderModule();
+  return R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [], ...input });
+}
+
+/** A recording stand-in for the expo-notifications calls the app makes. */
+function fakeNotifications(opts: { granted?: boolean; scheduled?: string[]; delay?: number } = {}) {
+  const scheduled = new Map<string, any>((opts.scheduled ?? []).map(id => [id, { identifier: id }]));
+  const log: string[] = [];
+  const wait = () => new Promise(r => setTimeout(r, opts.delay ?? 0));
+  return {
+    scheduled, log,
+    api: {
+      getPermissionsAsync: async () => { await wait(); return { status: opts.granted === false ? 'denied' : 'granted' }; },
+      getAllScheduledNotificationsAsync: async () => { await wait(); return [...scheduled.values()]; },
+      cancelScheduledNotificationAsync: async (id: string) => { await wait(); log.push(`cancel ${id}`); scheduled.delete(id); },
+      scheduleNotificationAsync: async (r: any) => {
+        await wait();
+        log.push(`schedule ${r.identifier}`);
+        // iOS replaces a pending request with the same identifier.
+        scheduled.set(r.identifier, r);
+        return r.identifier;
+      },
+    },
+  };
+}
+
+test('NR1 [§5]: reminders are off until the user turns them on', () => {
+  const R = reminderModule();
+  sameJSON(R.DEFAULT_REMINDER, { enabled: false, hour: 20, minute: 0, prompted: false }, 'default');
+  eq(planOf({ prefs: R.DEFAULT_REMINDER }).length, 0, 'off → nothing planned');
+  eq(planOf({ prefs: { ...ON, enabled: false } }).length, 0, 'turned off after the prompt → nothing planned');
+  sameJSON((fresh() as any).reminder, R.DEFAULT_REMINDER, 'initial state');
+});
+
+test('NR2 [§5]: at most one reminder a day, at the chosen local time, for the next three days', () => {
+  const plan = planOf({});
+  eq(plan.length, 3, 'three days');
+  eq(plan.map(p => p.id).join(','), 'ws_reminder_2026-12-03,ws_reminder_2026-12-04,ws_reminder_2026-12-05', 'one id per local day');
+  eq(plan.map(p => localHM(p.fireAt)).join(','), '20:00,20:00,20:00', 'at 20:00 local');
+  eq(plan[0].fireAt, at('2026-12-03T20:00:00+03:00'), 'today 20:00 Istanbul');
+  eq(new Set(plan.map(p => p.id)).size, plan.length, 'no two on one day');
+  eq(planOf({ prefs: { ...ON, hour: 9, minute: 30 } }).map(p => localHM(p.fireAt)).join(','), '9:30,9:30', 'a time already passed today waits for tomorrow');
+  eq(planOf({ prefs: { ...ON, hour: 9, minute: 30 } })[0].id, 'ws_reminder_2026-12-04', 'first is tomorrow');
+});
+
+test('NR3 [§5]: a day already studied gets no reminder; the next days still do', () => {
+  const plan = planOf({ lastStudyDate: dayString(now()) });
+  eq(plan.map(p => p.id).join(','), 'ws_reminder_2026-12-04,ws_reminder_2026-12-05', 'today skipped');
+  // Flying west: the stored study day is one ahead of the clock — still today (isCurrentDay).
+  const ahead = planOf({ lastStudyDate: dayString(now(), 1) });
+  eq(ahead.some(p => p.id === 'ws_reminder_2026-12-03'), false, 'a study day one ahead counts as today');
+  eq(planOf({ lastStudyDate: dayString(now(), -1) }).length, 3, 'studied yesterday → today is still reminded');
+  // The reducer side: studying today removes today's reminder from the plan.
+  const R = reminderModule();
+  const studied = run(fresh(), { type: 'UPDATE_STREAK' } as Action);
+  const p2 = R.planReminders({ now: now(), prefs: ON, lastStudyDate: studied.lastStudyDate, reviewTimes: [] });
+  eq(p2[0].id, 'ws_reminder_2026-12-04', 'after study the first reminder is tomorrow');
+});
+
+test('NR4 [§5]: review words come first, with the real number due at that moment', () => {
+  const R = reminderModule();
+  // Word 1 due now, word 2 due tomorrow 08:00, word 3 due in a week; word 4 never graded.
+  let s = run(fresh(), learn(1), learn(2), learn(3));
+  s = withWp(s, 1, { ...wp(s, 1), nextReviewAt: now() - HOUR });
+  s = withWp(s, 2, { ...wp(s, 2), nextReviewAt: at('2026-12-04T08:00:00+03:00') });
+  s = withWp(s, 3, { ...wp(s, 3), nextReviewAt: now() + 7 * DAY });
+  s = withWp(s, 4, { nextReviewAt: 0 }); // seeded by a lesson, never answered
+  const vocab = words(1, 2, 3, 4);
+  const times = R.reviewTimes(vocab, s.wordProgress);
+  eq(times.length, 3, 'only graded words have a review time');
+  const plan = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: times });
+  eq(plan.map(p => `${p.kind}:${p.dueCount}`).join(','), 'review:1,review:2,review:2', 'counts per day');
+  for (const p of plan) {
+    eq(p.dueCount, Queue.buildReviewQueue(vocab, s.wordProgress, { now: p.fireAt, cap: 5 }).dueCount, `${p.id}: same count Tekrar Et would show`);
+    assert(p.body.includes(String(p.dueCount)), `${p.id}: the body says the real count — ${p.body}`);
+  }
+  const none = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [now() + 30 * DAY] });
+  eq(none.map(p => `${p.kind}:${p.dueCount}`).join(','), 'study:0,study:0,study:0', 'nothing due → a plain study reminder');
+  assert(!/\d/.test(none[0].title + none[0].body), 'a study reminder states no number');
+  // A deleted custom word's progress is not counted.
+  eq(R.reviewTimes(words(1), s.wordProgress).length, 1, 'only words still in the vocabulary');
+});
+
+test('NR5 [§5]: reminder copy — no urgency, shaming, streak-loss claim or AI promise', () => {
+  const R = reminderModule();
+  const texts: string[] = [];
+  for (const reviewTimes of [[], [now() - HOUR], [now() - HOUR, now() - 2 * HOUR, now() - 3 * HOUR]]) {
+    for (const p of R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes })) texts.push(p.title, p.body);
+  }
+  assert(texts.length >= 6, 'copy collected');
+  for (const t of texts) {
+    assert(!/!/.test(t), `no exclamation: ${t}`);
+    assert(!/seri|tehlike|kaybed|sıfırlan|hemen|son şans|acele|kaçırma|AI|yapay|zeka|cümle/i.test(t), `banned wording: ${t}`);
+  }
+});
+
+test('NR6 [§5]: local time holds across a DST change and after a time-zone change', () => {
+  const R = reminderModule();
+  inTZ('Europe/Berlin');
+  setNow(at('2027-03-27T10:00:00+01:00')); // Sat; summer time starts Sun 28 Mar 02:00
+  const plan = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [] });
+  eq(plan.map(p => p.id).join(','), 'ws_reminder_2027-03-27,ws_reminder_2027-03-28,ws_reminder_2027-03-29', 'calendar days');
+  eq(plan.map(p => localHM(p.fireAt)).join(','), '20:00,20:00,20:00', '20:00 on both sides of the change');
+  eq(plan[1].fireAt - plan[0].fireAt, 23 * HOUR, 'the short day is 23 hours');
+  // Re-planned after a move to New York: 20:00 there, not 20:00 Istanbul.
+  inTZ('America/New_York');
+  setNow(at('2026-12-03T10:00:00-05:00'));
+  const ny = R.planReminders({ now: now(), prefs: ON, lastStudyDate: null, reviewTimes: [] });
+  eq(ny[0].fireAt, at('2026-12-03T20:00:00-05:00'), 'today 20:00 New York');
+});
+
+test('NR7 [§5]: settings — valid times only; kept across restart, migration and reset', () => {
+  const R = reminderModule();
+  for (const bad of [
+    { ...ON, hour: 24 }, { ...ON, hour: -1 }, { ...ON, minute: 60 }, { ...ON, hour: 7.5 },
+    { ...ON, enabled: 'yes' }, { enabled: true, hour: 20, minute: 0 }, null, 'x',
+  ]) eq(R.isReminderPrefs(bad), false, `invalid ${JSON.stringify(bad)}`);
+  eq(R.isReminderPrefs(ON), true, 'valid');
+  const s = run(fresh(), act({ type: 'SET_REMINDER', patch: { enabled: true, hour: 9, minute: 0, prompted: true } }));
+  sameJSON((s as any).reminder, { enabled: true, hour: 9, minute: 0, prompted: true }, 'set');
+  sameJSON((run(s, act({ type: 'SET_REMINDER', patch: { hour: 25 } })) as any).reminder, (s as any).reminder, 'an invalid time is ignored');
+  sameJSON((reloadState(s) as any).reminder, (s as any).reminder, 'restart');
+  sameJSON((run(s, { type: 'RESET_PROGRESS' }) as any).reminder, (s as any).reminder, 'a progress reset keeps the setting');
+  const saved = JSON.parse(JSON.stringify(App.persistableState(s)));
+  sameJSON(Mig.migratePersistedState(saved, now()).loaded.reminder, (s as any).reminder, 'migration keeps a valid setting');
+  const bad = Mig.migratePersistedState({ ...saved, reminder: { enabled: true, hour: 99, minute: 0, prompted: true } }, now());
+  eq('reminder' in bad.loaded, false, 'a malformed setting is dropped');
+  const { reminder: _r, ...older } = saved;
+  sameJSON((run(fresh(), { type: 'LOAD_STATE', state: older as any }) as any).reminder, R.DEFAULT_REMINDER, 'an older save starts with reminders off');
+});
+
+test('NR8 [§5]: the permission is offered once, after the first lesson, never at launch', () => {
+  const R = reminderModule();
+  eq(R.shouldOfferReminder(R.DEFAULT_REMINDER), true, 'not asked yet');
+  eq(R.shouldOfferReminder({ ...R.DEFAULT_REMINDER, prompted: true }), false, 'declined → not again');
+  eq(R.shouldOfferReminder(ON), false, 'accepted → not again');
+  eq(R.shouldOfferReminder({ ...R.DEFAULT_REMINDER, enabled: true }), false, 'already on (Settings) → not offered');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'App.js'), 'utf8');
+  eq(/requestPermissionsAsync/.test(app), false, 'App.js does not ask for the permission at launch');
+});
+
+test('NR9 [§5]: applying a plan replaces the old reminders — no duplicate, legacy channels gone, others untouched', async () => {
+  const R = reminderModule();
+  const n = fakeNotifications({ scheduled: ['ws_daily_challenge', 'ws_streak_reminder', 'ws_add_word_reminder', 'ws_sentence_reminder', 'ws_reminder_2026-12-01', 'someone_else'] });
+  const plan = planOf({});
+  await R.applyReminderPlan(plan, n.api);
+  eq([...n.scheduled.keys()].sort().join(','), ['someone_else', ...plan.map(p => p.id)].sort().join(','), 'exactly the plan, plus what is not ours');
+  const req = n.scheduled.get('ws_reminder_2026-12-03');
+  eq(req.fireAt, plan[0].fireAt, 'fires at the planned moment');
+  eq(req.title, plan[0].title, 'title');
+  await R.applyReminderPlan(plan, n.api);
+  eq(n.scheduled.size, plan.length + 1, 'applying twice adds nothing');
+  // After studying today: today's reminder is cancelled, the rest stay.
+  await R.applyReminderPlan(planOf({ lastStudyDate: dayString(now()) }), n.api);
+  eq(n.scheduled.has('ws_reminder_2026-12-03'), false, 'today cancelled after study');
+  eq(n.scheduled.has('ws_reminder_2026-12-04'), true, 'tomorrow kept');
+  // Turned off: every reminder of ours is cancelled.
+  await R.applyReminderPlan([], n.api);
+  eq([...n.scheduled.keys()].join(','), 'someone_else', 'off → none of ours left');
+});
+
+test('NR10 [§5]: without the permission nothing is scheduled; concurrent applies end with the last plan', async () => {
+  const R = reminderModule();
+  const denied = fakeNotifications({ granted: false, scheduled: ['ws_streak_reminder'] });
+  await R.applyReminderPlan(planOf({}), denied.api);
+  eq(denied.scheduled.size, 0, 'nothing scheduled, the legacy reminder still cancelled');
+  const n = fakeNotifications({ delay: 2 });
+  const sync = R.createReminderSync(async () => n.api);
+  const first = planOf({});
+  const second = planOf({ lastStudyDate: dayString(now()) });
+  await Promise.all([sync(first), sync(second)]);
+  eq([...n.scheduled.keys()].sort().join(','), second.map((p: any) => p.id).sort().join(','), 'the later plan wins');
+  // A failing API does not break the next sync.
+  let fail = true;
+  const flaky = R.createReminderSync(async () => { if (fail) { fail = false; throw new Error('unavailable'); } return n.api; });
+  await flaky(first);
+  await flaky(first);
+  eq(n.scheduled.has('ws_reminder_2026-12-03'), true, 'recovers after a failure');
+});
+
 // ─── Run ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
