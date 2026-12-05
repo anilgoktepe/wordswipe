@@ -25,6 +25,8 @@ import { ALL_LESSON_SIZES, FREE_SESSION_CAP } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Notice } from '../components/Notice';
+import { APP_STORE_REVIEW_URL } from '../config/legalLinks';
+import { adConsent, usePrivacyOptionsRequired } from '../services/adConsent';
 
 const vocabulary = getLocalWords();
 
@@ -128,6 +130,9 @@ const SettingRow: React.FC<{
 
 export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const { state, dispatch } = useApp();
+  // Google UMP: where consent rules apply (e.g. EEA/UK), the user must be
+  // able to change their ad privacy choices at any time.
+  const adPrivacyOptionsRequired = usePrivacyOptionsRequired();
   const theme = getTheme(state.darkMode);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [showSizePicker, setShowSizePicker] = useState(false);
@@ -572,7 +577,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               subtitle="App Store'da yorum bırak"
               onPress={() => {
                 const url = Platform.OS === 'ios'
-                  ? 'https://apps.apple.com/app/id0000000000'
+                  ? APP_STORE_REVIEW_URL
                   : 'https://play.google.com/store/apps/details?id=com.wordswipe.app';
                 Linking.openURL(url).catch(() => {});
               }}
@@ -586,6 +591,18 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               onPress={() => Linking.openURL('mailto:support@wordswipe.app').catch(() => {})}
               theme={theme}
             />
+            {!state.isPremium && adPrivacyOptionsRequired && (
+              <>
+                <Divider theme={theme} />
+                <SettingRow
+                  icon={<Ionicons name="shield-checkmark-outline" size={iconSize.md} color={theme.primary} />}
+                  title="Reklam Gizlilik Tercihleri"
+                  subtitle="Reklam izinlerini değiştir"
+                  onPress={() => { void adConsent.showPrivacyOptions(); }}
+                  theme={theme}
+                />
+              </>
+            )}
           </SettingsGroup>
 
           <SettingsGroup title="VERİ" theme={theme}>

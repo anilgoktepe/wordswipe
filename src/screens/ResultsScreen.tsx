@@ -18,11 +18,13 @@ import { Button } from '../components/Button';
 import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
 import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
-import { MAX_DAILY_ADS } from '../config/adConfig';
+import { BANNER_UNIT_ID, MAX_DAILY_ADS } from '../config/adConfig';
+import { canRequestAd } from '../utils/adPolicy';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
 import { showRewardedAd, isRewardedAdReady } from '../utils/monetization';
+import { adConsent } from '../services/adConsent';
 import { shouldOfferReminder } from '../utils/reminderPlan';
 import { requestReminderPermission } from '../services/streakNotification';
 
@@ -115,8 +117,11 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
   // visit even after RECORD_AD_SHOWN increments dailyAdsShown and triggers a
   // re-render (which would otherwise recompute the condition to false, causing
   // the banner to flash and disappear on the 2nd eligible visit of the day).
+  // No consent, no banner unit or ads off in this build → no banner and no
+  // counted impression.
   const shouldShowAd = useRef(
-    !state.isPremium && state.dailyAdsShown < MAX_DAILY_ADS,
+    state.dailyAdsShown < MAX_DAILY_ADS
+      && canRequestAd({ unitId: BANNER_UNIT_ID, isPremium: state.isPremium, adsAllowed: adConsent.allowed() }),
   ).current;
 
   const adRecorded = useRef(false);

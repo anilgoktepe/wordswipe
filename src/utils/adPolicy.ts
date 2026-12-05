@@ -1,0 +1,183 @@
+/**
+ * src/utils/adPolicy.ts — when the app may request an ad, and which unit.
+ *
+ * Pure: no react-native and no ad SDK imports, so scripts/ad-policy-test.ts
+ * runs it under Node.  The native wiring lives in config/adConfig.native.ts
+ * (mode + unit ids) and services/adConsent.native.ts (the UMP consent gate).
+ *
+ * ─── Ad mode (EXPO_PUBLIC_AD_MODE, fixed at build time) ──────────────────────
+ *
+ *   test        Google's demo ad units.  Development, internal builds and
+ *               TestFlight.  Never a production unit.
+ *   production  The units in config/admobUnits.json.  A missing or invalid
+ *               unit turns that format off — it never falls back to a test
+ *               unit, and app.config.js fails an EAS release build instead.
+ *   off         No ad is ever requested and consent is never asked.
+ *
+ *   Unset: test in a development build, off in a release build.  A release
+ *   build therefore serves ads only when its build profile asks for them.
+ *
+ * ─── Request rule ────────────────────────────────────────────────────────────
+ *
+ *   An ad is requested only for a free user, after saved progress (and with
+ *   it the Premium flag) has loaded and the first subscription check has
+ *   answered (a reinstalled subscriber has no saved Premium flag yet), once
+ *   the consent gate allows ads (UMP canRequestAds), and only for a
+ *   configured unit.
+ */
+
+export type AdMode = 'off' | 'test' | 'production';
+export type AdPlatform = 'ios' | 'android';
+export type AdFormat = 'banner' | 'interstitial' | 'rewarded';
+export type AdUnits = Record<AdFormat, string | null>;
+export type ProductionAdUnits = Record<AdPlatform, Record<AdFormat, string>>;
+
+const FORMATS: readonly AdFormat[] = ['banner', 'interstitial', 'rewarded'];
+
+/** Google's demo publisher id: every test unit and test App ID uses it. */
+export const GOOGLE_TEST_PUBLISHER = 'ca-app-pub-3940256099942544';
+
+/**
+ * Google's demo ad units (fixed-size banner — the app uses BannerAdSize.BANNER).
+ * https://developers.google.com/admob/ios/test-ads ·
+ * https://developers.google.com/admob/android/test-ads
+ */
+export const GOOGLE_TEST_UNITS: Readonly<Record<AdPlatform, Readonly<Record<AdFormat, string>>>> = {
+  ios: {
+    banner:       `${GOOGLE_TEST_PUBLISHER}/2934735716`,
+    interstitial: `${GOOGLE_TEST_PUBLISHER}/4411468910`,
+    rewarded:     `${GOOGLE_TEST_PUBLISHER}/1712485313`,
+  },
+  android: {
+    banner:       `${GOOGLE_TEST_PUBLISHER}/6300978111`,
+    interstitial: `${GOOGLE_TEST_PUBLISHER}/1033173712`,
+    rewarded:     `${GOOGLE_TEST_PUBLISHER}/5224354917`,
+  },
+};
+
+export function resolveAdMode(raw: string | undefined, isDev: boolean): AdMode {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (v === 'off' || v === 'test' || v === 'production') return v;
+  return v === '' && isDev ? 'test' : 'off';
+}
+
+const UNIT_ID = /^ca-app-pub-\d{16}\/\d{10}$/;
+
+/** A real AdMob unit id: the right shape and not one of Google's test units. */
+export function isProductionAdUnitId(id: unknown): id is string {
+  return typeof id === 'string' && UNIT_ID.test(id) && !id.startsWith(`${GOOGLE_TEST_PUBLISHER}/`);
+}
+
+export function resolveAdUnits(mode: AdMode, platform: AdPlatform, production: ProductionAdUnits): AdUnits {
+  const units = {} as AdUnits;
+  for (const f of FORMATS) {
+    const prod = production[platform]?.[f];
+    units[f] = mode === 'test' ? GOOGLE_TEST_UNITS[platform][f]
+      : mode === 'production' && isProductionAdUnitId(prod) ? prod
+      : null;
+  }
+  return units;
+}
+
+/** Whether to run the consent gate (and with it any ad loading) at all. */
+export function shouldStartAds(s: { mode: AdMode; isLoaded: boolean; isPremium: boolean; entitlementChecked: boolean }): boolean {
+  return s.mode !== 'off' && s.isLoaded && s.entitlementChecked && !s.isPremium;
+}
+
+export function canRequestAd(s: { unitId: string | null; isPremium: boolean; adsAllowed: boolean }): boolean {
+  return !!s.unitId && !s.isPremium && s.adsAllowed;
+}
+
+// ─── Consent gate (Google UMP) ───────────────────────────────────────────────
+
+export interface ConsentInfo {
+  canRequestAds: boolean;
+  privacyOptionsRequirementStatus: string;
+}
+
+/** The slice of react-native-google-mobile-ads the gate needs. */
+export interface ConsentDeps {
+  /** requestInfoUpdate + loadAndShowConsentFormIfRequired. */
+  gatherConsent(): Promise<unknown>;
+  getConsentInfo(): Promise<ConsentInfo>;
+  /** mobileAds().initialize() — only after consent allows ads. */
+  initialize(): Promise<unknown>;
+  showPrivacyOptionsForm(): Promise<unknown>;
+}
+
+export interface ConsentGate {
+  /** Gathers consent once per launch; true when ads may be requested. */
+  ensure(): Promise<boolean>;
+  allowed(): boolean;
+  /** True when UMP requires a privacy options entry point (e.g. EEA/UK). */
+  privacyOptionsRequired(): boolean;
+  /** Opens the UMP privacy options form and applies the new choice. */
+  showPrivacyOptions(): Promise<void>;
+  /** Called when allowed() or privacyOptionsRequired() changes. */
+  subscribe(listener: (allowed: boolean) => void): () => void;
+}
+
+/**
+ * Google asks for a consent info update at every launch and for
+ * canRequestAds before any ad request.  Every failure answers "no ads": a
+ * consent that cannot be read is not a consent.  A failed form still honours
+ * a choice saved in an earlier launch (getConsentInfo is read regardless).
+ * When two decisions overlap (launch and privacy options), the SDK is
+ * initialised once and the one that read the consent last wins.
+ */
+export function createConsentGate(deps: ConsentDeps | null): ConsentGate {
+  let allowed = false;
+  let optionsRequired = false;
+  let initializing: Promise<void> | null = null;
+  let latest = 0;
+  let flight: Promise<boolean> | null = null;
+  const listeners = new Set<(allowed: boolean) => void>();
+
+  /** Reads the consent, initialises the SDK if ads are allowed, applies it. */
+  async function decide(): Promise<boolean> {
+    const mine = ++latest;
+    let ok = false;
+    let options = optionsRequired;
+    try {
+      const info = await deps!.getConsentInfo();
+      options = info.privacyOptionsRequirementStatus === 'REQUIRED';
+      if (info.canRequestAds) {
+        initializing ??= (async () => { await deps!.initialize(); })()
+          .catch(e => { initializing = null; throw e; });
+        await initializing;
+        ok = true;
+      }
+    } catch { ok = false; }
+    if (mine !== latest) return allowed;
+    // Listeners hear any change of either answer.
+    if (ok === allowed && options === optionsRequired) return allowed;
+    allowed = ok;
+    optionsRequired = options;
+    for (const l of listeners) l(ok);
+    return allowed;
+  }
+
+  async function run(): Promise<boolean> {
+    if (!deps) return false;
+    try { await deps.gatherConsent(); } catch { /* fall through to the saved choice */ }
+    return decide();
+  }
+
+  return {
+    ensure() {
+      flight ??= run();
+      return flight;
+    },
+    allowed: () => allowed,
+    privacyOptionsRequired: () => optionsRequired,
+    async showPrivacyOptions() {
+      if (!deps) return;
+      try { await deps.showPrivacyOptionsForm(); } catch { /* the stored choice still decides */ }
+      await decide();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}

@@ -5,7 +5,7 @@
  * This file is used by the web bundle where react-native-google-mobile-ads
  * is unavailable.
  *
- * Both functions are safe no-ops:
+ * All functions are safe no-ops:
  *   isRewardedAdReady() → always false  (no ad available on web)
  *   showRewardedAd()    → calls onResult(false) synchronously (no reward granted)
  *
@@ -27,3 +27,9 @@ export function isRewardedAdReady(): boolean {
 export function showRewardedAd(onResult: RewardedAdCallback): void {
   onResult(false);
 }
+
+/** No-op on web. */
+export function startRewardedPreload(_unitId: string | null): void {}
+
+/** No-op on web. */
+export function stopRewardedAds(): void {}

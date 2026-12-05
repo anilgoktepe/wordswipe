@@ -1,85 +1,34 @@
 /**
  * adConfig.native.ts  (iOS + Android)
  *
- * Central source of truth for all AdMob unit IDs and ad frequency limits.
- * Metro automatically picks this file over adConfig.ts on native targets.
+ * Central source of truth for the ad mode, the active AdMob unit ids and the
+ * ad frequency limits.  Metro picks this file over adConfig.ts on native.
  *
- * ─── How to go to production ──────────────────────────────────────────────────
+ * ─── Mode and ids ────────────────────────────────────────────────────────────
  *
- * 1. Banner unit IDs  → replace PRODUCTION_BANNER_IDS strings below
- * 2. Interstitial IDs → replace PRODUCTION_INTERSTITIAL_IDS strings below
- * 3. Rewarded IDs     → replace PRODUCTION_REWARDED_IDS strings below
- * 4. App IDs          → set via env vars in app.config.js (never commit):
- *      ADMOB_APP_ID_IOS      → ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX
- *      ADMOB_APP_ID_ANDROID  → ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX
+ * EXPO_PUBLIC_AD_MODE (set per build profile in eas.json) chooses test,
+ * production or off — rules in utils/adPolicy.ts.  Unset: test in development,
+ * off in a release build.
  *
- * Get unit IDs from: https://apps.admob.com → Apps → Ad units → Create ad unit
+ * Production unit ids → src/config/admobUnits.json (an empty string = that
+ *   format is off).  Get them from https://apps.admob.com → Apps → Ad units.
+ * App ids → ADMOB_APP_ID_IOS / ADMOB_APP_ID_ANDROID build env vars, read by
+ *   app.config.js, which fails an EAS release build when one is missing.
  *
- * ─────────────────────────────────────────────────────────────────────────────
+ * A null unit id means: never request that format.
  */
 
 import { Platform } from 'react-native';
+import { resolveAdMode, resolveAdUnits, type AdMode } from '../utils/adPolicy';
+import PRODUCTION_AD_UNITS from './admobUnits.json';
 
-// Guard: react-native-google-mobile-ads is unavailable in Expo Go.
-// Dynamic require lets the module load without crashing; TestIds falls back to
-// empty strings so unit-ID exports are safe strings in all environments.
-let TestIds: { BANNER: string; INTERSTITIAL: string; REWARDED: string } | null = null;
-try {
-  ({ TestIds } = require('react-native-google-mobile-ads'));
-} catch { /* Expo Go — native module not available */ }
+export const AD_MODE: AdMode = resolveAdMode(process.env.EXPO_PUBLIC_AD_MODE, __DEV__);
 
-// ─── Banner unit IDs ──────────────────────────────────────────────────────────
+const units = resolveAdUnits(AD_MODE, Platform.OS === 'ios' ? 'ios' : 'android', PRODUCTION_AD_UNITS);
 
-const PRODUCTION_BANNER_IDS = {
-  ios: 'ca-app-pub-XXXXXXXXXXXX/XXXXXXXX',
-  android: 'ca-app-pub-6314763035298663/3330758658',
-} as const;
-
-/**
- * Active banner unit ID.
- * __DEV__ = true in Expo Go / dev-client → test ID used automatically.
- * __DEV__ = false in production builds   → real unit ID used automatically.
- */
-export const BANNER_UNIT_ID: string = __DEV__
-  ? (TestIds?.BANNER ?? '')
-  : Platform.OS === 'ios'
-    ? PRODUCTION_BANNER_IDS.ios
-    : PRODUCTION_BANNER_IDS.android;
-
-// ─── Interstitial unit IDs ────────────────────────────────────────────────────
-
-const PRODUCTION_INTERSTITIAL_IDS = {
-  ios: 'ca-app-pub-XXXXXXXXXXXX/XXXXXXXX', //
-  android: 'ca-app-pub-6314763035298663/6332060589',
-} as const;
-
-/**
- * Active interstitial unit ID.
- * Same __DEV__ auto-switch as the banner — no manual toggle needed.
- */
-export const INTERSTITIAL_UNIT_ID: string = __DEV__
-  ? (TestIds?.INTERSTITIAL ?? '')
-  : Platform.OS === 'ios'
-    ? PRODUCTION_INTERSTITIAL_IDS.ios
-    : PRODUCTION_INTERSTITIAL_IDS.android;
-
-// ─── Rewarded unit IDs ────────────────────────────────────────────────────────
-
-const PRODUCTION_REWARDED_IDS = {
-  ios:     'ca-app-pub-XXXXXXXXXXXX/XXXXXXXX',
-  android: 'ca-app-pub-XXXXXXXXXXXX/XXXXXXXX',
-} as const;
-
-/**
- * Active rewarded ad unit ID.
- * __DEV__ → Google's official test ID (never charges real money, always fills).
- * Production → real unit ID registered in AdMob.
- */
-export const REWARDED_UNIT_ID: string = __DEV__
-  ? (TestIds?.REWARDED ?? '')
-  : Platform.OS === 'ios'
-    ? PRODUCTION_REWARDED_IDS.ios
-    : PRODUCTION_REWARDED_IDS.android;
+export const BANNER_UNIT_ID: string | null       = units.banner;
+export const INTERSTITIAL_UNIT_ID: string | null = units.interstitial;
+export const REWARDED_UNIT_ID: string | null     = units.rewarded;
 
 // ─── Frequency caps ───────────────────────────────────────────────────────────
 
