@@ -251,6 +251,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       // Only count as correct if no wrong attempts for this question
       commitTally(tallyAnswer(tallyRef.current, { wordId: q.word.id, graded, isFirstAttempt, correct: true }));
       if (graded && isFirstAttempt) {
+        dispatch({ type: 'COUNT_QUIZ_ANSWER', correct: true });
         dispatch({
           type: 'MARK_WORD_LEARNED',
           wordId: q.word.id,
@@ -286,6 +287,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       setWrongIndices(prev => [...prev, index]);
       commitTally(tallyAnswer(tallyRef.current, { wordId: q.word.id, graded, isFirstAttempt, correct: false }));
       if (graded && isFirstAttempt) {
+        dispatch({ type: 'COUNT_QUIZ_ANSWER', correct: false });
         dispatch({ type: 'ADD_DIFFICULT_WORD', wordId: q.word.id });
         // Ask it once more a couple of questions later, with fresh options.
         const fresh = questionsFor([q.word], () => q.direction)[0];
@@ -396,7 +398,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                   <Text style={[styles.reaskBadgeText, { color: toneColors(theme, 'info').fg }]}>Yeniden soru</Text>
                 </View>
                 <Text style={[styles.reaskNote, { color: theme.textSecondary }]}>
-                  Yeniden sorulan soru — puan ve seri kazandırmaz
+                  Yeniden sorulan soru — puan kazandırmaz, üst üste doğru sayını değiştirmez
                 </Text>
               </View>
             )}
@@ -415,11 +417,11 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               {streak >= 3 && (
                 <View
                   accessible
-                  accessibilityLabel={`${streak} soruluk seri`}
+                  accessibilityLabel={`Üst üste ${streak} doğru`}
                   style={[styles.streakBadge, { backgroundColor: theme.surface, borderColor: theme.border }]}
                 >
                   <MaterialCommunityIcons name="fire" size={16} color={theme.streak} />
-                  <Text style={[styles.streakBadgeText, { color: theme.streak }]}>{streak} seri</Text>
+                  <Text style={[styles.streakBadgeText, { color: theme.streak }]}>{streak} doğru üst üste</Text>
                 </View>
               )}
             </Animated.View>

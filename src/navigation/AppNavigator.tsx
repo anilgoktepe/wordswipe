@@ -3,7 +3,7 @@ import { View, ActivityIndicator, Platform } from 'react-native';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useApp } from '../context/AppContext';
-import { useEntitlementSync } from '../hooks/useSubscription';
+import { useEntitlementSync, useSentenceAwardRecovery } from '../hooks/useSubscription';
 import { getLocalWords } from '../services/vocabularyService';
 import { LevelSelectionScreen } from '../screens/LevelSelectionScreen';
 import { FlashcardScreen } from '../screens/FlashcardScreen';
@@ -50,6 +50,8 @@ export const AppNavigator: React.FC = () => {
 
   // IAP connection + server-verified Premium state (launch and foreground).
   useEntitlementSync(isLoaded);
+  // Sentence Builder awards whose response was lost (launch and foreground).
+  useSentenceAwardRecovery(isLoaded);
 
   /**
    * Stores a wordId from a tapped challenge notification.

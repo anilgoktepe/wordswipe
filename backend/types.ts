@@ -74,6 +74,8 @@ export interface SentenceAnalysisRequest {
   userLevel?: string;
   /** Layer-1 analysis results forwarded from the client. */
   localAnalysis: LocalAnalysisSummary;
+  /** One Sentence Builder attempt (one word card); part of the duplicate key, never of the prompt. */
+  attemptId?: string;
 }
 
 // ─── Response ─────────────────────────────────────────────────────────────────

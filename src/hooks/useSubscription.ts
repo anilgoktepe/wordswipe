@@ -41,6 +41,9 @@ import {
   type SubscriptionProduct,
 } from '../services/subscriptionService';
 import { useApp } from '../context/AppContext';
+import { recoverSentenceAwards } from '../services/detailedAnalysisService';
+import { paidAiSession } from '../services/entitlementService';
+import { attemptsToRecover, attemptsSettledByRecovery } from '../utils/sentenceAwardLedger';
 
 const REFRESH_THROTTLE_MS = 60_000;
 
@@ -77,6 +80,53 @@ export function useEntitlementSync(isLoaded: boolean): void {
 
     const sub = AppState.addEventListener('change', next => {
       if (next === 'active') refresh();
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [isLoaded, dispatch]);
+}
+
+// ─── Sentence Builder award recovery (Sprint 8.5, A3) ─────────────────────────
+
+/**
+ * Call once, below AppProvider.  On launch and on return to the foreground,
+ * asks the server for the awards of Sentence Builder attempts whose response
+ * may have been lost (network cut, app killed) and adds each award id's XP
+ * once.  Runs only while Premium and only when something is pending; no
+ * quota, no paid call.  A failed request leaves the attempts pending.
+ */
+export function useSentenceAwardRecovery(isLoaded: boolean): void {
+  const { state, dispatch } = useApp();
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const runningRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoaded || Platform.OS === 'web') return;
+    let active = true;
+
+    const recover = () => {
+      const s = stateRef.current;
+      if (!s.isPremium || runningRef.current) return;
+      const asked = attemptsToRecover(s.pendingSentenceAttempts, Date.now());
+      if (asked.length === 0) return;
+      runningRef.current = true;
+      recoverSentenceAwards(asked, paidAiSession)
+        .then(awards => {
+          if (!active || awards === null) return;
+          for (const a of awards) dispatch({ type: 'APPLY_SENTENCE_AWARD', awardId: a.awardId, xp: a.xp });
+          const settled = attemptsSettledByRecovery(stateRef.current.pendingSentenceAttempts, asked, awards, Date.now());
+          if (settled.length > 0) dispatch({ type: 'SENTENCE_ATTEMPTS_RESOLVED', attemptIds: settled });
+        })
+        .catch(() => {})
+        .finally(() => { runningRef.current = false; });
+    };
+
+    recover();
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active') recover();
     });
     return () => {
       active = false;

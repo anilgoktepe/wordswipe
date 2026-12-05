@@ -51,6 +51,7 @@
 import { callLanguageTool, LTCallResult } from './languageToolService';
 import { assessCorrection }                from './sentenceAnalysisService';
 import { API_BASE_URL }                    from '../config/apiConfig';
+import { parseSentenceAward, MAX_RECOVERY_IDS, type SentenceAwardView } from '../utils/sentenceAwardLedger';
 
 // ─── Configuration ─────────────────────────────────────────────────────────────
 
@@ -64,6 +65,8 @@ import { API_BASE_URL }                    from '../config/apiConfig';
  * findings into the normalized result — no double-call from the client.
  */
 const DETAILED_API_URL = `${API_BASE_URL}/api/sentence-analysis/detailed`;
+/** Recovery of awards whose analysis response was lost (Sprint 8.5, A3). */
+const AWARDS_API_URL = `${API_BASE_URL}/api/sentence-analysis/awards`;
 
 /**
  * Network request timeout in milliseconds.  Longer than the server's worst
@@ -141,6 +144,13 @@ export interface DetailedAnalysisInput {
    * attempt is evaluated afresh.  Never sent to the model.
    */
   attemptId?: string;
+  /**
+   * A11: sentences the app showed on this card (corrections, alternatives,
+   * examples), at most 8.  The server refuses an exact copy of one of them —
+   * or of the word's built-in example — with 'example_copy'.  Never sent to
+   * the model.
+   */
+  shown?: string[];
 }
 
 const ATTEMPT_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -239,6 +249,13 @@ export interface DetailedAnalysisResult {
    * value is treated as 'languagetool' (the stricter reading).
    */
   correctionSource: 'ai' | 'languagetool' | null;
+  /**
+   * The server's Sentence Builder award for this evaluation (Sprint 8.5, A3).
+   * Present only on a verified result from the server: null when the server
+   * recorded none; absent for every fallback.  The app adds an award id's XP
+   * once — it never adds XP for a verified result without an award.
+   */
+  reward?: SentenceAwardView | null;
 }
 
 // ─── Typed error ───────────────────────────────────────────────────────────────
@@ -288,7 +305,9 @@ export interface PaidAiSession {
 export type PaidAiDenial =
   | { kind: 'not_premium'; reason: string | null }
   | { kind: 'quota_exhausted'; limit: number | null; resetAt: string | null }
-  | { kind: 'unavailable' };
+  | { kind: 'unavailable' }
+  // A11: an exact copy of a shown example — no paid evaluation, no quota used.
+  | { kind: 'example_copy' };
 
 /**
  * Thrown by `analyzeSentenceDetailed` for a coded refusal.  No fallback
@@ -359,10 +378,13 @@ export async function analyzeSentenceDetailed(
     : callLanguageTool(input.sentence).catch(() => null);
 
   let aiResult: DetailedAnalysisResult | null = null;
+  let reward: SentenceAwardView | null = null;
   if (DETAILED_API_URL) {
     try {
       const raw = await _fetchAuthorized(input, session);
       aiResult  = normalizeDetailedAnalysisResult(raw);
+      // The normalizer keeps only the analysis fields; the award is read here.
+      reward = parseSentenceAward((raw as { reward?: unknown } | null)?.reward);
     } catch (err) {
       if (err instanceof PaidAiDeniedError) throw err;
       // Network / timeout / parse failure — backend is offline.
@@ -393,7 +415,47 @@ export async function analyzeSentenceDetailed(
   //   the issues list.  LT structural issues are also added if not already
   //   covered by the floor.  LT's corrected sentence is used as a fallback
   //   when the base result has no corrected sentence.
-  return _mergeLTIntoResult(baseResult, ltResult, input);
+  const merged = _mergeLTIntoResult(baseResult, ltResult, input);
+  return aiResult?.verified ? { ...merged, reward } : merged;
+}
+
+/**
+ * Asks the server for the awards of attempts whose analysis response may have
+ * been lost (Sprint 8.5, A3).  Same Premium session as the analysis; no quota,
+ * no paid call.  null when the server could not be asked or refused — the
+ * attempts then stay pending for the next try.
+ */
+export async function recoverSentenceAwards(attemptIds: string[], session: PaidAiSession): Promise<SentenceAwardView[] | null> {
+  if (attemptIds.length === 0) return [];
+  if (!API_BASE_URL) return null;
+  try {
+    let token = await _tokenOrThrow(session, false);
+    for (let renewed = false; ; renewed = true) {
+      const controller = new AbortController();
+      const timeoutId  = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      let response: Response;
+      try {
+        response = await fetch(AWARDS_API_URL, {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body:    JSON.stringify({ attemptIds: attemptIds.slice(0, MAX_RECOVERY_IDS) }),
+          signal:  controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+      if (response.status === 401 && !renewed) {
+        token = await _tokenOrThrow(session, true);
+        continue;
+      }
+      if (!response.ok) return null;
+      const body = await response.json() as { awards?: unknown };
+      if (!Array.isArray(body?.awards)) return null;
+      return body.awards.map(parseSentenceAward).filter((a): a is SentenceAwardView => a !== null);
+    }
+  } catch {
+    return null;
+  }
 }
 
 // ─── Network layer ─────────────────────────────────────────────────────────────
@@ -453,6 +515,7 @@ async function _fetchAuthorized(input: DetailedAnalysisInput, session?: PaidAiSe
         });
       }
       if (_UNAVAILABLE_CODES.has(code)) throw new PaidAiDeniedError({ kind: 'unavailable' });
+      if (code === 'example_copy') throw new PaidAiDeniedError({ kind: 'example_copy' });
       throw err;
     }
   }

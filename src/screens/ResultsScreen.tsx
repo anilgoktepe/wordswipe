@@ -299,7 +299,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
               <View style={styles.noteRow}>
                 <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} />
                 <Text style={[styles.note, styles.noteFlex, { color: theme.textSecondary }]}>
-                  Yanlıştan sonra bulduğun doğru cevaplar puan ve seri kazandırmaz; o kelimeler tekrar listene eklenir.
+                  Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz; o kelimeler tekrar listene eklenir.
                 </Text>
               </View>
             )}

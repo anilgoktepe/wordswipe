@@ -64,3 +64,16 @@ export function sentenceSrsAction(reward: SentenceReward, wordId: number): Sente
   if (reward.srs === 'review') return { type: 'SCHEDULE_WORD_REVIEW', wordId };
   return null;
 }
+
+/**
+ * A2 (Sprint 8.5): a Sentence Builder submission that counts as daily study
+ * activity — Free or Premium, verified or not.  At least three words (letters
+ * only; numbers and punctuation are not words) and the target word used, per
+ * the local check.  An empty or invalid submission is not activity, and the
+ * activity itself (UPDATE_STREAK) is once per day, so repeats add nothing.
+ * Activity is not XP: it earns nothing and is no SRS evidence.
+ */
+export function isMeaningfulSentenceAttempt(sentence: string, local: { usedTargetWord: boolean }): boolean {
+  if (!local.usedTargetWord) return false;
+  return (sentence.match(/\p{L}+/gu) ?? []).length >= 3;
+}

@@ -10,6 +10,10 @@ import {
 import { migratePersistedState, SCHEMA_VERSION } from '../utils/progressMigration';
 import { selectNewLessonWords, selectDifficultWords, buildReviewQueue, type ReviewQueue } from '../utils/reviewQueue';
 import { type ActiveLesson, type SavedLessonKind, type LessonQuizState } from '../utils/activeLesson';
+import {
+  withAppliedAward, withPendingAttempt, withoutPendingAttempts, type PendingSentenceAttempt,
+} from '../utils/sentenceAwardLedger';
+import { startQuizStats, countQuizFirstAnswer, type QuizStats } from '../utils/progressStats';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -148,12 +152,26 @@ export interface AppState {
    * counter: yesterday's lesson can still be finished today.
    */
   activeLesson: ActiveLesson | null;
+
+  /**
+   * Sentence Builder awards already added to xp (server award ids, most
+   * recent last, bounded).  An award id is added once: a replay, a double
+   * tap or a recovered award adds nothing (utils/sentenceAwardLedger.ts).
+   */
+  appliedSentenceAwards: string[];
+  /** Attempts sent for a paid evaluation whose award may not have arrived — asked again on launch. */
+  pendingSentenceAttempts: PendingSentenceAttempt[];
+  /**
+   * Graded first quiz answers since counting began (A9) — the only source of
+   * Stats' first-attempt rate.  Earlier counts in wordProgress may be made up
+   * by the pre-Sprint 7 migration (utils/progressStats.ts).
+   */
+  quizStats: QuizStats;
 }
 
 // ─── Actions (unchanged surface API so all screens keep working) ─────────────
 export type Action =
   | { type: 'SET_LEVEL'; level: Level }
-  | { type: 'ADD_XP'; amount: number }
   | { type: 'UPDATE_STREAK' }
   | { type: 'ADD_DIFFICULT_WORD'; wordId: number }
   | { type: 'REMOVE_DIFFICULT_WORD'; wordId: number }
@@ -184,7 +202,13 @@ export type Action =
   | { type: 'LESSON_CARD'; id: string; index: number }
   | { type: 'LESSON_QUIZ_START'; id: string; quiz: LessonQuizState }
   | { type: 'LESSON_QUIZ_PROGRESS'; id: string; patch: Partial<LessonQuizState> }
-  | { type: 'FINISH_LESSON'; id: string };
+  | { type: 'FINISH_LESSON'; id: string }
+  // Sentence Builder awards (Sprint 8.5, A3)
+  | { type: 'APPLY_SENTENCE_AWARD'; awardId: string; xp: number }
+  | { type: 'SENTENCE_ATTEMPT_PENDING'; attemptId: string }
+  | { type: 'SENTENCE_ATTEMPTS_RESOLVED'; attemptIds: string[] }
+  // Stats first-answer counter (Sprint 8.5, A9)
+  | { type: 'COUNT_QUIZ_ANSWER'; correct: boolean };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -219,6 +243,9 @@ export const initialState: AppState = {
   schemaVersion: SCHEMA_VERSION,
   quizXpWordIds: [],
   activeLesson: null,
+  appliedSentenceAwards: [],
+  pendingSentenceAttempts: [],
+  quizStats: { answered: 0, correct: 0, since: null },
 };
 
 /**
@@ -294,9 +321,6 @@ export function reducer(state: AppState, action: Action): AppState {
         dailyBonusSessionStarted: false,
         lastLessonWordIds: [],
       };
-
-    case 'ADD_XP':
-      return { ...state, xp: state.xp + action.amount };
 
     case 'UPDATE_STREAK': {
       // Calendar days, not now − 24 h (wrong on DST nights); see isCurrentDay.
@@ -453,6 +477,12 @@ export function reducer(state: AppState, action: Action): AppState {
         profileName: loaded.profileName ?? '',
         // Paused lesson — not day-reset: yesterday's lesson can be finished today
         activeLesson: loaded.activeLesson ?? null,
+        // Sentence Builder awards — not day-reset: an award id must never pay twice
+        appliedSentenceAwards: loaded.appliedSentenceAwards ?? [],
+        pendingSentenceAttempts: loaded.pendingSentenceAttempts ?? [],
+        // First-answer counter — a save from before it starts it today when
+        // it already has quiz answers (those cannot be told apart, A9).
+        quizStats: loaded.quizStats ?? startQuizStats(Object.values(wordProgress), today),
       };
     }
 
@@ -554,6 +584,25 @@ export function reducer(state: AppState, action: Action): AppState {
       if (state.activeLesson?.id !== action.id) return state;
       return { ...state, activeLesson: null };
 
+    // ── Sentence Builder awards (A3, utils/sentenceAwardLedger.ts) ───────────
+    // The server decided the amount; the app adds each award id once.
+    case 'APPLY_SENTENCE_AWARD': {
+      const applied = withAppliedAward(state.appliedSentenceAwards, action.awardId);
+      if (!applied) return state;
+      const xp = Number.isFinite(action.xp) ? Math.max(0, Math.floor(action.xp)) : 0;
+      return { ...state, xp: state.xp + xp, appliedSentenceAwards: applied };
+    }
+
+    case 'SENTENCE_ATTEMPT_PENDING':
+      return { ...state, pendingSentenceAttempts: withPendingAttempt(state.pendingSentenceAttempts, action.attemptId, Date.now()) };
+
+    case 'SENTENCE_ATTEMPTS_RESOLVED':
+      return { ...state, pendingSentenceAttempts: withoutPendingAttempts(state.pendingSentenceAttempts, action.attemptIds, Date.now()) };
+
+    // ── A graded first quiz answer (A9, Stats only — no XP, no SRS) ─────────
+    case 'COUNT_QUIZ_ANSWER':
+      return { ...state, quizStats: countQuizFirstAnswer(state.quizStats, action.correct) };
+
     case 'CHECK_NEW_DAY': {
       // Same day rules as a cold start: roll the daily counters, and end a
       // streak whose last study day is before yesterday.  Nothing changed →
@@ -614,6 +663,8 @@ export function reducer(state: AppState, action: Action): AppState {
         isPremium:   state.isPremium,   // preserve subscription across resets
         customWords: state.customWords, // preserve user's own word list across resets
         profileName: state.profileName, // preserve display name across learning resets
+        // An award applied before the reset must not pay again into the new start.
+        appliedSentenceAwards: state.appliedSentenceAwards,
         // initialState.todayDate is computed once at module load and can be
         // stale if the app runs past midnight. Always use the real current date
         // so dailyLearnedIds / dailyProgress start clean from the correct day.

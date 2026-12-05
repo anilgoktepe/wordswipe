@@ -1551,6 +1551,251 @@ test('P15 [A10]: RESET_PROGRESS clears the saved lesson', () => {
   eq(lessonOf(s), null, 'cleared');
 });
 
+// ─── SB — Sentence Builder awards on the device (Sprint 8.5, A3) ─────────────
+//
+// The server decides what a verified evaluation pays and sends it as an
+// award with an id.  The app adds each award id once — a replay, a double tap
+// or a recovered award that already arrived adds nothing — and remembers the
+// attempts whose response may have been lost until the server is asked.
+
+function ledgerModule(): any {
+  try { return require('../src/utils/sentenceAwardLedger'); }
+  catch (e) { throw new Error(`src/utils/sentenceAwardLedger loads: ${String(e).slice(0, 120)}`); }
+}
+const awardId = (n: number) => n.toString(16).padStart(32, '0');
+const applyAward = (n: number, xp: number) => act({ type: 'APPLY_SENTENCE_AWARD', awardId: awardId(n), xp });
+const pending = (attemptId: string) => act({ type: 'SENTENCE_ATTEMPT_PENDING', attemptId });
+const resolved = (...attemptIds: string[]) => act({ type: 'SENTENCE_ATTEMPTS_RESOLVED', attemptIds });
+const pendingIds = (s: AppState) => ((s as any).pendingSentenceAttempts ?? []).map((p: any) => p.attemptId).join(',');
+
+test('SB1 [A3]: an award adds its XP once; the same award id again adds nothing', () => {
+  const s = run(fresh(), applyAward(1, 10));
+  eq(s.xp, 10, 'first time');
+  eq(run(s, applyAward(1, 10)).xp, 10, 'replay / double tap');
+  eq(((s as any).appliedSentenceAwards ?? []).join(), awardId(1), 'remembered');
+});
+
+test('SB2 [A3]: ACCEPTABLE then PERFECT on one card — both awards count (+5 +5), not only the last', () => {
+  const s = run(fresh(), applyAward(1, 5), applyAward(2, 5));
+  eq(s.xp, 10, 'the day\'s best for the word');
+  eq(run(s, applyAward(1, 5), applyAward(2, 5)).xp, 10, 'replays add nothing');
+});
+
+test('SB3 [A3]: applied award ids survive a restart — a replay after relaunch adds nothing', () => {
+  const s = reloadState(run(fresh(), applyAward(7, 10)));
+  eq(s.xp, 10, 'xp kept');
+  eq(run(s, applyAward(7, 10)).xp, 10, 'not paid twice after restart');
+});
+
+test('SB4 [A3]: the applied list is bounded and keeps the most recent ids', () => {
+  const L = ledgerModule();
+  let s = fresh();
+  for (let i = 1; i <= L.MAX_APPLIED_AWARDS + 5; i++) s = run(s, applyAward(i, 0));
+  const list = (s as any).appliedSentenceAwards as string[];
+  eq(list.length, L.MAX_APPLIED_AWARDS, 'bounded');
+  eq(list[list.length - 1], awardId(L.MAX_APPLIED_AWARDS + 5), 'newest kept');
+  eq(list.includes(awardId(1)), false, 'oldest dropped');
+});
+
+test('SB5 [A3]: an award never subtracts or adds a fraction', () => {
+  const s = run(fresh(), applyAward(1, -10), applyAward(2, 2.7));
+  eq(s.xp, 2, 'negative → 0, fraction floored');
+});
+
+test('SB6 [A3]: a sent attempt stays pending until resolved; re-sending replaces its mark; marks expire after three days', () => {
+  const L = ledgerModule();
+  let s = run(fresh(), pending('attempt-aaaaaaa1'), pending('attempt-bbbbbbb2'), pending('attempt-aaaaaaa1'));
+  eq(pendingIds(s), 'attempt-bbbbbbb2,attempt-aaaaaaa1', 're-sent attempt moves to the end, once');
+  s = run(s, resolved('attempt-bbbbbbb2'));
+  eq(pendingIds(s), 'attempt-aaaaaaa1', 'resolved removed');
+  eq(pendingIds(reloadState(s)), 'attempt-aaaaaaa1', 'kept across a restart');
+  advance(L.PENDING_ATTEMPT_TTL_MS);
+  eq(pendingIds(run(s, pending('attempt-ccccccc3'))), 'attempt-ccccccc3', 'expired mark dropped');
+  eq(pendingIds(run(s, resolved())), '', 'expired mark dropped on resolve too');
+});
+
+test('SB7 [A3]: the pending list is bounded', () => {
+  const L = ledgerModule();
+  let s = fresh();
+  for (let i = 0; i < L.MAX_PENDING_ATTEMPTS + 3; i++) s = run(s, pending(`attempt-${String(i).padStart(8, '0')}`));
+  eq((s as any).pendingSentenceAttempts.length, L.MAX_PENDING_ATTEMPTS, 'bounded');
+});
+
+test('SB8 [A3]: recovery asks for the most recent live attempts, at most one request\'s worth', () => {
+  const L = ledgerModule();
+  const t = now();
+  const list = Array.from({ length: 25 }, (_, i) => ({ attemptId: `attempt-${String(i).padStart(8, '0')}`, at: t - (25 - i) * 1000 }));
+  const asked = L.attemptsToRecover([{ attemptId: 'attempt-expired0', at: t - L.PENDING_ATTEMPT_TTL_MS - 1 }, ...list], t);
+  eq(asked.length, L.MAX_RECOVERY_IDS, 'one request');
+  eq(asked[0], 'attempt-00000024', 'newest first');
+  eq(asked.includes('attempt-expired0'), false, 'expired not asked');
+});
+
+test('SB9 [A3]: recovery settles found attempts and old unfound ones, but not a young one that may still be in flight', () => {
+  const L = ledgerModule();
+  const t = now();
+  const list = [
+    { attemptId: 'attempt-found001', at: t - 1000 },
+    { attemptId: 'attempt-young001', at: t - 1000 },
+    { attemptId: 'attempt-old00001', at: t - L.RECOVERY_MIN_AGE_MS },
+    { attemptId: 'attempt-notasked', at: t - L.RECOVERY_MIN_AGE_MS * 10 },
+  ];
+  const award = { awardId: awardId(1), attemptId: 'attempt-found001', day: '2026-12-03', wordKey: 'decide', xp: 10, verdictXp: 10, evidence: true };
+  const settled = L.attemptsSettledByRecovery(list, ['attempt-found001', 'attempt-young001', 'attempt-old00001'], [award], t);
+  eq(settled.join(), 'attempt-found001,attempt-old00001', 'settled');
+});
+
+test('SB10 [A3]: a recovered award and the late response carrying it are applied once', () => {
+  const s = run(fresh(), pending('attempt-late0001'), applyAward(3, 10), resolved('attempt-late0001'), applyAward(3, 10));
+  eq(s.xp, 10, 'once');
+  eq(pendingIds(s), '', 'resolved');
+});
+
+test('SB11 [A3]: parseSentenceAward accepts only a well-formed server award', () => {
+  const L = ledgerModule();
+  const ok = { awardId: awardId(9), attemptId: 'attempt-sb000001', day: '2026-12-03', wordKey: 'decide', xp: 5, verdictXp: 10, evidence: true };
+  sameJSON(L.parseSentenceAward({ ...ok, extra: 'dropped' }), ok, 'valid, unknown fields dropped');
+  sameJSON(L.parseSentenceAward({ ...ok, attemptId: null }), { ...ok, attemptId: null }, 'no attempt id is valid');
+  for (const bad of [null, 'x', [], { ...ok, awardId: 'short' }, { ...ok, awardId: awardId(0xabcdef).toUpperCase() }, { ...ok, xp: 11 }, { ...ok, xp: -1 },
+    { ...ok, xp: 2.5 }, { ...ok, verdictXp: 20 }, { ...ok, evidence: 'yes' }, { ...ok, attemptId: 'bad id!' }, { ...ok, day: 3 }]) {
+    eq(L.parseSentenceAward(bad), null, `rejected ${JSON.stringify(bad).slice(0, 60)}`);
+  }
+});
+
+test('SB12 [A3]: the app adds the server\'s grant, never more than its own reading of the result is worth', () => {
+  const L = ledgerModule();
+  const a = (xp: number) => ({ awardId: awardId(1), attemptId: null, day: 'd', wordKey: 'w', xp, verdictXp: 10, evidence: true });
+  eq(L.awardXpToApply(a(10), 10), 10, 'agree');
+  eq(L.awardXpToApply(a(5), 10), 5, 'cap remainder');
+  eq(L.awardXpToApply(a(0), 10), 0, 'cap reached');
+  eq(L.awardXpToApply(a(10), 0), 0, 'the app\'s stricter reading wins');
+});
+
+test('SB13 [A3]: migration — missing, malformed and valid award lists', () => {
+  const ok = run(fresh(), applyAward(1, 10), pending('attempt-mig00001'));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(ok)));
+  const once = Mig.migratePersistedState(saved, now());
+  sameJSON(once.loaded.appliedSentenceAwards, saved.appliedSentenceAwards, 'valid applied list kept');
+  sameJSON(once.loaded.pendingSentenceAttempts, saved.pendingSentenceAttempts, 'valid pending list kept');
+  sameJSON(Mig.migratePersistedState(once.loaded, now()).loaded, once.loaded, 'idempotent');
+  const { appliedSentenceAwards: _a, pendingSentenceAttempts: _p, ...older } = saved;
+  const old = run(fresh(), { type: 'LOAD_STATE', state: older as any });
+  eq(((old as any).appliedSentenceAwards ?? null)?.length, 0, 'older save → empty applied list');
+  eq(((old as any).pendingSentenceAttempts ?? null)?.length, 0, 'older save → empty pending list');
+  for (const [field, bad] of [
+    ['appliedSentenceAwards', ['not-an-id']], ['appliedSentenceAwards', 'x'],
+    ['pendingSentenceAttempts', [{ attemptId: 'x', at: 1 }]], ['pendingSentenceAttempts', [{ attemptId: 'attempt-mig00001' }]],
+  ] as const) {
+    const m = Mig.migratePersistedState({ ...saved, [field]: bad }, now());
+    eq(field in m.loaded, false, `${field} dropped`);
+    eq(m.report.invalidFields.includes(field), true, `${field} reported`);
+    eq(m.loaded.xp, saved.xp, 'xp still loads');
+  }
+});
+
+test('SB14 [A3]: RESET_PROGRESS clears pending attempts but keeps applied award ids — an old award never pays into the new start', () => {
+  const s = run(fresh(), applyAward(1, 10), pending('attempt-rst00001'), { type: 'RESET_PROGRESS' });
+  eq(s.xp, 0, 'xp reset');
+  eq(pendingIds(s), '', 'pending cleared');
+  eq(run(s, applyAward(1, 10)).xp, 0, 'a replay of an award applied before the reset adds nothing');
+});
+
+test('SB15 [A2]: a meaningful Sentence Builder attempt — at least three words and the target word used — is daily activity', () => {
+  const R = Reward as any;
+  assert(typeof R.isMeaningfulSentenceAttempt === 'function', 'isMeaningfulSentenceAttempt exists');
+  const used = { usedTargetWord: true }, missing = { usedTargetWord: false };
+  eq(R.isMeaningfulSentenceAttempt('She decided to stay.', used), true, 'own sentence');
+  eq(R.isMeaningfulSentenceAttempt('I decided it.', used), true, 'three words');
+  eq(R.isMeaningfulSentenceAttempt('decided it', used), false, 'two words');
+  eq(R.isMeaningfulSentenceAttempt('   ', used), false, 'empty');
+  eq(R.isMeaningfulSentenceAttempt('a b c d e', missing), false, 'target word not used');
+  eq(R.isMeaningfulSentenceAttempt('decide, decide... decide!', used), true, 'punctuation is not a word but words are');
+  eq(R.isMeaningfulSentenceAttempt('123 456 789 decide', used), false, 'numbers are not words');
+});
+
+test('SB16 [A2]: the activity a meaningful attempt records is the daily study day — once per day, no XP', () => {
+  const s = run(fresh(), { type: 'UPDATE_STREAK' }, { type: 'UPDATE_STREAK' });
+  eq(s.streak, 1, 'one study day, however many attempts');
+  eq(s.xp, 0, 'activity is not XP');
+});
+
+// ═══ QS. First-attempt rate from reliable data only (Sprint 8.5, A9) ══════════
+//
+// Records migrated from the pre-Sprint 7 format carry made-up counts, and the
+// counts cannot tell those apart from real answers.  So the rate comes from a
+// counter that starts with this version: graded first answers only.  A user
+// with earlier quiz history sees it as "since this version"; below the minimum
+// the screen says there is not enough data instead of a percentage.
+
+function statsModule(): any {
+  try { return require('../src/utils/progressStats'); } catch (e) { assert(false, `progressStats loads: ${String(e).slice(0, 120)}`); }
+}
+const quizAnswer = (correct: boolean) => act({ type: 'COUNT_QUIZ_ANSWER', correct });
+const qs = (s: AppState) => (s as any).quizStats ?? null;
+
+test('QS1 [A9]: a fresh install counts every quiz answer from the start', () => {
+  const S = statsModule();
+  sameJSON(S.startQuizStats([], dayString(now())), { answered: 0, correct: 0, since: null }, 'no history');
+  const onlySentences = run(fresh(), learn(3, 'use'));
+  sameJSON(S.startQuizStats([wp(onlySentences, 3)], dayString(now())), { answered: 0, correct: 0, since: null }, 'sentence uses are not quiz history');
+  sameJSON(qs(fresh()), { answered: 0, correct: 0, since: null }, 'initial state');
+});
+
+test('QS2 [A9]: earlier quiz history cannot be separated → counting starts today, the earlier answers are not used', () => {
+  const S = statsModule();
+  const old = run(fresh(), learn(1), wrong(2));
+  sameJSON(S.startQuizStats([wp(old, 1), wp(old, 2)], dayString(now())), { answered: 0, correct: 0, since: dayString(now()) }, 'since today');
+  // A save from before this version: progress but no counter.
+  const { quizStats: _q, ...older } = JSON.parse(JSON.stringify(App.persistableState(old)));
+  // Loaded as stored: spreading it over fresh() would bring the new field back.
+  const loaded = run(fresh(), { type: 'LOAD_STATE', state: older as any });
+  sameJSON(qs(loaded), { answered: 0, correct: 0, since: dayString(now()) }, 'older save → counter since today');
+  advance(3 * DAY);
+  sameJSON(qs(reloadState(loaded)), { answered: 0, correct: 0, since: dayString(now() - 3 * DAY) }, 'the start day does not move on later loads');
+});
+
+test('QS3 [A9]: each graded first answer counts once; the counter survives a restart', () => {
+  const s = run(fresh(), quizAnswer(true), quizAnswer(false), quizAnswer(true));
+  sameJSON(qs(s), { answered: 3, correct: 2, since: null }, 'counted');
+  sameJSON(qs(reloadState(s)), qs(s), 'restart');
+  eq(s.xp, 0, 'counting is not XP');
+});
+
+test('QS4 [A9]: no percentage below 10 answers; at 10 and above, a whole percent', () => {
+  const S = statsModule();
+  eq(S.QUIZ_RATE_MIN_ANSWERS, 10, 'minimum');
+  sameJSON(S.quizStatsRate({ answered: 0, correct: 0, since: null }), { percent: null, answered: 0, needed: 10 }, 'nothing yet');
+  sameJSON(S.quizStatsRate({ answered: 9, correct: 9, since: null }), { percent: null, answered: 9, needed: 10 }, '9 is not enough');
+  sameJSON(S.quizStatsRate({ answered: 10, correct: 7, since: null }), { percent: 70, answered: 10, needed: 10 }, '70%');
+  sameJSON(S.quizStatsRate({ answered: 3, correct: 2, since: null }).percent, null, 'small samples never show a rate');
+  eq(S.quizStatsRate({ answered: 12, correct: 5, since: '2026-12-05' }).percent, 42, 'rounded');
+});
+
+test('QS5 [A9]: RESET_PROGRESS starts the counter over, covering the new start completely', () => {
+  const s = run(fresh(), quizAnswer(true), { type: 'RESET_PROGRESS' });
+  sameJSON(qs(s), { answered: 0, correct: 0, since: null }, 'reset');
+});
+
+test('QS6 [A9]: migration keeps a valid counter, drops a malformed one (and loading then starts it as for an older save)', () => {
+  const S = statsModule();
+  const ok = run(fresh(), learn(1), quizAnswer(true));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(ok)));
+  const once = Mig.migratePersistedState(saved, now());
+  sameJSON(once.loaded.quizStats, saved.quizStats, 'valid kept');
+  sameJSON(Mig.migratePersistedState(once.loaded, now()).loaded, once.loaded, 'idempotent');
+  for (const bad of [
+    { answered: 1, correct: 2, since: null }, { answered: -1, correct: 0, since: null }, { answered: 1.5, correct: 0, since: null },
+    { answered: 1, correct: 0 }, { answered: 1, correct: 0, since: 5 }, 'x', null,
+  ]) {
+    eq(S.isQuizStats(bad), false, `invalid ${JSON.stringify(bad)}`);
+    const m = Mig.migratePersistedState({ ...saved, quizStats: bad }, now());
+    eq('quizStats' in m.loaded, false, `dropped ${JSON.stringify(bad)}`);
+    eq(m.report.invalidFields.includes('quizStats'), true, 'reported');
+  }
+  const dropped = run(fresh(), { type: 'LOAD_STATE', state: { ...saved, quizStats: 'x' } });
+  sameJSON(qs(dropped), { answered: 0, correct: 0, since: dayString(now()) }, 'malformed → since today (the history has quiz answers)');
+});
+
 // ─── Run ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {

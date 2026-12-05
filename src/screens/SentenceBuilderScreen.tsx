@@ -20,7 +20,9 @@ import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
 import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary } from '../services/sentenceAnalysisService';
 import { decideCorrectionDisplay, CorrectionDisplay } from '../utils/correctionDisplay';
-import { decideSentenceReward, sentenceSrsAction } from '../utils/sentenceReward';
+import { decideSentenceReward, sentenceSrsAction, isMeaningfulSentenceAttempt } from '../utils/sentenceReward';
+import { awardXpToApply } from '../utils/sentenceAwardLedger';
+import { isExampleCopy, normalizeForCopy } from '../utils/exampleCopy';
 import {
   analyzeSentenceDetailed,
   DetailedAnalysisResult,
@@ -155,9 +157,17 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   const [consentVisible, setConsentVisible] = useState(false);
   const consentAutoAsked = useRef(false);
   // One id per word card: a retry on the same card may be answered from the
-  // server's short cache, a new card is always a new evaluation.  XP is still
-  // awarded once per card, in handleNext.
+  // server's short cache, a new card is always a new evaluation.  XP comes
+  // from the server's award for each verified evaluation, added once per
+  // award id (APPLY_SENTENCE_AWARD) as soon as it arrives.
   const attemptIdRef = useRef(newAttemptId());
+  // Award ids already counted in this session's "+N puan" header.
+  const countedAwardsRef = useRef(new Set<string>());
+  // A11: sentences shown on this card that a copy is checked against
+  // (corrections, alternatives, examples).  Reset on every new card.
+  const shownRef = useRef<string[]>([]);
+  // A11: this card's sentence is an exact copy of a shown example.
+  const [copied, setCopied] = useState(false);
   const settledResultRef = useRef<object | null>(null);
   // isDetailedAnalyzing lags a render: a second tap in that window would start
   // a second paid call, and a response arriving after "Sonraki" would attach
@@ -210,6 +220,21 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   const correctionDisplay = result && currentWord
     ? decideCorrectionDisplay({ sentence, targetWord: currentWord.word, wordExample: currentWord.example, local: result, detailed: detailedResult })
     : null;
+
+  // A11: remember what this card showed.  A correction that only changes case
+  // or punctuation equals the learner's own sentence once normalised — typing
+  // it again is not a copy, so it is not kept as a reference.
+  useEffect(() => {
+    if (!correctionDisplay || !result) return;
+    const own = normalizeForCopy(sentence);
+    for (const t of [correctionDisplay.localCorrected, correctionDisplay.panelCorrected, correctionDisplay.alternative, ...correctionDisplay.examples]) {
+      if (t && normalizeForCopy(t) !== own && !shownRef.current.includes(t)) shownRef.current.push(t);
+    }
+  });
+  // The references sent with a paid analysis: the word's example (custom
+  // words have no built-in one on the server) and the latest shown sentences.
+  const copyReferences = (): string[] =>
+    [currentWord?.example, ...shownRef.current.slice(-7)].filter((t): t is string => !!t && t.length <= 800);
 
   const effectiveStatus: 'perfect' | 'partial' | 'fail' = (() => {
     if (!result) return 'fail'; // result card not shown yet — value unused
@@ -362,6 +387,10 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setIsDetailedAnalyzing(true);
 
     const localAnalysis: LocalAnalysisSummary = toLocalAnalysisSummary(localResult);
+    const attemptId = attemptIdRef.current;
+    // Until the award arrives the attempt is pending: if the response is lost
+    // (network, app killed) the award is asked for again on the next launch.
+    dispatch({ type: 'SENTENCE_ATTEMPT_PENDING', attemptId });
 
     try {
       const analysis = await analyzeSentenceDetailed({
@@ -369,13 +398,30 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
         sentence,
         userLevel:  currentWord.level,
         localAnalysis,
-        attemptId:  attemptIdRef.current,
+        attemptId,
+        shown:      copyReferences(),
       }, paidAiSession);
       setDetailedResult(analysis);
+      // A3: the server's award, added once per award id — never XP the server
+      // did not confirm, never more than this result is worth here.
+      const award = analysis.reward;
+      if (award) {
+        const xp = awardXpToApply(award, decideSentenceReward(localResult, analysis).xp);
+        dispatch({ type: 'APPLY_SENTENCE_AWARD', awardId: award.awardId, xp });
+        dispatch({ type: 'SENTENCE_ATTEMPTS_RESOLVED', attemptIds: [attemptId] });
+        if (!countedAwardsRef.current.has(award.awardId)) {
+          countedAwardsRef.current.add(award.awardId);
+          setTotalXp(prev => prev + xp);
+        }
+      }
     } catch (err) {
       if (err instanceof PaidAiDeniedError) {
+        // A refusal is a definitive answer: no award exists for this request.
+        dispatch({ type: 'SENTENCE_ATTEMPTS_RESOLVED', attemptIds: [attemptId] });
         const denial = err.denial;
-        if (denial.kind === 'not_premium') {
+        if (denial.kind === 'example_copy') {
+          setCopied(true);
+        } else if (denial.kind === 'not_premium') {
           clearSession();
           dispatch({ type: 'SET_PREMIUM', isPremium: false });
         } else if (denial.kind === 'quota_exhausted') {
@@ -398,9 +444,19 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setAiError(false);
     const analysis = analyzeSentenceLocal({ targetWord: currentWord.word, sentence });
     setResult(analysis);
-    // XP is NOT awarded here. It is deferred to handleNext so that the detailed
-    // analysis (if the user triggers it) can influence the final grade first.
+    // XP is NOT awarded here: only the server's award for a verified
+    // evaluation adds XP (in _runDetailedAnalysis).
     setIsAnalyzing(false);
+
+    // A2: a meaningful attempt is today's study activity — Free or Premium,
+    // copy or not.  Activity is not XP (UPDATE_STREAK is once per day).
+    if (isMeaningfulSentenceAttempt(sentence, analysis)) dispatch({ type: 'UPDATE_STREAK' });
+
+    // A11: an exact copy of the word's example or of a sentence this card
+    // showed earns nothing — no paid call, no XP, no SRS evidence.
+    const isCopy = isExampleCopy(sentence, [currentWord.example, ...shownRef.current]);
+    setCopied(isCopy);
+    if (isCopy) return;
 
     // Free: local quick check only — no paid call.
     if (isPremium && !quotaActive && shouldAutoAnalyze(analysis, sentence)) {
@@ -411,7 +467,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
         setConsentVisible(true);
       }
     }
-  }, [sentence, currentWord, isAnalyzing, isPremium, quotaActive, aiConsent, _runDetailedAnalysis]);
+  }, [sentence, currentWord, isAnalyzing, isPremium, quotaActive, aiConsent, _runDetailedAnalysis, dispatch]);
 
   // ── "Detaylı AI Analizi Al" tap handler (Premium) ──────────────────────────
   const handleAiAnalysisTap = useCallback(() => {
@@ -437,17 +493,16 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     if (result && settledResultRef.current === result) return;
     settledResultRef.current = result;
 
-    // ── Award XP from the VERIFIED evaluation only ───────────────────────────
-    // Single award point for a word attempt (deferred so the detailed analysis
-    // can finish first).  utils/sentenceReward decides: only a real model
-    // evaluation earns XP and advances SRS; a local quick check, the backend
-    // fallback, the client fallback and an exhausted free quota earn nothing.
-    if (result) {
-      const outcome = decideSentenceReward(result, detailedResult);
-      if (outcome.xp > 0) {
-        dispatch({ type: 'ADD_XP', amount: outcome.xp });
-        setTotalXp(prev => prev + outcome.xp);
-      }
+    // ── SRS from the card's final result ─────────────────────────────────────
+    // XP was already added from the server's awards as they arrived.  Here the
+    // card's last result moves SRS once: utils/sentenceReward decides, and a
+    // verified success counts as 'use' evidence only when the server's award
+    // says so.  A copy of an example (A11) moves nothing.
+    if (result && !copied) {
+      const decided = decideSentenceReward(result, detailedResult);
+      const outcome = decided.srs === 'advance' && detailedResult?.reward?.evidence !== true
+        ? { ...decided, srs: 'none' as const }
+        : decided;
       if (outcome.srs === 'advance') {
         setCompleted(prev => prev + 1);
         dispatch({ type: 'UPDATE_STREAK' });
@@ -464,9 +519,11 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setDetailedResult(null);
     setAiError(false);
     setAiDenial(null);
+    setCopied(false);
+    shownRef.current = [];
     attemptIdRef.current = newAttemptId();
     setCurrentIndex(prev => prev + 1);
-  }, [result, detailedResult, currentWord, dispatch]);
+  }, [result, detailedResult, currentWord, copied, dispatch]);
 
   // No in-flight guard: "Bu kelimeyi atla" renders only while there is no
   // result. The local check sets the result synchronously in handleSubmit, and
@@ -479,6 +536,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setDetailedResult(null);
     setAiError(false);
     setAiDenial(null);
+    setCopied(false);
+    shownRef.current = [];
     attemptIdRef.current = newAttemptId();
     setCurrentIndex(prev => prev + 1);
   }, []);
@@ -489,6 +548,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setDetailedResult(null);
     setAiError(false);
     setAiDenial(null);
+    setCopied(false);
   }, []);
 
   const handleRestart = useCallback(() => {
@@ -562,13 +622,24 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     + (totalXp > 0 && !result ? ` · +${totalXp} puan` : '');
   const quotaResetText = formatResetTime(quotaHit?.resetAt ?? null);
 
-  // Puan line — mirrors decideSentenceReward, the function that awards XP in
-  // handleNext.  Only a verified AI evaluation earns points; nothing is shown
-  // while loading.  Free never earns sentence points, so its zero lines say why.
+  // Puan line — what the server's award added (A3: at most 10 per word per
+  // day, the day's best).  Only a verified AI evaluation earns points; nothing
+  // is shown while loading.  Free never earns sentence points, so its zero
+  // lines say why.  A copy of an example says so (A11).
   const freePointsRule = isPremium ? '' : '. Puan yalnızca ayrıntılı analizle verilir';
-  const xpNotice: { tone: Tone; icon: IconName; text: string } | null = result && reward && !isDetailedAnalyzing ? (
-    reward.kind === 'verified-perfect'    ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
-    reward.kind === 'verified-acceptable' ? { tone: 'warning', icon: 'star-outline', text: '+5 puan (düzelt → +10 puan)' } :
+  const awardedXp = detailedResult?.reward && reward ? awardXpToApply(detailedResult.reward, reward.xp) : null;
+  const xpNotice: { tone: Tone; icon: IconName; text: string } | null = copied && result ? (
+    { tone: 'neutral', icon: 'copy-outline', text: 'Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur.' }
+  ) : result && reward && !isDetailedAnalyzing ? (
+    (reward.kind === 'verified-perfect' || reward.kind === 'verified-acceptable') && awardedXp === null
+                                          ? { tone: 'neutral', icon: 'information-circle-outline', text: 'Puan şu an kaydedilemedi' } :
+    reward.kind === 'verified-perfect'    ? (
+      awardedXp === 10 ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
+      awardedXp! > 0   ? { tone: 'success', icon: 'star', text: `+${awardedXp} puan kazandın — bu kelimenin bugünkü 10 puanı tamam` } :
+                         { tone: 'success', icon: 'checkmark-circle-outline', text: 'Doğru! Bu kelimenin bugünkü puanını zaten aldın' }) :
+    reward.kind === 'verified-acceptable' ? (
+      awardedXp! > 0   ? { tone: 'warning', icon: 'star-outline', text: `+${awardedXp} puan (düzeltirsen +5 puan daha)` } :
+                         { tone: 'warning', icon: 'star-outline', text: '0 puan — bu kelimeden bugün zaten puan aldın' }) :
     reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
     reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
                                           ? { tone: 'neutral', icon: 'close-circle-outline', text: `0 puan — hedef kelime kullanılmadı${freePointsRule}` } :
@@ -798,7 +869,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 )}
 
                 {/* ── Premium: detailed AI analysis button ── */}
-                {isPremium && !verifiedDetail && !isDetailedAnalyzing && !quotaActive && (
+                {isPremium && !verifiedDetail && !isDetailedAnalyzing && !quotaActive && !copied && (
                   <Button
                     title={aiError || aiDenial || detailedResult ? 'AI Analizini Yeniden Dene' : 'Detaylı AI Analizi Al'}
                     onPress={handleAiAnalysisTap}

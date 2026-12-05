@@ -38,9 +38,11 @@ const { width } = Dimensions.get('window');
 const vocabulary = getLocalWords();
 
 const levelLabels = {
-  easy: 'Başlangıç (A1-A2)',
-  medium: 'Orta (B1-B2)',
-  hard: 'İleri (C1-C2)',
+  // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
+  // wrapped as "C1-" / "C2)" (A7).  The joiner itself is invisible.
+  easy: 'Başlangıç (A1-\u2060A2)',
+  medium: 'Orta (B1-\u2060B2)',
+  hard: 'İleri (C1-\u2060C2)',
 };
 
 interface Props {
@@ -411,7 +413,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   </Text>
                 ) : (
                   <View style={styles.chipRow}>
-                    <View accessible accessibilityLabel={`Seri: ${state.streak} gün`} style={styles.chip}>
+                    <View accessible accessibilityLabel={`Çalışma serisi: ${state.streak} gün`} style={styles.chip}>
                       <Ionicons name="flame" size={16} color={brand.streak} />
                       <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.streak} gün seri</Text>
                     </View>
@@ -440,8 +442,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                     accessibilityLabel="Günlük hedef"
                     valueText={`${todayProgress} / ${totalToday} kelime${goalComplete ? ', hedef tamam' : ''}`}
                   />
+                  {/* Free sentence checks are local: study activity, never a verified
+                      use, so they never move the goal (A2/A5). */}
                   <Text style={styles.goalNote}>
-                    Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.
+                    {isPremium
+                      ? 'Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.'
+                      : 'Testte ilk denemede doğru bildiğin kelimeler sayılır.'}
                   </Text>
                 </View>
               </BrandSurface>

@@ -17,6 +17,8 @@
 
 import { sanitizeWordProgress, emptyProgress, legacyIntervalDays, MS_PER_DAY, type WordProgress } from './srs';
 import { isValidActiveLesson } from './activeLesson';
+import { isAppliedAwardList, isPendingAttemptList } from './sentenceAwardLedger';
+import { isQuizStats } from './progressStats';
 
 export const SCHEMA_VERSION = 2;
 
@@ -103,6 +105,14 @@ export function migratePersistedState(
   // A paused lesson (Sprint 8.5): kept whole or dropped whole — a half-valid
   // lesson could resume on the wrong question.
   keep('activeLesson', isValidActiveLesson);
+  // Sentence Builder awards (Sprint 8.5): an invalid list is dropped whole.
+  // Dropping the applied list can at worst let an award that is still
+  // replayable pay again — never lose XP already added.
+  keep('appliedSentenceAwards', isAppliedAwardList);
+  keep('pendingSentenceAttempts', isPendingAttemptList);
+  // First-answer counter (Sprint 8.5, A9): a malformed one is dropped and
+  // LOAD_STATE starts it as for a save from before it existed.
+  keep('quizStats', isQuizStats);
   for (const key of ['lastLessonWordIds', 'lastReviewWordIds', 'dailyLearnedIds', 'practiceSeenIds', 'quizXpWordIds']) {
     idArray(key);
   }

@@ -27,9 +27,11 @@ import { Notice } from '../components/Notice';
 const vocabulary = getLocalWords();
 
 const levelLabels: Record<Level, string> = {
-  easy: 'Başlangıç (A1-A2)',
-  medium: 'Orta (B1-B2)',
-  hard: 'İleri (C1-C2)',
+  // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
+  // wrapped as "C1-" / "C2)" (A7).  The joiner itself is invisible.
+  easy: 'Başlangıç (A1-\u2060A2)',
+  medium: 'Orta (B1-\u2060B2)',
+  hard: 'İleri (C1-\u2060C2)',
 };
 
 type AppTheme = ReturnType<typeof getTheme>;

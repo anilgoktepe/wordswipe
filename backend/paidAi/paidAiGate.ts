@@ -31,6 +31,11 @@
  * session token, and Premium only from the stored, App Store-verified record.
  *
  * Every grant must end in exactly one settle() or cancel() — see the callers.
+ *
+ * Steps 1–6 are also available alone (authorizePaidSession): a caller that
+ * must refuse a request before any quota is reserved (an example copy, A11)
+ * or that makes no paid call at all (award recovery) uses them, then
+ * reservePaidCall for step 7.
  */
 
 import { createHash } from 'crypto';
@@ -74,11 +79,24 @@ export interface GateRequest {
   estimateMicroUsd: number | null;
 }
 
+export interface SessionRequest {
+  authorization:     unknown;
+  /** Worst-case cost of the paid call this is for; null = unpriced → refused.  Omitted when no paid call follows. */
+  estimateMicroUsd?: number | null;
+}
+
 // `kind` is the discriminant: boolean literals do not narrow without strictNullChecks.
+export type GateDenied = { ok: false; kind: 'denied'; status: number; body: Record<string, unknown>; headers: Record<string, string> };
+
+/** Steps 1–6 passed: a valid session on a registered device with an active subscription. */
+export type PaidSession = { ok: true; kind: 'session'; claims: SessionClaims; environment: string; now: number };
+
 export type GateResult =
-  | { ok: false; kind: 'denied'; status: number; body: Record<string, unknown>; headers: Record<string, string> }
+  | GateDenied
   | { ok: true; kind: 'cached'; claims: SessionClaims; result: string }
   | { ok: true; kind: 'reserved'; claims: SessionClaims; quota: QuotaInfo; headers: Record<string, string>;
+      /** The duplicate key of this call (null without dedupe material). */
+      evalKey: string | null;
       settle(outcome: SettleInput): void; cancel(): void };
 
 /** UTC day and the instant it ends. */
@@ -100,12 +118,17 @@ export function quotaSubject(originalTransactionId: string, feature: FeatureName
   return `${isSandbox(environment) ? 'sbx' : 'sub'}:${originalTransactionId}:${feature}`;
 }
 
+/** The subscription itself, across features (the Sentence Builder XP ledger). */
+export function accountSubject(originalTransactionId: string, environment: string): string {
+  return `${isSandbox(environment) ? 'sbx' : 'sub'}:${originalTransactionId}`;
+}
+
 /** The daily quota of `feature` for a purchase from `environment`. */
 export function featureLimit(deps: GateDeps, feature: FeatureName, environment: string): number {
   return (isSandbox(environment) ? deps.sandboxLimits : deps.limits)[feature];
 }
 
-function deny(status: number, code: string, message: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}): GateResult {
+function deny(status: number, code: string, message: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}): GateDenied {
   return { ok: false, kind: 'denied', status, body: { error: message, code, ...extra }, headers };
 }
 
@@ -117,7 +140,8 @@ function quotaHeaders(q: QuotaInfo): Record<string, string> {
   };
 }
 
-export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult {
+/** Steps 1–6.  Touches no quota and no budget. */
+export function authorizePaidSession(deps: GateDeps, req: SessionRequest): GateDenied | PaidSession {
   const token = bearerToken(req.authorization);
   if (!token) return deny(401, 'auth_required', 'Premium sign-in required.');
 
@@ -129,12 +153,11 @@ export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult 
   const claims = verifySessionToken(deps.tokenSecret, token, now);
   if (!claims) return deny(401, 'invalid_token', 'Premium sign-in expired. Please refresh.');
 
-  if (req.estimateMicroUsd === null || !Number.isFinite(req.estimateMicroUsd)) {
+  if (req.estimateMicroUsd !== undefined && (req.estimateMicroUsd === null || !Number.isFinite(req.estimateMicroUsd))) {
     return deny(503, 'paid_ai_unavailable', 'Premium analysis is temporarily unavailable.');
   }
 
   const store = deps.store;
-  const { day, month, resetAt } = utcDay(now);
   try {
     if (!store.hasDevice(claims.sub, claims.dev)) {
       return deny(401, 'device_not_registered', 'This device was signed out of Premium. Please refresh.');
@@ -150,10 +173,25 @@ export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult 
         ? deny(403, 'environment_not_allowed', 'This purchase is not valid on this server.')
         : deny(402, 'entitlement_inactive', 'Premium is not active.', { reason: decision.reason });
     }
+    return { ok: true, kind: 'session', claims, environment: rec.environment, now };
+  } catch {
+    log.error('paid_ai_store_unavailable', null, { stage: 'session' });
+    return deny(503, 'store_unavailable', 'Premium analysis is temporarily unavailable.');
+  }
+}
 
-    const sandbox = isSandbox(rec.environment);
-    const limit   = featureLimit(deps, req.feature.name, rec.environment);
-    const subject = quotaSubject(claims.sub, req.feature.name, rec.environment);
+/** Step 7 for a session from authorizePaidSession. */
+export function reservePaidCall(deps: GateDeps, session: PaidSession, req: GateRequest): GateResult {
+  if (req.estimateMicroUsd === null || !Number.isFinite(req.estimateMicroUsd) || !deps.store) {
+    return deny(503, 'paid_ai_unavailable', 'Premium analysis is temporarily unavailable.');
+  }
+  const store = deps.store;
+  const { claims, environment, now } = session;
+  const { day, month, resetAt } = utcDay(now);
+  try {
+    const sandbox = isSandbox(environment);
+    const limit   = featureLimit(deps, req.feature.name, environment);
+    const subject = quotaSubject(claims.sub, req.feature.name, environment);
     const periodPrefix = sandbox ? 'sbx:' : '';
     const dedupeKey = req.dedupeMaterial === null ? null
       : createHash('sha256').update(`${subject}\n${req.dedupeMaterial}`).digest('hex');
@@ -185,7 +223,7 @@ export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult 
           try { fn(); } catch { log.error('paid_ai_store_write_failed', null, { what }); }
         };
         return {
-          ok: true, kind: 'reserved', claims, quota, headers: quotaHeaders(quota),
+          ok: true, kind: 'reserved', claims, quota, headers: quotaHeaders(quota), evalKey: dedupeKey,
           settle: (o: SettleInput) => safely('settle', () => store.settle(id, o)),
           cancel: () => safely('cancel', () => store.cancel(id)),
         };
@@ -195,4 +233,11 @@ export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult 
     log.error('paid_ai_store_unavailable', null, { feature: req.feature.name });
     return deny(503, 'store_unavailable', 'Premium analysis is temporarily unavailable.');
   }
+}
+
+/** Steps 1–7 in one call. */
+export function authorizePaidCall(deps: GateDeps, req: GateRequest): GateResult {
+  const session = authorizePaidSession(deps, { authorization: req.authorization, estimateMicroUsd: req.estimateMicroUsd });
+  if (session.kind === 'denied') return session;
+  return reservePaidCall(deps, session, req);
 }

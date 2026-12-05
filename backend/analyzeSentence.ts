@@ -8,18 +8,25 @@
  *   1. Validate + sanitize request body (Zod)
  *   1a. Premium gate (backend/paidAi/paidAiGate.ts): session token, verified
  *       App Store subscription, per-subscription daily quota, global USD
- *       budget, duplicate detection — reserved atomically before any call
+ *       budget, duplicate detection — reserved atomically before any call.
+ *       Between the session check and the reservation: an exact copy of the
+ *       word's example, or of a sentence the app showed on this card
+ *       (`shown`), is refused — 422 example_copy, no model call, no quota.
  *   1b. Reserve server-side concurrency (backend/aiBudget.ts)
  *   2. Call AI model (analyzeSentenceWithModel)
  *   3. Normalize model output (normalizeDetailedAnalysisResult)
  *   4. Log outcome
- *   5. Return JSON response
+ *   5. Return JSON response.  A verified result carries its Sentence Builder
+ *      award (`reward`, backend/paidAi/sentenceAwards.ts), recorded before the
+ *      response is sent and stored with the result, so a replay returns the
+ *      same award.  A fallback carries none.
  *
  * ─── Error handling ────────────────────────────────────────────────────────────
  *
  *   - Invalid request body        → 400  (safe details, no internals)
  *   - No / invalid Premium session → 401  (auth_required, invalid_token, device_not_registered)
  *   - Subscription not active      → 402 / 403
+ *   - Copy of a shown example      → 422  example_copy
  *   - Same request still running   → 409  (a finished duplicate gets the stored result)
  *   - Premium daily quota spent    → 429  quota_exhausted (+ X-Quota-* headers)
  *   - Paid AI off / budget spent   → 503
@@ -61,12 +68,18 @@ import { assessCorrection }                         from '../src/services/senten
 import { log, safeErrorSummary }                    from './logger';
 import { getRequestId }                             from './middleware/requestId';
 import { clientKey, detailedAnalysisLimiter }       from './middleware/rateLimiter';
-import { authorizePaidCall, FEATURES, subjectRef }  from './paidAi/paidAiGate';
+import {
+  accountSubject, authorizePaidSession, reservePaidCall, utcDay, FEATURES, subjectRef,
+  type GateDenied,
+}                                                   from './paidAi/paidAiGate';
+import { awardIdFor, builtInExamplesFor, sentenceWordKey, verdictReward } from './paidAi/sentenceAwards';
+import { isExampleCopy }                            from '../src/utils/exampleCopy';
 import { bookedAnalysisMicroUsd }                   from './paidAi/pricing';
 import type { PaidAiRuntime }                       from './paidAi/runtime';
 import type { AiBudget }                            from './aiBudget';
 import type { ModelUsage }                          from './ai/analyzeSentenceWithModel';
 import type { SentenceAnalysisRequest }             from './types';
+import type { SentenceAward }                       from './store/paidAiStore';
 
 // ─── Validation limits ────────────────────────────────────────────────────────
 
@@ -76,6 +89,7 @@ const MAX_USER_LEVEL_LEN   = 10;
 const MAX_ISSUES_COUNT     = 20;
 const MAX_MESSAGE_TR_LEN   = 300;
 const MAX_ISSUE_TYPE_LEN   = 50;
+const MAX_SHOWN_COUNT      = 8;
 
 // ─── Request validation schema ────────────────────────────────────────────────
 //
@@ -107,6 +121,10 @@ const RequestBodySchema = z.object({
   // it is part of the duplicate key so a cached result only answers a retry
   // of the SAME attempt — a new attempt is a new evaluation, not a replay.
   attemptId:     z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+  // A11: sentences the app showed on this card (corrections, alternatives,
+  // examples).  Only used to refuse an exact copy; never reaches the prompt,
+  // the duplicate key or a log.  Sending it can only cost the sender.
+  shown:         z.array(z.string().trim().min(1).max(MAX_SENTENCE_LEN)).max(MAX_SHOWN_COUNT).optional(),
 });
 
 // ─── Router ───────────────────────────────────────────────────────────────────
@@ -121,6 +139,9 @@ export function createAnalyzeSentenceRouter(budget: AiBudget, paidAi: PaidAiRunt
 
   return router;
 }
+
+/** The award a verified result carries; null when it could not be recorded. */
+type AwardFn = (result: { verdict: Parameters<typeof verdictReward>[0]['verdict']; verified: boolean }) => SentenceAward | null;
 
 /** What the pipeline produced, for settling the Premium reservation. */
 type AnalysisOutcome =
@@ -157,7 +178,8 @@ async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: Pa
 
   // Unknown fields (isPremium, usage counters, …) are stripped by the schema:
   // the client's own claims never influence quota or prompt.
-  const body = parseResult.data as SentenceAnalysisRequest;
+  const { shown, ...evaluated } = parseResult.data;
+  const body = evaluated as SentenceAnalysisRequest;
   const { sentence } = body;
 
   // Abuse guard: reject whitespace-only sentence that passed the trim but somehow
@@ -178,18 +200,34 @@ async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: Pa
   //   The quota unit and the worst-case cost are reserved atomically here;
   //   every path below ends in exactly one settle() or cancel().
   //
-  const paid = authorizePaidCall(paidAi.gate, {
+  const refuse = (d: GateDenied) => {
+    log.info('paid_ai_refused', reqId, { code: String(d.body.code), status: d.status });
+    for (const [h, v] of Object.entries(d.headers)) res.setHeader(h, v);
+    res.status(d.status).json(d.body);
+  };
+  const session = authorizePaidSession(paidAi.gate, {
+    authorization:    req.headers.authorization,
+    estimateMicroUsd: paidAi.analysisEstimateMicroUsd,
+  });
+  if (session.kind === 'denied') { refuse(session); return; }
+
+  // A11: an exact copy of an example the app showed earns nothing, so it costs
+  // no paid call and no quota.  After the session check: the copy answer is
+  // Premium-only like the evaluation.  The built-in examples are looked up
+  // here; `shown` can only add references, never remove them.
+  if (isExampleCopy(sentence, [...builtInExamplesFor(body.targetWord), ...(shown ?? [])])) {
+    log.info('analysis_example_copy', reqId, { subject: subjectRef(session.claims.sub), shownCount: shown?.length ?? 0 });
+    res.status(422).json({ error: 'Example sentence copied', code: 'example_copy' });
+    return;
+  }
+
+  const paid = reservePaidCall(paidAi.gate, session, {
     authorization:    req.headers.authorization,
     feature:          FEATURES.sentenceAnalysis,
     dedupeMaterial:   JSON.stringify(body),
     estimateMicroUsd: paidAi.analysisEstimateMicroUsd,
   });
-  if (paid.kind === 'denied') {
-    log.info('paid_ai_refused', reqId, { code: String(paid.body.code), status: paid.status });
-    for (const [h, v] of Object.entries(paid.headers)) res.setHeader(h, v);
-    res.status(paid.status).json(paid.body);
-    return;
-  }
+  if (paid.kind === 'denied') { refuse(paid); return; }
   if (paid.kind === 'cached') {
     log.info('analysis_duplicate_served', reqId, { subject: subjectRef(paid.claims.sub) });
     res.setHeader('X-Idempotent-Replay', 'true');
@@ -197,6 +235,31 @@ async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: Pa
     return;
   }
   for (const [h, v] of Object.entries(paid.headers)) res.setHeader(h, v);
+
+  // A3: the award of a verified result, recorded in the XP ledger under an id
+  // derived from this evaluation's duplicate key.  A store failure gives no
+  // award (logged) — the evaluation itself is still served.
+  const store = paidAi.gate.store;
+  const evalKey = paid.evalKey;
+  const award: AwardFn = result => {
+    if (!store || evalKey === null) return null;
+    const { verdictXp, evidence } = verdictReward(result, body.localAnalysis);
+    try {
+      return store.recordSentenceAward({
+        awardId:   awardIdFor(evalKey),
+        subject:   accountSubject(session.claims.sub, session.environment),
+        installId: session.claims.dev,
+        attemptId: body.attemptId ?? null,
+        day:       utcDay(session.now).day,
+        wordKey:   sentenceWordKey(body.targetWord),
+        verdictXp, evidence,
+        now:       session.now,
+      });
+    } catch {
+      log.error('sentence_award_failed', reqId, { subject: subjectRef(session.claims.sub) });
+      return null;
+    }
+  };
 
   // ── 1b. Reserve AI budget ───────────────────────────────────────────────────
   //
@@ -227,7 +290,7 @@ async function _handle(req: Request, res: Response, budget: AiBudget, paidAi: Pa
   const meter: { usage: ModelUsage | null } = { usage: null };
   let outcome: AnalysisOutcome | null = null;
   try {
-    outcome = await _analyze(body, res, reqId, startedAt, u => { meter.usage = u; });
+    outcome = await _analyze(body, res, reqId, startedAt, u => { meter.usage = u; }, award);
   } finally {
     grant.release();
     if (outcome?.kind === 'no_call') {
@@ -260,6 +323,7 @@ async function _analyze(
   reqId:     string,
   startedAt: number,
   onUsage:   (usage: ModelUsage) => void,
+  award:     AwardFn,
 ): Promise<AnalysisOutcome> {
   const { targetWord, sentence, localAnalysis } = body;
 
@@ -389,7 +453,9 @@ async function _analyze(
   });
 
   // ── 6. Return ────────────────────────────────────────────────────────────────
-  const resultJson = JSON.stringify(result);
+  //   Only a verified result has an award; it is part of the stored result, so
+  //   a replay of this evaluation returns the same award id.
+  const resultJson = JSON.stringify(result.verified === true ? { ...result, reward: award(result) } : result);
   res.type('application/json').send(resultJson);
   return { kind: 'served', verified: result.verified === true, resultJson };
 }

@@ -17,7 +17,7 @@ import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, toneColors } from '../utils/theme';
 import { FREE_SESSION_CAP } from '../utils/monetization';
 import { groupByStage } from '../utils/reviewQueue';
-import { quizFirstAttemptRate } from '../utils/progressStats';
+import { quizStatsRate } from '../utils/progressStats';
 
 const localVocabularyStatic = getLocalWords();
 
@@ -49,7 +49,9 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
     usedSum += p.usedCorrect;
     recallSum += p.recallCorrect;
   }
-  const firstAttemptRate = quizFirstAttemptRate(metWords.map(w => state.wordProgress[w.id]));
+  // Only answers counted since this version: earlier counts may be made up by
+  // the pre-Sprint 7 migration (A9, utils/progressStats.ts).
+  const quizRate = quizStatsRate(state.quizStats);
 
   const card = [styles.card, { backgroundColor: theme.surface, borderColor: theme.border }];
 
@@ -80,12 +82,12 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             <View
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
-              accessibilityLabel={`Seri: ${state.streak} gün`}
+              accessibilityLabel={`Çalışma serisi: ${state.streak} gün`}
             >
               <Ionicons name="flame" size={20} color={theme.streak} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View>
                 <Text style={[styles.metricValue, { color: theme.text }]}>{state.streak} gün</Text>
-                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Seri</Text>
+                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Çalışma serisi</Text>
               </View>
             </View>
             <View
@@ -101,7 +103,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             </View>
           </View>
           <Text style={[styles.note, { color: theme.textSecondary }]}>
-            Puan çalışmanı takip eder; İngilizce seviyeni göstermez.
+            Çalışma serisi, çalıştığın günleri sayar. Puan yalnızca testteki ilk denemede doğru cevaplardan ve doğrulanmış cümlelerden gelir; İngilizce seviyeni göstermez.
           </Text>
         </View>
 
@@ -126,17 +128,20 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
                 <Text style={[styles.label, { color: theme.textSecondary }]}>Tanıştığın kelime</Text>
                 <Text style={[styles.value, { color: theme.text }]}>{metCount}</Text>
               </View>
-              {firstAttemptRate !== null && (
-                <View style={styles.statRow}>
-                  <Text style={[styles.label, { color: theme.textSecondary }]}>İlk denemede doğru oranı</Text>
-                  <Text style={[styles.value, { color: theme.text }]}>%{firstAttemptRate}</Text>
-                </View>
-              )}
-              {firstAttemptRate !== null && (
-                <Text style={[styles.note, { color: theme.textSecondary }]}>
-                  Testlerde her sorunun yalnızca ilk cevabı sayılır; tekrar denemeler ve cümleler dahil değildir.
+              <View style={styles.statRow}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>İlk denemede doğru oranı</Text>
+                <Text style={[styles.value, { color: theme.text }]}>
+                  {quizRate.percent !== null ? `%${quizRate.percent}` : 'Yeterli veri yok'}
                 </Text>
-              )}
+              </View>
+              <Text style={[styles.note, { color: theme.textSecondary }]}>
+                {quizRate.percent !== null
+                  ? 'Testlerde her sorunun yalnızca ilk cevabı sayılır; tekrar denemeler ve cümleler dahil değildir.'
+                  : `Oran, en az ${quizRate.needed} test cevabından sonra görünür (şu an ${quizRate.answered}).`}
+                {state.quizStats.since
+                  ? ' Eski kayıtlarda bu ayrım olmadığı için yalnızca bu sürümden sonraki cevaplar sayılır.'
+                  : ''}
+              </Text>
             </View>
 
             {/* ── Stage breakdown ── */}
