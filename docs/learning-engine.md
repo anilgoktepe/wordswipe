@@ -233,8 +233,13 @@ sonucun **değeridir**; ödenen XP'yi Sprint 8.5'ten beri sunucu defteri belirle
 - **SRS kanıtı** yalnızca sunucu ödülü `evidence: true` dediğinde yazılır. Ödülsüz
   doğrulanmış sonuç (sunucu defteri yazamadı veya eski backend) 0 XP ve kanıt yok demektir.
 - **Örnek kopyası (A11):** kelimenin yerleşik örneğinin ya da bu kartta gösterilen bir
-  cümlenin (düzeltme, alternatif, örnek) normalize edilmiş birebir kopyası, sunucuda kota ve
-  model çağrısından **önce** 422 `example_copy` ile reddedilir. İstemci aynı kontrolü yerelde
+  alternatifin veya örneğin normalize edilmiş birebir kopyası, sunucuda kota ve model
+  çağrısından **önce** 422 `example_copy` ile reddedilir. **Düzeltme kopya referansı
+  değildir** (`cardCopyReferences`): gösterilen düzeltme öğrencinin **kendi** cümlesinin
+  en küçük düzenlemesidir. Onu yazmak, sonuç kartının istediği şeyi, yani kendi cümleni
+  düzeltmeyi yapmaktır ("düzeltirsen +5 puan daha", "yapısal hata düzeltilmeli").
+  Bağımsız incelemenin bulgusuydu; düzeltmeden önce yazım hatası düzeltmesini yazan
+  öğrenci "Örnek cümleyi doğru tekrar ettin" görüyor ve vaat edilen +5'i alamıyordu. İstemci aynı kontrolü yerelde
   de yapar ve ücretli çağrı göndermez. Kopya: XP yok, kanıt yok, SRS yok; etkinlik sayılır.
   Mesaj: "Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur."
   Normalizasyon: NFKC, küçük harf, kesme işaretleri silinir, harf/rakam dışı her şey tek
@@ -259,6 +264,10 @@ Dört ayrı saat kavramı vardır ve birbirine karışmaz:
   değiştirmez.
 - **Yarıda kalan ders (Sprint 8.5, A10):** başladığı yerel gün saklanır. Gün dönse de
   devam edilir; devam etmek bugünün hakkını kullanmaz.
+- **Günlük hatırlatıcı (Sprint 8.5, §5):** cihazın yerel saati ve yerel takvim günü.
+  "Bugün çalışıldı" serinin kuralıyla aynıdır (`dayString(now)` veya bir gün ilerisi).
+  Takvim aritmetiği yerel öğlenden yapılır; 23 ve 25 saatlik günlerde de doğru gün ve saat
+  çıkar. Tekrar sayısı, bildirimin çalacağı **andaki** vadesi gelmiş kelime sayısıdır.
 
 Saklanan gün yalnızca **ileri** gider: bugün veya yarın ise "aynı gün" sayılır. Günlük
 kapıyı değiştiren her eylem önce günü döndürür: oturum başlatma, bonus alma ve reklam
@@ -327,8 +336,10 @@ Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
 
 | Süit | Sonuç | Kırmızı (önce) | Mutasyon |
 |---|---|---|---|
-| `test:srs` | 142/142 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3; bağımsız inceleme bulguları 5/129; Sprint 8 gece yarısı/seri/aşama 10/141 (131/141); Stats oranı W5 1/142 (modül yokken) | 18/18 + 6/6 + 10/10 öldürüldü; Sprint 8: saf 24 saatlik gece yarısı U2/U3'te öldü; `usedCorrect` çıkarılmayan oran W5'te öldü (67 ≠ 50) |
-| `test:quiz` | 77/77 | Policy A 6/14; seçenek kalitesi 21/65; retry serisi 3/68; Sprint 8 oturum sayımı: `tallyAnswer` yokken 68. kontrolden sonra çöktü | 19/19 + 1/1 öldürüldü; Sprint 8: retry'ı sayan tally T1/T2/T4'te öldü |
+| `test:srs` | 192/192 | 42/115 eski reducer'a karşı; SB kanıtı 2, günlük plan satırı 3; bağımsız inceleme bulguları 5/129; Sprint 8 gece yarısı/seri/aşama 10/141 (131/141); Stats oranı W5 1/142 (modül yokken); Sprint 8.5: A10/A1 X7, P1–P17; SB1–16 ve QS1–6; hatırlatıcı NR1–NR10 (182 → 10 başarısız) | 18/18 + 6/6 + 10/10 öldürüldü; Sprint 8: saf 24 saatlik gece yarısı U2/U3'te öldü; `usedCorrect` çıkarılmayan oran W5'te öldü (67 ≠ 50); Sprint 8.5: A10 13/13, istemci (A2/A3/A9/A11) 20/20, hatırlatıcı 20/20 |
+| `test:quiz` | 87/87 | Policy A 6/14; seçenek kalitesi 21/65; retry serisi 3/68; Sprint 8 oturum sayımı: `tallyAnswer` yokken 68. kontrolden sonra çöktü; Sprint 8.5: A6 tekrar sorusu P6, P7 | 19/19 + 1/1 öldürüldü; Sprint 8: retry'ı sayan tally T1/T2/T4'te öldü |
+| `test:entitlement` (Sprint 8.5 kısmı) | 335/335 | A3/A11 sunucu ve istemci SB1–13, SC1–9; L4 gerçek SIGKILL (tekrar deneme 200, erişim kaldı); M3 (Apple çağrısı 6 ve 8); C-L1 8 kontrol; inceleme bulguları: düzeltme kopya sayılıyordu (SB1c, 3 başarısız), pencere içinde iade edilen işlem token alıyordu (2 başarısız) | backend 26/26; L4 + M3 + C-L1 24/24 öldürüldü |
+| `validate:vocab` | temiz | "isim" çevirisi (id 90) POS etiketiyle aynı: kural eklendi, düzeltmeden önce hata verdi | — |
 
 Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtlamaz.
 
@@ -374,7 +385,17 @@ Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtla
   listesi de bir ref'te tutulur, böylece son soruda planlanan tekrar görülür. Render yarışının
   kendisi bileşen testi ister; RNTL kurulu değil (onay kapısı).
   (2) İlk açılışta bildirim izni istemi ile AppNavigator'ın hatırlatıcı planlaması
-  arasındaki sıra garanti değil.
+  arasındaki sıra garanti değildi. **Sprint 8.5'te kapandı:** açılışta izin istenmiyor;
+  tek hatırlatıcı planı (`reminderPlan.ts`) yüklemede, plan değişince ve ön plana dönüşte
+  sırayla uygulanıyor.
+- **Günlük hatırlatıcı (Sprint 8.5) — sınırlar:**
+  - Uygulama yalnızca açıkken planlayabilir. Üç gün açılmazsa hatırlatıcı durur; bir
+    sonraki açılışta yeniden planlanır.
+  - İzin iOS Ayarlar'dan kaldırılırsa planlama durur, ama uygulamadaki Ayarlar anahtarı
+    açık görünmeye devam eder.
+  - **Bildirim teslimi ve saati cihazda doğrulanmadı.** Simülatörde `expo-notifications`
+    dinamik importu, symlink'li `node_modules` nedeniyle yüklenemiyor. Plan ve uygulama
+    mantığı NR1–NR10 ile sahte API'ye karşı test edildi.
 - **Aşamalar görünür (Sprint 8).** Kelime Havuzu, `groupByStage` ile kelimeleri `masteryOf`
   aşamasına göre gösterir. Aşama her açılışta yeniden türetilir; tekrarı uzun süre kaçan bir
   "Pekişti" kelime "Tekrarda" görünür (W3).

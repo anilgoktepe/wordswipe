@@ -119,6 +119,10 @@ hiçbir olaya girmez (kelime metni, kullanıcının neyi çalıştığını cüm
 | `sentence_award_recovery` | Kurtarma isteği bitti | `result`: `found`, `none`, `failed`; `asked_bucket`: `1`, `2_5`, `6_20` |
 | `lesson_resumed` | Yarıda kalan ders açıldı | `kind`: `free_base`, `free_bonus`, `premium`; `stage`: `cards`, `quiz`; `day`: `same`, `later` |
 | `lesson_abandoned` | Ders kaydı yeni bir dersle değişmeden kaldı ve 7 gün geçti (cihaz içinde hesaplanır) | `kind`; `stage` |
+| `reminder_offer` | Results'taki tek seferlik hatırlatıcı teklifi cevaplandı | `answer`: `accepted`, `declined`; `permission`: `granted`, `denied`, `unavailable` |
+| `reminder_setting_changed` | Ayarlar'da hatırlatıcı açıldı/kapandı veya saat değişti | `enabled`: `true`, `false`; `hour`: `REMINDER_HOURS` içinden bir değer; `permission`: `granted`, `denied`, `unavailable` |
+| `reminder_opened` | Kullanıcı hatırlatıcı bildirimine dokunarak uygulamayı açtı | `kind`: `review`, `study`; `due_bucket`: `0`, `1_5`, `6_20`, `21_plus` |
+| `purchase_answered_by` | Paywall satın alması sonuçlandı (C-L1 Sandbox ölçümü) | `by`: `own`, `held_after_flow_end`; `result`: `verified`, `not_premium`, `pending`, `cancelled`, `error` |
 
 ### Bu olaylarla cevaplanacak sorular
 
@@ -133,6 +137,13 @@ hiçbir olaya girmez (kelime metni, kullanıcının neyi çalıştığını cüm
 - **Kurtarma gerekli mi?** `sentence_award` `via = recovery` oranı, ağ kopmasıyla kaybolan
   yanıtların gerçek sıklığını gösterir.
 - **Devam etme işe yarıyor mu?** `lesson_resumed` / (`lesson_resumed` + `lesson_abandoned`).
+- **Hatırlatıcı istenmiyor mu, izin mi engelliyor?** `reminder_offer` içinde
+  `accepted` + `denied` payı, iOS izninin teklifi boşa çıkardığı durumdur. Bildirim
+  **teslimi** bu olaylarla ölçülmez. `reminder_opened` yalnızca dokunulan bildirimi sayar.
+- **C-L1 varsayımı gerçek StoreKit'te tutuyor mu?** `purchase_answered_by` içinde
+  `held_after_flow_end` hiç görülmemeli ya da çok seyrek olmalı. Görülürse kendi işlem,
+  akış bittikten 1,5 sn sonra da gelmemiş demektir (`docs/subscription-architecture.md`
+  §14). Ürün kimliği ve işlem kimliği olaya girmez.
 
 ### Yorum kuralları (ek)
 

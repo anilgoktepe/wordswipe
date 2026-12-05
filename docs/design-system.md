@@ -203,6 +203,19 @@ Dürüstlük kuralları:
   varsayılan ve en büyük yazı boyutunda ölçüldü.
 - Güvenli alan: tab bar, alt güvenli alan payını kullanır. Ana ekran çubuğu olmayan
   cihazda boş 20 pt kalmaz.
+  - **Bugünkü durum (Sprint 8.5'te belgelendi, değiştirilmedi):** ekranlar RN
+    `SafeAreaView` kullanıyor (13 dosya; baseline'dan kalma). Alt payı yalnızca
+    `react-native-safe-area-context` ile iki yer okuyor: `TabNavigator` (tab bar) ve
+    `ModalScroll`.
+  - Sonuç: tab bar'sız ekranlarda (paywall, Results …) kaydırma içeriği ana ekran
+    çubuğunun **üstünde** biter ve son öğenin altında fazladan boşluk kalabilir.
+  - Önerilen düzeltme uygulama geneli bir düzen değişikliğidir. Tek ekranlık yama
+    **yapılmaz**: her ekran `useSafeAreaInsets` ile alt payı içerik dolgusu olarak alır.
+    Kullanıcı onayıyla ayrı bir görev; sıra: tab bar'sız ekranlar, sonra modallar.
+- Klavye açıkken hedef kelime (Sprint 8.5): en büyük yazı boyutunda klavye kaydırması
+  Cümle Kur'un hedef kelimesini görünümden çıkarırsa, klavye açık kaldıkça listenin üstünde
+  tek satır "Hedef kelime: …" durur. Bu satır `typography.caption` kullanır ve
+  `maxFontSizeMultiplier` 1,5'tir. Varsayılan boyutta kayma olmadığından görünmez.
 - Doğrulama yolu:
   - simülatörde erişilebilirlik ağacı (Mobile MCP),
   - küçük ve büyük iPhone,
