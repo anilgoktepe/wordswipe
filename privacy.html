@@ -22,7 +22,7 @@ By downloading or using WordSwipe, you agree to the practices described in this 
 2. Information We Collect
 2.1 Information You Provide
 WordSwipe does not require you to create an account or log in. We do not collect any personally identifiable information (PII) such as your name, email address, or phone number.
-Premium subscription verification: if you subscribe to Premium or restore a purchase, the App sends the purchase information signed by Apple to our server so that the server can confirm the subscription. Our server stores the subscription status it needs to grant access (Apple's original transaction identifier, product, expiry date, renewal and refund status, and whether it is a sandbox or a real purchase), a random installation identifier for each device that uses the subscription (at most five), and daily usage counts for the Premium AI quota. This information contains no name, email address or payment details; Apple does not share those with us.
+Premium subscription verification: if you subscribe to Premium or restore a purchase, the App sends the purchase information signed by Apple to our server so that the server can confirm the subscription. Our server stores the subscription status it needs to grant access (Apple's original transaction identifier, product, expiry date, renewal and refund status, and whether it is a sandbox or a real purchase), a random installation identifier for each device that uses the subscription (at most five), daily usage counts for the Premium AI quota (kept for about 40 days), and, for each Sentence Builder analysis that earns points, a record of the target word, the day and the points (kept for about 3 days, so the same sentence is never rewarded twice). This information contains no name, email address or payment details; Apple does not share those with us. The subscription status and installation identifiers are not deleted automatically when a subscription ends; they are kept until you ask us to delete them (see Section 8).
 2.2 Information Stored Locally on Your Device
 WordSwipe stores the following data locally on your device only:
 Your learning progress (learned words, difficult words, quiz results)
@@ -40,10 +40,12 @@ Free users' sentences are checked on the device only and are not sent anywhere.
 When you add a word and ask for a translation, the word or phrase you typed is sent to our server and from there to a translation service: MyMemory, or DeepL for Premium subscribers when it is enabled. Our server keeps each translation in memory for up to 24 hours, not linked to you, so the same word is not translated again.
 
 3. Advertising (Google AdMob)
-Free users of WordSwipe may see advertisements served by Google AdMob, a third-party advertising service provided by Google LLC.
+Free users of WordSwipe may see advertisements served by Google AdMob, a third-party advertising service provided by Google LLC. The App requests non-personalised ads only.
+Where the law requires consent for ads (for example in the European Economic Area, the United Kingdom and Switzerland), the App first shows Google's consent message and requests no ad until your choice allows it. If your choice does not allow ads, or the message cannot be loaded, you see no ads; every learning feature that does not depend on watching an ad keeps working.
+The App does not currently ask for permission to track you (App Tracking Transparency). Without that permission iOS does not give the App or Google your device's advertising identifier (IDFA).
 3.1 Data Collected by AdMob
 Google AdMob may collect and use the following types of data for advertising purposes:
-Device advertising identifiers (e.g., IDFA on iOS, GAID on Android)
+Device identifiers (the advertising identifier only where the operating system makes it available: GAID on Android; IDFA on iOS only with your tracking permission, which the App does not currently request)
 IP address and approximate geographic location
 Device type, operating system version, and app version
 Ad interaction data (impressions, clicks)
@@ -51,16 +53,17 @@ Ad interaction data (impressions, clicks)
 You can limit ad tracking or reset your advertising identifier at any time:
 iOS: Settings → Privacy & Security → Tracking → disable “Allow Apps to Request to Track”
 Android: Settings → Google → Ads → “Delete advertising ID” or opt out of personalized ads
+Where consent rules apply, you can change your ad privacy choices at any time in the App: Settings → Reklam Gizlilik Tercihleri.
 For more information about how Google uses data for advertising, please visit: https://policies.google.com/technologies/ads
 3.3 Premium Subscription — No Ads
-Users who purchase a premium subscription will not be shown any advertisements. AdMob will not collect advertising-related data for premium users within the App.
+Users who purchase a premium subscription will not be shown any advertisements: the App requests no ad and shows no ad consent message for premium users.
 
 4. Push Notifications
-WordSwipe may send you push notifications as daily reminders to complete your learning goals. Notifications are optional and require your explicit permission.
-We request notification permission only once; you can grant or deny it at any time.
+WordSwipe may show you a daily study reminder. Notifications are optional and require your explicit permission.
+The App offers the reminder after your first lesson, not at launch; you can turn it on or off in the App's Settings at any time.
+Reminders are scheduled on your device as local notifications: no push token is created and nothing about them is sent to our server or to Expo.
 You can disable notifications at any time via your device’s system Settings.
-Push notification functionality is powered by Expo Notifications. Expo may store a push token associated with your device to deliver notifications. This token is a technical identifier and is not linked to any personal identity.
-For more information about Expo’s data practices, see https://expo.dev/privacy.
+Reminders use the Expo Notifications library, which runs inside the App. For more information about Expo’s data practices, see https://expo.dev/privacy.
 
 5. Third-Party Services
 WordSwipe integrates the following third-party services. Each service has its own privacy policy:
@@ -68,7 +71,7 @@ Google AdMob
 Purpose: Serving advertisements to free users
 Privacy Policy: https://policies.google.com/privacy
 Expo (by Expo, Inc.)
-Purpose: App build infrastructure and push notification delivery
+Purpose: App build infrastructure and the library that schedules local reminders
 Privacy Policy: https://expo.dev/privacy
 OpenAI
 Purpose: Detailed AI analysis of sentences for Premium subscribers who have given consent
@@ -110,7 +113,7 @@ If you are between 13 and 17 years of age, please review this policy with a pare
 Depending on your location, you may have the following rights regarding your data:
 Access: You can view all of your learning data directly within the App.
 Deletion: You can reset all progress data at any time via Settings → Reset Progress. Uninstalling the App also deletes all locally stored data.
-Opt-out of personalized ads: You can opt out of personalized advertising at any time using your device’s settings (see Section 3.2).
+Ad choices: The App requests non-personalised ads only. Where consent rules apply, you can change your ad privacy choices in the App's Settings (see Section 3.2).
 Notification control: You can enable or disable push notifications at any time via your device’s system settings.
 WordSwipe has no accounts and keeps no profile of you on its servers. The only server-side records are the Premium subscription records described in Section 2.1. To request deletion of the record linked to your purchase, contact us at the email address below; Premium access on your devices ends until the purchase is verified again.
 
