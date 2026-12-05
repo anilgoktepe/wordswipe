@@ -10,6 +10,8 @@
  *     • duplicate words (normalizeWordKey)
  *     • missing or too-short examples (< 30 chars)
  *     • missing translations
+ *     • a translation that is exactly a part-of-speech chip the flashcards show
+ *       ("isim", "fiil"…): as a quiz option it reads as that label, not a meaning
  *     • CEFR/level mismatch (A1/A2→easy, B1/B2→medium, C1/C2→hard)
  *
  *   Warnings (informational):
@@ -30,6 +32,12 @@
 import { vocabulary, PartOfSpeech, WordTopic } from '../src/data/vocabulary';
 
 const MIN_EXAMPLE_LENGTH = 30;
+
+// The part-of-speech chips a lesson's flashcards show just before its quiz
+// (FlashcardScreen POS_LABEL).  A word whose meaning is one of them (name →
+// "isim") is translated with another meaning (name → "ad"): as a quiz option
+// the learner cannot tell that meaning from the chip they just saw.
+const GRAMMAR_TERMS_TR = new Set(['isim', 'fiil', 'sıfat', 'zarf', 'ifade']);
 
 const CEFR_LEVEL_MAP: Record<string, string> = {
   A1: 'easy', A2: 'easy',
@@ -54,6 +62,7 @@ const seenKeys = new Map<string, number>(); // normalizedKey → id
 const duplicates:    { id: number; word: string; conflictsWithId: number }[]                    = [];
 const shortExample:  { id: number; word: string; example: string }[]                            = [];
 const noTranslation: { id: number; word: string }[]                                             = [];
+const labelTranslation: { id: number; word: string; translation: string }[]                      = [];
 const cefrMismatch:  { id: number; word: string; cefrLevel: string; level: string; expected: string }[] = [];
 const badPOS:        { id: number; word: string; value: string }[]                              = [];
 const badTopic:      { id: number; word: string; value: string }[]                              = [];
@@ -127,6 +136,8 @@ for (const w of vocabulary) {
   // Translation check
   if (!w.translation || w.translation.trim().length === 0) {
     noTranslation.push({ id: w.id, word: w.word });
+  } else if (GRAMMAR_TERMS_TR.has(w.translation.trim().toLocaleLowerCase('tr'))) {
+    labelTranslation.push({ id: w.id, word: w.word, translation: w.translation });
   }
 
   // CEFR/level consistency
@@ -242,6 +253,16 @@ if (noTranslation.length === 0) {
 }
 
 console.log(`\n${hr}`);
+if (labelTranslation.length === 0) {
+  console.log('✅ No translation reads as a grammar label.');
+} else {
+  console.log(`❌ Translations that read as a grammar label in a quiz option (${labelTranslation.length}) — use another meaning:`);
+  for (const t of labelTranslation) {
+    console.log(`   id:${t.id} "${t.word}" → "${t.translation}"`);
+  }
+}
+
+console.log(`\n${hr}`);
 if (cefrMismatch.length === 0) {
   console.log('✅ All CEFR/level mappings are consistent.');
 } else {
@@ -319,7 +340,7 @@ console.log(`   CEFR/level mismatches   : ${cefrMismatch.length}`);
 console.log(`   Target-word warnings    : ${wordMissing.length}`);
 
 // ── Pass / fail ──────────────────────────────────────────────────────────────
-const totalErrors = duplicates.length + shortExample.length + noTranslation.length + cefrMismatch.length;
+const totalErrors = duplicates.length + shortExample.length + noTranslation.length + labelTranslation.length + cefrMismatch.length;
 console.log(`\n${hr}`);
 if (totalErrors === 0 && totalWarnings === 0) {
   console.log('🎉 All checks passed. Dataset is clean.');
