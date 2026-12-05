@@ -16,6 +16,7 @@
     "test:backend": "tsx scripts/backend-security-test.ts",
     "test:ai": "tsx --require ./scripts/support/react-native-shim.cjs scripts/ai-eval-replay-test.ts",
     "test:entitlement": "tsx scripts/entitlement-security-test.ts",
+    "test:ads": "tsx --require ./scripts/support/react-native-shim.cjs scripts/ad-policy-test.ts",
     "validate:vocab": "tsx scripts/validate-vocabulary.ts",
     "vocab:export": "tsx scripts/export-vocabulary.ts",
     "vocab:generate": "tsx scripts/generate-vocabulary.ts",
@@ -63,6 +64,9 @@
     "zod": "^4.3.6"
   },
   "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",

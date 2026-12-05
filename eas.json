@@ -16,6 +16,9 @@
     },
     "preview": {
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_AD_MODE": "test"
+      },
       "ios": {
         "simulator": false
       },
@@ -23,8 +26,18 @@
         "buildType": "apk"
       }
     },
+    "testflight": {
+      "extends": "production",
+      "distribution": "store",
+      "env": {
+        "EXPO_PUBLIC_AD_MODE": "test"
+      }
+    },
     "production": {
       "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_AD_MODE": "production"
+      },
       "ios": {
         "buildConfiguration": "Release"
       },

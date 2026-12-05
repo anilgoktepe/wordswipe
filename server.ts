@@ -165,6 +165,8 @@ app.listen(config.port, () => {
     env:              config.nodeEnv,
     model:            config.openaiModel,
     commit:           config.commitSha,
+    // Operator check for M2: node:sqlite (paid features) needs Node ≥ 22.13.
+    node:             process.versions.node,
     trustProxyHops:   config.trustProxyHops,
     corsOrigins:      config.corsOrigins.length,
     aiDailyGlobal:    config.aiBudget.dailyGlobal,
