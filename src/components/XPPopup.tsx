@@ -93,7 +93,7 @@ export const XPPopup = forwardRef<XPPopupHandle>((_, ref) => {
     >
       <View style={styles.pill}>
         <Text style={styles.text}>+{amount} puan</Text>
-        <Ionicons name="star" size={18} color="#FDE68A" />
+        <Ionicons name="star" size={18} color="#FDE68A" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
       </View>
     </Animated.View>
   );
