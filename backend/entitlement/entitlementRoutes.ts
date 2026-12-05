@@ -16,7 +16,10 @@
  *      Review) it runs on its own quota and budget (paidAiGate.ts), and a
  *      Sandbox transaction can never take over a Production record;
  *   3. Apple's App Store Server API is asked for the subscription's CURRENT
- *      status (refund, revocation, expiry, grace) — the device's copy may be old;
+ *      status (refund, revocation, expiry, grace) — the device's copy may be old.
+ *      Apple's answer is reused for a minute unless the device brings a newer
+ *      transaction, and concurrent verifies of one subscription share one
+ *      call (M3, entitlementPolicy.ts reusableAppleCheck);
  *   4. the record is stored, the policy (entitlementPolicy.ts) decides, and an
  *      active subscription gets a 24 h session token bound to this device.
  *
@@ -35,7 +38,7 @@ import { z } from 'zod';
 import { MAX_JWS_LENGTH } from '../apple/jwsVerifier';
 import { AppleApiUnavailable } from '../apple/appStoreServerApi';
 import { parseSubscriptionTransaction, type VerifiedTransaction } from '../apple/signedData';
-import { evaluateEntitlement, usableDuringAppleOutage, type EntitlementRecord } from './entitlementPolicy';
+import { evaluateEntitlement, reusableAppleCheck, usableDuringAppleOutage, type EntitlementRecord } from './entitlementPolicy';
 import { issueSessionToken, verifySessionToken, bearerToken } from './sessionToken';
 import { quotaSubject, featureLimit, subjectRef, utcDay, FEATURES } from '../paidAi/paidAiGate';
 import { MAX_DEVICES_PER_SUBSCRIPTION, SESSION_TOKEN_TTL_SECONDS, type PaidAiRuntime } from '../paidAi/runtime';
@@ -106,11 +109,15 @@ export function premiumForSale(rt: PaidAiRuntime, sales: SalesConfig): boolean {
     rt.config.dailyBudgetMicroUsd > 0 && rt.config.monthlyBudgetMicroUsd > 0;
 }
 
+/** Apple calls in flight, by environment and subscription (M3 single flight). */
+type AppleInFlight = Map<string, Promise<EntitlementRecord | 'not_found'>>;
+
 export function createEntitlementRouter(rt: PaidAiRuntime, sales: SalesConfig): Router {
   const router = Router();
   const paidAiAvailable = premiumForSale(rt, sales);
+  const inFlight: AppleInFlight = new Map();
   router.post('/verify', entitlementVerifyLimiter, (req, res) => {
-    _verify(rt, req, res).catch(() => {
+    _verify(rt, inFlight, req, res).catch(() => {
       log.error('entitlement_verify_failed', getRequestId(res));
       if (!res.headersSent) unavailable(res);
     });
@@ -130,7 +137,7 @@ export function createEntitlementRouter(rt: PaidAiRuntime, sales: SalesConfig): 
   return router;
 }
 
-async function _verify(rt: PaidAiRuntime, req: Request, res: Response): Promise<void> {
+async function _verify(rt: PaidAiRuntime, inFlight: AppleInFlight, req: Request, res: Response): Promise<void> {
   const reqId = getRequestId(res);
   const parsed = VerifySchema.safeParse(req.body);
   if (!parsed.success) {
@@ -169,9 +176,19 @@ async function _verify(rt: PaidAiRuntime, req: Request, res: Response): Promise<
     const otid = tx.originalTransactionId;
     if (!cfg.allowedEnvironments.includes(tx.environment)) { reasons.push('environment_not_allowed'); continue; }
 
-    if (rt.appleApi) {
+    if (rt.appleApi && reusableAppleCheck(store.getEntitlement(otid), tx, now)) {
+      // M3: Apple answered for this subscription moments ago; nothing newer here.
+    } else if (rt.appleApi) {
+      const api = rt.appleApi;
       try {
-        const fresh = await rt.appleApi.subscriptionRecord(tx.transactionId, otid, tx.environment, now);
+        const key = `${tx.environment}:${otid}`;
+        let call = inFlight.get(key);
+        if (!call) {
+          call = api.subscriptionRecord(tx.transactionId, otid, tx.environment, now)
+            .finally(() => inFlight.delete(key));
+          inFlight.set(key, call);
+        }
+        const fresh = await call;
         if (fresh === 'not_found') { reasons.push('not_found'); continue; }
         store.upsertEntitlement(fresh);
       } catch (err) {

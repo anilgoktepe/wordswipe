@@ -105,9 +105,9 @@ function freePort(): Promise<number> {
   });
 }
 
-async function startApi(env: Record<string, string>): Promise<Api> {
-  const port = await freePort();
-  const full: Record<string, string> = {
+/** The environment the test server runs with (fake providers, no rate limit), plus `env`. */
+function serverEnv(port: number, env: Record<string, string>): Record<string, string> {
+  return {
     PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '',
     PORT: String(port),
     OPENAI_API_KEY:   FAKE_OPENAI_KEY,
@@ -119,6 +119,11 @@ async function startApi(env: Record<string, string>): Promise<Api> {
     DISABLE_RATE_LIMIT: 'true',
     ...env,
   };
+}
+
+async function startApi(env: Record<string, string>): Promise<Api> {
+  const port = await freePort();
+  const full = serverEnv(port, env);
   const child = spawn(TSX, [path.join(ROOT, 'server.ts')], { cwd: os.tmpdir(), env: full as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   let buf = '';
   child.stdout!.on('data', d => { buf += d; });
@@ -298,6 +303,18 @@ async function units(kit: Kit): Promise<void> {
     const c = S.openPaidAiStore(dbFile);
     check('U4 K13 counters survive closing and reopening the database', c.usage(base.subject, base.day) === 3 && c.spend('d:2026-12-02') > 0);
     check('U4 notification ids are processed once', c.markNotification('n-1', now) === true && c.markNotification('n-1', now) === false);
+    let threw = false;
+    try {
+      c.applyNotificationOnce('n-2', now, () => {
+        c.upsertEntitlement(ent({ originalTransactionId: '778' }));
+        throw new Error('apply failed');
+      });
+    } catch { threw = true; }
+    check('U4 L4 a failing apply rolls back its mark and its writes together', threw && c.getEntitlement('778') === null &&
+      c.applyNotificationOnce('n-2', now, () => { c.upsertEntitlement(ent({ originalTransactionId: '778' })); }) === true &&
+      c.getEntitlement('778') !== null);
+    let ranAgain = false;
+    check('U4 L4 a notification already applied does not run again', c.applyNotificationOnce('n-2', now, () => { ranAgain = true; }) === false && !ranAgain);
     // Privacy: a stored analysis result may outlive its hour only until the
     // next prune — and a prune must not need a new paid request to happen.
     const storedResults = () => {
@@ -626,6 +643,9 @@ async function httpScenarios(kit: Kit): Promise<void> {
     const tokE = await premiumToken(kit, api.port, '6001', 'install-E');
     const expired = { status: 2, tx: txPayload({ otid: '6001', expiresDate: Date.now() - 1000 }), renewal: renewalPayload({ otid: '6001', autoRenewStatus: 0 }) };
     kit.apple.set(expired);
+    // Apple's answer changes with no newer transaction on the device: seen once
+    // the M3 reuse window (60 s) has passed since Apple's previous answer.
+    writeDb(kit.dbPath, `UPDATE entitlements SET updated_at = updated_at - 61000 WHERE otid = '6001'`);
     const reV = await verifyEntitlement(api.port, 'install-E', [signJws(kit.pki.good, expired.tx)]);
     const aE = await analyze(api, tokE);
     check('K7 expiry seen on re-verify → the old token is refused (402), no model call', reV.json?.premium === false && aE.status === 402 &&
@@ -1004,6 +1024,8 @@ async function hardeningScenarios(kit: Kit): Promise<void> {
     // Grace period: the client needs the date access really ends.
     const grace = { status: 4, tx: txPayload({ otid: '17002', expiresDate: Date.now() - 3600_000 }), renewal: renewalPayload({ otid: '17002', gracePeriodExpiresDate: Date.now() + 3 * 86_400_000 }) };
     kit.apple.set(grace);
+    // 17002 was verified above; Apple's new answer is seen after the M3 reuse window.
+    writeDb(db, `UPDATE entitlements SET updated_at = updated_at - 61000 WHERE otid = '17002'`);
     const vG = await verifyEntitlement(api.port, 'install-17002', [signJws(kit.pki.good, grace.tx)]);
     const until = Date.parse(vG.json?.entitlement?.accessUntil ?? '');
     check('S61 verify reports accessUntil = the grace period end while in grace', vG.json?.premium === true && Math.abs(until - (Date.now() + 3 * 86_400_000)) < 120_000,
@@ -1218,6 +1240,129 @@ function logHygiene(kit: Kit): void {
 //   restart and serialises parallel writers.
 //   A11 — an exact copy of the word's example (or of a sentence the app showed
 //   on this card) earns nothing and costs no paid call.
+
+// ─── M3: verify does not turn into one Apple API call per replay ─────────────
+// A valid signed transaction replayed from many IPs used to cost one App Store
+// Server API call each (Apple's quota is the app's, a 429 blocks new buyers).
+// Apple's answer is reused for APPLE_RECHECK_REUSE_MS unless the device brings
+// a newer transaction; concurrent verifies of one subscription share one call.
+
+async function appleRecheckScenarios(kit: Kit): Promise<void> {
+  console.log('\nM3 — Apple re-check reuse and single flight');
+  const P = require('../backend/entitlement/entitlementPolicy');
+  const t = 1_800_000_000_000;
+  const rec = (o: Record<string, unknown> = {}) => ({ originalTransactionId: '1', environment: 'Production', productId: MONTHLY,
+    expiresAt: t + 9e6, graceExpiresAt: null, revokedAt: null, autoRenew: true, status: 1, source: 'api', signedAt: t, updatedAt: t, ...o });
+  const txOf = (o: Record<string, unknown> = {}) => ({ environment: 'Production', expiresAt: t + 9e6, ...o });
+  check('M3 the reuse window is 60 s', P.APPLE_RECHECK_REUSE_MS === 60_000, String(P.APPLE_RECHECK_REUSE_MS));
+  check('M3 Apple\'s answer seconds ago, same transaction → reused', P.reusableAppleCheck(rec(), txOf(), t + 59_000) === true);
+  check('M3 …a signed notification counts as Apple\'s answer', P.reusableAppleCheck(rec({ source: 'notification' }), txOf(), t + 1000) === true);
+  check('M3 60 s or older → asked again', P.reusableAppleCheck(rec(), txOf(), t + 60_000) === false);
+  check('M3 a newer transaction (renewal, new purchase) → asked at once', P.reusableAppleCheck(rec(), txOf({ expiresAt: t + 9e6 + 1 }), t + 1000) === false);
+  check('M3 a record from the device\'s copy alone (development) → asked', P.reusableAppleCheck(rec({ source: 'jws' }), txOf(), t + 1000) === false);
+  check('M3 another App Store environment → asked', P.reusableAppleCheck(rec(), txOf({ environment: 'Sandbox' }), t + 1000) === false);
+  check('M3 a record stamped in the future (clock moved back) → asked', P.reusableAppleCheck(rec(), txOf(), t - 1000) === false);
+  check('M3 no record → asked', P.reusableAppleCheck(null, txOf(), t) === false);
+  // At a billing transition the device brings no newer transaction, but Apple's answer may have changed
+  // (renewed, grace period): an expiry passed since that answer → asked, never answered from the old record.
+  check('M3 the paid period ended since Apple\'s answer → asked (renewal or grace may have started)',
+    P.reusableAppleCheck(rec({ expiresAt: t + 30_000 }), txOf({ expiresAt: t + 30_000 }), t + 40_000) === false);
+  check('M3 the grace period ended since Apple\'s answer → asked',
+    P.reusableAppleCheck(rec({ status: 4, expiresAt: t - 9e6, graceExpiresAt: t + 30_000 }), txOf({ expiresAt: t - 9e6 }), t + 40_000) === false);
+  check('M3 …an expiry already past at Apple\'s answer is no transition → reused',
+    P.reusableAppleCheck(rec({ status: 2, expiresAt: t - 9e6 }), txOf({ expiresAt: t - 9e6 }), t + 40_000) === true);
+
+  const dbFile = freshDb('m3');
+  const api = await startApi(kit.env({ PAID_AI_DB_PATH: dbFile }));
+  try {
+    const sub = activeSub(kit, '8001');
+    const jws = signJws(kit.pki.good, sub.tx);
+    let hits = kit.apple.hits;
+    const first = await verifyEntitlement(api.port, 'install-M3-0', [jws]);
+    check('M3 the first verify asks Apple', first.json?.premium === true && kit.apple.hits === hits + 1, `${kit.apple.hits - hits}`);
+    hits = kit.apple.hits;
+    const replays = [];
+    for (let i = 1; i <= 6; i++) replays.push(await verifyEntitlement(api.port, `install-M3-${i}`, [jws]));
+    check('M3 the same transaction replayed from six devices within 60 s → no further Apple call, still Premium',
+      kit.apple.hits === hits && replays.every(r => r.json?.premium === true), `apple=${kit.apple.hits - hits}`);
+
+    const sub2 = activeSub(kit, '8002');
+    const jws2 = signJws(kit.pki.good, sub2.tx);
+    hits = kit.apple.hits;
+    const burst = await Promise.all(Array.from({ length: 8 }, (_, i) => verifyEntitlement(api.port, `install-M3-b${i}`, [jws2])));
+    check('M3 eight concurrent verifies of a new subscription → one Apple call', kit.apple.hits === hits + 1 &&
+      burst.every(r => r.json?.premium === true), `apple=${kit.apple.hits - hits}`);
+
+    // A renewal: a newer transaction of the same subscription is checked with Apple at once.
+    const renewed = { ...sub, tx: txPayload({ otid: '8001', tid: '80012', expiresDate: Date.now() + 50 * 86_400_000 }) };
+    kit.apple.set(renewed);
+    hits = kit.apple.hits;
+    const r = await verifyEntitlement(api.port, 'install-M3-0', [signJws(kit.pki.good, renewed.tx)]);
+    check('M3 a newer transaction is checked with Apple at once and its new expiry applies', kit.apple.hits === hits + 1 &&
+      r.json?.premium === true && Date.parse(r.json?.entitlement?.expiresAt) === renewed.tx.expiresDate, `apple=${kit.apple.hits - hits} ${r.json?.entitlement?.expiresAt}`);
+
+    // 61 s later (aged in the store): Apple is asked again and its change is seen.
+    kit.apple.set({ ...renewed, status: 5, tx: { ...renewed.tx, revocationDate: Date.now() - 1000, revocationReason: 0 } });
+    writeDb(dbFile, `UPDATE entitlements SET updated_at = updated_at - 61000 WHERE otid = '8001'`);
+    hits = kit.apple.hits;
+    const later = await verifyEntitlement(api.port, 'install-M3-0', [signJws(kit.pki.good, renewed.tx)]);
+    check('M3 after the window Apple is asked again and a revocation it reports applies', kit.apple.hits === hits + 1 &&
+      later.json?.premium === false && later.json?.reason === 'revoked', `apple=${kit.apple.hits - hits} ${JSON.stringify(later.json)}`);
+  } finally {
+    await api.stop();
+  }
+}
+
+// ─── L4: a crash between "notification seen" and "applied" ───────────────────
+// Before Sprint 8.5 the route marked the notificationUUID in its own write and
+// applied the entitlement in a later one: a SIGKILL in between left the UUID
+// marked, so Apple's retry was answered "duplicate" and a REFUND was lost.
+// The worker runs the real route on the same database and dies (SIGKILL) as
+// it writes the entitlement.
+
+async function notificationCrashScenario(kit: Kit): Promise<void> {
+  const dbFile = freshDb('l4');
+  const api = await startApi(kit.env({ PAID_AI_DB_PATH: dbFile }));
+  let worker: ChildProcess | null = null;
+  try {
+    const tok = await premiumToken(kit, api.port, '7101', 'install-L4');
+    const refundTx = txPayload({ otid: '7101', expiresDate: Date.now() + 20 * 86_400_000, revocationDate: Date.now() - 1000 });
+    const payload = signJws(kit.pki.good, {
+      notificationType: 'REFUND', notificationUUID: 'uuid-l4-crash', version: '2.0', signedDate: Date.now(),
+      data: { bundleId: TEST_BUNDLE_ID, environment: 'Production', signedTransactionInfo: signJws(kit.pki.good, refundTx) },
+    });
+
+    const port = await freePort();
+    const w = spawn(TSX, [path.join(ROOT, 'scripts', 'support', 'notification-crash-worker.ts')], {
+      cwd: os.tmpdir(), env: serverEnv(port, kit.env({ PAID_AI_DB_PATH: dbFile })) as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    worker = w;
+    let out = '';
+    w.stdout!.on('data', d => { out += d; });
+    w.stderr!.on('data', d => { out += d; });
+    if (!(await waitFor(() => out.includes('ready') || w.exitCode !== null, 20_000)) || w.exitCode !== null) {
+      throw new Error(`crash worker did not start:\n${out.slice(-1500)}`);
+    }
+    const crashed = await postJson(port, '/api/apple/notifications', { signedPayload: payload }).catch(() => null);
+    await waitFor(() => w.signalCode !== null || w.exitCode !== null, 5000);
+    // tsx runs the worker in a child node process and reports its SIGKILL as exit 137.
+    check('L4 the worker died (SIGKILL) while applying the REFUND, without answering',
+      (w.signalCode === 'SIGKILL' || w.exitCode === 137) && crashed === null,
+      `signal=${w.signalCode} exit=${w.exitCode} reply=${JSON.stringify(crashed)}`);
+
+    const before = await analyze(api, tok);
+    check('L4 …the crash applied nothing: Premium still on', before.status === 200, `${before.status}`);
+    const retry = await postJson(api.port, '/api/apple/notifications', { signedPayload: payload });
+    const after = await analyze(api, tok);
+    check("L4 Apple's retry of the same notification is applied — the crash did not leave it marked as handled",
+      retry.status === 200 && after.status === 402, `${retry.status} ${after.status}`);
+    const marks = Number(readDb(dbFile, `SELECT COUNT(*) AS n FROM notifications WHERE uuid = 'uuid-l4-crash'`)[0]?.n ?? -1);
+    check('L4 the notification is recorded once, with the refund', marks === 1, `marks=${marks}`);
+  } finally {
+    if (worker && worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
+    await api.stop();
+  }
+}
 
 async function sentenceAwardUnits(): Promise<void> {
   console.log('\nSB — units: example-copy check, Sentence Builder XP ledger');
@@ -1640,6 +1785,8 @@ async function main(): Promise<void> {
     await httpScenarios(kit);
     await httpPolicyScenarios(kit);
     await hardeningScenarios(kit);
+    await notificationCrashScenario(kit);
+    await appleRecheckScenarios(kit);
     await sentenceAwardUnits();
     await sentenceAwardScenarios(kit);
     await sentenceAwardClientScenarios(kit);

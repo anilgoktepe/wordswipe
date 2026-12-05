@@ -139,7 +139,13 @@ export interface PaidAiStore {
 
   /** true the first time `uuid` is seen. */
   markNotification(uuid: string, now: number): boolean;
-  forgetNotification(uuid: string): void;
+  /**
+   * Marks `uuid` and runs `apply` in one transaction (L4): false, without
+   * running `apply`, when the uuid was seen before.  If `apply` throws — or
+   * the process dies before the commit — the mark goes with it, so Apple's
+   * retry applies the notification.
+   */
+  applyNotificationOnce(uuid: string, now: number, apply: () => void): boolean;
 
   /**
    * Records a Sentence Builder award in one transaction and returns it.  An
@@ -271,7 +277,20 @@ class SqlitePaidAiStore implements PaidAiStore {
 
   constructor(private readonly db: DatabaseSync) {}
 
+  /** Depth of tx() calls: a nested call joins the outer transaction. */
+  private txDepth = 0;
+
   private tx<T>(fn: () => T): T {
+    if (this.txDepth > 0) return fn();
+    this.txDepth++;
+    try {
+      return this.txOnce(fn);
+    } finally {
+      this.txDepth--;
+    }
+  }
+
+  private txOnce<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const out = fn();
@@ -447,8 +466,12 @@ class SqlitePaidAiStore implements PaidAiStore {
     return Number(r.changes) > 0;
   }
 
-  forgetNotification(uuid: string): void {
-    this.db.prepare(`DELETE FROM notifications WHERE uuid = ?`).run(uuid);
+  applyNotificationOnce(uuid: string, now: number, apply: () => void): boolean {
+    return this.tx(() => {
+      if (!this.markNotification(uuid, now)) return false;
+      apply();
+      return true;
+    });
   }
 
   recordSentenceAward(i: SentenceAwardInput): SentenceAward {
