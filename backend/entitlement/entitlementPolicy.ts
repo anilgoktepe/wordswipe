@@ -71,15 +71,16 @@ export const APPLE_RECHECK_REUSE_MS = 60_000;
  * device brings nothing newer: a renewal or new purchase has a later expiry
  * and is always checked with Apple at once.  A paid or grace period that
  * ended since Apple's answer is a billing transition (renewed? grace?) with
- * no newer transaction on the device: Apple is asked.  A refund or
- * revocation in the window still arrives by notification.
+ * no newer transaction on the device: Apple is asked.  So is a device copy
+ * that carries a revocation date (a refund the stored answer predates).  A
+ * refund or revocation in the window also arrives by notification.
  */
 export function reusableAppleCheck(
   rec: EntitlementRecord | null,
-  tx: { environment: string; expiresAt: number },
+  tx: { environment: string; expiresAt: number; revokedAt: number | null },
   now: number,
 ): boolean {
-  if (!rec || rec.source === 'jws' || rec.environment !== tx.environment) return false;
+  if (!rec || rec.source === 'jws' || rec.environment !== tx.environment || tx.revokedAt !== null) return false;
   const age = now - rec.updatedAt;
   if (age < 0 || age >= APPLE_RECHECK_REUSE_MS || tx.expiresAt > rec.expiresAt) return false;
   const endedSinceAnswer = (end: number | null) => end !== null && rec.updatedAt < end && end <= now;

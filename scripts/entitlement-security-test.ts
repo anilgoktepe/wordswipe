@@ -1419,7 +1419,7 @@ async function appleRecheckScenarios(kit: Kit): Promise<void> {
   const t = 1_800_000_000_000;
   const rec = (o: Record<string, unknown> = {}) => ({ originalTransactionId: '1', environment: 'Production', productId: MONTHLY,
     expiresAt: t + 9e6, graceExpiresAt: null, revokedAt: null, autoRenew: true, status: 1, source: 'api', signedAt: t, updatedAt: t, ...o });
-  const txOf = (o: Record<string, unknown> = {}) => ({ environment: 'Production', expiresAt: t + 9e6, ...o });
+  const txOf = (o: Record<string, unknown> = {}) => ({ environment: 'Production', expiresAt: t + 9e6, revokedAt: null, ...o });
   check('M3 the reuse window is 60 s', P.APPLE_RECHECK_REUSE_MS === 60_000, String(P.APPLE_RECHECK_REUSE_MS));
   check('M3 Apple\'s answer seconds ago, same transaction → reused', P.reusableAppleCheck(rec(), txOf(), t + 59_000) === true);
   check('M3 …a signed notification counts as Apple\'s answer', P.reusableAppleCheck(rec({ source: 'notification' }), txOf(), t + 1000) === true);
@@ -1429,6 +1429,10 @@ async function appleRecheckScenarios(kit: Kit): Promise<void> {
   check('M3 another App Store environment → asked', P.reusableAppleCheck(rec(), txOf({ environment: 'Sandbox' }), t + 1000) === false);
   check('M3 a record stamped in the future (clock moved back) → asked', P.reusableAppleCheck(rec(), txOf(), t - 1000) === false);
   check('M3 no record → asked', P.reusableAppleCheck(null, txOf(), t) === false);
+  // The device's own signed copy says the transaction was revoked (refund): never answered from the
+  // active record, even inside the window — Apple is asked.
+  check('M3 a transaction carrying a revocation date → asked, never reused',
+    P.reusableAppleCheck(rec(), txOf({ revokedAt: t + 500 }), t + 1000) === false);
   // At a billing transition the device brings no newer transaction, but Apple's answer may have changed
   // (renewed, grace period): an expiry passed since that answer → asked, never answered from the old record.
   check('M3 the paid period ended since Apple\'s answer → asked (renewal or grace may have started)',
@@ -1458,6 +1462,16 @@ async function appleRecheckScenarios(kit: Kit): Promise<void> {
     const burst = await Promise.all(Array.from({ length: 8 }, (_, i) => verifyEntitlement(api.port, `install-M3-b${i}`, [jws2])));
     check('M3 eight concurrent verifies of a new subscription → one Apple call', kit.apple.hits === hits + 1 &&
       burst.every(r => r.json?.premium === true), `apple=${kit.apple.hits - hits}`);
+
+    // A refund inside the window: the device brings its revoked copy of 8002 seconds after Apple's
+    // answer.  Apple is asked again (not answered from the active record) and the revocation applies.
+    kit.apple.set({ ...sub2, status: 5, tx: { ...sub2.tx, revocationDate: Date.now() - 500, revocationReason: 0 } });
+    hits = kit.apple.hits;
+    const refunded = await verifyEntitlement(api.port, 'install-M3-b0',
+      [signJws(kit.pki.good, { ...sub2.tx, revocationDate: Date.now() - 500, revocationReason: 0 })]);
+    check('M3 a revoked transaction inside the window → Apple asked, revoked, no session', kit.apple.hits === hits + 1 &&
+      refunded.json?.premium === false && refunded.json?.reason === 'revoked' && !refunded.json?.token,
+      `apple=${kit.apple.hits - hits} ${JSON.stringify(refunded.json)}`);
 
     // A renewal: a newer transaction of the same subscription is checked with Apple at once.
     const renewed = { ...sub, tx: txPayload({ otid: '8001', tid: '80012', expiresDate: Date.now() + 50 * 86_400_000 }) };
