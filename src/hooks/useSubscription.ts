@@ -16,6 +16,7 @@
  *   const {
  *     products,           // SubscriptionProduct[] from the store
  *     isLoadingProducts,  // true while fetchProducts is in flight
+ *     reloadProducts,     // () => Promise<void> — retry after a failed load
  *     purchaseStatus,     // see PurchaseStatus
  *     isRestoring,        // true while a restore is in flight
  *     purchaseError,      // string | null — last purchase error
@@ -157,8 +158,10 @@ export type PurchaseStatus =
 export interface UseSubscriptionReturn {
   /** Store-localized product metadata.  Empty array while loading or on error. */
   products: SubscriptionProduct[];
-  /** True while the initial fetchProducts call is in flight. */
+  /** True while a fetchProducts call is in flight. */
   isLoadingProducts: boolean;
+  /** Loads the products again (the paywall's retry after a failed load). */
+  reloadProducts: () => Promise<void>;
   purchaseStatus: PurchaseStatus;
   /**
    * True while restorePurchases() is in flight.
@@ -201,31 +204,23 @@ export function useSubscription(): UseSubscriptionReturn {
 
   // ── Initialize IAP + load products ─────────────────────────────────────────
 
-  useEffect(() => {
-    let cancelled = false;
+  // Each load has a number; only the latest one's answer is applied.
+  const _productLoad = useRef(0);
 
-    async function init() {
-      // Already connected by useEntitlementSync in the normal case; the
-      // entitlement callback registered there stays in place.
-      const ok = await initSubscriptions();
-
-      if (cancelled) return;
-
-      if (ok) {
-        const storeProducts = await loadSubscriptionProducts();
-        if (!cancelled && _mounted.current) {
-          setProducts(storeProducts);
-        }
-      }
-
-      if (!cancelled && _mounted.current) {
-        setIsLoadingProducts(false);
-      }
-    }
-
-    init();
-    return () => { cancelled = true; };
+  const reloadProducts = useCallback(async () => {
+    const load = ++_productLoad.current;
+    setIsLoadingProducts(true);
+    // Already connected by useEntitlementSync in the normal case; the
+    // entitlement callback registered there stays in place.  After a failed
+    // connection this tries again.
+    const ok = await initSubscriptions();
+    const storeProducts = ok ? await loadSubscriptionProducts() : [];
+    if (load !== _productLoad.current || !_mounted.current) return;
+    setProducts(storeProducts);
+    setIsLoadingProducts(false);
   }, []);
+
+  useEffect(() => { reloadProducts(); }, [reloadProducts]);
 
   const isPurchaseInFlight = purchaseStatus === 'purchasing' || purchaseStatus === 'verifying';
 
@@ -290,6 +285,7 @@ export function useSubscription(): UseSubscriptionReturn {
   return {
     products,
     isLoadingProducts,
+    reloadProducts,
     purchaseStatus,
     isRestoring,
     purchaseError,

@@ -375,6 +375,11 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   }, [reduceMotion]);
   useEffect(() => () => { if (revealFrameRef.current !== null) cancelAnimationFrame(revealFrameRef.current); }, []);
 
+  // When that scroll takes the target word out of view (largest text sizes),
+  // a one-line reminder stays above the list while the keyboard is up.
+  const wordTopRef = useRef({ card: 0, word: 0 });
+  const [wordScrolledAway, setWordScrolledAway] = useState(false);
+
   // ── Actions ─────────────────────────────────────────────────────────────────
 
   // Core AI runner — called by both auto-trigger (handleSubmit) and manual tap.
@@ -658,17 +663,29 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
           <ScreenHeader title="Cümle Kur" subtitle={headerSubtitle} onBack={goBack} theme={theme} />
 
+          {keyboardVisible && wordScrolledAway && currentWord ? (
+            <Text
+              style={[styles.targetReminder, { color: theme.textSecondary }]}
+              maxFontSizeMultiplier={1.5}
+            >
+              Hedef kelime: <Text style={{ fontWeight: '700', color: theme.text }}>{currentWord.word}</Text>
+            </Text>
+          ) : null}
+
           <ScrollView
             ref={scrollRef}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             scrollEventThrottle={64}
-            onScroll={e => { scrollYRef.current = e.nativeEvent.contentOffset.y; }}
+            onScroll={e => {
+              scrollYRef.current = e.nativeEvent.contentOffset.y;
+              setWordScrolledAway(scrollYRef.current > wordTopRef.current.card + wordTopRef.current.word);
+            }}
             onLayout={e => { viewportHRef.current = e.nativeEvent.layout.height; revealSubmit(); }}
           >
             {/* ── Target word ── */}
-            <Animated.View style={cardSlide(cardAnim)}>
+            <Animated.View style={cardSlide(cardAnim)} onLayout={e => { wordTopRef.current.card = e.nativeEvent.layout.y; }}>
               <View
                 style={[styles.wordCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
                 accessible
@@ -686,6 +703,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     word never breaks mid-word ("chai / r") at the largest text sizes. */}
                 <Text
                   style={[typography.word, styles.centerText, { color: theme.text, lineHeight: undefined }]}
+                  onLayout={e => { wordTopRef.current.word = e.nativeEvent.layout.y; }}
                   maxFontSizeMultiplier={1.3}
                   numberOfLines={1}
                   adjustsFontSizeToFit
@@ -707,7 +725,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
                 {showExample ? (
                   <View style={styles.exampleRow}>
-                    <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} style={{ marginTop: 2 }} />
+                    <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} style={{ marginTop: 2 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                     <Text style={[styles.exampleText, { color: theme.textSecondary }]} numberOfLines={2}>
                       {currentWord?.example}
                     </Text>
@@ -807,7 +825,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 {correctionDisplay?.localCorrected && (!detailedResult || result.status === 'fail') ? (
                   <View style={[styles.box, { backgroundColor: theme.primaryLight }]}>
                     <View style={styles.boxLabelRow}>
-                      <Ionicons name="create-outline" size={14} color={theme.primary} />
+                      <Ionicons name="create-outline" size={14} color={theme.primary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                       <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
                     </View>
                     <Text style={[styles.boxText, { color: theme.text }]}>{correctionDisplay.localCorrected}</Text>
@@ -815,7 +833,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 ) : !detailedResult && result.status === 'fail' && result.usedTargetWord && (correctionDisplay?.examples.length ?? 0) > 0 ? (
                   <View style={[styles.box, { backgroundColor: theme.surfaceSecondary }]}>
                     <View style={styles.boxLabelRow}>
-                      <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} />
+                      <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                       <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
                     </View>
                     {correctionDisplay!.examples.map((ex, i) => (
@@ -1041,7 +1059,7 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
               <Ionicons name="sparkles" size={14} color={theme.onPrimary} />
             </View>
           ) : (
-            <Ionicons name="flash-outline" size={16} color={theme.textSecondary} />
+            <Ionicons name="flash-outline" size={16} color={theme.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
           )}
           <Text
             style={[detailed.verified ? styles.panelTitleVerified : styles.panelTitle, { color: detailed.verified ? theme.text : theme.textSecondary }]}
@@ -1070,6 +1088,8 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
               name={detailed.correctionType === 'rewrite' ? 'refresh-outline' : 'create-outline'}
               size={14}
               color={theme.primary}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
             />
             <Text style={[styles.boxLabel, { color: theme.primary }]}>
               {detailed.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
@@ -1101,7 +1121,7 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
       {correction?.alternative && (
         <View style={[styles.box, { backgroundColor: theme.surfaceSecondary }]}>
           <View style={styles.boxLabelRow}>
-            <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} />
+            <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Alternatif — daha doğal bir ifade:</Text>
           </View>
           <Text style={[styles.exampleSentence, { color: theme.text }]}>
@@ -1118,7 +1138,7 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
       {(correction?.examples.length ?? 0) > 0 && (
         <View style={[styles.box, { backgroundColor: theme.surfaceSecondary }]}>
           <View style={styles.boxLabelRow}>
-            <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} />
+            <Ionicons name="bulb-outline" size={14} color={theme.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text style={[styles.boxLabel, { color: theme.textSecondary }]}>Örnek kullanım — senin cümlenin düzeltilmiş hali değil:</Text>
           </View>
           {correction!.examples.map((ex, i) => (
@@ -1145,7 +1165,15 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
         return (
           <View style={styles.issueList}>
             {visibleIssues.map((issue, i) => (
-              <View key={i} style={styles.issueRow}>
+              <View
+                key={i}
+                style={styles.issueRow}
+                accessible
+                accessibilityLabel={`${
+                  issue.severity === 'error'   ? 'Hata' :
+                  issue.severity === 'warning' ? 'Uyarı' : 'Öneri'
+                }: ${issue.messageTr}`}
+              >
                 <Ionicons
                   name={
                     issue.severity === 'error'   ? 'close-circle' :
@@ -1183,6 +1211,11 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: spacing.md + 4, paddingTop: spacing.sm, paddingBottom: spacing.xl },
 
   // ── Target word ──
+  targetReminder: {
+    ...typography.caption,
+    paddingHorizontal: spacing.md + 4, // the list's inset
+    paddingBottom: spacing.xs,
+  },
   wordCard: {
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,

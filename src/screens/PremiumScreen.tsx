@@ -87,6 +87,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   const {
     products,
     isLoadingProducts,
+    reloadProducts,
     purchaseStatus,
     isRestoring,
     purchaseError,
@@ -422,9 +423,10 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               {!isLoadingProducts && selectedPrice === null && (
                 <Notice
                   tone="neutral"
-                  message="Fiyat App Store'dan yüklenemedi. Bağlantını kontrol et, sonra bu ekranı kapatıp yeniden aç."
+                  message="Fiyat App Store'dan yüklenemedi. Bağlantını kontrol edip yeniden dene."
                   theme={theme}
                   style={styles.notice}
+                  action={{ label: 'Yeniden dene', onPress: reloadProducts, disabled: isBusy }}
                 />
               )}
 

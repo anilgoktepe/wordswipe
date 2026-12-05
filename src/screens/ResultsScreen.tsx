@@ -332,7 +332,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
             {/* Policy A */}
             {incorrect > 0 && (
               <View style={styles.noteRow}>
-                <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} />
+                <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                 <Text style={[styles.note, styles.noteFlex, { color: theme.textSecondary }]}>
                   Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz; o kelimeler tekrar listene eklenir.
                 </Text>

@@ -394,7 +394,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             {q.reask && (
               <View style={styles.reaskBlock}>
                 <View style={[styles.reaskBadge, { backgroundColor: toneColors(theme, 'info').bg }]}>
-                  <Ionicons name="repeat" size={14} color={toneColors(theme, 'info').fg} />
+                  <Ionicons name="repeat" size={14} color={toneColors(theme, 'info').fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                   <Text style={[styles.reaskBadgeText, { color: toneColors(theme, 'info').fg }]}>Yeniden soru</Text>
                 </View>
                 <Text style={[styles.reaskNote, { color: theme.textSecondary }]}>
