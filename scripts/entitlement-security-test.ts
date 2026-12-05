@@ -28,7 +28,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 
-import { signJws, txPayload, renewalPayload, TEST_BUNDLE_ID, MONTHLY } from './support/testApplePki';
+import { signJws, txPayload, renewalPayload, TEST_BUNDLE_ID, MONTHLY, YEARLY } from './support/testApplePki';
 import {
   createKit, activeSub, verifyEntitlement, premiumToken, postJson, TEST_TOKEN_SECRET,
   type Kit,
@@ -1111,16 +1111,25 @@ async function salesScenarios(kit: Kit): Promise<void> {
     [r(503, { paidAiAvailable: false }).sales, r(200, {}).sales, r(200, { paidAiAvailable: 'true' }).sales].join());
 
   // ── Client purchase / restore flow against the real server (StoreKit faked)
-  const store = require('./support/store-fakes.cjs') as { calls: { requestPurchase: number; getAvailablePurchases: number }; state: any };
+  const store = require('./support/store-fakes.cjs') as {
+    calls: { requestPurchase: number; getAvailablePurchases: number };
+    state: any;
+    listeners: { purchase: ((p: Record<string, unknown>) => Promise<void>) | null };
+  };
   let svc: any = null;
   try { svc = require('../src/services/subscriptionService'); } catch (e) { check('S62 subscriptionService loads under the store fakes', false, String(e).slice(0, 200)); return; }
   const realFetch = globalThis.fetch;
   let target: number | null = null;
+  /** A verify request carrying this JWS is answered 3 s late (a slow server). */
+  let slowJws: string | null = null;
   const requested: string[] = [];
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
     requested.push(url.replace('http://localhost:8787', ''));
     if (target === null) throw new TypeError('network request failed');
+    if (slowJws && url.endsWith('/api/entitlement/verify') && String(init?.body ?? '').includes(slowJws)) {
+      await new Promise(r => setTimeout(r, 3_000));
+    }
     return realFetch(url.replace('http://localhost:8787', `http://127.0.0.1:${target}`), init);
   }) as typeof fetch;
   try {
@@ -1156,6 +1165,163 @@ async function salesScenarios(kit: Kit): Promise<void> {
       const b2 = store.calls.requestPurchase;
       const p = await svc.purchaseSubscription(MONTHLY);
       check('S62 client control: for sale → the StoreKit sheet opens', store.calls.requestPurchase === b2 + 1 && p.status === 'cancelled', JSON.stringify(p));
+
+      // ── C-L1: StoreKit delivers another transaction while a purchase is in
+      // flight (an unfinished one from an earlier session, a renewal, another
+      // product).  Its answer must not become this purchase's answer; and the
+      // purchase must never hang.
+      const DAY = 86_400_000;
+      const deliver = (p: Record<string, unknown>) => {
+        if (!store.listeners.purchase) throw new Error('no purchase listener attached');
+        return store.listeners.purchase(p);
+      };
+      const txOf = (productId: string, otid: string, sub: { tx: Record<string, unknown> }, at: number) =>
+        ({ id: `${otid}1`, productId, transactionDate: at, purchaseState: 'purchased', purchaseToken: signJws(kit.pki.good, sub.tx) });
+      const lapsed = (otid: string, productId: string) => {
+        const sub = { status: 2, tx: txPayload({ otid, productId, expiresDate: Date.now() - DAY }), renewal: renewalPayload({ otid, autoRenewStatus: 0 }) };
+        kit.apple.set(sub);
+        return sub;
+      };
+      const startPurchase = async (sku: string, onVerifying?: () => void) => {
+        let endFlow: (() => void) | null = null;
+        let failFlow: ((e: unknown) => void) | null = null;
+        store.state.requestPurchase = () => new Promise<void>((r, f) => { endFlow = r; failFlow = f; });
+        const result = svc.purchaseSubscription(sku, onVerifying) as Promise<any>;
+        for (let i = 0; i < 300 && !endFlow; i++) await new Promise(r => setTimeout(r, 10));
+        return { result, endFlow: () => endFlow?.(), failFlow: (e: unknown) => failFlow?.(e) };
+      };
+      const within = (p: Promise<unknown>, ms: number) =>
+        Promise.race([p, new Promise(r => setTimeout(() => r('still in flight'), ms))]) as Promise<any>;
+
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(YEARLY, '19101', lapsed('19101', YEARLY), Date.now() - 3 * DAY));
+        const early = await within(f.result, 100);
+        check('C-L1 a lapsed transaction of another product does not end the purchase in flight', early === 'still in flight', JSON.stringify(early));
+        await deliver(txOf(MONTHLY, '19102', activeSub(kit, '19102'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …the purchase ends with its own transaction: verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(MONTHLY, '19111', lapsed('19111', MONTHLY), Date.now() - 2 * DAY));
+        const early = await within(f.result, 100);
+        check('C-L1 an earlier transaction of the same product (redelivered, lapsed) does not end the purchase', early === 'still in flight', JSON.stringify(early));
+        await deliver(txOf(MONTHLY, '19112', activeSub(kit, '19112'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …the new transaction answers it: verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver({ id: '191211', productId: YEARLY, transactionDate: Date.now() - DAY, purchaseState: 'purchased', purchaseToken: '191211' });
+        const early = await within(f.result, 100);
+        check('C-L1 another transaction without a signed form does not end the purchase as "unverified"', early === 'still in flight', JSON.stringify(early));
+        await deliver(txOf(MONTHLY, '19122', activeSub(kit, '19122'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …its own transaction answers it: verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // The purchase's own transaction, misread as another (this device's
+        // clock an hour ahead of Apple's).  Premium applies at once; the
+        // purchase ends when StoreKit's flow ends.
+        const seen: boolean[] = [];
+        await svc.initSubscriptions((v: boolean) => { seen.push(v); });
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(MONTHLY, '19131', activeSub(kit, '19131'), Date.now() - 60 * 60_000));
+        check('C-L1 a Premium answer from a transaction not recognised as this purchase still applies at once', seen.includes(true), JSON.stringify(seen));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 no hang: without a transaction of its own, the purchase ends when StoreKit\'s flow ends, with the answer it got', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        f.endFlow();
+        await new Promise(r => setTimeout(r, 2_000));
+        await deliver(txOf(YEARLY, '19141', lapsed('19141', YEARLY), Date.now() - DAY));
+        const r = await within(f.result, 1_000);
+        check('C-L1 no hang: an answer arriving after StoreKit\'s flow ended still ends the purchase', r?.status === 'not_premium', JSON.stringify(r));
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver(txOf(YEARLY, '19151', lapsed('19151', YEARLY), Date.now() - DAY));
+        const ownTx = txOf(MONTHLY, '19152', activeSub(kit, '19152'), Date.now());
+        slowJws = ownTx.purchaseToken;
+        const own = deliver(ownTx);
+        f.endFlow();
+        const r = await within(f.result, 6_000);
+        slowJws = null;
+        await own;
+        check('C-L1 a slow verification of its own transaction is waited for; another transaction\'s answer does not win', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // …also when the other answer arrives after StoreKit's flow ended.
+        const f = await startPurchase(MONTHLY);
+        const ownTx = txOf(MONTHLY, '19153', activeSub(kit, '19153'), Date.now());
+        slowJws = ownTx.purchaseToken;
+        const own = deliver(ownTx);
+        f.endFlow();
+        await new Promise(r => setTimeout(r, 2_000));
+        await deliver(txOf(YEARLY, '19154', lapsed('19154', YEARLY), Date.now() - DAY));
+        const r = await within(f.result, 3_000);
+        slowJws = null;
+        await own;
+        check('C-L1 an answer arriving after the flow ended does not beat its own transaction still being verified', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // Without an own transaction, a Premium answer outranks a later "not Premium":
+        // the user is Premium (another active subscription of ours).
+        const f = await startPurchase(MONTHLY);
+        const active = { status: 1, tx: txPayload({ otid: '19161', productId: YEARLY, expiresDate: Date.now() + 20 * DAY }), renewal: renewalPayload({ otid: '19161' }) };
+        kit.apple.set(active);
+        await deliver(txOf(YEARLY, '19161', active, Date.now() - DAY));
+        await deliver(txOf(YEARLY, '19162', lapsed('19162', YEARLY), Date.now() - 2 * DAY));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 of the other transactions\' answers a Premium one is kept, not the last one', r?.status === 'verified', JSON.stringify(r));
+      }
+      {
+        // A purchase that already ended (cancelled) is not answered again by
+        // its transaction's late verification — and neither is the next one.
+        const a = await startPurchase(MONTHLY);
+        const lateTx = txOf(MONTHLY, '19171', activeSub(kit, '19171'), Date.now());
+        slowJws = lateTx.purchaseToken;
+        const late = deliver(lateTx);
+        a.failFlow(Object.assign(new Error('cancelled'), { code: 'user-cancelled' }));
+        const ra = await within(a.result, 1_000);
+        const b = await startPurchase(MONTHLY);
+        await late;
+        slowJws = null;
+        const early = await within(b.result, 100);
+        check('C-L1 an earlier purchase\'s late answer does not end the next purchase', ra?.status === 'cancelled' && early === 'still in flight', `${JSON.stringify(ra)} ${JSON.stringify(early)}`);
+        await deliver(txOf(MONTHLY, '19172', lapsed('19172', MONTHLY), Date.now()));
+        b.endFlow();
+        const rb = await within(b.result, 5_000);
+        check('C-L1 …the next purchase ends with its own answer', rb?.status === 'not_premium', JSON.stringify(rb));
+      }
+      {
+        let verifying = 0;
+        const f = await startPurchase(MONTHLY, () => { verifying++; });
+        await deliver(txOf(YEARLY, '19181', lapsed('19181', YEARLY), Date.now() - DAY));
+        check('C-L1 another transaction does not switch the paywall to "verifying"', verifying === 0, `${verifying}`);
+        await deliver(txOf(MONTHLY, '19182', activeSub(kit, '19182'), Date.now()));
+        f.endFlow();
+        const r = await within(f.result, 5_000);
+        check('C-L1 …its own transaction does', verifying === 1 && r?.status === 'verified', `${verifying} ${JSON.stringify(r)}`);
+      }
+      {
+        const f = await startPurchase(MONTHLY);
+        await deliver({ id: '', productId: YEARLY, transactionDate: 0, purchaseState: 'pending', purchaseToken: '' });
+        const early = await within(f.result, 100);
+        check('C-L1 another product\'s pending transaction does not end the purchase', early === 'still in flight', JSON.stringify(early));
+        await deliver({ id: '', productId: MONTHLY, transactionDate: 0, purchaseState: 'pending', purchaseToken: '' });
+        const r = await within(f.result, 1_000);
+        check('C-L1 …its own pending transaction (Ask to Buy) ends it as pending', r?.status === 'pending', JSON.stringify(r));
+        f.endFlow();
+      }
+      store.state.requestPurchase = cancelled;
     } finally { await on.stop(); }
   } finally {
     globalThis.fetch = realFetch;

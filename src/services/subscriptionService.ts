@@ -113,6 +113,37 @@ let _onVerifying: (() => void) | null = null;
 let _checkingSales = false;
 
 /**
+ * The purchase in flight (C-L1).  While the sheet is open StoreKit can
+ * deliver other transactions of ours: an unfinished one from an earlier
+ * session, a renewal, an Ask to Buy approval, another product.  Only a
+ * transaction of the requested product dated from the purchase on is its
+ * own; any other is still verified, finished and reported as usual, but its
+ * answer is only kept — it ends the purchase only if StoreKit's flow ends
+ * without an answer of its own (so a device clock far ahead of Apple's,
+ * which makes the own transaction look old, cannot leave the purchase
+ * hanging).
+ */
+interface PurchaseFlight {
+  sku: string;
+  startedAt: number;
+  /** An own transaction is being verified: its answer ends the purchase. */
+  ownSeen: boolean;
+  /** StoreKit's flow has ended (and FLOW_END_GRACE_MS passed). */
+  flowEnded: boolean;
+  /** Another transaction's answer, a Premium one preferred. */
+  held: PurchaseResult | null;
+}
+let _flight: PurchaseFlight | null = null;
+
+/** Apple's transaction date may trail this device's clock by this much. */
+const PURCHASE_CLOCK_SKEW_MS = 5 * 60_000;
+/**
+ * requestPurchase settles when StoreKit's flow ends; the purchase event is
+ * emitted just before, but the two reach JS separately.
+ */
+const FLOW_END_GRACE_MS = 1_500;
+
+/**
  * Called with the server's answer whenever one arrives (purchase, restore,
  * refresh, a transaction redelivered by StoreKit).  Wired to
  * `dispatch({ type: 'SET_PREMIUM', isPremium })` by useEntitlementSync.
@@ -176,7 +207,33 @@ function _resolvePurchase(result: PurchaseResult): void {
   const resolve = _pendingResolve;
   _pendingResolve = null;
   _onVerifying = null;
+  _flight = null;
   resolve?.(result);
+}
+
+function _isOwnTransaction(flight: PurchaseFlight, purchase: Purchase): boolean {
+  if (purchase.productId !== flight.sku) return false;
+  // A pending transaction carries no meaningful date.
+  return purchase.purchaseState === 'pending'
+    || purchase.transactionDate >= flight.startedAt - PURCHASE_CLOCK_SKEW_MS;
+}
+
+/** A transaction's answer, for the purchase that was in flight when it arrived. */
+function _answerPurchase(flight: PurchaseFlight | null, own: boolean, result: PurchaseResult): void {
+  if (!flight || flight !== _flight) return; // no purchase in flight, or a later one
+  if (own || (flight.flowEnded && !flight.ownSeen)) {
+    _resolvePurchase(result);
+  } else if (flight.held?.status !== 'verified') {
+    flight.held = result;
+  }
+}
+
+function _purchaseFlowEnded(flight: PurchaseFlight): void {
+  setTimeout(() => {
+    if (flight !== _flight) return;
+    flight.flowEnded = true;
+    if (!flight.ownSeen && flight.held) _resolvePurchase(flight.held);
+  }, FLOW_END_GRACE_MS);
 }
 
 // ─── Internal: listeners ──────────────────────────────────────────────────────
@@ -192,36 +249,43 @@ function _attachListeners(): void {
   //   • A new purchase (or one waiting for approval: purchaseState 'pending')
   //   • Unfinished transactions from a previous session, renewals and
   //     approved Ask to Buy requests — with or without a purchase in flight
+  //     (only the purchase's own transaction answers it, see PurchaseFlight)
   //
   _purchaseSub = purchaseUpdatedListener(async (purchase: Purchase) => {
     if (!_ourProductIds.has(purchase.productId)) return; // ignore unrelated products
 
+    const flight = _flight;
+    const own = flight !== null && _isOwnTransaction(flight, purchase);
+
     if (purchase.purchaseState === 'pending') {
-      _resolvePurchase({ status: 'pending' });
+      _answerPurchase(flight, own, { status: 'pending' });
       return; // not Premium, not finished
     }
 
     const jws = _jwsOf(purchase);
     if (!jws) {
-      _resolvePurchase({ status: 'unverified' });
+      _answerPurchase(flight, own, { status: 'unverified' });
       return;
     }
 
-    _onVerifying?.();
+    if (own) {
+      flight.ownSeen = true;
+      _onVerifying?.();
+    }
     const answer = await verifyTransactions([jws]);
 
     if (answer.kind === 'premium') {
       _onEntitlementChanged?.(true);
       await _finish([purchase]);
-      _resolvePurchase({ status: 'verified' });
+      _answerPurchase(flight, own, { status: 'verified' });
     } else if (answer.kind === 'not_premium') {
       // The server answered: acknowledge the transaction, grant nothing.
       await _finish([purchase]);
-      _resolvePurchase({ status: 'not_premium', reason: answer.reason });
+      _answerPurchase(flight, own, { status: 'not_premium', reason: answer.reason });
     } else {
       // Server unreachable: leave the transaction unfinished so StoreKit
       // redelivers it and the next launch verifies again.
-      _resolvePurchase({ status: 'unverified' });
+      _answerPurchase(flight, own, { status: 'unverified' });
     }
   });
 
@@ -351,14 +415,17 @@ export async function purchaseSubscription(
   return new Promise<PurchaseResult>((resolve) => {
     _pendingResolve = resolve;
     _onVerifying = onVerifying ?? null;
+    const flight: PurchaseFlight = { sku, startedAt: Date.now(), ownSeen: false, flowEnded: false, held: null };
+    _flight = flight;
 
     // requestPurchase opens the StoreKit sheet.  On iOS, the actual result
     // (success or error) arrives asynchronously via the listeners registered
-    // above, NOT through this promise's resolution.
+    // above, NOT through this promise's resolution — which only says that
+    // StoreKit's flow has ended.
     requestPurchase({
       request: { apple: { sku } },
       type: 'subs',
-    }).catch((err: unknown) => {
+    }).then(() => _purchaseFlowEnded(flight), (err: unknown) => {
       // This catch fires on immediate/synchronous failures (e.g. invalid SKU,
       // store not available) — NOT on user cancellation via the StoreKit sheet.
       if (_pendingResolve !== resolve) return; // already resolved by listener
@@ -453,6 +520,7 @@ export function destroySubscriptions(): void {
   _errorSub         = null;
   _pendingResolve   = null;
   _onVerifying      = null;
+  _flight           = null;
   _onEntitlementChanged = null;
 
   if (_connected) {
