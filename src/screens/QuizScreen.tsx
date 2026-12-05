@@ -17,7 +17,7 @@ import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
 import { Word, vocabulary } from '../data/vocabulary';
 import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
-import { computeAnswerXp, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
+import { computeAnswerXp, wrongAnswerStreak, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
 import { getTheme, toneColors, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
 import { SoundService } from '../utils/sound';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
@@ -25,6 +25,10 @@ import { ProgressBar } from '../components/ProgressBar';
 import { Notice } from '../components/Notice';
 import { ModalScroll } from '../components/ModalScroll';
 import { useReduceMotion } from '../hooks/useReduceMotion';
+import {
+  lessonEarnsStreakBonus, isSavedLessonKind, restoreQuestions, toStoredQuestion,
+  type LessonKind, type LessonQuizState,
+} from '../utils/activeLesson';
 
 // Haptics helper — only fires on native
 function haptic(type: 'success' | 'error' | 'light') {
@@ -42,7 +46,7 @@ function haptic(type: 'success' | 'error' | 'light') {
 
 interface Props {
   navigation: any;
-  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords' } };
+  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords'; kind?: LessonKind } };
 }
 
 export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -51,32 +55,50 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const reduceMotion = useReduceMotion();
   const selfRatings = route?.params?.selfRatings ?? {};
 
-  const [questions, setQuestions] = useState<QuizQuestion[]>([]);
-  const [currentQ, setCurrentQ] = useState(0);
+  // A lesson started from Home is saved: its quiz resumes where it stopped
+  // after the user leaves or the app is killed (A10, utils/activeLesson.ts).
+  // Each answer saves its snapshot from the same handler as its XP / SRS
+  // actions, so a restart never sees one without the other.
+  const lessonKind = route?.params?.kind;
+  const [lessonId] = useState(() =>
+    route?.params?.source === 'lesson' && isSavedLessonKind(lessonKind) && state.activeLesson?.kind === lessonKind
+      ? state.activeLesson.id : null);
+  const [restored] = useState(() => {
+    const saved = lessonId ? state.activeLesson?.quiz : null;
+    if (!saved) return null;
+    const byId = new Map(state.sessionWords.map(w => [w.id, w]));
+    return { ...restoreQuestions(saved, byId), tally: saved.tally, streak: saved.streak, xpBefore: saved.xpBefore };
+  });
+  const saveLesson = (patch: Partial<LessonQuizState>) => {
+    if (lessonId) dispatch({ type: 'LESSON_QUIZ_PROGRESS', id: lessonId, patch });
+  };
+
+  const [questions, setQuestions] = useState<QuizQuestion[]>(() => restored?.questions ?? []);
+  const [currentQ, setCurrentQ] = useState(() => restored?.currentQ ?? 0);
   // Fix 3: track which wrong indices have been tried per question
-  const [wrongIndices, setWrongIndices] = useState<number[]>([]);
+  const [wrongIndices, setWrongIndices] = useState<number[]>(() => restored?.tried ?? []);
   const [isAnsweredCorrectly, setIsAnsweredCorrectly] = useState(false);
   // The session score.  The ref is the truth, updated in tap order; the
   // state only mirrors it for the header.  finishQuiz runs in a timeout and
   // reads the ref — a closure over state could hold the counts from before a
   // wrong tap that landed in the same render (stale "0 yanlış" on Results).
-  const [tally, setTally] = useState<QuizTally>(EMPTY_TALLY);
-  const tallyRef = useRef<QuizTally>(EMPTY_TALLY);
+  const [tally, setTally] = useState<QuizTally>(() => restored?.tally ?? EMPTY_TALLY);
+  const tallyRef = useRef<QuizTally>(restored?.tally ?? EMPTY_TALLY);
   const commitTally = (next: QuizTally) => {
     tallyRef.current = next;
     setTally(next);
   };
   // Same for the question list: a re-ask scheduled by a wrong tap must be
   // seen by the "was that the last question?" check in the same render.
-  const questionsRef = useRef<QuizQuestion[]>([]);
+  const questionsRef = useRef<QuizQuestion[]>(restored?.questions ?? []);
   const replaceQuestions = (next: QuizQuestion[]) => {
     questionsRef.current = next;
     setQuestions(next);
   };
   // Results shows the XP this quiz actually earned (the reducer pays a word
   // once per day), not the lifetime total.
-  const xpBeforeRef = useRef(state.xp);
-  const [streak, setStreak] = useState(0);
+  const xpBeforeRef = useRef(restored?.xpBefore ?? state.xp);
+  const [streak, setStreak] = useState(() => restored?.streak ?? 0);
   const [showExitModal, setShowExitModal] = useState(false);
   const shakeAnim  = useRef(new Animated.Value(0)).current;
   const scaleAnim  = useRef(new Animated.Value(1)).current;
@@ -84,7 +106,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const xpPopupRef = useRef<XPPopupHandle>(null);
 
   const exitTarget = route?.params?.exitTarget;
-  const streakBonusEnabled = route?.params?.source === 'lesson';
+  // A1: only a new-word lesson earns the streak bonus — not a redo session.
+  const streakBonusEnabled = route?.params?.source === 'lesson' && lessonEarnsStreakBonus(lessonKind);
 
   const confirmExit = () => {
     setShowExitModal(false);
@@ -101,10 +124,26 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     generateQuiz(words, state.level ?? words[0].level, undefined, { directionFor, fallbackPool: vocabulary });
 
   useEffect(() => {
+    if (restored) {
+      // Every saved question was already answered: the quiz is over.
+      if (restored.done) finishQuiz(tallyRef.current);
+      return;
+    }
     const words = state.sessionWords;
     if (words.length > 0 && state.level) {
       // Recognition (EN→TR) first; TR→EN once the word has been recognised.
-      replaceQuestions(questionsFor(words, w => chooseDirection(state.wordProgress[w.id])));
+      const qs = questionsFor(words, w => chooseDirection(state.wordProgress[w.id]));
+      replaceQuestions(qs);
+      if (lessonId) {
+        dispatch({
+          type: 'LESSON_QUIZ_START',
+          id: lessonId,
+          quiz: {
+            questions: qs.map(toStoredQuestion), currentQ: 0, tried: [], answered: false,
+            tally: EMPTY_TALLY, streak: 0, xpBefore: xpBeforeRef.current,
+          },
+        });
+      }
     }
   }, []);
 
@@ -131,8 +170,14 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   // iPhone SE, so the body scrolls; each new question starts at the top.
   const bodyScrollRef = useRef<ScrollView>(null);
 
-  // Reset per-question state when question advances
+  // Reset per-question state when question advances.  The first run is the
+  // mount: a resumed question keeps its wrong taps.
+  const firstQuestionRef = useRef(true);
   useEffect(() => {
+    if (firstQuestionRef.current) {
+      firstQuestionRef.current = false;
+      return;
+    }
     setWrongIndices([]);
     setIsAnsweredCorrectly(false);
     bodyScrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -169,7 +214,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   // state lags a render behind, so a double tap or a fast wrong→right pair
   // could both pass a state-based guard (double advance, or a retry scored as
   // a first attempt).
-  const attemptRef = useRef({ q: -1, tried: new Set<number>(), answered: false });
+  const attemptRef = useRef({ q: restored ? restored.currentQ : -1, tried: new Set<number>(restored?.tried ?? []), answered: false });
 
   const handleSelect = (index: number) => {
     const q = questions[currentQ];
@@ -216,12 +261,18 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         // so it doesn't resurface immediately in the next lesson.
         dispatch({ type: 'SCHEDULE_WORD_REVIEW', wordId: q.word.id });
       }
+      saveLesson({
+        answered: true,
+        tally: tallyRef.current,
+        ...(score.newStreak !== null ? { streak: score.newStreak } : {}),
+      });
 
       setTimeout(() => {
         if (currentQ + 1 >= questionsRef.current.length) {
           finishQuiz(tallyRef.current);
         } else {
           setCurrentQ(prev => prev + 1);
+          saveLesson({ currentQ: currentQ + 1, tried: [], answered: false });
         }
       }, 700);
     } else {
@@ -230,7 +281,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       shake();
       haptic('error');
       SoundService.playWrong();
-      setStreak(0);
+      const wrongStreak = wrongAnswerStreak({ graded });
+      if (wrongStreak !== null) setStreak(wrongStreak);
       setWrongIndices(prev => [...prev, index]);
       commitTally(tallyAnswer(tallyRef.current, { wordId: q.word.id, graded, isFirstAttempt, correct: false }));
       if (graded && isFirstAttempt) {
@@ -239,6 +291,12 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         const fresh = questionsFor([q.word], () => q.direction)[0];
         replaceQuestions(scheduleReask(questionsRef.current, currentQ, fresh));
       }
+      saveLesson({
+        tried: [...attempt.tried],
+        tally: tallyRef.current,
+        ...(wrongStreak !== null ? { streak: wrongStreak } : {}),
+        ...(graded && isFirstAttempt ? { questions: questionsRef.current.map(toStoredQuestion) } : {}),
+      });
     }
   };
 
@@ -248,6 +306,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     //   reinforce → Home → Quiz directly (only call, would otherwise be missed)
     //   difficult → Home → Quiz directly (same as above)
     SoundService.playComplete();
+    if (lessonId) dispatch({ type: 'FINISH_LESSON', id: lessonId });
     dispatch({ type: 'UPDATE_STREAK' });
     dispatch({
       type: 'SET_SESSION_RESULTS',
@@ -469,7 +528,9 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             <ModalScroll>
               <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
               <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
-                Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?
+                {lessonId
+                  ? 'Kaldığın yer kaydedildi; Ana Sayfa\'dan devam edebilirsin.'
+                  : 'Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?'}
               </Text>
               <TouchableOpacity
                 onPress={() => setShowExitModal(false)}

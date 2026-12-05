@@ -16,6 +16,7 @@
 // Running it again on its own output changes nothing (idempotent).
 
 import { sanitizeWordProgress, emptyProgress, legacyIntervalDays, MS_PER_DAY, type WordProgress } from './srs';
+import { isValidActiveLesson } from './activeLesson';
 
 export const SCHEMA_VERSION = 2;
 
@@ -99,6 +100,9 @@ export function migratePersistedState(
   keep('dailyBaseSessionStarted', v => typeof v === 'boolean');
   keep('dailyLessonBonusClaimed', v => typeof v === 'boolean');
   keep('dailyBonusSessionStarted', v => typeof v === 'boolean');
+  // A paused lesson (Sprint 8.5): kept whole or dropped whole — a half-valid
+  // lesson could resume on the wrong question.
+  keep('activeLesson', isValidActiveLesson);
   for (const key of ['lastLessonWordIds', 'lastReviewWordIds', 'dailyLearnedIds', 'practiceSeenIds', 'quizXpWordIds']) {
     idArray(key);
   }

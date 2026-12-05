@@ -9,6 +9,7 @@ import {
 } from '../utils/srs';
 import { migratePersistedState, SCHEMA_VERSION } from '../utils/progressMigration';
 import { selectNewLessonWords, selectDifficultWords, buildReviewQueue, type ReviewQueue } from '../utils/reviewQueue';
+import { type ActiveLesson, type SavedLessonKind, type LessonQuizState } from '../utils/activeLesson';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -140,6 +141,13 @@ export interface AppState {
    * retry or a reopened app cannot pay it twice.  Resets every calendar day.
    */
   quizXpWordIds: number[];
+
+  /**
+   * The lesson in progress, saved so it resumes after the user leaves it or
+   * the app is killed (utils/activeLesson.ts).  null when none.  Not a daily
+   * counter: yesterday's lesson can still be finished today.
+   */
+  activeLesson: ActiveLesson | null;
 }
 
 // ─── Actions (unchanged surface API so all screens keep working) ─────────────
@@ -171,7 +179,12 @@ export type Action =
   | { type: 'SCHEDULE_WORD_REVIEW'; wordId: number }
   | { type: 'MARK_KNOW_HINT_SEEN' }
   | { type: 'MARK_SWIPE_HINT_SEEN' }
-  | { type: 'SET_PROFILE_NAME'; name: string };
+  | { type: 'SET_PROFILE_NAME'; name: string }
+  | { type: 'START_LESSON'; id: string; kind: SavedLessonKind; words: Word[] }
+  | { type: 'LESSON_CARD'; id: string; index: number }
+  | { type: 'LESSON_QUIZ_START'; id: string; quiz: LessonQuizState }
+  | { type: 'LESSON_QUIZ_PROGRESS'; id: string; patch: Partial<LessonQuizState> }
+  | { type: 'FINISH_LESSON'; id: string };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -205,6 +218,7 @@ export const initialState: AppState = {
   profileName: '',
   schemaVersion: SCHEMA_VERSION,
   quizXpWordIds: [],
+  activeLesson: null,
 };
 
 /**
@@ -437,6 +451,8 @@ export function reducer(state: AppState, action: Action): AppState {
         hasSeenSwipeHint: loaded.hasSeenSwipeHint ?? false,
         // Profile name — persisted; never reset on RESET_PROGRESS
         profileName: loaded.profileName ?? '',
+        // Paused lesson — not day-reset: yesterday's lesson can be finished today
+        activeLesson: loaded.activeLesson ?? null,
       };
     }
 
@@ -487,6 +503,56 @@ export function reducer(state: AppState, action: Action): AppState {
     // which would silently allow re-entry and break the bonus ad CTA condition.
     case 'MARK_BASE_SESSION_STARTED':
       return { ...rollDay(state, Date.now()), dailyBaseSessionStarted: true };
+
+    // ── Paused lesson (A10, utils/activeLesson.ts) ───────────────────────────
+    // Starting a lesson from Home records it and uses the day's free right in
+    // one step, so a restart can never see one without the other.  A free
+    // lesson never replaces an unfinished one (its right would be lost); a
+    // Premium lesson may.
+    case 'START_LESSON': {
+      const day = rollDay(state, Date.now());
+      if (day.activeLesson && action.kind !== 'premium') return day;
+      const seeded = reducer(day, { type: 'SET_SESSION_WORDS', words: action.words });
+      return {
+        ...seeded,
+        ...(action.kind === 'free-base' ? { dailyBaseSessionStarted: true } : {}),
+        ...(action.kind === 'free-bonus' ? { dailyBonusSessionStarted: true } : {}),
+        activeLesson: {
+          id: action.id,
+          kind: action.kind,
+          day: day.todayDate,
+          wordIds: action.words.map(w => w.id),
+          cardIndex: 0,
+          quiz: null,
+        },
+      };
+    }
+
+    // Updates for another lesson (or none) change nothing.
+    case 'LESSON_CARD': {
+      const l = state.activeLesson;
+      if (!l || l.id !== action.id || l.quiz) return state;
+      return { ...state, activeLesson: { ...l, cardIndex: action.index } };
+    }
+
+    // The quiz starts once: a resumed quiz keeps its saved questions.
+    case 'LESSON_QUIZ_START': {
+      const l = state.activeLesson;
+      if (!l || l.id !== action.id || l.quiz) return state;
+      return { ...state, activeLesson: { ...l, quiz: action.quiz } };
+    }
+
+    // QuizScreen sends this from the same handler as the answer's XP / SRS
+    // actions, so the saved state never holds one without the other.
+    case 'LESSON_QUIZ_PROGRESS': {
+      const l = state.activeLesson;
+      if (!l || l.id !== action.id || !l.quiz) return state;
+      return { ...state, activeLesson: { ...l, quiz: { ...l.quiz, ...action.patch } } };
+    }
+
+    case 'FINISH_LESSON':
+      if (state.activeLesson?.id !== action.id) return state;
+      return { ...state, activeLesson: null };
 
     case 'CHECK_NEW_DAY': {
       // Same day rules as a cold start: roll the daily counters, and end a
@@ -574,6 +640,8 @@ interface AppContextValue {
   getDifficultWordObjects: () => Word[];
   getReviewQueue: (cap: number) => ReviewQueue;
   getLastLessonWords: () => Word[];
+  /** The paused lesson's words that still exist, in lesson order. */
+  getActiveLessonWords: () => Word[];
   getSupplementaryApiWords: () => Promise<Word[]>;
 }
 
@@ -717,6 +785,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return allVocab.filter(w => state.lastLessonWordIds.includes(w.id));
   };
 
+  const getActiveLessonWords = (): Word[] => {
+    const ids = state.activeLesson?.wordIds ?? [];
+    if (ids.length === 0) return [];
+    const byId = new Map(getEffectiveVocab(localVocabulary, state.customWords).map(w => [w.id, w]));
+    return ids.map(id => byId.get(id)).filter((w): w is Word => !!w);
+  };
+
   // ─── Supplementary API words ───────────────────────────────────────────────
   // Isolated from the core learning engine. API words returned here:
   //   - are NOT tracked in wordProgress
@@ -728,7 +803,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <AppContext.Provider
-      value={{ state, dispatch, isLoaded, vocabularySource, setVocabularySource, getDailyWords, getDifficultWordObjects, getReviewQueue, getLastLessonWords, getSupplementaryApiWords }}
+      value={{ state, dispatch, isLoaded, vocabularySource, setVocabularySource, getDailyWords, getDifficultWordObjects, getReviewQueue, getLastLessonWords, getActiveLessonWords, getSupplementaryApiWords }}
     >
       {children}
     </AppContext.Provider>

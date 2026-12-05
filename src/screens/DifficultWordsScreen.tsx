@@ -275,7 +275,8 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
 
     dispatch({ type: 'SET_PRACTICE_SEEN_IDS', ids: newSeenIds });
     dispatch({ type: 'SET_SESSION_WORDS', words: batch });
-    navigation.navigate('Flashcard');
+    // Practice: no daily right, not saved, no streak bonus (A1 / A10).
+    navigation.navigate('Flashcard', { kind: 'practice' });
   };
 
   const practiceCount = isPremium ? displayWords.length : Math.min(displayWords.length, FREE_SESSION_CAP);

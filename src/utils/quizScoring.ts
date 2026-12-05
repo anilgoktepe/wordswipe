@@ -20,7 +20,7 @@ export interface AnswerScore {
  * and returns newStreak null: it must not write the streak at all, because
  * the `streak` a caller passes can be stale (a wrong and a right tap inside
  * one render share a closure) and would undo the wrong tap's reset.  Wrong
- * taps are not scored here; QuizScreen resets the streak on them.
+ * taps are scored by wrongAnswerStreak.
  */
 export function computeAnswerXp({ isFirstAttempt, streak, streakBonusEnabled }: {
   isFirstAttempt: boolean;
@@ -33,6 +33,16 @@ export function computeAnswerXp({ isFirstAttempt, streak, streakBonusEnabled }: 
     ? (newStreak >= 10 ? 5 : 3)
     : 0;
   return { baseXp: BASE_QUIZ_XP, bonusXp, newStreak };
+}
+
+/**
+ * In-quiz streak after a wrong tap; null = leave it.
+ *
+ * A6 (Sprint 8.5): a re-ask is practice — missing it neither earns nor costs
+ * anything, so the streak stays.  A graded wrong answer resets it to 0.
+ */
+export function wrongAnswerStreak({ graded }: { graded: boolean }): number | null {
+  return graded ? 0 : null;
 }
 
 // ─── Session tally (what Results shows) ──────────────────────────────────────

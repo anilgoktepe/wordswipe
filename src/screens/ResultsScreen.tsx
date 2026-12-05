@@ -174,7 +174,8 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
   const _execRetry = () => {
     dispatch({ type: 'SET_SESSION_WORDS', words: state.sessionWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
-    navigation.replace('Flashcard');
+    // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    navigation.replace('Flashcard', { kind: 'redo' });
   };
 
   const _execRetryWrong = () => {
@@ -183,7 +184,8 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     if (wrongWords.length === 0) return;
     dispatch({ type: 'SET_SESSION_WORDS', words: wrongWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
-    navigation.replace('Flashcard');
+    // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    navigation.replace('Flashcard', { kind: 'redo' });
   };
 
   // ── Ad-gate helper ──────────────────────────────────────────────────────────
