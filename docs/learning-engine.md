@@ -149,16 +149,26 @@ sözlük): türü uymayan çeldirici 5061/6000 → 0, birden çok doğru seçene
 - Son soruysa tekrar edilmez, çünkü arka arkaya gelirdi; onu ertesi günkü SRS tekrarı
   karşılar.
 - Tekrar soru pratiktir: XP yok, SRS yok, skor yok.
+- **Sprint 8.5 (A6):** tekrar soru test içi seriyi ne artırır ne sıfırlar
+  (`wrongAnswerStreak({ graded: false })` → `null`). Normal bir sorudaki ilk yanlış seriyi
+  sıfırlamaya devam eder. Arayüz: "Yeniden sorulan soru — puan kazandırmaz, üst üste doğru
+  sayını değiştirmez".
 
 **Puan — Policy A** (`computeAnswerXp`):
 
-| Cevap | XP | Seri |
+| Cevap | XP | Test içi seri (bonus) |
 |---|---|---|
 | İlk denemede doğru | +5 | +1 |
 | İlk denemede yanlış | 0 | sıfırlanır |
 | Retry ile doğru | 0 | **yazılmaz** (`newStreak: null`) |
 
 - Seri bonusu yalnızca lesson'da verilir: her 3. ardışık doğruda +3, 10'dan itibaren +5.
+  **Sprint 8.5 (A1):** "Yeniden" oturumu (Results) ve Zorlandıklarım pratiği bonus almaz
+  (`lessonEarnsStreakBonus`); yalnızca Home'dan başlayan ders (`free-base`, `free-bonus`,
+  `premium`) alır.
+- **Test içi seri ≠ çalışma serisi (A5).** Test içi seri, bir testteki üst üste ilk denemede
+  doğru cevaplardır ve test bitince kaybolur; arayüzde "N doğru üst üste". Çalışma serisi
+  (`streak`), çalışılan ardışık günlerdir; arayüzde "N gün seri" / "Çalışma serisi".
 - Retry seriye hiç yazmaz. Aynı karede gelen yanlış→doğru dokunuşlarında ekran eski seri
   değerini görür; o değer geri yazılsaydı yanlış dokunuşun sıfırlaması geri alınırdı.
 - XP yalnızca `AWARD_QUIZ_XP` ile ödenir. Reducer bir kelimeye **günde bir kez** öder; defter
@@ -179,7 +189,8 @@ sözlük): türü uymayan çeldirici 5061/6000 → 0, birden çok doğru seçene
 
 ## 6. Sentence Builder → SRS
 
-Karar fonksiyonu `decideSentenceReward`, uygulanan eylem `sentenceSrsAction`:
+Karar fonksiyonu `decideSentenceReward`, uygulanan eylem `sentenceSrsAction`. Tablodaki XP,
+sonucun **değeridir**; ödenen XP'yi Sprint 8.5'ten beri sunucu defteri belirler (aşağıda):
 
 | Sonuç | XP | SRS |
 |---|---|---|
@@ -195,6 +206,44 @@ Karar fonksiyonu `decideSentenceReward`, uygulanan eylem `sentenceSrsAction`:
 - Free kullanıcıda ücretli sağlayıcı çağrısı yoktur. Kanıtı Sprint 6 testleri:
   `test:entitlement` "K1/K2 no model call for anonymous or Free", "0 DeepL calls".
 
+### 6a. Sentence Builder XP defteri (Sprint 8.5, A3)
+
+- **Kaynak sunucudur.** Doğrulanmış her değerlendirmenin yanıtı bir `reward` taşır:
+  `{ awardId, attemptId, day, wordKey, xp, verdictXp, evidence }`. İstemci kendi başına AI
+  XP'si üretmez; `ADD_XP` eylemi kaldırıldı.
+- **Kural:** hedef kelime başına günde en fazla 10. Günün toplamı, o gün ulaşılan en iyi
+  sonucun değeridir: PERFECT→PERFECT = 10 + 0; ACCEPTABLE→PERFECT = 5 + 5;
+  FLAWED→PERFECT = 0 + 10. Sınır pratiği ve SRS kanıtını engellemez: 0 XP'lik PERFECT de
+  `evidence: true` taşır.
+- **Defter anahtarı:** güvenilen abonelik kimliği (`sub:`/`sbx:` + originalTransactionId) +
+  UTC günü + normalize hedef kelime (`sb_xp_ledger`, `best_xp`). Aynı aboneliğin cihazları
+  aynı defteri paylaşır.
+- **Idempotens:** `awardId`, değerlendirmenin dedupe anahtarından türetilir. Aynı istek
+  (tekrar gönderim, çift dokunma, önbellekten yanıt, saklanan sonucun süresi dolduktan sonra
+  yeniden değerlendirme) **aynı** `awardId`'yi döndürür ve ikinci kez ödemez. Kayıt tek
+  SQLite işleminde (`BEGIN IMMEDIATE`) yapılır; iki süreçli yarış testi toplamın 10
+  kaldığını gösterir.
+- **İstemci uygulaması:** `APPLY_SENTENCE_AWARD` her `awardId`'yi bir kez uygular
+  (`appliedSentenceAwards`, son 300). Uygulanan XP = `min(sunucu xp, istemcinin sonuç
+  değeri)`. ACCEPTABLE→PERFECT'te iki ödül de geldikleri anda uygulanır.
+- **Kesinti:** değerlendirme isteği giderken `attemptId` bekleyenlere yazılır. Yanıt
+  kaybolursa (ağ kopması, uygulama kapanması) Premium açılışta ve ön plana dönüşte
+  `POST /api/sentence-analysis/awards` ile sorulur. Bulunan ödül yine `awardId` ile bir kez
+  uygulanır. Yanıt hiç gelmez ve sunucuda ödül yoksa iki dakika sonra bekleme düşer.
+- **SRS kanıtı** yalnızca sunucu ödülü `evidence: true` dediğinde yazılır. Ödülsüz
+  doğrulanmış sonuç (sunucu defteri yazamadı veya eski backend) 0 XP ve kanıt yok demektir.
+- **Örnek kopyası (A11):** kelimenin yerleşik örneğinin ya da bu kartta gösterilen bir
+  cümlenin (düzeltme, alternatif, örnek) normalize edilmiş birebir kopyası, sunucuda kota ve
+  model çağrısından **önce** 422 `example_copy` ile reddedilir. İstemci aynı kontrolü yerelde
+  de yapar ve ücretli çağrı göndermez. Kopya: XP yok, kanıt yok, SRS yok; etkinlik sayılır.
+  Mesaj: "Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur."
+  Normalizasyon: NFKC, küçük harf, kesme işaretleri silinir, harf/rakam dışı her şey tek
+  boşluk. Bulanık eşleşme yok: tek kelime farkı kopya değildir.
+- **Etkinlik (A2):** hedef kelimeyi kullanan, en az üç harf-kelimelik bir gönderim
+  (`isMeaningfulSentenceAttempt`), Free veya Premium, kopya olsun olmasın, günün çalışma
+  etkinliğidir (`UPDATE_STREAK`, günde bir). Günlük hedefe sayılmaz; o yalnızca kelime
+  sayısıdır.
+
 ## 7. Zaman
 
 Dört ayrı saat kavramı vardır ve birbirine karışmaz:
@@ -203,6 +252,13 @@ Dört ayrı saat kavramı vardır ve birbirine karışmaz:
 - **Seri:** yerel takvim günü. "Dün" ifadesi `dayString(now, −1)` ile, öğlen sabitlenerek
   hesaplanır; DST güvenlidir.
 - **Backend AI kotası:** UTC günü (sunucu). İstemci gününden bağımsızdır.
+- **Sentence Builder XP defteri (Sprint 8.5):** kotayla aynı UTC günü. Türkiye'de (UTC+3)
+  bu gün yerel saatle 03:00'te döner; quiz XP defteri (`quizXpWordIds`) ise yerel gece
+  yarısında. Bu yüzden 00:00–03:00 arasında quiz yeni güne geçmişken Sentence Builder hâlâ
+  önceki günün kelime sınırını uygular. İki defter birbirine karışmaz ve hiçbiri kotayı
+  değiştirmez.
+- **Yarıda kalan ders (Sprint 8.5, A10):** başladığı yerel gün saklanır. Gün dönse de
+  devam edilir; devam etmek bugünün hakkını kullanmaz.
 
 Saklanan gün yalnızca **ileri** gider: bugün veya yarın ise "aynı gün" sayılır. Günlük
 kapıyı değiştiren her eylem önce günü döndürür: oturum başlatma, bonus alma ve reklam
@@ -255,6 +311,17 @@ Testler sahte saat ve çalışma anında değişen `TZ` ile yapılır:
   - abonelik durumu.
 
   Fixture'lar: `scripts/fixtures/progress-{v1,legacy-arrays,corrupt}.json`.
+- Sprint 8.5 alanları (şema numarası değişmedi; hepsi eksikse varsayılana döner, bozuksa
+  bütün olarak düşer ve raporlanır):
+  - `activeLesson` — yarıda kalan ders; yarım geçerli ders yanlış soruda açılabileceği için
+    ya bütün tutulur ya bütün atılır,
+  - `appliedSentenceAwards`, `pendingSentenceAttempts` — SB ödül defteri (§6a). Liste düşerse
+    en kötü durumda hâlâ yeniden oynatılabilen bir ödül bir kez daha ödenebilir; uygulanmış
+    XP asla kaybolmaz,
+  - `quizStats` — İstatistik'teki ilk deneme oranının tek kaynağı (A9). Bu alan olmadan
+    yüklenen ve quiz geçmişi olan kayıtta sayaç **bugünden** başlar (`since`); eski sayılar
+    v1 migrasyonunun uydurduğu değerleri içerebildiği için kullanılmaz. 10 cevaptan önce oran
+    gösterilmez ("Yeterli veri yok").
 
 ## 9. Kanıt
 
@@ -278,10 +345,20 @@ Bu sayılar kodun **kurallara uyduğunu** kanıtlar. Öğrenme etkisini kanıtla
   ~386 KB, her cevapta bir kez yazılıyor. Ölçüm Node'da yapıldı, cihazda ölçülmedi.
 - **Retry ağırlığı.** Retry ile doğru, ilk denemeyle aynı ağırlıkta sayılmaz. Tekrarı öne
   çeker, başarı sayılmaz. Bunun öğrenme etkisi ölçülmedi.
-- **Sentence Builder XP defteri yok.** Quiz XP'si kelime başına günde bir kez ödenir;
-  Sentence Builder XP'sinde böyle bir defter yok. XP ekonomisine bilerek dokunulmadı.
-- **Free yerel Sentence Builder etkinlik sayılmıyor.** Free kullanıcının yerel kontrolü ne
-  SRS'e ne günlük etkinliğe işleniyor. Etkinlik olarak sayılması Sprint 8 ürün kararı.
+- **Sentence Builder XP defteri — Sprint 8.5'te eklendi (§6a).** Kalan sınırlar:
+  - Kurtarma etkin bir abonelik ister: abonelik bittikten sonra, kaybolmuş bir yanıtın ödülü
+    geri alınamaz.
+  - Kurtarılan ödül sunucunun xp'sini uygular, istemcinin sonuç okumasıyla karşılaştırılamaz
+    (sonuç yanıtı kayıptır). Kurtarılan ödül SRS kanıtı yazmaz.
+  - İstemci `min(sunucu, istemci)` uygular. İkisi ayrışırsa kullanıcı, defterin saydığı
+    XP'nin bir kısmını kaybedebilir; tersi (fazla ödeme) olamaz.
+  - Defter dürüst istemci için idempotens ve günlük sınırdır, hile önleme değildir: XP yerel
+    tutulur ve cihazda değiştirilebilir.
+  - Kopya kontrolü yalnızca **gösterilen** cümleleri bilir. İstemci `shown[]` göndermezse
+    sunucu yalnızca yerleşik örneği kontrol eder; bu, Premium kapısını aşmaz, yalnızca
+    ödülü etkiler.
+- **Free yerel Sentence Builder — Sprint 8.5'te etkinlik (A2).** Anlamlı gönderim çalışma
+  serisine işlenir; XP, kanıt, SRS ve ücretli çağrı yok.
 - **Pratikte başarısızlık takvimi değiştirir.** "Ekstra pratik" modunda başarı takvimi
   ilerletmez, ama yanlış cevap yine relearning'e alır (unutmanın kanıtı). Bu asimetri
   bilinçli.

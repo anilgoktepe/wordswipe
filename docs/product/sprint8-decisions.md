@@ -5,6 +5,24 @@ kuralları) bilerek dokunulmadı. Bu belge, ekranlar düzenlenirken görünür h
 karar gerektiren konuları toplar. Her madde için **bugünkü davranış** kodla doğrulanmıştır,
 **öneri** yalnızca öneridir; uygulanması kullanıcı kararı ister.
 
+> **Sprint 8.5 (2026-12-05):** A1–A11 kullanıcı tarafından onaylanmış hedef politikalardır ve
+> uygulandı. Aşağıdaki "Bugün" satırları Sprint 8 sonundaki durumu anlatır; uygulanan kural
+> ve testleri `docs/learning-engine.md` §5–§8'de, kısa özeti burada:
+>
+> | Madde | Sprint 8.5 kararı | Durum |
+> |---|---|---|
+> | A1 | Policy A aynen; ödenmemiş yanlış kelime aynı gün ayrı bir gerçek oturumda bir kez +5 alabilir; "Yeniden" ve pratik oturumları seri bonusu almaz | Uygulandı (`lessonEarnsStreakBonus`) |
+> | A2 | Free yerel anlamlı gönderim etkinliktir; XP/kanıt/SRS/ücretli çağrı yok | Uygulandı (`isMeaningfulSentenceAttempt`) |
+> | A3 | SB XP sunucu defteri: kelime başına günde en fazla 10, en iyi sonuç; idempotent ödül kimliği; kurtarma | Uygulandı (`sb_awards`, `sb_xp_ledger`, `/api/sentence-analysis/awards`) |
+> | A4 | SRS değişmedi | Değişiklik yok |
+> | A5 | Etkinlik ≠ XP; günlük hedef kelime sayısı olarak kaldı; test içi seri "N doğru üst üste", çalışma serisi "Çalışma serisi" | Uygulandı (metin) |
+> | A6 | Tekrar soru XP vermez, seriyi ne artırır ne sıfırlar | Uygulandı |
+> | A7 | CEFR etiketi içerik seviyesidir; "C1-C2" tireden bölünmez | Uygulandı (görünmez U+2060) |
+> | A8 | Aşama filtreleri kaldı; "Kelime Ekle" görünür "Ekle" etiketi aldı; "Cevapladıklarım" filtresi yalnızca öneri | Uygulandı / öneri |
+> | A9 | İlk deneme oranı yalnızca güvenilir veriden: `quizStats`, eski geçmişte "bu sürümden sonra", 10 cevaptan önce "Yeterli veri yok" | Uygulandı |
+> | A10 | Yarıda kalan ders kaydedilir ve devam eder; yeni hak yaratmaz | Uygulandı (`activeLesson`) |
+> | A11 | Örnek/gösterilen cümlenin birebir kopyası: kota ve model çağrısından önce 422, XP/kanıt yok, etkinlik sayılır | Uygulandı |
+
 ## A. Ürün ekonomisi
 
 ### A1. Aynı gün yanlış bilinen kelime, "Yanlışlarını Yeniden Çalış"ta (Sprint 8: "Yanlış Kelimeleri Tekrar Et") puan kazanıyor

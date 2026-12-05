@@ -114,6 +114,7 @@ istemci restore'u `restored`).
 | 402 | `entitlement_inactive` (+`reason`) |
 | 403 | `environment_not_allowed` |
 | 409 | `analysis_in_progress` — aynı istek zaten işleniyor (`Retry-After: 2`) |
+| 422 | `example_copy` — örnek / gösterilen cümlenin birebir kopyası (Sprint 8.5, A11); kota ve model çağrısı **yok** |
 | 429 | `quota_exhausted` `{limit, used, resetAt}` |
 | 503 | `paid_ai_unavailable`, `budget_exhausted`, `store_unavailable` |
 | 200 | Sonuç. `X-Quota-Limit`, `X-Quota-Remaining`, `X-Quota-Reset`; tekrar isteğinde `X-Idempotent-Replay` |
@@ -122,7 +123,30 @@ istemci restore'u `restored`).
 kartı için yeni bir kimlik üretir, aynı kartta "Tekrar Dene" aynı kimliği kullanır. Kimlik
 tekrar önbelleği anahtarının parçasıdır, prompt'a girmez. Sonuç: önbellekten dönen yanıt
 yalnızca **aynı denemenin** tekrarını cevaplar; yeni bir kartta aynı cümle yeni bir
-değerlendirmedir (kota düşer). XP kart başına bir kez, `handleNext`'te verilir.
+değerlendirmedir (kota düşer). ~~XP kart başına bir kez, `handleNext`'te verilir.~~
+**Sprint 8.5 (A3):** XP'yi sunucu defteri belirler. Doğrulanmış sonuç bir `reward` taşır
+(`{awardId, attemptId, day, wordKey, xp, verdictXp, evidence}`); uygulama her `awardId`'yi
+geldiği anda bir kez uygular. Ayrıntı: `docs/learning-engine.md` §6a.
+
+İsteğe bağlı `shown` (Sprint 8.5, A11): bu kartta gösterilen cümleler, en fazla 8 × 800
+karakter. Yalnızca kopya kontrolü için okunur; prompt'a, dedupe anahtarına ve loglara girmez
+(log yalnızca sayıyı yazar). Sunucu kelimenin yerleşik örneklerini kendisi ekler; `shown`
+yalnızca referans **ekleyebilir**, çıkaramaz. Kopya kontrolü oturum kontrolünden (adım 1–6)
+**sonra**, rezervasyondan **önce** çalışır: anonim veya Free istek kopya cevabı bile almaz
+(401/402), kopya ne kota ne bütçe harcar.
+
+**Kapı sırası (Sprint 8.5).** `authorizePaidCall` ikiye ayrıldı, davranış aynı:
+`authorizePaidSession` (1 kimlik bilgisi, 2 yapılandırma, 3 token, 4 fiyat, 5 cihaz,
+6 yetki/ortam) + `reservePaidCall` (7 atomik dedupe/kota/bütçe). Kopya kontrolü ikisinin
+arasındadır.
+
+### `POST /api/sentence-analysis/awards` (Premium, Sprint 8.5)
+
+Yanıtı kaybolmuş denemelerin ödüllerini sorar. Gövde `{attemptIds: string[]}` (1–20,
+`/^[A-Za-z0-9_-]{8,64}$/`). Kapı adım 1–6 (fiyat kontrolü yok, kota ve model çağrısı yok).
+Yalnızca **çağıranın abonelik kimliği + cihazı** için kayıtlı ödüller döner:
+`200 {awards: [...]}`. Hata kodları analizle aynı (401/402/403/503); 400 `invalid_request`.
+Hız sınırı IP başına 15 dakikada 60 (yalnızca yerel okuma).
 
 Kota ve maliyetin hangi sonuçta düştüğü § 5'teki tabloda.
 
