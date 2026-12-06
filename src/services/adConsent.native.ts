@@ -10,7 +10,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { createConsentGate, type ConsentDeps } from '../utils/adPolicy';
+import { createConsentGate, type ConsentDeps, type ConsentStatus } from '../utils/adPolicy';
 
 // Guard: react-native-google-mobile-ads is unavailable in Expo Go.
 let deps: ConsentDeps | null = null;
@@ -29,6 +29,11 @@ export const adConsent = createConsentGate(deps);
 /** Re-renders when consent allows or stops ads. */
 export function useAdsAllowed(): boolean {
   return useSyncExternalStore(adConsent.subscribe, adConsent.allowed);
+}
+
+/** pending until this launch's first consent decision, then allowed / denied. */
+export function useConsentStatus(): ConsentStatus {
+  return useSyncExternalStore(adConsent.subscribe, adConsent.status);
 }
 
 /** True when UMP requires a privacy options entry point (e.g. EEA/UK). */

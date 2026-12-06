@@ -31,6 +31,9 @@ import {
   isRewardedAdReady,
 } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
+import { REWARDED_UNIT_ID } from '../config/adConfig';
+import { rewardedAvailability, rewardedChoice } from '../utils/adPolicy';
+import { adConsent, useConsentStatus } from '../services/adConsent';
 import { reviewSubtitle } from '../utils/reviewQueue';
 import { newLessonId, type SavedLessonKind } from '../utils/activeLesson';
 
@@ -103,6 +106,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const canOfferLessonBonusAd = !isPremium
     && !state.dailyLessonBonusClaimed
     && state.dailyBaseSessionStarted;
+  // No ad can come in this launch (ads off in this build, no rewarded unit,
+  // or the consent gate decided against ads): the ad-funded bonus is not
+  // offered, instead of a "not ready yet" that never resolves.
+  const consentStatus = useConsentStatus();
+  const bonusUnavailable =
+    rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: consentStatus, ready: false }) === 'unavailable';
 
   const [bonusAdLoading, setBonusAdLoading] = useState(false);
 
@@ -271,13 +280,20 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       );
       return;
     }
-    if (!isRewardedAdReady()) {
-      Alert.alert(
-        'Reklam Hazır Değil',
-        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
-        [{ text: 'Tamam' }],
-      );
-      return;
+    switch (rewardedChoice({
+      isPremium,
+      availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: adConsent.status(), ready: isRewardedAdReady() }),
+      freeWhenNoAds: false,
+    })) {
+      case 'unavailable':
+        return; // not offered (the button is hidden); a stale tap does nothing
+      case 'wait':
+        Alert.alert(
+          'Reklam Hazır Değil',
+          'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
+          [{ text: 'Tamam' }],
+        );
+        return;
     }
     setBonusAdLoading(true);
     showRewardedAd((rewarded) => {
@@ -480,7 +496,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               )}
 
               {/* ── Bonus +5 words rewarded ad (free users, after base session) ── */}
-              {canOfferLessonBonusAd && !bonusAdLoading && (
+              {canOfferLessonBonusAd && !bonusUnavailable && !bonusAdLoading && (
                 <TouchableOpacity
                   onPress={handleBonusWordsAd}
                   style={styles.textButton}

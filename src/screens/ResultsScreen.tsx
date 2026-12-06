@@ -18,13 +18,13 @@ import { Button } from '../components/Button';
 import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
 import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
-import { BANNER_UNIT_ID, MAX_DAILY_ADS } from '../config/adConfig';
-import { canRequestAd } from '../utils/adPolicy';
+import { BANNER_UNIT_ID, MAX_DAILY_ADS, REWARDED_UNIT_ID } from '../config/adConfig';
+import { canRequestAd, rewardedAvailability, rewardedChoice } from '../utils/adPolicy';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
 import { showRewardedAd, isRewardedAdReady } from '../utils/monetization';
-import { adConsent } from '../services/adConsent';
+import { adConsent, useConsentStatus } from '../services/adConsent';
 import { shouldOfferReminder } from '../utils/reminderPlan';
 import { requestReminderPermission } from '../services/streakNotification';
 
@@ -207,6 +207,9 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
   // Track which retry button is currently waiting on an ad ('retry' | 'wrong' | null).
   // Used to show a loading spinner on the tapped button and disable both while an ad plays.
   const [adLoading, setAdLoading] = useState<'retry' | 'wrong' | null>(null);
+  const consentStatus = useConsentStatus();
+  // No ad will come in this launch: the ad-funded full redo is not offered.
+  const redoUnavailable = rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: consentStatus, ready: false }) === 'unavailable';
 
   // ── Navigation helpers ──────────────────────────────────────────────────────
   // Extracted so the ad callback and the premium (ad-free) path share identical logic.
@@ -229,22 +232,33 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   // ── Ad-gate helper ──────────────────────────────────────────────────────────
-  // Follows the same pattern as HomeScreen's handleBonusWordsAd:
-  //   • Premium users → execute immediately, no ad.
-  //   • Ad not ready  → Alert, do nothing (don't silently grant access).
-  //   • Ad plays      → grant only on confirmed reward; ignore skipped/failed.
-  const _withRewardedAd = (key: 'retry' | 'wrong', onGranted: () => void) => {
-    if (isPremium) {
-      onGranted();
-      return;
-    }
-    if (!isRewardedAdReady()) {
-      Alert.alert(
-        'Reklam Hazır Değil',
-        'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
-        [{ text: 'Tamam' }],
-      );
-      return;
+  //   • Premium users      → execute immediately, no ad.
+  //   • No ad can come     → (ads off in this build, no rewarded unit, or
+  //     consent against ads) the wrong-words redo runs without an ad, so
+  //     learning is never blocked by an ad that will not come; the full redo
+  //     stays ad-funded and is hidden instead (redoUnavailable).  Either redo
+  //     session earns no daily right, is not saved and gets no streak bonus
+  //     (A1 / A10) — the same as after a watched ad.
+  //   • Ad loading / retry → Alert, do nothing (don't silently grant access).
+  //   • Ad plays           → grant only on confirmed reward; ignore skipped/failed.
+  const _withRewardedAd = (key: 'retry' | 'wrong', onGranted: () => void, freeWhenNoAds: boolean) => {
+    switch (rewardedChoice({
+      isPremium,
+      availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: adConsent.status(), ready: isRewardedAdReady() }),
+      freeWhenNoAds,
+    })) {
+      case 'grant':
+        onGranted();
+        return;
+      case 'unavailable':
+        return; // the full redo button is hidden then
+      case 'wait':
+        Alert.alert(
+          'Reklam Hazır Değil',
+          'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
+          [{ text: 'Tamam' }],
+        );
+        return;
     }
     setAdLoading(key);
     showRewardedAd((rewarded) => {
@@ -259,7 +273,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
 
   // ── Public handlers ─────────────────────────────────────────────────────────
 
-  const handleRetry = () => _withRewardedAd('retry', _execRetry);
+  const handleRetry = () => _withRewardedAd('retry', _execRetry, false);
 
   // Ana Sayfaya Dön: clean exit — no ad, no gate, always works.
   const handleNewLesson = () => {
@@ -267,7 +281,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     navigation.replace('Main');
   };
 
-  const handleRetryWrong = () => _withRewardedAd('wrong', _execRetryWrong);
+  const handleRetryWrong = () => _withRewardedAd('wrong', _execRetryWrong, true);
 
   const handleSentenceBuilder = () => {
     const wordIds = state.sessionWords?.length
@@ -395,15 +409,17 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
                 size="md"
               />
               {/* Extra practice — monetized for free users via rewarded ad */}
-              <Button
-                title="Dersi Yeniden Çalış"
-                onPress={handleRetry}
-                variant="ghost"
-                theme={theme}
-                size="md"
-                loading={adLoading === 'retry'}
-                disabled={adLoading !== null}
-              />
+              {!redoUnavailable && (
+                <Button
+                  title="Dersi Yeniden Çalış"
+                  onPress={handleRetry}
+                  variant="ghost"
+                  theme={theme}
+                  size="md"
+                  loading={adLoading === 'retry'}
+                  disabled={adLoading !== null}
+                />
+              )}
             </View>
 
             {/* Ad banner — free users only, max 2 per day */}

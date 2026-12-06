@@ -5,12 +5,16 @@
  * Native: adConsent.native.ts.
  */
 
-import { createConsentGate } from '../utils/adPolicy';
+import { createConsentGate, type ConsentStatus } from '../utils/adPolicy';
 
 export const adConsent = createConsentGate(null);
 
 export function useAdsAllowed(): boolean {
   return false;
+}
+
+export function useConsentStatus(): ConsentStatus {
+  return 'denied';
 }
 
 export function usePrivacyOptionsRequired(): boolean {

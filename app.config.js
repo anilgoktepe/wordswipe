@@ -20,7 +20,8 @@
  * ─── Where to set them ────────────────────────────────────────────────────────
  *
  * EAS builds (recommended):
- *   expo.dev → Project → Secrets → add each key as a secret
+ *   expo.dev → Project → Environment variables → add each key to the
+ *   environment the profile uses (eas.json "environment")
  *
  * Check a release config locally (prints the problems, builds nothing):
  *   EAS_BUILD=true EAS_BUILD_PROFILE=production EAS_BUILD_PLATFORM=ios \
@@ -44,10 +45,18 @@ const projectId = process.env.EXPO_PROJECT_ID ?? undefined;
 
 // ─── AdMob App IDs and release checks ─────────────────────────────────────────
 // EXPO_PUBLIC_AD_MODE (eas.json build profile env) — test | production | off;
-// rules in src/utils/adPolicy.ts.  Only production uses the real App IDs, and
-// production never falls back to Google's test App ID.  Every other mode
-// writes Google's test App ID: the SDK needs one in Info.plist, and test/off
-// builds never request a production ad.
+// rules in src/utils/adPolicy.ts.
+//   production  the real App IDs only; never falls back to Google's test App ID.
+//   test        the real App ID when one is set (EAS env), else Google's test
+//               App ID.  Ad units are always Google's demo units in test mode;
+//               the real App ID is what lets UMP load OUR consent / IDFA
+//               messages (they are created per App ID in AdMob), so a
+//               TestFlight build can show the real consent and ATT flow.
+//   off         Google's test App ID (the SDK needs one in Info.plist; it is
+//               never initialised) and no ATT usage description.
+// ATT: the usage description (app.json plugin entry) ships whenever ads can
+// run.  UMP shows the AdMob IDFA explainer message and then Apple's ATT alert
+// before any ad request; the app itself never reads the ATT status.
 const TEST_APP_ID_IOS     = 'ca-app-pub-3940256099942544~1458002511';
 const TEST_APP_ID_ANDROID = 'ca-app-pub-3940256099942544~3347511713';
 const GOOGLE_TEST_PUBLISHER = 'ca-app-pub-3940256099942544';
@@ -64,7 +73,16 @@ const isRealAppId  = id => APP_ID_RE.test(id ?? '') && !id.startsWith(GOOGLE_TES
 const isRealUnitId = id => UNIT_ID_RE.test(id ?? '') && !id.startsWith(GOOGLE_TEST_PUBLISHER);
 
 function resolveAdMobAppIds(env) {
-  if (adModeOf(env) !== 'production') {
+  const mode = adModeOf(env);
+  if (mode === 'test' || mode === '') {
+    const ios = (env.ADMOB_APP_ID_IOS ?? '').trim();
+    const android = (env.ADMOB_APP_ID_ANDROID ?? '').trim();
+    return {
+      iosAppId:     isRealAppId(ios) ? ios : TEST_APP_ID_IOS,
+      androidAppId: isRealAppId(android) ? android : TEST_APP_ID_ANDROID,
+    };
+  }
+  if (mode !== 'production') {
     return { iosAppId: TEST_APP_ID_IOS, androidAppId: TEST_APP_ID_ANDROID };
   }
   // Missing → empty, never the test App ID; releaseConfigProblems names it.
@@ -95,8 +113,8 @@ function releaseConfigProblems(env) {
     if (mode === '') problems.push(`EXPO_PUBLIC_AD_MODE is not set for the "${profile}" build profile (test | production | off)`);
     if (profile === 'production' && mode === 'test') problems.push('the production build profile must not ship test ads (EXPO_PUBLIC_AD_MODE=test)');
     if (profile === 'testflight' && mode === 'production') problems.push('the testflight build profile must use test ads, not production (EXPO_PUBLIC_AD_MODE=production)');
-    if (!/^https:\/\/[^\s/]+/.test((env.EXPO_PUBLIC_API_URL ?? '').trim())) {
-      problems.push('EXPO_PUBLIC_API_URL must be the https URL of the production backend');
+    if (!isPublicHttpsUrl((env.EXPO_PUBLIC_API_URL ?? '').trim())) {
+      problems.push('EXPO_PUBLIC_API_URL must be the public https URL of the backend (not localhost or a private network)');
     }
   }
   if (mode === 'production') {
@@ -108,6 +126,21 @@ function releaseConfigProblems(env) {
     }
   }
   return problems;
+}
+
+/** https, and not a loopback, private-network, CGNAT or local-only host. */
+function isPublicHttpsUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return false; }
+  if (url.protocol !== 'https:') return false;
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  const localName = host === 'localhost' || !host.includes('.')
+    || ['.local', '.localhost', '.internal', '.lan', '.home.arpa'].some(s => host.endsWith(s));
+  return !(localName
+    || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^169\.254\./.test(host)
+    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
+    || /^0\./.test(host) || host.startsWith('['));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -135,9 +168,17 @@ module.exports = ({ config }) => {
   }
   const { iosAppId, androidAppId } = resolveAdMobAppIds(process.env);
 
+  const adsOff = adModeOf(process.env) === 'off';
   const plugins = (config.plugins ?? []).map(plugin => {
     if (Array.isArray(plugin) && plugin[0] === 'react-native-google-mobile-ads') {
-      return ['react-native-google-mobile-ads', { androidAppId, iosAppId }];
+      const { userTrackingUsageDescription, ...rest } = plugin[1] ?? {};
+      return ['react-native-google-mobile-ads', {
+        ...rest,
+        androidAppId,
+        iosAppId,
+        // No ads → no tracking prompt, so no ATT usage description either.
+        ...(adsOff ? {} : { userTrackingUsageDescription }),
+      }];
     }
     return plugin;
   });

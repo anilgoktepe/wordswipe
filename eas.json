@@ -16,6 +16,7 @@
     },
     "preview": {
       "distribution": "internal",
+      "environment": "preview",
       "env": {
         "EXPO_PUBLIC_AD_MODE": "test"
       },
@@ -29,12 +30,14 @@
     "testflight": {
       "extends": "production",
       "distribution": "store",
+      "environment": "preview",
       "env": {
         "EXPO_PUBLIC_AD_MODE": "test"
       }
     },
     "production": {
       "autoIncrement": true,
+      "environment": "production",
       "env": {
         "EXPO_PUBLIC_AD_MODE": "production"
       },

@@ -88,6 +88,40 @@ export function canRequestAd(s: { unitId: string | null; isPremium: boolean; ads
   return !!s.unitId && !s.isPremium && s.adsAllowed;
 }
 
+// ─── Rewarded ads: temporary vs. permanent ───────────────────────────────────
+
+/** pending = the gate has not decided yet in this launch. */
+export type ConsentStatus = 'pending' | 'allowed' | 'denied';
+
+/**
+ *   ready        an ad is loaded and can be shown now
+ *   loading      temporary: consent not decided yet, the ad is loading, or a
+ *                failed load is being retried
+ *   unavailable  no ad will come in this launch: ads off in this build, no
+ *                rewarded unit, or the consent gate decided against ads
+ */
+export type RewardedAvailability = 'ready' | 'loading' | 'unavailable';
+
+export function rewardedAvailability(s: { unitId: string | null; consent: ConsentStatus; ready: boolean }): RewardedAvailability {
+  if (!s.unitId || s.consent === 'denied') return 'unavailable';
+  if (s.consent === 'pending') return 'loading';
+  return s.ready ? 'ready' : 'loading';
+}
+
+/**
+ * What a tap on a rewarded-ad entry does.  freeWhenNoAds: the entry is
+ * practice that must not be blocked when no ad can come (redo lessons); the
+ * ad-funded bonus passes false and is simply not offered then.
+ */
+export type RewardedChoice = 'grant' | 'show_ad' | 'wait' | 'unavailable';
+
+export function rewardedChoice(s: { isPremium: boolean; availability: RewardedAvailability; freeWhenNoAds: boolean }): RewardedChoice {
+  if (s.isPremium) return 'grant';
+  if (s.availability === 'ready') return 'show_ad';
+  if (s.availability === 'loading') return 'wait';
+  return s.freeWhenNoAds ? 'grant' : 'unavailable';
+}
+
 // ─── Consent gate (Google UMP) ───────────────────────────────────────────────
 
 export interface ConsentInfo {
@@ -109,11 +143,13 @@ export interface ConsentGate {
   /** Gathers consent once per launch; true when ads may be requested. */
   ensure(): Promise<boolean>;
   allowed(): boolean;
+  /** pending until the first decision of this launch, then allowed / denied. */
+  status(): ConsentStatus;
   /** True when UMP requires a privacy options entry point (e.g. EEA/UK). */
   privacyOptionsRequired(): boolean;
   /** Opens the UMP privacy options form and applies the new choice. */
   showPrivacyOptions(): Promise<void>;
-  /** Called when allowed() or privacyOptionsRequired() changes. */
+  /** Called on the first decision and when allowed() or privacyOptionsRequired() changes. */
   subscribe(listener: (allowed: boolean) => void): () => void;
 }
 
@@ -127,6 +163,7 @@ export interface ConsentGate {
  */
 export function createConsentGate(deps: ConsentDeps | null): ConsentGate {
   let allowed = false;
+  let settled = false;
   let optionsRequired = false;
   let initializing: Promise<void> | null = null;
   let latest = 0;
@@ -148,17 +185,21 @@ export function createConsentGate(deps: ConsentDeps | null): ConsentGate {
         ok = true;
       }
     } catch { ok = false; }
-    if (mine !== latest) return allowed;
-    // Listeners hear any change of either answer.
-    if (ok === allowed && options === optionsRequired) return allowed;
-    allowed = ok;
-    optionsRequired = options;
-    for (const l of listeners) l(ok);
+    if (mine === latest) settle(ok, options);
     return allowed;
   }
 
+  // Listeners hear the first decision and any later change of either answer.
+  function settle(ok: boolean, options: boolean): void {
+    if (settled && ok === allowed && options === optionsRequired) return;
+    settled = true;
+    allowed = ok;
+    optionsRequired = options;
+    for (const l of listeners) l(ok);
+  }
+
   async function run(): Promise<boolean> {
-    if (!deps) return false;
+    if (!deps) { settle(false, false); return false; }
     try { await deps.gatherConsent(); } catch { /* fall through to the saved choice */ }
     return decide();
   }
@@ -169,6 +210,7 @@ export function createConsentGate(deps: ConsentDeps | null): ConsentGate {
       return flight;
     },
     allowed: () => allowed,
+    status: () => (!settled ? 'pending' : allowed ? 'allowed' : 'denied'),
     privacyOptionsRequired: () => optionsRequired,
     async showPrivacyOptions() {
       if (!deps) return;

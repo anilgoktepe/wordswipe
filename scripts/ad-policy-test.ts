@@ -16,6 +16,10 @@
  *      Google's test App ID, EAS release builds fail on missing settings
  *   F  static launch config: Info.plist keys, privacy manifest, EAS profiles,
  *      Node engines, unit-ID file, App Store review link
+ *   G  where ads are requested (static wiring): consent, non-personalised
+ *      requests only, no own tracking around ATT
+ *   H  rewarded ads that cannot come (ads off, no consent) are not offered as
+ *      "not ready yet"; redo practice is not blocked by them
  *
  * Fake SDKs only — nothing here touches the network or a device.
  */
@@ -270,6 +274,53 @@ async function main(): Promise<void> {
     check('C15 an older decision finishing late never overrides a newer choice', !gate.allowed());
   }
 
+  try {
+    const f = fakeConsent({});
+    const gate = P.createConsentGate(f.deps);
+    const flight = gate.ensure();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    check('C16 while the consent message is in flight the gate is pending (temporary, not denied)',
+      gate.status() === 'pending' && f.calls.gather === 1);
+    f.releaseGather();
+    await flight;
+    check('C17 consent allows ads → allowed', gate.status() === 'allowed');
+    const f2 = fakeConsent({ info: { canRequestAds: false, privacyOptionsRequirementStatus: 'NOT_REQUIRED' } });
+    const g3 = P.createConsentGate(f2.deps);
+    let heard3 = 0;
+    g3.subscribe(() => { heard3++; });
+    f2.releaseGather();
+    await g3.ensure();
+    check('C18 consent does not allow ads → denied, and listeners hear the decision', g3.status() === 'denied' && heard3 === 1, `heard=${heard3}`);
+    const g4 = P.createConsentGate(null);
+    await g4.ensure();
+    check('C19 no SDK → denied (not pending forever)', g4.status() === 'denied');
+  } catch (e) {
+    failures.push(`C16–C19 gate status — ${(e as Error).message.slice(0, 100)}`);
+  }
+
+  // ── H  rewarded ads that cannot come ───────────────────────────────────────
+  try {
+    const av = P.rewardedAvailability;
+    check('H1 no rewarded unit (ads off / unit missing) → unavailable',
+      av({ unitId: null, consent: 'allowed', ready: true }) === 'unavailable');
+    check('H2 consent decided against ads → unavailable', av({ unitId: REAL_UNIT, consent: 'denied', ready: false }) === 'unavailable');
+    check('H3 consent still pending → temporarily loading', av({ unitId: REAL_UNIT, consent: 'pending', ready: false }) === 'loading');
+    check('H4 allowed but not loaded (loading or a failed load, retried) → loading',
+      av({ unitId: REAL_UNIT, consent: 'allowed', ready: false }) === 'loading');
+    check('H5 allowed and loaded → ready', av({ unitId: REAL_UNIT, consent: 'allowed', ready: true }) === 'ready');
+    const ch = P.rewardedChoice;
+    check('H6 Premium never watches an ad', ch({ isPremium: true, availability: 'unavailable', freeWhenNoAds: false }) === 'grant');
+    check('H7 a ready ad is shown', ch({ isPremium: false, availability: 'ready', freeWhenNoAds: true }) === 'show_ad');
+    check('H8 a temporary state asks to wait (the only "not ready yet" message)',
+      ch({ isPremium: false, availability: 'loading', freeWhenNoAds: true }) === 'wait'
+      && ch({ isPremium: false, availability: 'loading', freeWhenNoAds: false }) === 'wait');
+    check('H9 redo practice is not blocked when ads cannot come', ch({ isPremium: false, availability: 'unavailable', freeWhenNoAds: true }) === 'grant');
+    check('H10 the ad-funded bonus stays ad-funded: no ads → not offered',
+      ch({ isPremium: false, availability: 'unavailable', freeWhenNoAds: false }) === 'unavailable');
+  } catch (e) {
+    failures.push(`H rewarded availability — ${(e as Error).message.slice(0, 100)}`);
+  }
+
   } // if (P)
 
   // ── D  rewarded ad service ─────────────────────────────────────────────────
@@ -366,6 +417,35 @@ async function main(): Promise<void> {
     !problems({ EAS_BUILD: 'true', EAS_BUILD_PROFILE: 'production', EAS_BUILD_PLATFORM: 'ios', EXPO_PUBLIC_AD_MODE: 'production', ADMOB_APP_ID_IOS: REAL_APP, EXPO_PUBLIC_API_URL: 'https://api.example.test' })
       .some(x => /android|ANDROID/.test(x)));
   check('E14 an unknown ad mode is a problem anywhere', problems({ EXPO_PUBLIC_AD_MODE: 'prod' }).length > 0);
+  {
+    const t = tryConfig({ EXPO_PUBLIC_AD_MODE: 'test', ADMOB_APP_ID_IOS: REAL_APP });
+    const plugin = t.cfg ? adsPluginOf(t.cfg) : null;
+    check('E15 test ads with our real App ID (so our UMP / ATT messages load), Google test App ID otherwise',
+      !!plugin && plugin[1].iosAppId === REAL_APP && plugin[1].androidAppId === DOC_TEST_APP_IDS.android, t.error ?? JSON.stringify(plugin?.[1]));
+  }
+  {
+    const t = tryConfig({ EXPO_PUBLIC_AD_MODE: 'test', ADMOB_APP_ID_IOS: 'ca-app-pub-XXXX~YYYY' });
+    const plugin = t.cfg ? adsPluginOf(t.cfg) : null;
+    check('E16 test ads with a malformed App ID fall back to Google\'s test App ID', !!plugin && plugin[1].iosAppId === DOC_TEST_APP_IDS.ios);
+  }
+  {
+    const att = (env: Record<string, string | undefined>) => {
+      const t = tryConfig(env);
+      return t.cfg ? adsPluginOf(t.cfg)[1].userTrackingUsageDescription : '<error>';
+    };
+    const dev = att({}), test = att({ EXPO_PUBLIC_AD_MODE: 'test' }), prod = att({ EXPO_PUBLIC_AD_MODE: 'production', ADMOB_APP_ID_IOS: REAL_APP });
+    check('E17 the ATT usage description ships whenever ads can run',
+      [dev, test, prod].every(v => typeof v === 'string' && v.length > 40), JSON.stringify([dev, test, prod]).slice(0, 120));
+    check('E18 ads off → no ATT usage description (no tracking prompt without ads)', att({ EXPO_PUBLIC_AD_MODE: 'off' }) === undefined);
+  }
+  check('E20 a public https backend passes (also with a trailing dot)',
+    ['https://wordswipe-api.up.railway.app', 'https://wordswipe-api.up.railway.app.']
+      .every(u => problems({ EAS_BUILD: 'true', EAS_BUILD_PROFILE: 'testflight', EAS_BUILD_PLATFORM: 'ios', EXPO_PUBLIC_AD_MODE: 'test', EXPO_PUBLIC_API_URL: u }).length === 0));
+  check('E19 a release build cannot point at a local or private backend',
+    ['https://localhost:8787', 'https://localhost.', 'https://127.0.0.1', 'https://192.168.1.42', 'https://10.0.0.5:8787', 'https://172.20.1.1',
+     'https://100.64.1.1', 'https://169.254.1.1', 'https://0.0.0.0', 'https://backend', 'https://mac.local', 'https://api.internal', 'https://router.lan', 'https://box.home.arpa']
+      .every(u => problems({ EAS_BUILD: 'true', EAS_BUILD_PROFILE: 'testflight', EAS_BUILD_PLATFORM: 'ios', EXPO_PUBLIC_AD_MODE: 'test', EXPO_PUBLIC_API_URL: u })
+        .some(x => /EXPO_PUBLIC_API_URL/.test(x))));
 
   // ── F  static launch configuration ─────────────────────────────────────────
   const info = appJson.ios.infoPlist ?? {};
@@ -402,6 +482,22 @@ async function main(): Promise<void> {
   const storeId = /APP_STORE_ID\s*=\s*'(\d+)'/.exec(legal)?.[1];
   check('F14 App Store id matches eas.json ascAppId', !!storeId && storeId === eas.submit?.production?.ios?.ascAppId, String(storeId));
   check('F15 review link has no placeholder id', !settings.includes('id0000000000') && !legal.includes('id0000000000'));
+  const att = (appJson.plugins as unknown[]).find(p => Array.isArray(p) && p[0] === 'react-native-google-mobile-ads') as [string, Record<string, string>] | undefined;
+  const attText = att?.[1]?.userTrackingUsageDescription ?? '';
+  check('F17 ATT usage description (Turkish) says what the identifier is used for and that ads are not personalised',
+    /sıklı/i.test(attText) && /kişiselleştiril/i.test(attText), attText || 'missing');
+  check('F18 EAS environments are explicit and separate: preview / testflight → preview, production → production',
+    eas.build?.preview?.environment === 'preview' && eas.build?.testflight?.environment === 'preview'
+    && eas.build?.production?.environment === 'production',
+    JSON.stringify(['preview', 'testflight', 'production'].map(k => eas.build?.[k]?.environment)));
+  const privacy = readText('privacy.html');
+  check('F19 privacy policy no longer says tracking permission is never asked',
+    !/does not currently ask for permission to track/.test(privacy) && !/which the App does not currently request/.test(privacy));
+  check('F20 privacy policy: ATT choice is separate from ad consent, ads stay non-personalised either way',
+    /App Tracking Transparency/.test(privacy) && /non-personalised/.test(privacy) && /frequency capping/.test(privacy));
+  const easIgnore = fs.existsSync(path.join(ROOT, '.easignore')) ? readText('.easignore') : null;
+  check('F21 EAS builds iOS as managed: ios/ is not uploaded, so app.json + app.config.js are the native inputs',
+    /^\/ios$/m.test(readText('.gitignore')) && (easIgnore === null || /^\/?ios\/?$/m.test(easIgnore)));
   check('F16 privacy policy does not promise deletion when the subscription ends (entitlements are not pruned)',
     !/kept while the subscription is in use/.test(readText('privacy.html')));
 
@@ -422,6 +518,26 @@ async function main(): Promise<void> {
     && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\)\)/.test(src('App.js')));
   check('G6 the first subscription answer (or no store) is signalled',
     /\.finally\(markEntitlementChecked\)/.test(src('src/hooks/useSubscription.ts')));
+  const adFiles = ['src/components/AdBanner.native.tsx', 'src/hooks/useInterstitialAd.native.ts', 'src/services/rewardedAdService.native.ts'];
+  check('G8 every ad request is non-personalised (also when ATT is allowed)',
+    adFiles.every(f => /requestNonPersonalizedAdsOnly:\s*true/.test(src(f)))
+    && adFiles.every(f => !/requestNonPersonalizedAdsOnly:\s*false/.test(src(f))));
+  const adCode = [...adFiles, 'src/services/adConsent.native.ts', 'src/hooks/useAdBootstrap.ts', 'src/utils/adPolicy.ts'].map(src).join('\n');
+  check('G9 ad code reads no ATT status and passes no own identifier (install id) to ads',
+    !/TrackingTransparency|getTrackingPermissions|requestTrackingPermissions|react-native-permissions/.test(adCode)
+    && !/installId|getInstallId|deviceId/i.test(adCode));
+  const results = src('src/screens/ResultsScreen.tsx');
+  const home = src('src/screens/HomeScreen.tsx');
+  check('G10 Results: only the wrong-words redo is free when ads cannot come; the full redo stays ad-funded',
+    /rewardedChoice\(\{[\s\S]{0,300}?freeWhenNoAds[,\s]/.test(results)
+    && /_withRewardedAd\('wrong',\s*_execRetryWrong,\s*true\)/.test(results)
+    && /_withRewardedAd\('retry',\s*_execRetry,\s*false\)/.test(results)
+    && /!redoUnavailable\s*&&\s*\(\s*<Button\s+title="Dersi Yeniden Çalış"/.test(results)
+    && /consent:\s*adConsent\.status\(\)/.test(results) && /consent:\s*adConsent\.status\(\)/.test(home));
+  check('G11 Home bonus goes through rewardedChoice without a free path and is hidden when ads cannot come',
+    /rewardedChoice\(\{[\s\S]{0,300}?freeWhenNoAds:\s*false/.test(home) && /canOfferLessonBonusAd\s*&&\s*!bonusUnavailable/.test(home));
+  check('G12 "Reklam Hazır Değil" is only shown for the temporary state',
+    [results, home].every(t => (t.match(/Reklam Hazır Değil/g) ?? []).length === 1 && /case 'wait'[\s\S]{0,200}Reklam Hazır Değil/.test(t)));
   check('G7 the ad privacy row is never shown to Premium',
     /!state\.isPremium\s*&&\s*adPrivacyOptionsRequired\s*&&/.test(src('src/screens/SettingsScreen.tsx')));
 
