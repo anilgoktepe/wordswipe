@@ -155,34 +155,37 @@ sayılmaz.
 gerçekten çıkması; reddedince reklamların kişiselleştirilmemiş olarak sürmesi; Ayarlar →
 Gizlilik → İzleme'de uygulamanın görünmesi. Test yolu § 6'da.
 
-## 4. Reklamsız durumda öğrenme akışı (S3 — bu dalda düzeltildi)
+## 4. Ödüllü reklam girişleri ve yanlış kelime tekrarı (S3)
 
-Ödüllü reklam artık üç duruma ayrılır (`src/utils/adPolicy.ts` → `rewardedAvailability`,
-`rewardedChoice`; `test:ads` H1–H10):
+**Ürün kararı (kullanıcı, 2026-12-06):** "Yanlışlarını Yeniden Çalış" Free ve Premium için
+ödüllü reklamdan **tamamen bağımsızdır**. Reklam hazır, yükleniyor, no-fill, consent reddi
+veya kullanılamaz — hangi durumda olursa olsun kullanıcı beklemeden yanlış kelimelerini
+yeniden çalışır. Bu akışta ödüllü reklam gösterilmez. (`ResultsScreen.tsx` →
+`handleRetryWrong`; `test:ads` G10.)
 
-| Durum | Ne zaman | Home "+5 Bonus Kelime" | Results "Yanlışlarını Yeniden Çalış" | Results "Dersi Yeniden Çalış" |
-|---|---|---|---|---|
-| **ready** | Reklam yüklü | Reklam oynar, ödülle bonus | Reklam oynar, ödülle tekrar | Reklam oynar, ödülle tekrar |
-| **loading** (geçici) | Consent kararı bekleniyor, reklam yükleniyor ya da başarısız yükleme 30 sn sonra yeniden deneniyor | "Reklam Hazır Değil" — tek gösterildiği durum | Aynı mesaj | Aynı mesaj |
-| **unavailable** (bu açılışta kalıcı) | `off` modu, ödüllü birim yok veya UMP reklama izin vermedi | Düğme **gösterilmez**; reklamsız bonus yok | **Reklamsız açılır** (öğrenme engellenmez) | Düğme **gösterilmez**; reklam destekli kalır |
+Ödüllü reklam yalnızca iki reklam destekli girişte kalır ve orada üç duruma ayrılır
+(`src/utils/adPolicy.ts` → `rewardedAvailability`, `rewardedChoice`; `test:ads` H1–H10):
 
-- **Yalnızca yanlış kelime tekrarı serbest.** Brief bunu istedi. Tam ders tekrarı ve +5
-  bonus reklam destekli kaldı; kalıcı durumda yalnızca gizlenirler.
-- **Tekrar oturumu (`kind: 'redo'`) ne verir — reklamlı veya reklamsız aynı:**
-  - Verir (mevcut kurallar, değişmedi): ilk denemede doğru cevaba quiz XP'si (kelime başına
-    günde bir kez, `AWARD_QUIZ_XP`), `MARK_WORD_LEARNED`, yanlışta `ADD_DIFFICULT_WORD`,
-    oturum sonunda `UPDATE_STREAK`.
+| Durum | Ne zaman | Home "+5 Bonus Kelime" | Results "Dersi Yeniden Çalış" |
+|---|---|---|---|
+| **ready** | Reklam yüklü | Reklam oynar, ödülle bonus | Reklam oynar, ödülle tekrar |
+| **loading** (geçici) | Consent kararı bekleniyor, reklam yükleniyor ya da başarısız yükleme 30 sn sonra yeniden deneniyor | "Reklam Hazır Değil" — tek gösterildiği durum | Aynı mesaj |
+| **unavailable** (bu açılışta kalıcı) | `off` modu, ödüllü birim yok veya UMP reklama izin vermedi | Düğme **gösterilmez**; reklamsız bonus yok | Düğme **gösterilmez**; reklamsız tekrar yok |
+
+Premium her iki girişte reklamsız geçer (değişmedi).
+
+- **Değişmeyenler:** +5 bonus ve tam ders tekrarının reklam politikası; banner ve
+  interstitial politikası; XP, SRS, günlük hak ve tekrar kuralları.
+- **Tekrar oturumu (`kind: 'redo'`) ne verir — değişmedi:**
+  - Verir: ilk denemede doğru cevaba quiz XP'si (kelime başına günde bir kez,
+    `AWARD_QUIZ_XP`; istisnası `docs/learning-engine.md`'de), `MARK_WORD_LEARNED`, yanlışta
+    `ADD_DIFFICULT_WORD`, oturum sonunda `UPDATE_STREAK`.
   - Vermez: günlük ders hakkı (`START_LESSON` yalnızca Home'dan), +5 bonus
     (`CLAIM_LESSON_BONUS`), seri bonusu, ders kaydı.
-  - Reklamsız açılış `RECORD_AD_SHOWN` saymaz.
-- Yani reklamsız yanlış-kelime tekrarı, reklam izleyen kullanıcının alacağından **fazlasını
-  vermez**; XP/SRS kuralları değişmedi.
-- Kalıcı durum bir açılış içinde değişebilir: ör. ilk açılış çevrimdışıysa UMP bilgisi
-  okunamaz → `denied` → yanlış-kelime tekrarı reklamsız açılır. Bu, "okunamayan consent,
-  consent değildir" kuralının bilinçli sonucu.
-- **Açık okuma farkı:** "reklam kullanılamadığında" geçici durumu da kapsıyor olabilir.
-  Bu dalda yalnızca **kalıcı** durum serbest bırakıldı. Geçici durumda (ör. yeni AdMob
-  hesabında uzun süren "no fill") tekrar düğmesi beklemeye devam eder. Bu da ürün kararı.
+  - Reklam oynamadığı için `RECORD_AD_SHOWN` saymaz.
+- Sonuç: Free kullanıcı yanlış kelime tekrarını artık reklamsız ve sınırsız açabilir; tekrar
+  oturumunun ödülleri aynı kaldığı için bu bir erişim değişikliğidir, XP ekonomisi
+  değişikliği değildir.
 
 ## 5. Tutarlılık kontrolü (bu dalda)
 

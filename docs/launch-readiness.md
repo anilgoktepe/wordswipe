@@ -169,13 +169,13 @@ Teknik olarak **yok** — süreç gerekir:
     yeniden üretmeyi (`expo prebuild`, onay ister) ve Xcode 27 ile release archive almayı
     gerektirir. Bu dalda yapılmadı.
 
-**Reklamsız durumda ödüllü reklam girişleri (S3 — düzeltildi).** Kalıcı durum (`off` modu,
-ödüllü birim yok, UMP reklama izin vermedi):
-- "+5 Bonus Kelime" gösterilmez;
-- "Yanlışlarını Yeniden Çalış" reklamsız açılır — öğrenme engellenmez; reklam izleyenin
-  alacağından fazlasını vermez (günlük hak, +5 bonus, seri bonusu, kayıt yok);
-- "Dersi Yeniden Çalış" reklam destekli kalır ve gösterilmez;
-- "Reklam Hazır Değil" yalnızca geçici durumda görünür.
+**Ödüllü reklam girişleri (S3 — düzeltildi).**
+- "Yanlışlarını Yeniden Çalış" ödüllü reklamdan tamamen bağımsız: Free ve Premium, her
+  reklam durumunda beklemeden açar (ürün kararı 2026-12-06). Tekrar oturumunun kuralları
+  değişmedi (günlük hak, +5 bonus, seri bonusu, kayıt yok).
+- "+5 Bonus Kelime" ve "Dersi Yeniden Çalış" reklam destekli kaldı; kalıcı durumda (`off`
+  modu, ödüllü birim yok, UMP reklama izin vermedi) gösterilmez.
+- "Reklam Hazır Değil" yalnızca bu iki girişte, geçici durumda görünür.
 Ayrıntı: `app-privacy-answers.md` § 4.
 
 ## 1. App Store Connect ve Apple Sandbox — sıralı adımlar

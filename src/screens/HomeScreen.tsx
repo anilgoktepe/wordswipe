@@ -283,7 +283,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     switch (rewardedChoice({
       isPremium,
       availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: adConsent.status(), ready: isRewardedAdReady() }),
-      freeWhenNoAds: false,
     })) {
       case 'unavailable':
         return; // not offered (the button is hidden); a stale tap does nothing

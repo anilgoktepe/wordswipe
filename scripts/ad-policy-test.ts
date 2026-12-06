@@ -309,14 +309,13 @@ async function main(): Promise<void> {
       av({ unitId: REAL_UNIT, consent: 'allowed', ready: false }) === 'loading');
     check('H5 allowed and loaded → ready', av({ unitId: REAL_UNIT, consent: 'allowed', ready: true }) === 'ready');
     const ch = P.rewardedChoice;
-    check('H6 Premium never watches an ad', ch({ isPremium: true, availability: 'unavailable', freeWhenNoAds: false }) === 'grant');
-    check('H7 a ready ad is shown', ch({ isPremium: false, availability: 'ready', freeWhenNoAds: true }) === 'show_ad');
+    check('H6 Premium never watches an ad', ch({ isPremium: true, availability: 'unavailable' }) === 'grant');
+    check('H7 a ready ad is shown', ch({ isPremium: false, availability: 'ready' }) === 'show_ad');
     check('H8 a temporary state asks to wait (the only "not ready yet" message)',
-      ch({ isPremium: false, availability: 'loading', freeWhenNoAds: true }) === 'wait'
-      && ch({ isPremium: false, availability: 'loading', freeWhenNoAds: false }) === 'wait');
-    check('H9 redo practice is not blocked when ads cannot come', ch({ isPremium: false, availability: 'unavailable', freeWhenNoAds: true }) === 'grant');
-    check('H10 the ad-funded bonus stays ad-funded: no ads → not offered',
-      ch({ isPremium: false, availability: 'unavailable', freeWhenNoAds: false }) === 'unavailable');
+      ch({ isPremium: false, availability: 'loading' }) === 'wait');
+    check('H9 Premium skips even a ready ad', ch({ isPremium: true, availability: 'ready' }) === 'grant');
+    check('H10 ad-funded entries stay ad-funded: no ads → not offered, never granted free',
+      ch({ isPremium: false, availability: 'unavailable' }) === 'unavailable');
   } catch (e) {
     failures.push(`H rewarded availability — ${(e as Error).message.slice(0, 100)}`);
   }
@@ -528,14 +527,16 @@ async function main(): Promise<void> {
     && !/installId|getInstallId|deviceId/i.test(adCode));
   const results = src('src/screens/ResultsScreen.tsx');
   const home = src('src/screens/HomeScreen.tsx');
-  check('G10 Results: only the wrong-words redo is free when ads cannot come; the full redo stays ad-funded',
-    /rewardedChoice\(\{[\s\S]{0,300}?freeWhenNoAds[,\s]/.test(results)
-    && /_withRewardedAd\('wrong',\s*_execRetryWrong,\s*true\)/.test(results)
-    && /_withRewardedAd\('retry',\s*_execRetry,\s*false\)/.test(results)
+  check('G10 Results: the wrong-words redo never touches a rewarded ad (decision 2026-12-06); the full redo stays ad-funded',
+    /const handleRetryWrong = (\(\) => )?_execRetryWrong(\(\))?;/.test(results)
+    && !/_withRewardedAd\(\s*'wrong'/.test(results)
+    && /\{wrongCount > 0 && \(\s*<Button\s+title=\{`Yanlışlarını Yeniden Çalış/.test(results)
+    && /_withRewardedAd\('retry',\s*_execRetry\)/.test(results)
+    && !/freeWhenNoAds/.test(results + home + src('src/utils/adPolicy.ts'))
     && /!redoUnavailable\s*&&\s*\(\s*<Button\s+title="Dersi Yeniden Çalış"/.test(results)
     && /consent:\s*adConsent\.status\(\)/.test(results) && /consent:\s*adConsent\.status\(\)/.test(home));
   check('G11 Home bonus goes through rewardedChoice without a free path and is hidden when ads cannot come',
-    /rewardedChoice\(\{[\s\S]{0,300}?freeWhenNoAds:\s*false/.test(home) && /canOfferLessonBonusAd\s*&&\s*!bonusUnavailable/.test(home));
+    /rewardedChoice\(\{[\s\S]{0,300}?\}\)\)\s*\{\s*case 'unavailable':\s*return;/.test(home) && /canOfferLessonBonusAd\s*&&\s*!bonusUnavailable/.test(home));
   check('G12 "Reklam Hazır Değil" is only shown for the temporary state',
     [results, home].every(t => (t.match(/Reklam Hazır Değil/g) ?? []).length === 1 && /case 'wait'[\s\S]{0,200}Reklam Hazır Değil/.test(t)));
   check('G7 the ad privacy row is never shown to Premium',

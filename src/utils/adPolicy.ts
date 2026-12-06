@@ -109,17 +109,17 @@ export function rewardedAvailability(s: { unitId: string | null; consent: Consen
 }
 
 /**
- * What a tap on a rewarded-ad entry does.  freeWhenNoAds: the entry is
- * practice that must not be blocked when no ad can come (redo lessons); the
- * ad-funded bonus passes false and is simply not offered then.
+ * What a tap on an ad-funded entry (+5 bonus, full lesson redo) does.  With no
+ * ad coming it is not offered — never granted for free.  The wrong-words redo
+ * is not ad-funded and does not come here.
  */
 export type RewardedChoice = 'grant' | 'show_ad' | 'wait' | 'unavailable';
 
-export function rewardedChoice(s: { isPremium: boolean; availability: RewardedAvailability; freeWhenNoAds: boolean }): RewardedChoice {
+export function rewardedChoice(s: { isPremium: boolean; availability: RewardedAvailability }): RewardedChoice {
   if (s.isPremium) return 'grant';
   if (s.availability === 'ready') return 'show_ad';
   if (s.availability === 'loading') return 'wait';
-  return s.freeWhenNoAds ? 'grant' : 'unavailable';
+  return 'unavailable';
 }
 
 // ─── Consent gate (Google UMP) ───────────────────────────────────────────────

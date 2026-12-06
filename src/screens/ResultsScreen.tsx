@@ -204,9 +204,9 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
 
   const isPremium = state.isPremium;
 
-  // Track which retry button is currently waiting on an ad ('retry' | 'wrong' | null).
-  // Used to show a loading spinner on the tapped button and disable both while an ad plays.
-  const [adLoading, setAdLoading] = useState<'retry' | 'wrong' | null>(null);
+  // 'retry' while the full redo waits on its rewarded ad: spinner on that
+  // button, both redo buttons disabled while the ad plays.
+  const [adLoading, setAdLoading] = useState<'retry' | null>(null);
   const consentStatus = useConsentStatus();
   // No ad will come in this launch: the ad-funded full redo is not offered.
   const redoUnavailable = rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: consentStatus, ready: false }) === 'unavailable';
@@ -231,21 +231,18 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     navigation.replace('Flashcard', { kind: 'redo' });
   };
 
-  // ── Ad-gate helper ──────────────────────────────────────────────────────────
+  // ── Ad-gate helper (full redo only) ─────────────────────────────────────────
   //   • Premium users      → execute immediately, no ad.
   //   • No ad can come     → (ads off in this build, no rewarded unit, or
-  //     consent against ads) the wrong-words redo runs without an ad, so
-  //     learning is never blocked by an ad that will not come; the full redo
-  //     stays ad-funded and is hidden instead (redoUnavailable).  Either redo
-  //     session earns no daily right, is not saved and gets no streak bonus
-  //     (A1 / A10) — the same as after a watched ad.
+  //     consent against ads) not offered: the button is hidden (redoUnavailable).
   //   • Ad loading / retry → Alert, do nothing (don't silently grant access).
   //   • Ad plays           → grant only on confirmed reward; ignore skipped/failed.
-  const _withRewardedAd = (key: 'retry' | 'wrong', onGranted: () => void, freeWhenNoAds: boolean) => {
+  //   The wrong-words redo never goes through here (product decision
+  //   2026-12-06): it is free for everyone, whatever the ad state.
+  const _withRewardedAd = (key: 'retry', onGranted: () => void) => {
     switch (rewardedChoice({
       isPremium,
       availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: adConsent.status(), ready: isRewardedAdReady() }),
-      freeWhenNoAds,
     })) {
       case 'grant':
         onGranted();
@@ -273,7 +270,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
 
   // ── Public handlers ─────────────────────────────────────────────────────────
 
-  const handleRetry = () => _withRewardedAd('retry', _execRetry, false);
+  const handleRetry = () => _withRewardedAd('retry', _execRetry);
 
   // Ana Sayfaya Dön: clean exit — no ad, no gate, always works.
   const handleNewLesson = () => {
@@ -281,7 +278,9 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     navigation.replace('Main');
   };
 
-  const handleRetryWrong = () => _withRewardedAd('wrong', _execRetryWrong, true);
+  // Wrong-words redo: no rewarded ad for Free or Premium (decision 2026-12-06).
+  // Same redo session as before: no daily right, not saved, no streak bonus.
+  const handleRetryWrong = () => _execRetryWrong();
 
   const handleSentenceBuilder = () => {
     const wordIds = state.sessionWords?.length
@@ -397,7 +396,6 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
                   variant="ghost"
                   theme={theme}
                   size="md"
-                  loading={adLoading === 'wrong'}
                   disabled={adLoading !== null}
                 />
               )}
