@@ -30,8 +30,8 @@
 | Free Sentence Builder cümlesi | Evet (yerel kurallar) | Hayır | Hayır | — | — (toplanmıyor) |
 | Premium Sentence Builder cümlesi, hedef kelime, yerel kontrol sonucu | Evet | Evet (`/api/sentence-analysis/detailed`) | OpenAI | Sonuç sunucuda abonelikle birlikte ~1 saat (`reservations.result`, yinelenen ücretlendirmeyi önlemek için); loglara yazılmaz | Evet (abonelik) |
 | Sentence Builder ödül kaydı (hedef kelime, gün, XP) | Evet | Evet (`sb_awards`, `sb_xp_ledger`) | Hayır | ~3 gün / 2 gün | Evet (abonelik + kurulum kimliği) |
-| Apple satın alma bilgisi (orijinal işlem kimliği, ürün, bitiş, yenileme/iade, ortam) | — | Evet (`entitlements`) | Apple (doğrulama) | Abonelik kullanıldığı sürece; silme talep üzerine | Evet |
-| Kurulum kimliği (rastgele, cihaz başına) | Evet | Evet (`devices`, Premium) | Hayır | Abonelik kullanıldığı sürece | Evet (abonelik) |
+| Apple satın alma bilgisi (orijinal işlem kimliği, ürün, bitiş, yenileme/iade, ortam) | — | Evet (`entitlements`) | Apple (doğrulama) | Abonelik bitince otomatik silinmez; silme talebine kadar | Evet |
+| Kurulum kimliği (rastgele, cihaz başına) | Evet | Evet (`devices`, Premium) | Hayır | Abonelik bitince otomatik silinmez; silme talebine kadar (5 cihaz sınırında en eskisi düşer) | Evet (abonelik) |
 | Premium AI günlük kullanım sayısı | — | Evet (`usage`) | Hayır | ~40 gün | Evet (abonelik) |
 | "Kelime Ekle" çevirisi (yazılan kelime) | — | Evet (`/api/translate`) | MyMemory; Premium'da DeepL (açıksa) | Sunucu belleğinde ≤ 24 saat, kullanıcıya bağlanmadan | Hayır |
 | Sözlük araması (İngilizce kelime) | Önbellek cihazda | Hayır | dictionaryapi.dev (cihazdan doğrudan) | Bizde yok; üçüncü tarafınki bilinmiyor | Hayır |
@@ -63,7 +63,7 @@ linked false, tracking false, amaç AppFunctionality.
 |---|---|---|---|---|---|
 | **User Content → Other User Content** | Premium cümleleri; çeviri için yazılan kelime | App Functionality | Evet | Hayır | Kesin (veri akışı). Çeviri kısmı tek başına "not linked" olurdu; tür başına tek cevap verildiği için "linked" |
 | **Purchases → Purchase History** | Apple işlem bilgisi | App Functionality | Evet | Hayır | Kesin |
-| **Identifiers → Device ID** | (1) Kurulum kimliği, (2) Google Mobile Ads | (1) App Functionality; (2) Third-Party Advertising, Developer's Advertising or Marketing, Analytics | Evet | **⚠ Karar (§ 3)** | (1) kategori eşlemesi yorum; (2) SDK beyanı |
+| **Identifiers → Device ID** | (1) Kurulum kimliği, (2) Google Mobile Ads | (1) App Functionality; (2) Third-Party Advertising, Developer's Advertising or Marketing, Analytics | Evet | **Evet — "Used to Track You"** (yalnızca (2), Google; ATT izniyle) | (1) kategori eşlemesi yorum; (2) SDK beyanı + seçenek A |
 | **Usage Data → Product Interaction** | (1) AI kullanım sayıları ve ödül kayıtları; (2) Google | (1) App Functionality; (2) Third-Party Advertising, Developer's Advertising, Analytics | Evet | Hayır | (1) yorum; (2) SDK beyanı |
 | **Usage Data → Advertising Data** | Google Mobile Ads | Third-Party Advertising, Developer's Advertising, Analytics | Evet | Hayır | SDK beyanı |
 | **Location → Coarse Location** | Google (IP'den) | Third-Party Advertising, Developer's Advertising, Analytics; UMP için App Functionality | Evet | Hayır | SDK beyanı |
@@ -79,7 +79,8 @@ sayılmaz.
 
 **⚠ Açık kararlar:**
 
-1. **Device ID tracking** → § 3, ATT kararına bağlı.
+1. **Device ID tracking** → § 3: seçenek A seçildi; Device ID "Used to Track You" olarak
+   beyan edilir. Kurulum kimliği (1) izleme için kullanılmaz.
 2. **Sunucu logları (IP, zaman, durum, süre):** Apple, gönderilip saklanmayan IP'nin
    beyan edilmesi gerekmediğini söylüyor. Ancak loglar Railway'de saklanıyor ve süresi
    doğrulanmadı. Muhafazakâr seçenek: Diagnostics → Other Diagnostic Data, App
@@ -90,62 +91,106 @@ sayılmaz.
    Content olarak beyan ediliyor; politika metni (`privacy.html` § 2.4) OpenAI'a
    yönlendiriyor.
 
-## 3. ATT / izleme kararı — kaynaklar ve öneri
+## 3. ATT / izleme kararı — seçenek A (kullanıcı kararı, 2026-12-06)
 
-**Gerçekler:**
+**Karar:** ATT, mevcut UMP altyapısı üzerinden (seçenek A). Yeni bağımlılık yok.
 
-- **Google SDK manifest'i:** Google Mobile Ads SDK 13.1.0, Device ID'yi **tracking: true**
-  beyan ediyor. Bu bir manifest gerçeği; nasıl yorumlanacağı Google'a ait.
-- **Apple:** böyle birleştiren bir SDK'yı uygulamaya koymak, onu bu amaçla kullanmasak
-  bile tracking sayılır. Tracking ve reklam tanımlayıcısına erişim için ATT izni gerekir.
-- **Uygulama bugün:**
-  - ATT istemi yok, `NSUserTrackingUsageDescription` yok;
-  - reklamlar `requestNonPersonalizedAdsOnly: true` ile isteniyor.
-- **IDFA:** ATT izni yokken iOS reklam tanımlayıcısını vermez.
-- **Doğrulanamayan nokta:** Google'ın IDFA dışında bir cihaz kimliğini izleme amacıyla
-  kullanıp kullanmadığı. Google'ın `admob/ios/privacy` sayfası bu konuda bir şey söylemiyor.
-- **Brief'in kuralı:** kişiselleştirilmemiş reklam isteği tek başına "tracking yok" garantisi
-  sayılmaz.
+**Kaynaklar (resmî belgeler):**
 
-**Bu dalda uygulanan güvenli varsayılan:**
+- `react-native-google-mobile-ads` 16.3.0, `docs/european-user-consent.mdx`: *"If you configure
+  an ATT message in your Google AdMob account, the UMP SDK will automatically handle the ATT
+  alert. This will also show an IDFA explainer message."* Ayrıca bir user tracking usage
+  description gerekir.
+- AdMob, https://support.google.com/admob/answer/10115331: yayımlanan IDFA explainer mesajı
+  (veya AB consent mesajı) *"immediately before the iOS ATT alert"* gösterilir. ATT
+  alert'ini durdurmak için mesaj yayından kaldırılır. Bölge, iOS sürümü veya ATT durumu
+  hedeflemesi sayfada yazmıyor; Avrupa kullanıcıları IDFA mesajı yerine AB mesajını
+  görebilir.
+- AdMob, https://support.google.com/admob/answer/7676680: kişiselleştirilmemiş reklamlar
+  tanımlayıcıyı hedefleme için kullanmaz, *"they do still use cookies or mobile ad
+  identifiers for frequency capping and aggregated ad reporting."* Bu yüzden NPA tek başına
+  "izleme yok" sayılmaz.
+- Google Mobile Ads SDK 13.1.0 manifest'i Device ID'yi **tracking: true** beyan ediyor (§ 1).
+- Apple 5.1.2: izleme için ATT izni gerekir; özellikler izne bağlanamaz.
 
-- Production iOS reklamları, gerçek birim kimlikleri girilene kadar **kapalı**.
-  `admobUnits.json` boş olduğu için `production` modunda iOS EAS build'i açık hata verir.
-- TestFlight build'leri Google'ın **test** birimlerini kullanır.
-- Reklam yalnızca UMP `canRequestAds` sonrası istenir.
-- Premium kullanıcıdan consent bile istenmez.
+**Bu dalda uygulananlar (kod):**
 
-**Seçenekler (kullanıcı kararı, production reklamlarını açmadan önce):**
+- **ATT açıklaması:** `app.json` → `react-native-google-mobile-ads` eklentisi →
+  `userTrackingUsageDescription` (Türkçe; tanımlayıcının sıklık sınırı ve toplu raporlama
+  için kullanılabileceğini, kişiselleştirilmiş reklam istenmediğini ve izin vermeyenlerde
+  her şeyin çalıştığını söyler).
+  - Eklenti bunu `NSUserTrackingUsageDescription` olarak yazar
+    (`plugin/build/index.js:81-86`).
+  - `app.config.js` bu metni `EXPO_PUBLIC_AD_MODE=off` build'ten çıkarır, çünkü reklam
+    yoksa izin istemi de olmaz.
+- **Sıra:** UMP `gatherConsent` önce çalışır. IDFA mesajı ve ATT alert'i, AdMob'da
+  yayımlanmışsa, bu sırada gelir. Ardından `getConsentInfo().canRequestAds` okunur,
+  ardından `mobileAds().initialize()` çalışır, en son reklam istenir. ATT kararı her
+  reklam isteğinden önce verilir.
+- **UMP consent ile ATT karıştırılmaz:**
+  - Reklam kapısı yalnızca UMP `canRequestAds`'e bakar.
+  - Uygulama ATT durumunu okumaz; `test:ads` G9 bunu kod düzeyinde korur.
+  - ATT reddi reklamları kapatmaz, yalnızca IDFA'yı kapatır. Bunu iOS yapar.
+- **İzin olsa da olmasa da kişiselleştirilmemiş reklam:** üç reklam türü de
+  `requestNonPersonalizedAdsOnly: true` ister (`test:ads` G8).
+- **Başka tanımlayıcıyla izleme yok:**
+  - Uygulamanın kendi kurulum kimliği yalnızca abonelik cihaz sınırı içindir.
+  - Reklam koduna verilmez (G9) ve kimseyle paylaşılmaz.
+  - Google SDK'nın IDFA olmadan ne yaptığı Google'ın beyanına tabidir; bizim kodumuzla
+    doğrulanamaz.
 
-| Seçenek | Ne gerekir | App Privacy | Risk |
-|---|---|---|---|
-| **A — ATT, UMP üzerinden (önerilen, reklam gelirini korur)** | AdMob → Privacy & messaging'de **IDFA explainer** mesajı (AdMob hesabı işlemi); `app.json` eklentisine `userTrackingUsageDescription` eklenir. **Yeni bağımlılık yok**: istemi UMP gösterir. Bu yol bu sprintte uygulanmadı ve doğrulanmadı | Device ID → **Used to Track You**, Google SDK beyanıyla tutarlı | İzin vermeyenler kişiselleştirilmemiş reklam görür. UMP mesajının ATT istemini gösterdiği gerçek cihazda doğrulanmalı |
-| **B — ATT yok, "tracking yok" beyanı** | Kod değişikliği yok | Device ID **tracking: hayır** | SDK manifest'i ile çelişir; Apple'ın "SDK davranışından geliştirici sorumlu" ilkesi karşısında **doğrulanamaz**. Önerilmez |
-| **C — iOS'ta reklam yok (ilk sürüm)** | `production` profilinde `EXPO_PUBLIC_AD_MODE=off` | Reklam kaynaklı satırlar düşer (yalnızca 1. bölümün uygulama satırları kalır) | Free gelir yok. Rewarded reklama bağlı bonus ders ve yeniden çalışma Free'de "Reklam Hazır Değil" mesajında kalır (§ 4) |
+**Kullanıcının yapacağı AdMob işlemleri (hesap işlemi, bu dalda yapılmadı):**
 
-Seçilen yol `docs/launch-readiness.md`'ye ve bu belgeye yazılmadan gerçek iOS reklam
-kimlikleri girilmemeli.
+1. AdMob → Apps: iOS uygulamasını App Store kaydıyla bağla ve gerçek iOS App ID'yi al.
+2. AdMob → Privacy & messaging → **IDFA explainer** (Apple ATT) mesajı:
+   - iOS uygulamasını ve dilleri (Türkçe) seç;
+   - mesajı oluştur ve **yayımla**.
+3. Aynı yerde **European regulations (GDPR)** mesajını oluştur ve yayımla. Mevcut kod
+   bunun için hazır.
+4. Mesaj yayımlanmazsa ATT alert'i hiç çıkmaz. O durumda Device ID tracking beyanı ile
+   uygulama davranışı yeniden değerlendirilmeli; App Review'da Info.plist açıklaması var
+   ama istem görünmüyor olur.
 
-## 4. Reklamsız durumda öğrenme akışı
+**Gerçek cihazda doğrulanmadı:** IDFA mesajının ve ATT alert'inin bizim App ID'mizle
+gerçekten çıkması; reddedince reklamların kişiselleştirilmemiş olarak sürmesi; Ayarlar →
+Gizlilik → İzleme'de uygulamanın görünmesi. Test yolu § 6'da.
 
-Reklam kapalıysa veya consent reklama izin vermiyorsa:
+## 4. Reklamsız durumda öğrenme akışı (S3 — bu dalda düzeltildi)
 
-- Free kullanıcının temel akışı **çalışır**: günlük ders, flashcard, quiz, SRS ve yerel
-  Sentence Builder.
-- Reklama bağlı iki **bonus**, mevcut monetization kuralı gereği açılmaz:
-  - Home'daki "+5 kelime" bonusu;
-  - Results'taki "Yanlışlarını Yeniden Çalış".
-- Bu iki noktada kullanıcı "Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene."
-  mesajını görür. Reklam kalıcı olarak kapalıyken bu metin **yanıltıcıdır**.
-- Kural değişikliği (reklamsız bonus) veya metin değişikliği kullanıcı kararıdır; bu dalda
-  değiştirilmedi.
+Ödüllü reklam artık üç duruma ayrılır (`src/utils/adPolicy.ts` → `rewardedAvailability`,
+`rewardedChoice`; `test:ads` H1–H10):
+
+| Durum | Ne zaman | Home "+5 Bonus Kelime" | Results "Yanlışlarını Yeniden Çalış" | Results "Dersi Yeniden Çalış" |
+|---|---|---|---|---|
+| **ready** | Reklam yüklü | Reklam oynar, ödülle bonus | Reklam oynar, ödülle tekrar | Reklam oynar, ödülle tekrar |
+| **loading** (geçici) | Consent kararı bekleniyor, reklam yükleniyor ya da başarısız yükleme 30 sn sonra yeniden deneniyor | "Reklam Hazır Değil" — tek gösterildiği durum | Aynı mesaj | Aynı mesaj |
+| **unavailable** (bu açılışta kalıcı) | `off` modu, ödüllü birim yok veya UMP reklama izin vermedi | Düğme **gösterilmez**; reklamsız bonus yok | **Reklamsız açılır** (öğrenme engellenmez) | Düğme **gösterilmez**; reklam destekli kalır |
+
+- **Yalnızca yanlış kelime tekrarı serbest.** Brief bunu istedi. Tam ders tekrarı ve +5
+  bonus reklam destekli kaldı; kalıcı durumda yalnızca gizlenirler.
+- **Tekrar oturumu (`kind: 'redo'`) ne verir — reklamlı veya reklamsız aynı:**
+  - Verir (mevcut kurallar, değişmedi): ilk denemede doğru cevaba quiz XP'si (kelime başına
+    günde bir kez, `AWARD_QUIZ_XP`), `MARK_WORD_LEARNED`, yanlışta `ADD_DIFFICULT_WORD`,
+    oturum sonunda `UPDATE_STREAK`.
+  - Vermez: günlük ders hakkı (`START_LESSON` yalnızca Home'dan), +5 bonus
+    (`CLAIM_LESSON_BONUS`), seri bonusu, ders kaydı.
+  - Reklamsız açılış `RECORD_AD_SHOWN` saymaz.
+- Yani reklamsız yanlış-kelime tekrarı, reklam izleyen kullanıcının alacağından **fazlasını
+  vermez**; XP/SRS kuralları değişmedi.
+- Kalıcı durum bir açılış içinde değişebilir: ör. ilk açılış çevrimdışıysa UMP bilgisi
+  okunamaz → `denied` → yanlış-kelime tekrarı reklamsız açılır. Bu, "okunamayan consent,
+  consent değildir" kuralının bilinçli sonucu.
+- **Açık okuma farkı:** "reklam kullanılamadığında" geçici durumu da kapsıyor olabilir.
+  Bu dalda yalnızca **kalıcı** durum serbest bırakıldı. Geçici durumda (ör. yeni AdMob
+  hesabında uzun süren "no fill") tekrar düğmesi beklemeye devam eder. Bu da ürün kararı.
 
 ## 5. Tutarlılık kontrolü (bu dalda)
 
 - **`privacy.html`** güncellendi:
   - § 2.1: ödül kaydı ve saklama süreleri;
-  - § 3: yalnızca kişiselleştirilmemiş reklam, UMP consent, ATT istemi yok / IDFA yok,
-    Ayarlar'daki "Reklam Gizlilik Tercihleri";
+  - § 3: yalnızca kişiselleştirilmemiş reklam, UMP consent, ATT izni (UMP'den ayrı; izin
+    verilirse IDFA sıklık sınırı ve toplu raporlama için kullanılabilir, reddedilirse başka
+    tanımlayıcıyla izleme yok), Ayarlar'daki "Reklam Gizlilik Tercihleri";
   - § 4: push token yok, yalnızca yerel bildirim;
   - § 8.
 - **Uygulama manifest'i** (`app.json` → `ios.privacyManifests`): `NSPrivacyCollectedDataTypes`
@@ -160,3 +205,47 @@ Reklam kapalıysa veya consent reklama izin vermiyorsa:
 - **Sözleşme dışı bir tutarsızlık (değiştirilmedi):** `privacy.html` iki farklı iletişim
   adresi kullanıyor (§ 7 kişisel Gmail, § 10 `support@wordswipe.app`). Ayarlar'daki "Geri
   Bildirim" `support@wordswipe.app`'e gider. Hangisinin gerçek olduğu kullanıcı kararı.
+
+## 6. UMP ve ATT'yi güvenli test etmek (gerçek App ID + Google test birimleri)
+
+**Neden gerçek App ID:**
+- Google, https://developers.google.com/admob/ios/privacy: *"The UMP SDK attempts to display
+  a privacy message created from the AdMob Application ID set in your project."*
+- Google'ın test App ID'si (`~1458002511`) bizim AdMob hesabımızdaki mesajları yükleyemez.
+  O yüzden yalnızca test App ID'li bir build ile bizim consent ve IDFA mesajlarımız
+  **doğrulanamaz**.
+
+**Bu dalda mümkün kılınan yol:**
+- `EXPO_PUBLIC_AD_MODE=test` build'i, EAS ortamında geçerli bir `ADMOB_APP_ID_IOS` varsa
+  **gerçek App ID'yi** kullanır; yoksa Google'ın test App ID'sini (`test:ads` E15/E16).
+- Reklam birimleri test modunda her zaman Google'ın demo birimleridir.
+- Google, https://developers.google.com/admob/ios/test-ads: demo birimleri *"not associated
+  with your AdMob account, so there's no risk of your account generating invalid
+  traffic"*.
+- **Doğrulanmamış nokta:** gerçek App ID ile demo birimlerinin birlikte kullanılabildiği
+  Google belgesinde açıkça yazmıyor. İlk cihaz testinde reklamlarda **"Test mode"**
+  etiketi görülmeli. Görülmezse dur ve reklama tıklama.
+
+**Adımlar (dış işlemler kullanıcıda; bu dalda hiçbiri yapılmadı):**
+
+1. AdMob'da gerçek iOS App ID'yi al. IDFA explainer ve GDPR mesajlarını yayımla (§ 3).
+2. expo.dev → Environment variables → **preview** ortamına `ADMOB_APP_ID_IOS` ve
+   `EXPO_PUBLIC_API_URL` ekle.
+3. `testflight` profiliyle build al, Faz 1 dahili teste yükle. Test reklamı ve gerçek App ID
+   olur.
+4. Gerçek iPhone'da, uygulama ilk kez kurulurken:
+   - IDFA explainer → ATT alert → reklam sırasını gözle;
+   - **"İzin verme"** ile reklamların yine geldiğini ve "Test mode" etiketini kontrol et;
+   - Ayarlar → Gizlilik ve Güvenlik → İzleme'de WordSwipe'ı gör.
+5. **ATT'yi yeniden denemek:** uygulamayı silip yeniden kur. Google'a göre ATT durumu
+   yalnızca böyle sıfırlanır.
+6. **GDPR (AB) mesajı:** Türkiye'den gerçek cihazla görülmez.
+   - Google'ın debug coğrafyası (`geography = EEA`) için: *"debug settings only work on test
+     devices"*.
+   - Simülatörler varsayılan test cihazıdır.
+   - Gerçek cihaz için hash'li cihaz kimliği `testDeviceIdentifiers`'a eklenmeli.
+   - Mevcut kod debug ayarı geçirmiyor. Eklemek, yalnızca test modunda açılan küçük bir kod
+     değişikliğidir; bu dalda yapılmadı, öneri olarak kayıtlı.
+7. **Production'dan önce:** `production` profili gerçek App ID'yi ve gerçek birimleri
+   ister. Test modu ile production modu aynı build'de asla karışmaz (`test:ads` E8/E9).
+

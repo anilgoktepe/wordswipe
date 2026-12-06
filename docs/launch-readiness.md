@@ -36,13 +36,63 @@ Lansman yapılandırması görevinde:
 Mod build sırasında `EXPO_PUBLIC_AD_MODE` ile seçilir. Kurallar `src/utils/adPolicy.ts`'te,
 testler `scripts/ad-policy-test.ts`'te.
 
-| EAS profili | `EXPO_PUBLIC_AD_MODE` | Reklam birimleri | AdMob App ID |
-|---|---|---|---|
-| `development` (dev client) | — → `test` | Google demo birimleri | Google test App ID |
-| `preview` (internal) | `test` | Google demo birimleri | Google test App ID |
-| **`testflight`** (store, yeni) | `test` | Google demo birimleri | Google test App ID |
-| **`production`** | `production` | `src/config/admobUnits.json` | `ADMOB_APP_ID_IOS` / `_ANDROID` |
-| herhangi bir release, mod yok | → `off` | hiç istek yok | Google test App ID (SDK için gerekli) |
+| EAS profili | EAS `environment` | `EXPO_PUBLIC_AD_MODE` | Reklam birimleri | AdMob App ID | ATT açıklaması |
+|---|---|---|---|---|---|
+| `development` (dev client) | (yazılmadı → EAS varsayılanı `development`) | — → `test` | Google demo birimleri | gerçek varsa o, yoksa Google test | var |
+| `preview` (internal) | `preview` | `test` | Google demo birimleri | gerçek varsa o, yoksa Google test | var |
+| **`testflight`** (store) | **`preview`** | `test` | Google demo birimleri | gerçek varsa o, yoksa Google test | var |
+| **`production`** | **`production`** | `production` | `src/config/admobUnits.json` | yalnızca gerçek (`ADMOB_APP_ID_IOS` / `_ANDROID`) | var |
+| herhangi bir release, mod `off` | — | `off` | hiç istek yok | Google test (SDK için; başlatılmaz) | **yok** |
+
+Bilinen sınır (kabul edildi): EAS dışında, modu **boş** bırakılmış yerel bir release build
+uygulamada reklamı kapatır (`off`), ama `app.config.js` boş modu `off` saymadığı için ATT
+açıklaması plist'te kalır. `testflight` ve `production` EAS build'leri boş modda zaten durur (release kontrolü,
+`RELEASE_PROFILES`; diğer profiller bu kontrole girmez). App Store'a giden yol bu iki
+profil olduğu için sınır yalnızca yerel deneme build'lerini etkiler.
+
+**EAS ortamları — açık ayrım:**
+- `eas.json`'da her release profili kendi ortamını açıkça seçer: `testflight`/`preview` →
+  `preview`, `production` → `production` (`test:ads` F18).
+- Kurulu `eas-cli` 18.3.0'ın şeması `environment` alanını kabul ediyor. Alan verilmezse
+  `distribution: store` profili **`production`** ortamını kullanır
+  (`eas-cli` kaynağı: `build/build/evaluateConfigWithEnvVarsAsync.js:63-67`). `testflight`
+  `production`'dan türediği için önceden production değişkenlerini alıyordu; artık açıkça
+  `preview`. Sonuç: TestFlight için `EXPO_PUBLIC_API_URL` (ve UMP/ATT testi yapılacaksa
+  `ADMOB_APP_ID_IOS`) **preview ortamına** girilmeli.
+- Aynı kaynağa göre (`:44-53`) `eas.json` profil `env`'i, expo.dev ortam değişkenini ezer.
+  Bu yüzden `EXPO_PUBLIC_API_URL` ve App ID'ler `eas.json`'a yazılmadı.
+- expo.dev → Environment variables'ta:
+  - **preview** ortamı: `EXPO_PUBLIC_API_URL` (TestFlight'ın backend'i) ve isteğe bağlı
+    `ADMOB_APP_ID_IOS` (UMP/ATT testi için, `app-privacy-answers.md` § 6);
+  - **production** ortamı: `EXPO_PUBLIC_API_URL`, `ADMOB_APP_ID_IOS`,
+    `ADMOB_APP_ID_ANDROID`.
+- `EXPO_PUBLIC_AD_MODE` EAS ortamına değil, `eas.json` profil `env`'ine yazılı. Böylece
+  modu git geçmişinde görürsün.
+- Aynı Railway backend'i iki ortamda da kullanılabilir. Sandbox satın almaları backend'de
+  ayrı tutuluyor (Sprint 6.1). Değer yine de her ortamda ayrı girilir.
+- **Tutarlılık testleri** (`test:ads`, build yapmaz): profil ↔ ortam (F18), profil ↔ reklam
+  modu (E8/E9/F6–F8), backend URL'si public https olmalı (E10, E19/E20: localhost, noktasız ad,
+  127/10/192.168/172.16–31/169.254/100.64–127 ve `.local`/`.internal`/`.lan`/`.home.arpa`
+  reddedilir; sondaki nokta temizlenir), production'da test App ID yok (E3/E4).
+- **Test edilemeyen nokta:** EAS'in seçilen ortamdaki değişkenleri build'e gerçekten
+  yüklediği. Bu yalnızca bir EAS build'inde görülür; build bu dalda yapılmadı.
+  `app.config.js` eksik `EXPO_PUBLIC_API_URL`'de release build'i durdurduğu için hata
+  sessiz kalmaz.
+
+**Yerel `ios/` ile EAS girdileri ayrı (doğrulandı):**
+- `ios/WordSwipengilizceren.xcodeproj/project.pbxproj` `.gitignore:44`'e takılıyor ve
+  `.easignore` yok.
+- Kurulu `eas-cli`'nin `project/workflow.js` → `resolveWorkflowAsync` fonksiyonu bu
+  durumda iOS'u **managed** sayıyor. EAS, native projeyi kendi sunucusunda
+  `app.json` + `app.config.js`'ten üretiyor; yerel `ios/` yüklenmiyor (`test:ads` F21).
+- **Sonuç 1:** bu daldaki Info.plist, ATT ve privacy manifest değişiklikleri EAS build'ine
+  girer, ama yerel `ios/`'a girmez. Yerel `xcodebuild` eski Info.plist'le çalışır.
+  Yeniden üretmek (`expo prebuild`) onay ister; yapılmadı.
+- **Sonuç 2 (risk):** Xcode 27 için gereken deployment-target `post_install` hook'u yalnızca
+  yerel `ios/Podfile:55-69`'da. EAS girdilerinde yok. EAS'in Xcode imajının buna ihtiyaç
+  duyup duymadığı build yapılmadan bilinemez.
+  - Gerekirse: yerel bir config plugin (yeni bağımlılık değil), ya da onayla
+    `expo-build-properties` (yeni bağımlılık).
 
 **Kurallar:**
 - `production` modu eksik veya yer tutucu bir birimi **kapatır**; test birimine düşmez.
@@ -79,18 +129,54 @@ testler `scripts/ad-policy-test.ts`'te.
 build test reklamı içerir. App Store incelemesine **yalnızca `production` profiliyle alınmış
 ayrı bir build** gönderilir.
 
-**Neden ayrı profil:** App Store Connect'te bir TestFlight build'i doğrudan incelemeye
-gönderilebilir. Test reklamlı bir build'in yanlışlıkla yayımlanmasının tek engeli bu
-ayrımdır — ve bu **teknik değil, süreç** engelidir (bağımsız inceleme S4). Göndermeden önce
-ASC'de seçilen build numarasının `production` profilinden geldiğini EAS build listesinden
-kontrol et.
+**S4 — test reklamlı build'in App Store'a kaçmasına karşı korumalar:**
 
-**Reklamsız durumda ödüllü reklam girişleri (açık ürün kararı, inceleme S3).** `off`
-modunda veya consent alınamadığında (ör. ilk açılış çevrimdışı) "+5 Bonus Kelime", "Dersi
-Yeniden Çalış" ve "Yanlışlarını Yeniden Çalış" düğmeleri görünür ama "Reklam Hazır Değil" der;
-kapı açılış başına bir kez çalıştığı için soğuk başlatmaya kadar düzelmez. Ana ders, quiz ve
-SRS etkilenmez. Bu sprintte değiştirilmedi (monetizasyon kuralı); App Review 2.1 riski
-olarak kaydedildi.
+Teknik olarak var olanlar:
+- `production` profili test modunu reddeder; `testflight` profili production modunu
+  reddeder. EAS build'i durur (E8/E9).
+- `production` modu test App ID'yi ve test birimlerini asla kullanmaz (A10/A11/E3).
+- Test reklamları Google'ın **"Test mode"** etiketini taşır. İnceleme veya dahili testte
+  görünür.
+
+Teknik olarak **yok** — süreç gerekir:
+- App Store Connect, aynı sürüme yüklenmiş herhangi bir store build'ini incelemeye
+  seçtirebilir.
+- `eas submit --latest` profil ayırt etmeden son build'i alabilir. Bu bir **çıkarım**;
+  `eas-cli` kaynağında doğrulanmadı. Bu yüzden:
+  1. App Store'a giden build için yalnızca
+     `eas build --profile production --platform ios --auto-submit` ya da
+     `eas submit --platform ios --id <production build id>` kullan; `--latest` kullanma.
+  2. ASC'de sürümün build'ini seçmeden önce build numarasını EAS build listesindeki
+     **production** profilli build ile karşılaştır.
+  3. TestFlight build'lerini yalnızca dahili gruba ekle (Faz 1). Harici teste (Faz 2)
+     yalnızca bilinçli olarak geç.
+
+**"TestFlight Internal Only" (Apple):**
+- Apple'a göre Xcode veya Xcode Cloud ile **TestFlight Internal Only** olarak yüklenen build
+  ASC'de "internal" işaretlidir. Yalnızca dahili test gruplarına eklenebilir; harici teste
+  veya müşterilere gönderilemez.
+  Kaynak: https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers
+- App Review'a gönderilip gönderilemeyeceği sayfada ayrıca yazmıyor.
+- **EAS desteği doğrulanmadı:**
+  - Kurulu `eas-cli` 18.3.0'ın `eas.json` build ve submit şemalarında, ve Expo'nun `eas.json`,
+    `submit/ios`, `build-reference/ios-builds` belgelerinde böyle bir seçenek yok.
+  - Submit profilindeki `groups` yalnızca build'i dahili gruplara ekler; build'i
+    "internal only" yapmaz.
+  - Bu yüzden EAS ile bu koruma **varsayılmaz**.
+- **Faz 1 için seçenekler:**
+  - (a) EAS build + yalnızca dahili grup + yukarıdaki süreç. Önerilen; mevcut araçlar.
+  - (b) Yerel Xcode Organizer ile "TestFlight Internal Only" yükleme. Bu, yerel `ios/`'u
+    yeniden üretmeyi (`expo prebuild`, onay ister) ve Xcode 27 ile release archive almayı
+    gerektirir. Bu dalda yapılmadı.
+
+**Reklamsız durumda ödüllü reklam girişleri (S3 — düzeltildi).** Kalıcı durum (`off` modu,
+ödüllü birim yok, UMP reklama izin vermedi):
+- "+5 Bonus Kelime" gösterilmez;
+- "Yanlışlarını Yeniden Çalış" reklamsız açılır — öğrenme engellenmez; reklam izleyenin
+  alacağından fazlasını vermez (günlük hak, +5 bonus, seri bonusu, kayıt yok);
+- "Dersi Yeniden Çalış" reklam destekli kalır ve gösterilmez;
+- "Reklam Hazır Değil" yalnızca geçici durumda görünür.
+Ayrıntı: `app-privacy-answers.md` § 4.
 
 ## 1. App Store Connect ve Apple Sandbox — sıralı adımlar
 
@@ -142,7 +228,9 @@ işaretli maddeler birebir değildir.
 
 **Gizlilik**
 10. **App Privacy:** `docs/app-privacy-answers.md` § 2 taslağı.
-    - Önce ATT kararı verilmeli (§ 3, seçenek A/B/C).
+    - ATT kararı: **seçenek A** (2026-12-06). Device ID → "Used to Track You" (Google).
+      AdMob'daki IDFA explainer mesajı yayımlanmadan bu beyan ile istem uyuşmaz
+      (`app-privacy-answers.md` § 3).
     - Privacy Policy URL: `src/config/legalLinks.ts` `PRIVACY_POLICY_URL`.
     - Bu daldaki `privacy.html` değişikliği, sayfa yayımlandığında geçerli olur.
 
@@ -307,10 +395,10 @@ döndürmedi.
 | 1 | iOS reklam birimleri yer tutucu | **Kodda çözüldü.** Yer tutucular kaldırıldı; `testflight` test birimi kullanır; `production` gerçek kimlik ister, yoksa build durur (§ 0a). Gerçek kimlikler **kullanıcıdan** gelir |
 | 2 | App ID test kimliğine düşüyor | **Kodda çözüldü.** `production` modu artık test App ID'sine düşmüyor; EAS build'i `ADMOB_APP_ID_IOS` olmadan durur |
 | 3 | Gizlilik beyanı ↔ veri akışı | **Kısmen.** Uygulama manifest'i kendi akışlarını beyan ediyor; `privacy.html` güncellendi; App Privacy taslağı hazır (`app-privacy-answers.md`). ASC'ye girmek ve iki ⚠ satırı kararlaştırmak kullanıcının |
-| 4 | ATT kararı | **Açık — kullanıcı kararı.** Öneri ve kaynaklar `app-privacy-answers.md` § 3. Karar verilene kadar production iOS reklamları kapalı kalır |
+| 4 | ATT kararı | **A seçildi, kodda uygulandı.** `NSUserTrackingUsageDescription` eklenti üzerinden (reklam `off` ise yok); istemi UMP gösterir. **Kullanıcıda:** AdMob'da IDFA explainer + GDPR mesajlarını yayımlamak. **Cihazda doğrulanmadı** (`app-privacy-answers.md` § 3, § 6) |
 | 5 | `NSLocalNetworkUsageDescription` | **Kaldırıldı.** Uygulama yerel ağ kullanmıyor; release build `https` backend'e gider |
 | 6 | `NSUserNotificationsUsageDescription` | **Kaldırıldı.** iOS anahtarı değil |
-| 7 | iPad | **Açık — öneri § 5** |
+| 7 | iPad | **Korunuyor** (`supportsTablet: true`); öneri § 5 |
 | 8 | `buildNumber` | **Açıklandı.** EAS uzak sayaç kullanıyor (§ 1 adım 12) |
 | — | Değerlendirme bağlantısı `id0000000000` | **Düzeltildi.** `APP_STORE_ID` + `?action=write-review` |
 | — | Release'te backend URL'si | **Korundu.** `EXPO_PUBLIC_API_URL` verilmezse iOS `http://localhost:8787`'ye düşüyordu. Release EAS build'i artık https URL olmadan durur |
