@@ -6,7 +6,8 @@
  * google-mobile-ads is never imported by the web bundler.
  *
  * ─── To go to production ──────────────────────────────────────────────────────
- * All ad IDs are managed centrally in src/config/adConfig.ts.
+ * All ad IDs are managed centrally in src/config/adConfig.native.ts.
+ * Nothing is requested until the consent gate allows ads (useAdsAllowed).
  * App IDs (for app.json / EAS) are managed via env vars in app.config.js.
  * ─────────────────────────────────────────────────────────────────────────────
  */
@@ -21,6 +22,7 @@ try {
 } catch { /* Expo Go — native module not available */ }
 import { spacing } from '../utils/theme';
 import { BANNER_UNIT_ID } from '../config/adConfig';
+import { useAdsAllowed } from '../services/adConsent';
 
 interface Props {
   /** Passed by ResultsScreen; unused here because BannerAd handles its own styling. */
@@ -30,8 +32,9 @@ interface Props {
 export const AdBanner: React.FC<Props> = () => {
   // Hide cleanly if the network request fails — no blank space left behind.
   const [adFailed, setAdFailed] = useState(false);
+  const adsAllowed = useAdsAllowed();
 
-  if (!BannerAd || !BannerAdSize || adFailed) return null;
+  if (!BannerAd || !BannerAdSize || !BANNER_UNIT_ID || !adsAllowed || adFailed) return null;
 
   return (
     <View style={styles.container}>

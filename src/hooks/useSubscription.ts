@@ -31,7 +31,7 @@
  *   subscriptionService itself also guards at the module level.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import {
   initSubscriptions,
@@ -47,6 +47,31 @@ import { paidAiSession } from '../services/entitlementService';
 import { attemptsToRecover, attemptsSettledByRecovery } from '../utils/sentenceAwardLedger';
 
 const REFRESH_THROTTLE_MS = 60_000;
+
+// ─── First subscription answer of this launch ─────────────────────────────────
+//
+// Ads wait for it (hooks/useAdBootstrap.ts): after a reinstall a subscriber
+// has no saved Premium flag until the server answers, and must not be asked
+// for ad consent meanwhile.  Set once the first check has finished, whatever
+// its outcome (also when the store cannot be reached).
+
+let _entitlementChecked = false;
+const _checkedListeners = new Set<() => void>();
+
+function markEntitlementChecked(): void {
+  if (_entitlementChecked) return;
+  _entitlementChecked = true;
+  for (const l of _checkedListeners) l();
+}
+
+function subscribeEntitlementChecked(listener: () => void): () => void {
+  _checkedListeners.add(listener);
+  return () => { _checkedListeners.delete(listener); };
+}
+
+export function useEntitlementChecked(): boolean {
+  return useSyncExternalStore(subscribeEntitlementChecked, () => _entitlementChecked);
+}
 
 // ─── App-level entitlement sync ───────────────────────────────────────────────
 
@@ -66,18 +91,18 @@ export function useEntitlementSync(isLoaded: boolean): void {
     if (!isLoaded || Platform.OS === 'web') return;
     let active = true;
 
-    const refresh = () => {
+    const refresh = (): Promise<unknown> => {
       const now = Date.now();
-      if (now - lastRefreshAt.current < REFRESH_THROTTLE_MS) return;
+      if (now - lastRefreshAt.current < REFRESH_THROTTLE_MS) return Promise.resolve();
       lastRefreshAt.current = now;
-      refreshEntitlement().catch(() => {});
+      return refreshEntitlement().catch(() => {});
     };
 
     initSubscriptions(isPremium => {
       if (active) dispatch({ type: 'SET_PREMIUM', isPremium });
     }).then(ok => {
-      if (ok && active) refresh();
-    });
+      if (ok && active) return refresh();
+    }).finally(markEntitlementChecked);
 
     const sub = AppState.addEventListener('change', next => {
       if (next === 'active') refresh();

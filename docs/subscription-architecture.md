@@ -485,9 +485,14 @@ Açık kalanlar (Sprint 8.5'te kapananlar aşağıda, "Sprint 8.5" alt bölümü
   API'yi çağırıyordu; geçerli bir JWS çok sayıda IP'den tekrar gönderilirse uygulamanın
   Apple API kotası tükenebilirdi. Mekanizma aşağıda. Apple'ın gerçek sınır sayıları
   doğrulanmadı.
-- **M2 — Node sürümü.** `node:sqlite` Node ≥ 22.13 ister; `package.json`'da `engines`
-  yok. Railway'de `NIXPACKS_NODE_VERSION=22` ayarlanmazsa ücretli özellikler kapalı açılır
-  (fail-closed, 503). § 9'daki adım.
+- **M2 — Node sürümü. Lansman yapılandırması görevinde kodda kapandı.** `node:sqlite`
+  Node ≥ 22.13 ister.
+  - `package.json` artık `"engines": { "node": ">=22.13.0" }` diyor; `test:ads` bunu korur.
+  - `server_started` logu çalışan Node sürümünü yazar.
+  - Railway'de builder'ın sürümü seçmesi yine operatör adımıdır:
+    `NIXPACKS_NODE_VERSION=22` / `RAILPACK_NODE_VERSION=22`
+    (`docs/launch-readiness.md` § 2, adım 3).
+  - Ayarlanmazsa ücretli özellikler kapalı açılır (fail-closed, 503).
 - **L1 — Katı mod tespiti.** Railway dışında katı mod yalnızca `NODE_ENV=production` ile
   açılır. Tek üretim ortamı Railway olduğu ve orada katı mod her zaman açık olduğu için
   bugün etkisiz; başka bir sunucuya taşınırsa varsayılan katı olmalı.
@@ -719,7 +724,7 @@ Akış genişlerse (ör. lisanslı LT açılırsa) anahtar yükseltilmeli.
 İşaretli maddeler **kodda** kapandı (mock + yerel test). Açık maddeler onay veya gerçek
 Apple/Railway ortamı ister. Sıralı operatör adımları: `docs/launch-readiness.md`.
 
-- [ ] **M2 — Node sürümü:** Railway'de `NIXPACKS_NODE_VERSION=22` (≥ 22.13) — § 9, § 14.
+- [ ] **M2 — Node sürümü:** kodda `engines` ≥ 22.13.0 (kapandı). Railway'de `NIXPACKS_NODE_VERSION=22` / `RAILPACK_NODE_VERSION=22` ve deploy sonrası `server_started.node` kontrolü — § 9, § 14, `launch-readiness.md` § 2.
       `engines` alanı hâlâ eklenmedi (öneri; `package.json` değişikliği onay ister).
 - [x] **M3 — Apple API yükseltmesi:** 60 sn yeniden kullanım + single-flight (Sprint 8.5) — § 14.
 - [x] **L4 — bildirim işaretleme ve uygulama tek transaction'da** (Sprint 8.5) — § 14.

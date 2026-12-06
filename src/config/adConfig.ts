@@ -5,21 +5,26 @@
  * This file is used by the web bundle where react-native-google-mobile-ads
  * is unavailable.
  *
- * BANNER_UNIT_ID and INTERSTITIAL_UNIT_ID are empty strings here — they are
+ * The unit ids are null here — they are
  * never called on web (AdBanner.native.tsx and useInterstitialAd.native.ts
  * are both excluded from the web bundle by Metro's platform extension rules).
  * They are exported only so TypeScript is satisfied when type-checking
  * files that import from this module path.
  */
 
-/** Never used on web; exists for TypeScript type parity with adConfig.native.ts. */
-export const BANNER_UNIT_ID = '';
+import type { AdMode } from '../utils/adPolicy';
+
+/** No ads on web. */
+export const AD_MODE: AdMode = 'off';
 
 /** Never used on web; exists for TypeScript type parity with adConfig.native.ts. */
-export const INTERSTITIAL_UNIT_ID = '';
+export const BANNER_UNIT_ID: string | null = null;
 
 /** Never used on web; exists for TypeScript type parity with adConfig.native.ts. */
-export const REWARDED_UNIT_ID = '';
+export const INTERSTITIAL_UNIT_ID: string | null = null;
+
+/** Never used on web; exists for TypeScript type parity with adConfig.native.ts. */
+export const REWARDED_UNIT_ID: string | null = null;
 
 /** Total ads (banner + interstitial combined) shown per calendar day per free user. */
 export const MAX_DAILY_ADS = 2;

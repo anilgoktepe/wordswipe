@@ -57,4 +57,6 @@ export type {
 export {
   showRewardedAd,
   isRewardedAdReady,
+  startRewardedPreload,
+  stopRewardedAds,
 } from '../services/rewardedAdService';

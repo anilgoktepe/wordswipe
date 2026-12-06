@@ -7,9 +7,11 @@
  * ─── Architecture ──────────────────────────────────────────────────────────────
  *
  *   Module-level singleton: one RewardedAd instance lives here.
- *   The ad is pre-loaded immediately on module initialization and reloaded
- *   automatically after each complete cycle (show → close).
- *   This means when the user taps "Watch ad", the ad is almost always ready.
+ *   Nothing is requested at import.  hooks/useAdBootstrap starts the preload
+ *   (startRewardedPreload) for a free user once the consent gate allows ads,
+ *   and stops it (stopRewardedAds) for Premium or a withdrawn consent.  While
+ *   started, the ad reloads after each complete cycle (show → close), so when
+ *   the user taps "Watch ad" it is almost always ready.
  *
  * ─── State machine ─────────────────────────────────────────────────────────────
  *
@@ -49,14 +51,14 @@ try {
   ({ RewardedAd, RewardedAdEventType, AdEventType } = require('react-native-google-mobile-ads'));
 } catch { /* Expo Go — native module not available */ }
 
-import { REWARDED_UNIT_ID } from '../config/adConfig';
-
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type RewardedAdCallback = (rewarded: boolean) => void;
 
 // ─── Module-level state ───────────────────────────────────────────────────────
 
+/** The unit being preloaded; null = stopped (nothing is requested). */
+let _unitId:         string | null     = null;
 let _ad:             any               = null;
 let _isLoaded:       boolean           = false;
 let _isShowing:      boolean           = false;
@@ -99,13 +101,14 @@ function _resolve(rewarded: boolean): void {
 
 /**
  * Create a new RewardedAd, attach all listeners, and start loading.
- * Called once at module init and once after each complete ad cycle.
+ * Called by startRewardedPreload and once after each complete ad cycle.
  */
 function _loadNext(): void {
   if (!RewardedAd) return; // Expo Go: native module unavailable
   _cleanup();
+  if (!_unitId) return;    // stopped, or no unit configured
 
-  const ad = RewardedAd.createForAdRequest(REWARDED_UNIT_ID, {
+  const ad = RewardedAd.createForAdRequest(_unitId, {
     requestNonPersonalizedAdsOnly: true,
   });
   _ad = ad;
@@ -159,14 +162,27 @@ function _loadNext(): void {
   ad.load();
 }
 
-// ─── Kick off pre-loading on module initialization ───────────────────────────
-//
-// On iOS, module initialization happens when the first screen that imports
-// monetization.ts mounts.  By the time the user navigates to the premium gate
-// or taps the bonus-words button, the ad will almost always be ready.
-_loadNext();
-
 // ─── Public API ───────────────────────────────────────────────────────────────
+
+/**
+ * Start preloading rewarded ads for `unitId` (null = no unit: nothing
+ * happens).  Call only after the consent gate allows ads.  Idempotent for
+ * the unit already being preloaded.
+ */
+export function startRewardedPreload(unitId: string | null): void {
+  if (!unitId || (unitId === _unitId && _ad)) return;
+  _unitId = unitId;
+  _loadNext();
+}
+
+/**
+ * Stop requesting rewarded ads (Premium, or consent withdrawn).  A loaded ad
+ * is dropped; an ad already on screen finishes its own cycle.
+ */
+export function stopRewardedAds(): void {
+  _unitId = null;
+  if (!_isShowing) _cleanup();
+}
 
 /**
  * Returns true if a rewarded ad has been loaded and is ready to show.

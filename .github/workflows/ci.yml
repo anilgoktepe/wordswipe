@@ -43,8 +43,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          # The repo pins no Node version (no .nvmrc, no engines field), so the
-          # choice is made here. 22 is the active LTS.
+          # package.json engines asks for Node >= 22.13.0 (node:sqlite); '22'
+          # resolves to the newest 22.x, which satisfies it.
           node-version: '22'
           cache: npm
 
@@ -110,3 +110,10 @@ jobs:
       - name: Entitlement and paid AI security tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:entitlement
+
+      # Ads, consent and launch config: ad mode and unit ids, UMP consent gate
+      # with a fake SDK, app.config.js release checks, Info.plist / privacy
+      # manifest / EAS profile / engines invariants. No network, no device.
+      - name: Ads and launch configuration tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:ads

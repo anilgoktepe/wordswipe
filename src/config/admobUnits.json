@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "banner": "",
+    "interstitial": "",
+    "rewarded": ""
+  },
+  "android": {
+    "banner": "ca-app-pub-6314763035298663/3330758658",
+    "interstitial": "ca-app-pub-6314763035298663/6332060589",
+    "rewarded": ""
+  }
+}

@@ -16,6 +16,8 @@ import {
 import { AppProvider, useApp } from './src/context/AppContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { SoundService } from './src/utils/sound';
+import { useAdBootstrap } from './src/hooks/useAdBootstrap';
+import { useEntitlementChecked } from './src/hooks/useSubscription';
 
 // Keep the splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -50,6 +52,14 @@ async function setUpNotifications() {
 function ThemedStatusBar() {
   const { state } = useApp();
   return <StatusBar style={state.darkMode ? 'light' : 'dark'} />;
+}
+
+// Ads start only for a free user, after the first subscription answer and
+// consent (hooks/useAdBootstrap.ts).
+function AdBootstrap() {
+  const { state, isLoaded } = useApp();
+  useAdBootstrap(isLoaded, state.isPremium, useEntitlementChecked());
+  return null;
 }
 
 export default function App() {
@@ -101,6 +111,7 @@ export default function App() {
         <AppProvider>
           <AppNavigator />
           <ThemedStatusBar />
+          <AdBootstrap />
         </AppProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
