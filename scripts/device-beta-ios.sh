@@ -6,6 +6,10 @@
 #   scripts/device-beta-ios.sh build --unsigned Release build for checking (no signing)
 #   scripts/device-beta-ios.sh build            Release build signed for the team in
 #                                               app.json (Xcode must hold that account)
+#   scripts/device-beta-ios.sh build --device <udid>
+#                                               the same, for that connected iPhone; it
+#                                               registers the device with the team (needed
+#                                               while the team has no device)
 #   scripts/device-beta-ios.sh verify           check the last build's app and bundle
 #
 # Every step runs in a clean environment (env -i) with dotenv loading off, so
@@ -56,17 +60,21 @@ EOF
 build() {
   [[ -f "$MARK" ]] || { echo "run prepare first" >&2; exit 1; }
   # Signing may create a certificate / profile and register the device in the
-  # Apple account, so it runs only for a bare `build`; any other argument is
-  # refused rather than read as "signed".
-  local sign
+  # Apple account, so it runs only for a bare `build` or `build --device
+  # <udid>`; any other argument is refused rather than read as "signed".
+  local sign dest='generic/platform=iOS'
   case "${1:-}" in
     '')         sign=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration) ;;
     --unsigned) sign=(CODE_SIGNING_ALLOWED=NO) ;;
-    *) echo "build: unknown argument '$1' (only --unsigned)" >&2; exit 2 ;;
+    --device)
+      [[ "${2:-}" =~ ^[0-9A-Fa-f-]{20,}$ ]] || { echo "build --device: give the iPhone's UDID (xcrun devicectl list devices)" >&2; exit 2; }
+      sign=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration)
+      dest="platform=iOS,id=$2" ;;
+    *) echo "build: unknown argument '$1' (only --unsigned or --device <udid>)" >&2; exit 2 ;;
   esac
   cd "$IOS"
   clean_env xcodebuild -workspace "$SCHEME.xcworkspace" -scheme "$SCHEME" \
-    -configuration Release -destination 'generic/platform=iOS' \
+    -configuration Release -destination "$dest" \
     -derivedDataPath "$BUILD" "${sign[@]}" build
   echo "app: $BUILD/Build/Products/Release-iphoneos/$SCHEME.app"
 }
@@ -108,7 +116,7 @@ verify() {
 
 case "${1:-}" in
   prepare) prepare ;;
-  build)   build "${2:-}" ;;
+  build)   build "${2:-}" "${3:-}" ;;
   verify)  verify ;;
   *) sed -n '2,10p' "$0"; exit 2 ;;
 esac

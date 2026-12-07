@@ -244,12 +244,15 @@ Hazırlık bitti; buradan sonrası imza ve cihaz.
    - **Terminal (önerilen, doğrulamalı):**
      ```
      cd ~/Projects/wordswipe.worktrees/device-beta
-     scripts/device-beta-ios.sh build      # imzalı Release
-     scripts/device-beta-ios.sh verify     # Info.plist, bundle, entitlement
      xcrun devicectl list devices          # iPhone'un kimliği
+     scripts/device-beta-ios.sh build --device <kimlik>   # imzalı Release
+     scripts/device-beta-ios.sh verify     # Info.plist, bundle, entitlement
      xcrun devicectl device install app --device <kimlik> \
        ios/build/Build/Products/Release-iphoneos/WordSwipengilizceren.app
      ```
+     Takımda henüz cihaz yokken çıplak `build` (`generic/platform=iOS`) profil
+     oluşturamaz: "Your team has no devices…" (ölçüldü, 2026-12-07). `--device`
+     hedefi cihazı takıma kaydeder; sonraki build'lerde çıplak `build` da yeter.
    - **Xcode:**
      - Product → Scheme → Edit Scheme → Run → Build Configuration: **Release**. Debug
        Metro ister ve localhost'a bağlanır.
@@ -258,6 +261,23 @@ Hazırlık bitti; buradan sonrası imza ve cihaz.
 6. **İlk açılış.** Gerekirse Ayarlar → Genel → VPN ve Cihaz Yönetimi → geliştirici
    uygulaması → **Güven**.
 7. Sonra § 8'deki kontrol listesi.
+
+### Cihaz turu sonucu (2026-12-07/08) — açılışta çöküyor, çözülmedi
+
+- İmzalı Release build başarılı, `verify` 13/13, `codesign --verify --deep --strict`
+  geçerli, `devicectl` kurulum ve başlatma exit 0.
+- **Uygulama açılışta çöküyor** (iPhone 15, iOS 27.2.1). Çöken çerçeve:
+  `___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption_block_invoke`
+  (`EXC_BREAKPOINT`). UIKit: *"UIScene life cycle is required for apps built with this
+  SDK"*. iOS 27 SDK ile derlenen uygulama UIScene yaşam döngüsünü benimsemek zorunda.
+- Expo SDK 55 bunu sağlamıyor: `AppDelegate` `UIWindow(frame:)` kuruyor, Info.plist'te
+  `UIApplicationSceneManifest` yok. Yerel simülatörler yalnızca iOS 26 olduğu için daha
+  önce görülmedi.
+- npm kayıt defterinden ölçüldü (2026-12-08): `expo-template-bare-minimum` 55, 56, 57'de
+  sahne desteği **yok**. **SDK 58'de var**: `SceneDelegate: ExpoAppSceneDelegate`,
+  Info.plist'te sahne manifesti. `ExpoAppSceneDelegate` olayları AppDelegate
+  abonelerine (splash, notifications) iletiyor. SDK 58 = RN 0.88.1, React 19.3.
+- Yükseltme büyük bağımlılık değişikliği; ayrı onay ister. Yapılmadı.
 
 ## 8. Gerçek cihaz test kontrol listesi [cihaz]
 
