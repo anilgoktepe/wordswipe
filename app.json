@@ -20,6 +20,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.anilgoktepe.wordswipe",
+      "appleTeamId": "YYCVR2LB33",
       "buildNumber": "2",
       "requireFullScreen": false,
       "usesAppleSignIn": false,

@@ -10,6 +10,7 @@ Connect, AdMob hesabı, Railway deploy, EAS build ve gerçek ödeme kullanıcı 
 - Mimari: `docs/subscription-architecture.md`.
 - Öğrenme kuralları: `docs/learning-engine.md`.
 - App Privacy cevap taslağı ve veri akışı envanteri: `docs/app-privacy-answers.md`.
+- İlk gerçek iPhone betası (sunucusuz, $0, yerel Xcode): `docs/device-beta.md`.
 
 **Bu belge "lansmana hazır" demez.** Gerçek Apple Sandbox ve production doğrulaması
 yapılmadan böyle bir iddia yapılmaz.
