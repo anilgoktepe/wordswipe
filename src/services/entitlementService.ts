@@ -91,6 +91,8 @@ function _getInstallId(): Promise<string> {
  * answer → { sales: 'unknown', dailyLimit: null }.
  */
 export async function fetchPremiumPolicy(): Promise<PremiumPolicyAnswer> {
+  // No backend in this build: nothing can verify a purchase, so none may start.
+  if (!API_BASE_URL) return { sales: 'not_for_sale', dailyLimit: null };
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), VERIFY_TIMEOUT_MS);
   try {
@@ -145,6 +147,7 @@ export function currentSessionToken(): string | null {
  */
 export async function verifyTransactions(transactions: string[]): Promise<VerifyResult> {
   if (transactions.length === 0) return { kind: 'not_premium', reason: 'not_found' };
+  if (!API_BASE_URL) return { kind: 'unavailable' };
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), VERIFY_TIMEOUT_MS);

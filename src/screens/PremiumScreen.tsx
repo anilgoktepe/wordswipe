@@ -26,6 +26,7 @@ import {
   type PlanMeta,
 } from '../config/subscriptionProducts';
 import { fetchPremiumPolicy } from '../services/entitlementService';
+import { BACKEND_CONFIGURED } from '../config/apiConfig';
 import type { PremiumPolicyAnswer } from '../config/premiumPolicy';
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL, MANAGE_SUBSCRIPTIONS_URL } from '../config/legalLinks';
 import { yearlySavingsPercent } from '../utils/planSavings';
@@ -405,7 +406,10 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               {policy?.sales === 'not_for_sale' && (
                 <Notice
                   tone="neutral"
-                  message="Premium şu anda satışta değil. Mevcut aboneliğini aşağıdan geri yükleyebilir, App Store hesap ayarlarından yönetebilirsin."
+                  message={BACKEND_CONFIGURED
+                    ? 'Premium şu anda satışta değil. Mevcut aboneliğini aşağıdan geri yükleyebilir, App Store hesap ayarlarından yönetebilirsin.'
+                    // Device test build: no backend to verify a purchase or a restore.
+                    : 'Bu test sürümünde Premium satın alma ve geri yükleme kullanılamıyor: uygulama sunucuya bağlı değil. Ücretsiz dersler, quiz, tekrar ve yerel cümle değerlendirmesi çalışır.'}
                   theme={theme}
                   style={styles.notice}
                 />
