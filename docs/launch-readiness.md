@@ -89,11 +89,16 @@ profil olduğu için sınır yalnızca yerel deneme build'lerini etkiler.
 - **Sonuç 1:** bu daldaki Info.plist, ATT ve privacy manifest değişiklikleri EAS build'ine
   girer, ama yerel `ios/`'a girmez. Yerel `xcodebuild` eski Info.plist'le çalışır.
   Yeniden üretmek (`expo prebuild`) onay ister; yapılmadı.
-- **Sonuç 2 (risk):** Xcode 27 için gereken deployment-target `post_install` hook'u yalnızca
-  yerel `ios/Podfile:55-69`'da. EAS girdilerinde yok. EAS'in Xcode imajının buna ihtiyaç
-  duyup duymadığı build yapılmadan bilinemez.
-  - Gerekirse: yerel bir config plugin (yeni bağımlılık değil), ya da onayla
-    `expo-build-properties` (yeni bağımlılık).
+- **Sonuç 2 (yerelde çözüldü, EAS'te ölçülmedi — PR #13):** Xcode 27 için gereken
+  deployment-target `post_install` hook'u artık yerel config plugin
+  `plugins/withIosNativeFixes.js` ile prebuild'de üretiliyor; yeni bağımlılık yok.
+  - Yerelde ölçüldü: temiz prebuild sonrası imzasız Release build başarılı.
+  - Plugin `app.json`'da kayıtlı olduğu için EAS prebuild'i de onu uygular. EAS'in Xcode
+    imajında henüz **build yapılmadı**; sonuç beklenen, ölçülmüş değil.
+  - Plugin `aps-environment`'ı da kaldırıyor. EAS'in yetenek senkronu bu yüzden App ID'deki
+    Push Notifications'ı **kapatabilir**. Bu doğrulanmadı; yalnızca yerel bildirim
+    kullanan uygulama için zararsız.
+  - Gerekçe ve ölçüm: `docs/device-beta.md` § 6.
 
 **Kurallar:**
 - `production` modu eksik veya yer tutucu bir birimi **kapatır**; test birimine düşmez.

@@ -15,7 +15,7 @@ You own the native iOS build for WordSwipe.
 - Xcode 27.2. Apple replaced `Simulator.app` with **`DeviceHub.app`** (`com.apple.dt.Devices`) at `Contents/Applications/`. A missing `Simulator.app` is expected, not a broken install.
 - **`npx expo run:ios` does not work here.** Expo SDK 55 looks for `Simulator.app`; the fix landed in `@expo/cli` 56+. Use the xcodebuild path below instead.
 - The whole `ios/` directory is gitignored (it is `expo prebuild` output). Local edits there cannot be committed and are destroyed by a re-prebuild.
-- `ios/Podfile` currently carries a local `post_install` hook raising pod deployment targets to 15.1, because three pods still declare 12.0/13.4 and Xcode 27 rejects anything below 15.0. **This patch is not durable.**
+- Pod deployment targets are raised to 15.1 by a `post_install` hook, because three resource-bundle pods still declare 12.0/13.4 and Xcode 27 rejects anything below 15.0. Since PR #13 the hook is generated at prebuild by `plugins/withIosNativeFixes.js` (which also drops the unneeded `aps-environment` entitlement). A checkout whose `ios/` predates that plugin (the main checkout) still carries a hand-made copy, so the prebuild gate below still applies. The device beta builds through `scripts/device-beta-ios.sh` (`docs/device-beta.md`).
 
 ## Working build procedure
 
@@ -83,8 +83,9 @@ Three cautions specific to you:
    **The most dangerous single line in the skill is in this file: a bare `npx expo prebuild`
    in its commands table, formatted as routine.** `CLAUDE.md` now gates `expo prebuild` in
    **any** form for exactly this reason — bare `prebuild` overwrites `ios/Podfile`, and the
-   deployment-target `post_install` hook at `ios/Podfile:67-69` exists nowhere else and is
-   not in git. Losing it makes the project unbuildable on Xcode 27.
+   deployment-target `post_install` hook at `ios/Podfile:67-69` existed nowhere else and was
+   not in git (PR #13 moved it into `plugins/withIosNativeFixes.js`; the gate stays).
+   Losing it makes the project unbuildable on Xcode 27.
 2. **`native-android-16kb-alignment.md` and `bundle-r8-android.md` are Android.** We ship iOS.
    Do not act on them unless the task is actually about Android.
 3. **No measured numbers.** `agent-device`, `flashlight` and `react-native-performance` are

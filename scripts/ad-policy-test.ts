@@ -23,6 +23,9 @@
  *   I  device test build without a backend: no localhost / old URL fallback
  *      in a release build, no request to the backend or a paid provider,
  *      Premium cannot be bought and the paywall says why; iOS ad units
+ *   J  native iOS config reproduced by prebuild (plugins/withIosNativeFixes.js):
+ *      Xcode 27 pod deployment-target floor, no push entitlement; the device
+ *      beta's App ID, ATT text, bundle id and team reach the generated config
  *
  * Fake SDKs only — nothing here touches the network or a device.
  */
@@ -636,6 +639,80 @@ async function main(): Promise<void> {
       !!P && (['ios', 'android'] as const).every(pl =>
         JSON.stringify(P.resolveAdUnits('test', pl, units)) === JSON.stringify(DOC_TEST_UNITS[pl])));
     check('I13 app.json carries the Apple Team ID for signing', readJson('app.json').expo?.ios?.appleTeamId === 'YYCVR2LB33');
+  }
+
+  // ── J  native iOS config is reproducible by prebuild ───────────────────────
+  {
+    const pluginPath = path.join(ROOT, 'plugins/withIosNativeFixes.js');
+    let N: { addPodDeploymentTargetFloor(podfile: string): string; removePushEntitlement(e: Record<string, unknown>): Record<string, unknown> } | null = null;
+    try { N = require(pluginPath); } catch (e) {
+      failures.push(`plugins/withIosNativeFixes.js unavailable — ${(e as Error).message.split('\n')[0].slice(0, 100)}`);
+    }
+    const plugins = (readJson('app.json').expo?.plugins ?? []) as unknown[];
+    const names = plugins.map(p => (Array.isArray(p) ? p[0] : p));
+    // For one mod type the plugin listed later runs first, so "before" in the
+    // list means its entitlements mod runs after expo-notifications' (J8).
+    check('J1 app.json lists the native-fixes plugin before expo-notifications',
+      names.includes('./plugins/withIosNativeFixes') && names.indexOf('./plugins/withIosNativeFixes') < names.indexOf('expo-notifications'),
+      names.join(', '));
+
+    // The post_install block exactly as `expo prebuild` (SDK 55) writes it.
+    const PODFILE = [
+      "target 'App' do",
+      '  post_install do |installer|',
+      '    react_native_post_install(',
+      '      installer,',
+      '      config[:reactNativePath],',
+      '      :mac_catalyst_enabled => false,',
+      '      :ccache_enabled => ccache_enabled?(podfile_properties),',
+      '    )',
+      '  end',
+      'end',
+      '',
+    ].join('\n');
+    if (N) {
+      const once = N.addPodDeploymentTargetFloor(PODFILE);
+      const rnEnd = once.indexOf('    )\n');
+      const floor = once.indexOf("IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'");
+      check('J2 Podfile: pod targets below iOS 15.1 are raised to it, after react_native_post_install',
+        rnEnd > 0 && floor > rnEnd && /current > 0 && current < 15\.1\n/.test(once) && floor < once.lastIndexOf('  end\nend'), once);
+      check('J3 Podfile: applying it twice changes nothing', N.addPodDeploymentTargetFloor(once) === once);
+      let threw = false;
+      try { N.addPodDeploymentTargetFloor("target 'App' do\nend\n"); } catch { threw = true; }
+      check('J4 Podfile without the post_install anchor fails the prebuild instead of building without the floor', threw);
+
+      const tmp = path.join(require('os').tmpdir(), `wordswipe-podfile-${process.pid}.rb`);
+      fs.writeFileSync(tmp, once);
+      const ruby = require('child_process').spawnSync('ruby', ['-c', tmp], { encoding: 'utf8' });
+      fs.unlinkSync(tmp);
+      check('J5 the generated Podfile is valid Ruby', ruby.status === 0, ruby.error ? String(ruby.error) : (ruby.stderr || '').slice(0, 200));
+
+      const ent = N.removePushEntitlement({ 'aps-environment': 'development', 'com.apple.developer.associated-domains': ['x'] });
+      check('J6 entitlements: aps-environment removed, others kept',
+        !('aps-environment' in ent) && Array.isArray(ent['com.apple.developer.associated-domains']));
+    }
+
+    // End to end: the config prebuild would apply (mods run, nothing written).
+    const env: Record<string, string> = {
+      PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1',
+      EXPO_PUBLIC_AD_MODE: 'test', ADMOB_APP_ID_IOS: 'ca-app-pub-6314763035298663~7899037162',
+    };
+    const out = require('child_process').spawnSync(path.join(ROOT, 'node_modules/.bin/expo'),
+      ['config', '--type', 'introspect', '--json'], { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 32 << 20 });
+    let intro: any = null;
+    try { intro = JSON.parse(out.stdout); } catch { /* reported below */ }
+    check('J7 introspect runs', !!intro, (out.stderr || out.error?.message || '').slice(0, 200));
+    if (intro) {
+      const plist = intro.ios?.infoPlist ?? {};
+      check('J8 final entitlements carry no push capability (local notifications only)',
+        !!intro.ios?.entitlements && !('aps-environment' in intro.ios.entitlements), JSON.stringify(intro.ios?.entitlements));
+      check('J9 device beta: the real iOS App ID and the ATT description reach Info.plist',
+        plist.GADApplicationIdentifier === 'ca-app-pub-6314763035298663~7899037162'
+        && typeof plist.NSUserTrackingUsageDescription === 'string' && plist.NSUserTrackingUsageDescription.length > 40,
+        String(plist.GADApplicationIdentifier));
+      check('J10 bundle id and team are the beta ones',
+        intro.ios?.bundleIdentifier === 'com.anilgoktepe.wordswipe' && intro.ios?.appleTeamId === 'YYCVR2LB33');
+    }
   }
 
   console.log(`\nads and launch config: ${passed} passed, ${failures.length} failed`);

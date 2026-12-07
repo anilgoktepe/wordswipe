@@ -546,6 +546,10 @@ dur ve sor — PR'ı açmak serbest, onu merge etmek değil.
   kapılıydı; çıplak `prebuild` da aynı dosyayı ezdiği için bu ayrım yanlış güven veriyordu
   (2026-11-28'de `react-native-best-practices/references/native-platform-setup.md:94`'teki
   çıplak `npx expo prebuild` satırı üzerinden tespit edildi).
+  **Güncelleme (2026-12-07, PR #13):** hook artık `plugins/withIosNativeFixes.js` ile
+  prebuild'de yeniden üretiliyor (iPhoneOS 27.2 SDK minimumu 15.0, ölçüldü). Kapı **aynen
+  geçerli**: ana checkout'un `ios/`'u o plugin'den önce üretildi, prebuild yerel dosyaları
+  (`.xcode.env.local`, `ios/build`) da siler. Podfile'ı yine `ios/` dışına kopyala.
 - **Global kurulum** — kullanıcı düzeyi (`~/.claude/`) veya sistem geneli herhangi bir kurulum
 - **Yeni hook veya MCP sunucusu** eklemek, etkinleştirmek; yeni plugin/marketplace kurmak
 - **Yetki genişletme** — ajan `tools`/`disallowedTools` değişikliği, izin kuralı ekleme,

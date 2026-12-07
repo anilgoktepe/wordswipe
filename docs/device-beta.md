@@ -19,14 +19,24 @@ doğrulanmadı · **[kullanıcı]** senin yapacağın adım.
   localhost'a da, eski bir Railway adresine de gitmez (`src/utils/backendUrl.ts`,
   `test:ads` I1–I4). Geliştirme build'i (Metro) eski davranışı korur: Simulator'da
   `localhost:8787`.
-- **Build ana checkout'tan değil, `.env` dosyası olmayan worktree'den alınır.** Ana
-  checkout'ta bir `.env` var (içeriği okunmadı). Expo `.env`'yi hem config hem bundle
-  sırasında yükler; oradaki bir `EXPO_PUBLIC_API_URL` sunucusuz modu sessizce bozar.
-  `wordswipe.worktrees/device-beta`'da `.env` yok.
-- Build'i başlatan kabukta da `EXPO_PUBLIC_API_URL` export edilmemiş olmalı:
-  `app.config.js`'in URL kontrolü yalnızca EAS'te çalışır, yerel build'de uyarı vermez.
-  Kurulumdan sonra paywall'daki "Bu test sürümünde…" metni sunucusuz modun kanıtıdır.
-- App ID git'e yazılmadı; mevcut `ADMOB_APP_ID_IOS` mekanizması kullanılır.
+- **Tek giriş noktası: `scripts/device-beta-ios.sh`** (`prepare` → `build` → `verify`).
+  Her adım temiz bir ortamda (`env -i`) ve dotenv kapalıyken (`EXPO_NO_DOTENV=1`) koşar.
+  Yalnızca tablodaki iki değer verilir. Bu yüzden ne bir `.env` dosyası ne de kabukta
+  export edilmiş eski bir `EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_AD_MODE` native config'e
+  veya bundle'a sızabilir. (`app.config.js`'in URL kontrolü yalnızca EAS'te çalışır;
+  yerel güvence bu script'tir.)
+- `prepare` ayrıca `ios/.xcode.env.local` yazar: `EXPO_NO_DOTENV=1`,
+  `EXPO_PUBLIC_AD_MODE=test`, beta App ID'si, `unset EXPO_PUBLIC_API_URL` ve mutlak
+  `NODE_BINARY`. Xcode'un
+  bundle aşaması bu dosyayı okur. Böylece **Xcode uygulamasından** başlatılan bir Release
+  build de aynı değerleri alır; Xcode'un ortamını kontrol etmiyoruz.
+- Build yine `.env`'siz worktree'den alınır (`wordswipe.worktrees/device-beta`). Ana
+  checkout'ta bir `.env` var (içeriği okunmadı). `prepare`, kendi üretmediği bir `ios/`'u
+  **değiştirmeyi reddeder**; ana checkout'taki el yapımı `ios/` bu yüzden korunur.
+- App ID gizli değildir: her uygulamanın `Info.plist`'inde açıkça durur. Beta App ID'si
+  script'te sabittir; `app.config.js` onu mevcut `ADMOB_APP_ID_IOS` mekanizmasıyla okur.
+- Kurulumdan sonra paywall'daki "Bu test sürümünde…" metni sunucusuz modun cihazdaki
+  kanıtıdır.
 - Kişiselleştirilmemiş reklam ve UMP/ATT consent gate değişmedi.
 
 ## 2. Sunucusuz kullanım [kod; cihaz doğrulaması bekliyor]
@@ -91,68 +101,163 @@ Sunucusuz build'de backend'e, OpenAI'a, DeepL'e veya LanguageTool'a **hiç istek
 
 ## 6. Native iOS ve imza durumu
 
-İncelendi (salt okunur):
+### Native hazırlık — yapıldı (2026-12-07, kullanıcı onayıyla, yalnızca bu worktree'de)
 
-- Mevcut `ios/` (ana checkout) **eski ve kullanılamaz**:
-  - `Info.plist` 2026-06 tarihli, içinde Google test App ID'si var;
-  - PR #12'nin ATT açıklaması yok;
-  - kaldırılan eski anahtarlar (`NSUserNotificationsUsageDescription`,
-    `NSLocalNetworkUsageDescription`) duruyor;
-  - `DEVELOPMENT_TEAM` yok.
-- Doğru olanlar:
-  - bundle id `com.anilgoktepe.wordswipe`;
-  - iPhone + iPad;
-  - deployment target 15.1 ve Xcode 27 için gereken Podfile hook'u.
-- `npx expo config --type introspect` (dosya yazmaz) yeni prebuild'in şunları üreteceğini
-  gösteriyor:
-  - gerçek App ID ve ATT açıklaması;
-  - eski anahtarlar yok;
-  - `aps-environment: development`;
-  - Team ID artık `app.json` `ios.appleTeamId`'den gelir.
+Ana checkout'taki `ios/`'a ve diğer worktree'lere dokunulmadı.
+
+1. `npm ci` (lockfile'dan, yeni paket yok). Worktree'deki `node_modules` symlink'i önce
+   kaldırıldı. Yerinde bırakılsaydı `npm ci` ana checkout'un `node_modules`'ünü silebilirdi;
+   ayrıca symlink dinamik `import()`'u bozuyordu.
+2. `scripts/device-beta-ios.sh prepare`: `expo prebuild --platform ios --clean
+   --no-install` → `.xcode.env.local` → `pod install`.
+3. `scripts/device-beta-ios.sh build --unsigned`: imzasız Release build
+   (`generic/platform=iOS`). Sertifika gerektirmez; amacı derlemeyi ve uygulama
+   içeriğini doğrulamak.
+4. `scripts/device-beta-ios.sh verify`: build edilmiş `.app` ve bundle kontrolü.
+   Bundle kontrolü, Hermes'ten önceki düz JS bundle'ı okur:
+   `Release-iphoneos/main.jsbundle`, minify kapalı.
+
+`prepare` her çalıştığında `ios/`'u (içindeki `ios/build` dahil) sıfırdan üretir. Bu
+bir prebuild'dir; ajan için `CLAUDE.md` onay kapısı geçerli.
+
+- İşaret dosyası (`ios/.device-beta`) prebuild'den **önce** yazılır. Böylece yarıda kalan
+  bir `prepare` aynı komutla yeniden çalıştırılabilir.
+- `build` yalnızca argümansız (imzalı) veya `--unsigned` kabul eder. Yanlış yazılmış bir
+  argüman reddedilir (exit 2). Hesabı değiştirebilecek imzalı build hiçbir zaman yanlışlıkla
+  başlamaz.
+- `verify` entitlement'ları önce okur, sonra değerlendirir. Okunamayan entitlement
+  ("yok" sanılmak yerine) **FAIL** sayılır. İmzalı build'de `application-identifier`
+  aranır.
+
+### Tekrar üretilebilirlik: `plugins/withIosNativeFixes.js`
+
+`ios/` gitignore'da ve prebuild çıktısı. Oradaki el düzenlemesi bir sonraki prebuild'de
+kaybolur ve EAS'e hiç ulaşmaz. Bu yüzden iki native ayar yerel bir Expo config plugin'ine
+taşındı. Yeni paket yok: `expo/config-plugins` Expo'nun parçası.
+
+- **Pod deployment-target tabanı (Xcode 27).** Ölçüldü:
+  - iPhoneOS 27.2 SDK `SDKSettings.plist`: `MinimumDeploymentTarget = 15.0`.
+  - Hook'suz `pod install` sonrası üç resource-bundle hedefi daha düşük:
+    - `Google-Mobile-Ads-SDK-GoogleMobileAdsResources` 12.0;
+    - `GoogleUserMessagingPlatform-UserMessagingPlatformResources` 12.0;
+    - `RNCAsyncStorage-RNCAsyncStorage_resources` 13.4.
+  - Üçü de tek başına derlendi ve **hata** verdi (uyarı değil): *"The iOS deployment target
+    … is set to 12.0, but the range of supported deployment target versions is 15.0 to
+    27.2.x"*.
+  - Plugin, `react_native_post_install`'dan sonra 15.1'in altındaki her pod hedefini
+    15.1'e çıkarır. 15.1, uygulama hedefi ve Expo SDK 55'in Podfile varsayılanıdır.
+  - Sonuç: 228 yapılandırmanın hepsi 15.1; aynı üç hedef exit 0.
+  - Podfile'da anchor bulunmazsa prebuild **durur**; tabansız sessizce devam etmez.
+  - Ana checkout'taki elle yazılmış `ios/Podfile` hook'u artık tek kopya değil.
+- **Push yeteneği yok.**
+  - Uygulama yalnızca yerel bildirim kullanıyor: `getPermissionsAsync`,
+    `requestPermissionsAsync`, `scheduleNotificationAsync`, `setNotificationHandler`.
+    Push token yok, uzak bildirim yok.
+  - Yerel bildirim entitlement istemez.
+  - expo-notifications `aps-environment`'ı koşulsuz ekliyor ve kapatma seçeneği yok.
+    Plugin bu entitlement'ı siler; otomatik imza böylece App ID'de **Push Notifications
+    yeteneğini açmaz**.
+  - EAS etkisi: plugin EAS build'ine de girer. EAS'in yetenek senkronu App ID'deki Push
+    Notifications'ı kapatabilir; doğrulanmadı, yerel bildirim için zararsız. EAS'te build
+    yapılmadı.
+  - Sıra önemli: aynı mod türünde app.json'da **sonra** listelenen plugin **önce** çalışır
+    (`@expo/config-plugins` `withMod`: önce action, sonra nextMod). Bu yüzden plugin
+    expo-notifications'ın **önünde** listelenir.
+  - Olası yan etki: ileride App Store'a yüklenen bir build için Apple, "Missing Push
+    Notification Entitlement" (ITMS-90078) **uyarısı** e-postalayabilir; expo-notifications
+    uzak bildirim API'sini içerdiği için. Bu bir uyarıdır, ret değildir. Uzak bildirim
+    eklenirse plugin'in bu kısmı kaldırılır.
+- Testler `test:ads` J1–J10. Kırmızı önce görüldü (3 başarısız). 5 mutasyonun hepsi
+  yakalandı:
+  - idempotency;
+  - taban değeri;
+  - entitlement silme;
+  - anchor yokken durma;
+  - hook'un yeri.
+  Ayrıca üretilen Podfile `ruby -c` ile, final entitlement ve Info.plist ise
+  `expo config --type introspect` ile uçtan uca kontrol ediliyor.
+
+### Native kontrol sonucu (prebuild + imzasız Release build)
+
+`build --unsigned`: **BUILD SUCCEEDED** (exit 0, Xcode 27.2). Uygulama 57 MB; `ios/build`
+2,2 GB, `ios/Pods` 510 MB. `verify`: **12/12 ok**. Kontroller yanlış bir bundle'ı da
+yakalıyor: bozulmuş bir kopyada dört bundle kontrolünün dördü de düştü.
+
+| Alan | Değer |
+|---|---|
+| Bundle ID | `com.anilgoktepe.wordswipe` |
+| `DEVELOPMENT_TEAM` | `YYCVR2LB33`. Otomatik imza: `CODE_SIGN_STYLE` tanımsız, varsayılanı Automatic |
+| Deployment target | uygulama 15.1, tüm pod'lar ≥ 15.1 |
+| Cihaz ailesi | iPhone + iPad (`1,2`) |
+| Sürüm | 1.1.0 (build 2) |
+| `GADApplicationIdentifier` | `ca-app-pub-6314763035298663~7899037162` (gerçek) |
+| `NSUserTrackingUsageDescription` | var (PR #12 metni) |
+| Eski anahtarlar | `NSUserNotificationsUsageDescription` / `NSLocalNetworkUsageDescription` yok |
+| `ITSAppUsesNonExemptEncryption` | `false` |
+| Privacy Manifest | `.app` içinde: 4 toplanan veri türü (`app.json`) + pod'lardan toplanan 4 required-reason API (DiskSpace, FileTimestamp, SystemBootTime, UserDefaults); `NSPrivacyTracking = false` |
+| Entitlements | boş (`aps-environment` yok) |
+| JS bundle | Hermes bytecode. Düz JS kopyasında `var _isDev = false;`, `resolveAdMode)("test", false)`, `envUrl: undefined` |
+| Backend adresi | yok. `localhost:8787` yalnızca `isDev` dalında, release'de ulaşılamaz. Barındırılan backend host'u yok ("railway" geçişleri ikon adları) |
+
+Gözlem, değiştirilmedi:
+- `NSAllowsLocalNetworking = true` Expo varsayılanı.
+- `SKAdNetworkItems` yok. Bu yalnızca gerçek reklam atıfını etkiler; test birimlerini
+  etkilemez. Ticari reklamdan önce değerlendirilmeli.
+- iPad yatay yönelimler template varsayılanı.
+
+### İmza durumu — dokunulmadı
+
+- Mac'teki tek Apple Development sertifikası **başka bir takıma** ait (OU `AF6Z9G9B7Y` ≠
+  `YYCVR2LB33`).
+- Yerelde hiç provisioning profile yok.
+- Xcode'un `YYCVR2LB33` için bir development sertifikası ve profil oluşturması gerekecek.
+  Bu bir hesap değişikliği; **[kullanıcı]** işlemi.
+- Push yeteneği artık **gerekmiyor** (yukarıda).
 - Araçlar: Xcode 27.2 (iOS SDK 27.2), CocoaPods 1.16.2, Node 23.11 (`engines >=22.13`).
 - Expo SDK 55 bu Xcode'da `expo run:ios`'u desteklemiyor. Yol: `xcodebuild` + `devicectl`.
   Release yapılandırması JS'i uygulamaya gömer, **Metro gerekmez**.
-- **İmza bulgusu:**
-  - Mac'teki tek Apple Development sertifikası **başka bir takıma** ait
-    (OU `AF6Z9G9B7Y` ≠ `YYCVR2LB33`);
-  - yerelde hiç provisioning profile yok;
-  - bu yüzden Xcode'un `YYCVR2LB33` için bir development sertifikası ve profil
-    oluşturması gerekecek.
-  Bu bir hesap/provisioning değişikliğidir → **[kullanıcı]** onayı ve işlemi.
-- `aps-environment` entitlement'ı (expo-notifications) nedeniyle otomatik imza, App ID'de
-  Push Notifications yeteneğini açmak isteyebilir. Uygulama yalnızca yerel bildirim
-  kullanıyor; bu da bir portal değişikliği → onayına.
 
-### Önerilen izole yöntem (onay ister — henüz yapılmadı)
+## 7. Eve geldiğinde: Xcode ve iPhone adımları (sırayla) [kullanıcı]
 
-Ana checkout'taki `ios/`'a dokunulmaz.
+Hazırlık bitti; buradan sonrası imza ve cihaz.
 
-1. `wordswipe.worktrees/device-beta`'da gerçek `node_modules` kur: `npm ci`, lockfile'dan,
-   yeni paket yok. Worktree'deki symlink, dinamik `import()` kullanan bildirim modülünü
-   bozuyor (Simulator'da ölçüldü).
-2. Aynı worktree'de sunucusuz ortamla `npx expo prebuild --platform ios --no-install`.
-   Bu worktree'de `ios/` yok, yani **hiçbir şey ezilmez**. Yine de `CLAUDE.md` gereği
-   prebuild onay ister.
-3. Ana checkout'taki `ios/Podfile:55-69` deployment-target hook'unu yeni Podfile'a kopyala,
-   sonra `pod install`.
-4. **[kullanıcı]** Xcode'da `ios/WordSwipengilizceren.xcworkspace` → Signing & Capabilities
-   → Team `YYCVR2LB33`, "Automatically manage signing". Sertifika/profil oluşturmayı sen
-   onaylarsın.
-5. `xcodebuild -workspace … -scheme WordSwipengilizceren -configuration Release
-   -destination 'platform=iOS,id=<UDID>'`, ardından `xcrun devicectl device install app`.
-
-## 7. Senin fiziksel adımların (sırayla) [kullanıcı]
-
-1. iPhone'u USB ile Mac'e bağla, kilidini aç.
-2. "Bu bilgisayara güvenilsin mi?" → **Güven**, cihaz parolasını gir.
-3. iPhone: Ayarlar → Gizlilik ve Güvenlik → **Geliştirici Modu** → aç → yeniden başlat →
-   açılışta onayla. (Seçenek, cihaz bir kez Xcode'a bağlandıktan sonra görünür.)
-4. Xcode → Settings → Accounts: `YYCVR2LB33` takımının Apple hesabıyla oturum açık mı,
-   kontrol et.
-5. § 6'daki izole yöntem için onay ver: `npm ci`, prebuild, Podfile hook, `pod install`.
-6. Xcode'da Team ve otomatik imzayı seç (development sertifika/profil oluşur).
-7. Kurulumdan sonra ilk açılışta, gerekirse Ayarlar → Genel → VPN ve Cihaz Yönetimi →
-   geliştiriciye güven.
+1. **Xcode hesabı.** Xcode → Settings → Accounts → `+` → Apple Account. `YYCVR2LB33`
+   takımının hesabıyla gir; takım listede "Apple Development" rolüyle görünmeli.
+2. **iPhone'u bağla.**
+   - USB ile bağla, kilidini aç → "Bu bilgisayara güvenilsin mi?" → **Güven** → parola.
+   - Xcode → Window → Devices and Simulators'da cihaz görünmeli. İlk bağlantıda Xcode
+     cihaz desteğini hazırlar; birkaç dakika sürebilir.
+3. **Geliştirici Modu.** iPhone: Ayarlar → Gizlilik ve Güvenlik → **Geliştirici Modu** →
+   aç → yeniden başlat → açılışta **Aç**. Seçenek, cihaz bir kez Xcode'a bağlandıktan sonra
+   görünür.
+4. **İmzayı onayla.**
+   - Xcode'da `wordswipe.worktrees/device-beta/ios/WordSwipengilizceren.xcworkspace`'i aç.
+     `.xcodeproj` değil, `.xcworkspace`.
+   - Hedef `WordSwipengilizceren` → **Signing & Capabilities**:
+     - "Automatically manage signing" işaretli olmalı;
+     - Team: `YYCVR2LB33`'ün adı.
+   - Xcode development sertifikası ve profil oluşturmayı önerir; bunu **sen onaylarsın**.
+     Cihaz da takıma kaydedilir.
+   - Capabilities listesinde **Push Notifications olmamalı**. Görürsen ekleme, bana söyle.
+   - `AF6Z9G9B7Y` sertifikasını iptal etme; o başka bir takımın.
+5. **Build ve kurulum** — iki yoldan biri:
+   - **Terminal (önerilen, doğrulamalı):**
+     ```
+     cd ~/Projects/wordswipe.worktrees/device-beta
+     scripts/device-beta-ios.sh build      # imzalı Release
+     scripts/device-beta-ios.sh verify     # Info.plist, bundle, entitlement
+     xcrun devicectl list devices          # iPhone'un kimliği
+     xcrun devicectl device install app --device <kimlik> \
+       ios/build/Build/Products/Release-iphoneos/WordSwipengilizceren.app
+     ```
+   - **Xcode:**
+     - Product → Scheme → Edit Scheme → Run → Build Configuration: **Release**. Debug
+       Metro ister ve localhost'a bağlanır.
+     - Hedef olarak iPhone'u seç → ▶︎.
+     - `.xcode.env.local` sayesinde bundle yine test reklamı ve sunucusuz modla oluşur.
+6. **İlk açılış.** Gerekirse Ayarlar → Genel → VPN ve Cihaz Yönetimi → geliştirici
+   uygulaması → **Güven**.
+7. Sonra § 8'deki kontrol listesi.
 
 ## 8. Gerçek cihaz test kontrol listesi [cihaz]
 
