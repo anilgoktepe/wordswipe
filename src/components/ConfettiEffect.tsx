@@ -136,7 +136,7 @@ export const ConfettiEffect: React.FC<Props> = ({ visible }) => {
   if (!visible || reduceMotion) return null;
 
   return (
-    <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {particles.map((p, i) => (
         <Animated.View
           key={i}

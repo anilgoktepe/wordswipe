@@ -504,7 +504,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       <Animated.View
         pointerEvents="none"
         style={[
-          StyleSheet.absoluteFillObject,
+          StyleSheet.absoluteFill,
           {
             backgroundColor: theme.correct,
             opacity: flashAnim.interpolate({
