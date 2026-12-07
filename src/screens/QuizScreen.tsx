@@ -11,6 +11,7 @@ import {
   BackHandler,
   Dimensions,
   ScrollView,
+  type ScrollViewInstance,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -168,7 +169,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // At the largest text sizes the question and four options do not fit on an
   // iPhone SE, so the body scrolls; each new question starts at the top.
-  const bodyScrollRef = useRef<ScrollView>(null);
+  const bodyScrollRef = useRef<ScrollViewInstance>(null);
 
   // Reset per-question state when question advances.  The first run is the
   // mount: a resumed question keeps its wrong taps.

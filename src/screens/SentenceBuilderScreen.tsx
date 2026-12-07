@@ -6,6 +6,7 @@ import {
   StyleSheet,
   SafeAreaView,
   ScrollView,
+  type ScrollViewInstance,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
@@ -353,7 +354,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // "Analiz Et" stayed under the keyboard (measured on iPhone SE).  While the
   // keyboard is up, scroll just far enough to keep the submit button above
   // it; when it already fits — every default text size — nothing moves.
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const keyboardVisibleRef = useRef(false);
   const scrollYRef = useRef(0);
   const viewportHRef = useRef(0);

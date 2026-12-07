@@ -14,6 +14,7 @@ import {
   BackHandler,
   Image,
   ScrollView,
+  type ScrollViewInstance,
   useWindowDimensions,
 } from 'react-native';
 import * as Speech from 'expo-speech';
@@ -206,7 +207,7 @@ const FlashCard: React.FC<{
   // can still exceed the card at large text sizes, so the back face scrolls —
   // but only when its content really overflows; otherwise the card behaves
   // exactly as before.
-  const backScrollRef = useRef<ScrollView>(null);
+  const backScrollRef = useRef<ScrollViewInstance>(null);
   const [backViewportH, setBackViewportH] = useState(0);
   const [backContentH, setBackContentH] = useState(0);
   const backScrolls = backViewportH > 0 && backContentH > backViewportH + 1;

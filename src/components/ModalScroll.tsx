@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { ScrollView, View, StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
+import { ScrollView, View, StyleProp, ViewStyle, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing } from '../utils/theme';
 
@@ -18,7 +18,7 @@ interface ModalScrollProps {
 export const ModalScroll: React.FC<ModalScrollProps> = ({ children, contentStyle }) => {
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const flashedRef = useRef(false);
   // Leaves room for the overlay margin and the card's own padding.
   const maxHeight = height - insets.top - insets.bottom - 2 * (spacing.xxl + spacing.xl);
