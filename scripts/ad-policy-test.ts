@@ -671,6 +671,15 @@ async function main(): Promise<void> {
       && sp.resizeMode === splashTop.resizeMode && sp.enableFullScreenImage_legacy === true,
       JSON.stringify(splashPlugin ?? 'expo-splash-screen listed without options'));
 
+    // iOS 27 SDK: the app-level status-bar API is a no-op (RN 0.88's
+    // RCTStatusBarManager) and SDK 58 turns on view-controller-based appearance;
+    // react-native-screens then asks the top screen, which follows the *system*
+    // theme unless the navigator sets a style.  App.js's <StatusBar> alone no
+    // longer follows the in-app dark mode.
+    const nav = src('src/navigation/AppNavigator.tsx');
+    check('J9 the status bar follows the in-app theme on iOS 27 (native-stack statusBarStyle from darkMode)',
+      /screenOptions=\{\{[^}]*statusBarStyle:\s*state\.darkMode\s*\?\s*'light'\s*:\s*'dark'/.test(nav));
+
     // End to end: the config prebuild would apply (mods run, nothing written).
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1',
