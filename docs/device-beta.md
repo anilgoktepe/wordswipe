@@ -315,7 +315,38 @@ SDK 58 = RN 0.88.1, React 19.3, Hermes V1. Uygulamanın asgari iOS sürümü **1
   23.08.2026). İçeriği okunmadan Mac'e yedeklendi. AsyncStorage 2.2.0, sürüm değişmedi.
 - Kurulum üzerine yapıldı (silme yok). Veri kabı aynen duruyor.
 - **Soğuk açılış 3/3:** süreç ayakta, yeni çökme kaydı yok. SDK 55'teki UIScene çökmesi
-  giderildi.
+  giderildi. **Ama bu yeterli değildi:** kullanıcı cihazda splash'in 2 dakikadan uzun
+  kaldığını gördü (P0, aşağıda). "Süreç ayakta" kullanılabilirlik kanıtı sayılmaz.
+
+### P0: splash'te asılı kalma (2026-12-08) — kök neden ve düzeltme
+
+- **Ölçüm** (`devicectl … process launch --console`, ekran görüntüsü yok): JS paketi
+  değerlendirilirken yakalanmamış istisna:
+  *"Failed to install Nitro: installJSIBindingsWithRuntime: was not called - JSI Bindings
+  could not be installed!"*. Paket yarıda kaldığı için `App` hiç render olmadı,
+  `SplashScreen.hideAsync()` hiç çağrılmadı; AsyncStorage dosyası da hiç yazılmadı.
+- **Kök neden (SDK 58 / RN 0.88):** RN 0.88 `RCTTurboModuleManager.mm:351` JSI
+  bağlamalarını yalnızca `installJSIBindingsWithRuntime:callInvoker:` ile kuruyor; tek
+  argümanlı biçim (RN 0.83'te deprecated) kaldırıldı. `react-native-iap` 14.7.19'un
+  istediği `react-native-nitro-modules` 0.35.x yalnızca tek argümanlıyı uyguluyor →
+  `NitroModulesProxy` kurulmuyor → `import 'react-native-iap'` atıyor. İki argümanlı
+  biçim Nitro **0.36.5**'te geldi (0.35.3, 0.35.10, 0.36.0'da yok).
+- **Düzeltme:** `react-native-iap` ^14.7.19 → ^15.6.2 (peer `react-native-nitro-modules`
+  ^0.36.1 → 0.36.5; native `openiap` 1.3.x → 2.4.4, aynı kaynak). Yeni paket yok; Amazon
+  peer'ları `optional`, kurulmadı. Splash mantığına dokunulmadı.
+- **iap 15 davranış farkı incelendi:** kullandığımız 9 fonksiyonun imzası aynı;
+  `ErrorCode` değerleri aynı; iOS satın alma dedupe'u 14'te de vardı, 15'te varsayılan;
+  `fetchProducts` hatası artık `PurchaseError` (bizde genel `catch`);
+  `deepLinkToSubscriptions` iOS'ta artık hatayı fırlatıyor (bizde web yedeği var).
+  GitHub deposu 16.11.2026'da arşivlenmiş — bakım riski.
+- **Regresyon testi:** `test:ads` K1/K2: RN yalnızca iki argümanlı biçimi çağırıyor, ve
+  `node_modules`'teki hiçbir native modül yalnızca tek argümanlıyı uygulamıyor. Düzeltmeden
+  önce K2 Nitro dosyasını göstererek kırmızıydı.
+- **Cihaz (düzeltilmiş build):** `"Running "main""`, React ağacı monte oldu
+  (`RCTScrollViewComponentView … on screen`), StoreKit / UMP / Google Mobile Ads (test
+  cihazı uyarısıyla) başladı, AsyncStorage 18:43'te yazıldı (mevcut veri okundu, silinmedi),
+  süreç 40 sn aynı PID, yeni çökme yok. Görsel doğrulama (splash kapandı, ana ekran,
+  dokunma) **kullanıcıda**.
 - Henüz doğrulanmadı (cihazda kullanıcı gerekiyor): arka plan/ön plan, ders akışı,
   test reklamları + ATT/UMP, yerel bildirim, splash görünümü, koyu modda durum çubuğu.
   Kontrol listesi § 8.

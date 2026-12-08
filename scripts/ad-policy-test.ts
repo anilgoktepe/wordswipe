@@ -709,6 +709,43 @@ async function main(): Promise<void> {
     }
   }
 
+  // ── K  native modules start on this React Native ───────────────────────────
+  // RN 0.88's RCTTurboModuleManager installs JSI bindings only through
+  // `installJSIBindingsWithRuntime:callInvoker:`; the one-argument form was
+  // removed.  react-native-nitro-modules 0.35.x implemented only that one, so
+  // NitroModulesProxy was never installed, `import 'react-native-iap'` threw
+  // while the bundle was evaluated and the app sat on the splash screen
+  // forever (iPhone 15, 2026-12-08).  Any native module like that breaks
+  // startup the same way, so every one under node_modules is checked.
+  {
+    const manager = readText('node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModuleManager.mm');
+    const callsTwoArg = /respondsToSelector:@selector\(installJSIBindingsWithRuntime:callInvoker:\)/.test(manager);
+    const callsOneArg = /respondsToSelector:@selector\(installJSIBindingsWithRuntime:\)/.test(manager);
+    const oneArgOnly: string[] = [];
+    let implementers = 0;
+    const walk = (dir: string, depth: number): void => {
+      if (depth > 12) return;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (e.name === 'android' || e.name === '.bin' || e.name === 'samples') continue;
+          walk(p, depth + 1);
+        } else if (/\.mm?$/.test(e.name)) {
+          const code = fs.readFileSync(p, 'utf8');
+          if (!/-\s*\(void\)\s*installJSIBindingsWithRuntime\s*:/.test(code)) continue;
+          implementers++;
+          const twoArg = /installJSIBindingsWithRuntime\s*:\s*\([^)]*\)\s*\w+\s*callInvoker\s*:/.test(code);
+          if (!twoArg) oneArgOnly.push(path.relative(ROOT, p));
+        }
+      }
+    };
+    walk(path.join(ROOT, 'node_modules'), 0);
+    check('K1 React Native installs JSI bindings only with the callInvoker form (premise of K2)',
+      callsTwoArg && !callsOneArg, JSON.stringify({ callsTwoArg, callsOneArg }));
+    check('K2 no native module implements only the one-argument installJSIBindingsWithRuntime: (never called on RN 0.88)',
+      implementers > 0 && oneArgOnly.length === 0, JSON.stringify({ implementers, oneArgOnly }));
+  }
+
   console.log(`\nads and launch config: ${passed} passed, ${failures.length} failed`);
   for (const f of failures) console.log(`  ✗ ${f}`);
   process.exit(failures.length ? 1 : 0);
