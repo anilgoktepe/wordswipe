@@ -20,7 +20,14 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
 import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary } from '../services/sentenceAnalysisService';
-import { decideCorrectionDisplay, CorrectionDisplay } from '../utils/correctionDisplay';
+import {
+  decideCorrectionDisplay,
+  CorrectionDisplay,
+  correctionLabel,
+  QUICK_CHECK_BADGE_TR,
+  QUICK_CHECK_NO_ISSUE_TR,
+  FREE_STRUCTURAL_SCORE_TR,
+} from '../utils/correctionDisplay';
 import { decideSentenceReward, sentenceSrsAction, isMeaningfulSentenceAttempt } from '../utils/sentenceReward';
 import { awardXpToApply } from '../utils/sentenceAwardLedger';
 import { cardCopyReferences, isExampleCopy } from '../utils/exampleCopy';
@@ -280,7 +287,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     if (!result) return '';
     // Local 'perfect' is a quick check, not a verification: no success wording
     // until a verified evaluation confirms it.
-    if (effectiveStatus === 'perfect') return verifiedDetail ? result.feedbackTr : 'Hızlı kontrolde belirgin bir hata bulunmadı.';
+    if (effectiveStatus === 'perfect') return verifiedDetail ? result.feedbackTr : QUICK_CHECK_NO_ISSUE_TR;
     // Local partial with no detailed result yet: say exactly what local found
     // (a typo, or that the structure could not be confirmed).
     if (effectiveStatus === 'partial' && !verifiedDetail && result.status === 'partial') return result.feedbackTr;
@@ -628,9 +635,9 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
   // Puan line — what the server's award added (A3: at most 10 per word per
   // day, the day's best).  Only a verified AI evaluation earns points; nothing
-  // is shown while loading.  Free never earns sentence points, so its zero
-  // lines say why.  A copy of an example says so (A11).
-  const freePointsRule = isPremium ? '' : '. Puan yalnızca ayrıntılı analizle verilir';
+  // is shown while loading.  A grammar error or a missing target word is
+  // 0 points on every tier — never "only with the detailed analysis".
+  // A copy of an example says so (A11).
   const awardedXp = detailedResult?.reward && reward ? awardXpToApply(detailedResult.reward, reward.xp) : null;
   const xpNotice: { tone: Tone; icon: IconName; text: string } | null = copied && result ? (
     { tone: 'neutral', icon: 'copy-outline', text: 'Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur.' }
@@ -646,8 +653,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                          { tone: 'warning', icon: 'star-outline', text: '0 puan — bu kelimeden bugün zaten puan aldın' }) :
     reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
     reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
-                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: `0 puan — hedef kelime kullanılmadı${freePointsRule}` } :
-    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : `0 puan — dilbilgisi hatası${freePointsRule}` } :
+                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — hedef kelime kullanılmadı' } :
+    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : FREE_STRUCTURAL_SCORE_TR } :
     { tone: 'neutral', icon: 'information-circle-outline',
       text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' }
   ) : null;
@@ -806,12 +813,12 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 <View
                   style={[styles.verdict, { backgroundColor: statusColors.bg }]}
                   accessible
-                  accessibilityLabel={verifiedDetail ? localVerdictText : `Hızlı kontrol. ${localVerdictText}`}
+                  accessibilityLabel={verifiedDetail ? localVerdictText : `Hızlı dilbilgisi kontrolü. ${localVerdictText}`}
                 >
                   <Ionicons name={statusIcon} size={iconSize.lg} color={statusColors.fg} />
                   <View style={{ flex: 1 }}>
                     {!verifiedDetail && (
-                      <Text style={[typography.label, { color: statusColors.fg, marginBottom: 2 }]}>HIZLI KONTROL</Text>
+                      <Text style={[typography.label, { color: statusColors.fg, marginBottom: 2 }]}>{QUICK_CHECK_BADGE_TR}</Text>
                     )}
                     <Text style={[styles.verdictText, { color: theme.text }]}>{localVerdictText}</Text>
                   </View>
@@ -825,7 +832,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   <View style={[styles.box, { backgroundColor: theme.primaryLight }]}>
                     <View style={styles.boxLabelRow}>
                       <Ionicons name="create-outline" size={14} color={theme.primary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-                      <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
+                      <Text style={[styles.boxLabel, { color: theme.primary }]}>{correctionLabel(sentence, correctionDisplay.localCorrected)}</Text>
                     </View>
                     <Text style={[styles.boxText, { color: theme.text }]}>{correctionDisplay.localCorrected}</Text>
                   </View>
@@ -912,6 +919,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     effectiveStatus={effectiveStatus}
                     displayFeedback={displayFeedback}
                     correction={correctionDisplay}
+                    originalSentence={sentence}
                   />
                 )}
 
@@ -992,6 +1000,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                       effectiveStatus={demo.result.status}
                       displayFeedback={demo.result.shortFeedbackTr}
                       correction={demoCorrection}
+                      originalSentence={demo.sentence}
                     />
                     <Button
                       title="Sonraki örnek"
@@ -1026,7 +1035,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 // "Örnek analiz" shown to Free users.  Corrections come only through
 // decideCorrectionDisplay (the correction gate).
 
-function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedback, correction }: {
+function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedback, correction, originalSentence }: {
   detailed:        DetailedAnalysisResult;
   /** Header for a verified result (default "AI Analizi"). */
   title?:          string;
@@ -1034,6 +1043,8 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
   effectiveStatus: 'perfect' | 'partial' | 'fail';
   displayFeedback: string;
   correction:      Pick<CorrectionDisplay, 'panelCorrected' | 'alternative' | 'examples'> | null;
+  /** The learner's sentence — the label of a correction depends on what changed. */
+  originalSentence: string;
 }) {
   const scoreColors = toneColors(theme, detailed.score >= 85 ? 'success' : detailed.score >= 65 ? 'warning' : 'error');
   return (
@@ -1091,7 +1102,7 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
               importantForAccessibility="no-hide-descendants"
             />
             <Text style={[styles.boxLabel, { color: theme.primary }]}>
-              {detailed.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
+              {correctionLabel(originalSentence, correction.panelCorrected)}
             </Text>
           </View>
           <Text style={[styles.boxText, { color: theme.text }]}>{correction.panelCorrected}</Text>

@@ -1443,6 +1443,15 @@ function levenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
+/**
+ * True when `r` → `x` looks like a spelling fix of one word (not an inflection
+ * or agreement change).  Display labelling only — the same test the correction
+ * gate applies to questions; it does not influence any verdict.
+ */
+export function isSpellingFixPair(r: string, x: string): boolean {
+  return Math.min(r.length, x.length) >= 4 && levenshtein(r, x) <= 2 && !_isAgreementChange(r, x) && _stemForm(r) !== _stemForm(x);
+}
+
 // ─── Grammar orchestrator ─────────────────────────────────────────────────────
 
 // ─── Rule 14 — invalid "require + to-infinitive" argument structure ──────────

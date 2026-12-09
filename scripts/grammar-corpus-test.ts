@@ -66,6 +66,8 @@
  *   E4  the real client chain, backend down: LanguageTool is off (Sprint 6.2) —
  *       no LanguageTool request even when one would answer, no LT correction
  *   E5  backend normalisation: an AI correction that drops the target word
+ *   F   display copy (Sprint A package B): correction label by edit kind,
+ *       quick-check wording, structural score line
  *
  * Exit code 1 on any violation.
  */
@@ -87,7 +89,14 @@ import {
   normalizeDetailedAnalysisResult as clientNormalize,
 } from '../src/services/detailedAnalysisService';
 import { decideSentenceReward } from '../src/utils/sentenceReward';
-import { decideCorrectionDisplay } from '../src/utils/correctionDisplay';
+import {
+  decideCorrectionDisplay,
+  classifyCorrectionEdit,
+  correctionLabel,
+  QUICK_CHECK_BADGE_TR,
+  QUICK_CHECK_NO_ISSUE_TR,
+  FREE_STRUCTURAL_SCORE_TR,
+} from '../src/utils/correctionDisplay';
 import { vocabulary } from '../src/data/vocabulary';
 
 const MAX_CORPUS_PARTIAL_RATE = 0.03;
@@ -504,9 +513,78 @@ async function sectionE(): Promise<void> {
   console.log(`   ${eCount === 0 ? GREEN + 'no wrong correction shown' : RED + eCount + ' violation(s)'}${RESET}`);
 }
 
+// ─── Section F — display copy ─────────────────────────────────────────────────
+
+async function sectionF(): Promise<void> {
+  const before = violations.length;
+  const kinds: Array<[string, string, 'cosmetic' | 'spelling' | 'structural']> = [
+    ['i like cats', 'I like cats.', 'cosmetic'],
+    ['I like cats', 'I like cats.', 'cosmetic'],
+    ['  I   like cats .', 'I like cats.', 'cosmetic'],
+    ['Yes I do', 'Yes, I do.', 'cosmetic'],
+    ['I recieve mail every day.', 'I receive mail every day.', 'spelling'],
+    ['i recieve mail', 'I receive mail.', 'spelling'],
+    ['She dont like it.', "She don't like it.", 'spelling'],
+    ['She go to school.', 'She goes to school.', 'structural'],
+    ['I walk to work.', 'I walks to work.', 'structural'],
+    ['I eat apple.', 'I eat an apple.', 'structural'],
+    ['I am agree with you.', 'I agree with you.', 'structural'],
+    ['Cats like I.', 'I like cats.', 'structural'],
+    ['she go home', 'She goes home.', 'structural'],
+    ['teh cat sleeps', 'The cat sleeps.', 'structural'],
+    ['I recieve mail and go.', 'I receive mail and goes.', 'structural'],
+  ];
+  for (const [a, b, want] of kinds) {
+    const got = classifyCorrectionEdit(a, b);
+    if (got !== want) violations.push(`F1 "${a}" → "${b}" classified ${got}, expected ${want}`);
+  }
+  const lab = (a: string, b: string) => correctionLabel(a, b);
+  if (lab('i like cats', 'I like cats.') !== 'Yazım düzeni (büyük harf / noktalama):') violations.push('F2 cosmetic label');
+  if (lab('I recieve mail.', 'I receive mail.') !== 'Yazım düzeltmesi:') violations.push('F2 spelling label');
+  if (lab('She go home.', 'She goes home.') !== 'Düzeltilmiş hali:') violations.push('F2 structural label');
+  for (const [a, b, k] of kinds) {
+    if (k !== 'structural' && /Düzeltilmiş hali/.test(lab(a, b))) violations.push(`F2 "Düzeltilmiş hali" on a ${k} edit: "${a}"`);
+  }
+
+  // An example sentence is never a correction of the learner's sentence.
+  const exampleCases: Array<[string, string, string]> = [
+    ['I am support the team.', 'support', 'We support our local team.'],
+    ['The price is increase every year.', 'increase', 'Prices increase every year.'],
+  ];
+  for (const [sentence, targetWord, wordExample] of exampleCases) {
+    const r = analyzeSentenceLocal({ targetWord, sentence });
+    const d = decideCorrectionDisplay({ sentence, targetWord, wordExample, local: r, detailed: null });
+    if (d.examples.length > 0 && (d.localCorrected || d.panelCorrected)) {
+      violations.push(`F3 examples shown together with a correction: "${sentence}"`);
+    }
+  }
+
+  if (!/anlamı değerlendiremez/.test(QUICK_CHECK_NO_ISSUE_TR) || !/kendin kontrol et/.test(QUICK_CHECK_NO_ISSUE_TR)) {
+    violations.push('F4 quick-check body must say it cannot judge meaning');
+  }
+  if (QUICK_CHECK_BADGE_TR !== 'HIZLI DİLBİLGİSİ KONTROLÜ') violations.push('F4 quick-check badge');
+  if (/ayrıntılı analiz/i.test(FREE_STRUCTURAL_SCORE_TR) || !/^0 puan/.test(FREE_STRUCTURAL_SCORE_TR)) {
+    violations.push('F5 structural score line must be 0 points and must not point to the detailed analysis');
+  }
+
+  // The screen (react-native, not importable here) must use them.
+  const screen = fs.readFileSync(path.join(__dirname, '../src/screens/SentenceBuilderScreen.tsx'), 'utf8');
+  if (/Düzeltilmiş hali:|Küçük düzeltme:/.test(screen)) violations.push('F6 screen still hard-codes a correction label');
+  if (!/correctionLabel\(/.test(screen)) violations.push('F6 screen does not use correctionLabel');
+  if (!/QUICK_CHECK_BADGE_TR/.test(screen) || !/QUICK_CHECK_NO_ISSUE_TR/.test(screen)) violations.push('F6 screen does not use the quick-check copy');
+  if (!/FREE_STRUCTURAL_SCORE_TR/.test(screen)) violations.push('F6 screen does not use the structural score line');
+  if (/dilbilgisi hatası\$\{freePointsRule\}|kullanılmadı\$\{freePointsRule\}/.test(screen)) {
+    violations.push('F6 a fail score line still defers to the detailed analysis');
+  }
+
+  const fCount = violations.length - before;
+  console.log(`\n${BOLD}F. Display copy (edit-kind labels ${kinds.length}, quick check, score line)${RESET}`);
+  console.log(`   ${fCount === 0 ? GREEN + 'no violations' : RED + fCount + ' violation(s)'}${RESET}`);
+}
+
 // ─── Verdict ──────────────────────────────────────────────────────────────────
 
-sectionD().then(sectionE).then(() => {
+sectionD().then(sectionE).then(sectionF).then(() => {
   console.log('');
   if (violations.length > 0) {
     console.log(`${RED}${BOLD}FAIL — ${violations.length} violation(s):${RESET}`);
