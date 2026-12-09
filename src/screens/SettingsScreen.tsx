@@ -263,7 +263,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       setTestNotifStatus('sent');
       setTimeout(() => setTestNotifStatus('idle'), 4000);
     } catch (_) {
-      Alert.alert('Hata', 'Bildirim gönderilemedi.');
+      Alert.alert('Hata', 'Bildirim gönderilemedi.', [{ text: 'Tamam' }]);
     }
   };
 
@@ -299,12 +299,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               dispatch({ type: 'RESET_PROGRESS' });
             });
             if (!ok) {
-              Alert.alert('Sıfırlanmadı', 'İlerlemenin kopyası kaydedilemedi, bu yüzden hiçbir şey silinmedi. Lütfen tekrar dene.');
+              Alert.alert('Sıfırlanmadı', 'İlerlemenin kopyası kaydedilemedi, bu yüzden hiçbir şey silinmedi. Lütfen tekrar dene.', [{ text: 'Tamam' }]);
               return;
             }
             clearEnrichmentCache(); // also wipe optional API cache
             if (navigation && navigation.replace) {
-              navigation.replace('LevelSelection');
+              navigation.replace('Main'); // level is kept (see the alert), so no level selection
             }
           },
         },
@@ -327,7 +327,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           onPress: async () => {
             const saved = await readSnapshot(AsyncStorage, snap.key);
             if (!saved) {
-              Alert.alert('Geri yüklenemedi', 'Kopya okunamadı. İlerlemen değişmedi.');
+              Alert.alert('Geri yüklenemedi', 'Kopya okunamadı. İlerlemen değişmedi.', [{ text: 'Tamam' }]);
               refreshSnapshot();
               return;
             }
@@ -338,6 +338,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             Alert.alert(
               ok ? 'Geri yüklendi' : 'Geri yüklenemedi',
               ok ? 'İlerlemen kopyadan geri yüklendi.' : 'Şu anki ilerlemenin kopyası kaydedilemedi, bu yüzden hiçbir şey değişmedi.',
+              [{ text: 'Tamam' }],
             );
           },
         },
@@ -350,7 +351,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     setIsRestoringPurchases(true);
     try {
       // SET_PREMIUM is dispatched by the app-level callback with the answer.
-      Alert.alert('Satın Alımları Geri Yükle', restoreResultMessage(await restoreSubscriptions()));
+      Alert.alert('Satın Alımları Geri Yükle', restoreResultMessage(await restoreSubscriptions()), [{ text: 'Tamam' }]);
     } finally {
       setIsRestoringPurchases(false);
     }

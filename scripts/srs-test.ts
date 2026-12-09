@@ -1433,6 +1433,28 @@ test('WM8: no screen shows "öğrenilen" / "Öğrendiğin" for a word set any mo
   eq(offenders.join(), '', 'files still using the old wording');
 });
 
+// Sprint A simulator QA: the reset alert says the level is kept, so the reset
+// must not send the user back through level selection; every Settings alert
+// has a Turkish button (an alert without buttons shows the system "OK").
+test('RS13: a reset keeps the level and returns to Home, not level selection', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  const reset = src.slice(src.indexOf("dispatch({ type: 'RESET_PROGRESS' })"), src.indexOf('const handleRestoreCopy'));
+  eq(/replace\('LevelSelection'\)/.test(reset), false, 'reset navigates to LevelSelection');
+  eq(/replace\('Main'\)/.test(reset), true, 'reset returns to Main');
+});
+
+test('RS14: no Settings alert falls back to the English system "OK" button', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  // Alert.alert(title, message) with no buttons array → the system "OK".
+  const bare = src.match(/Alert\.alert\(\s*[^\[]*?\)\s*;/g)?.filter(a => !/\[/.test(a)) ?? [];
+  eq(bare.length, 0, `alerts without buttons: ${bare.map(a => a.slice(0, 60)).join(' | ')}`);
+});
+
+test('RS15: Home never says "after your first lesson" once a lesson is done today', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'HomeScreen.tsx'), 'utf8');
+  eq(/\{isNewUser && goal\.done === 0 \? \(\s*<Text style=\{styles\.heroWelcome\}>/.test(src), true, 'welcome text gated on no lesson done today');
+});
+
 // ═══ P. Paused lesson — resume (Sprint 8.5, A10) ═════════════════════════════
 //
 // A lesson the user leaves (exit, app killed, phone restarted) resumes where it

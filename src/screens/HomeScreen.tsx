@@ -400,7 +400,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   </View>
                 </View>
 
-                {isNewUser ? (
+                {isNewUser && goal.done === 0 ? (
                   <Text style={styles.heroWelcome}>
                     Hoş geldin. İlk dersinden sonra günlük hedefin, serin ve puanların burada görünecek.
                   </Text>
