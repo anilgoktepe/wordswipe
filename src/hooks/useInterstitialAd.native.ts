@@ -5,13 +5,16 @@
  *   - respects the shared daily cap (MAX_DAILY_ADS)
  *   - caps at MAX_SESSION_INTERSTITIALS per app session
  *   - never shown to premium users
+ *   - only at an ad break (utils/adPolicy adBreakAllowed): not in the first
+ *     session, never in a redo — the caller passes that as `eligible`
  *   - never requested before the consent gate allows ads
  *   - dispatches RECORD_AD_SHOWN so the daily counter stays accurate
  *   - silently no-ops if the ad fails to load
  *
  * Usage (inside any screen component):
- *   const { showInterstitial } = useInterstitialAd();
- *   // call showInterstitial() at a natural break point, e.g. after a lesson
+ *   const { showInterstitial } = useInterstitialAd(eligible);
+ *   // await showInterstitial() at a natural break point (leaving Results):
+ *   // it resolves when the ad is closed, or at once when none is shown
  *
  * Metro picks this file on native; useInterstitialAd.ts is the web no-op.
  */
@@ -36,10 +39,11 @@ import { canRequestAd } from '../utils/adPolicy';
 // (i.e. each cold start), which is exactly the "per session" scope we want.
 let sessionInterstitialsShown = 0;
 
-export function useInterstitialAd() {
+export function useInterstitialAd(eligible: boolean) {
   const { state, dispatch } = useApp();
   const adRef = useRef<any>(null);
   const loadedRef = useRef(false);
+  const closedRef = useRef<(() => void) | null>(null);
   const adsAllowed = useAdsAllowed();
 
   // Pre-load the interstitial as soon as the hook mounts, but only if it
@@ -47,6 +51,7 @@ export function useInterstitialAd() {
   // premium users or when both caps are already reached).
   useEffect(() => {
     if (!InterstitialAd) return; // Expo Go: native module unavailable
+    if (!eligible) return;
     if (!canRequestAd({ unitId: INTERSTITIAL_UNIT_ID, isPremium: state.isPremium, adsAllowed })) return;
     const dailyCapReached = state.dailyAdsShown >= MAX_DAILY_ADS;
     const sessionCapReached = sessionInterstitialsShown >= MAX_SESSION_INTERSTITIALS;
@@ -67,6 +72,13 @@ export function useInterstitialAd() {
       sessionInterstitialsShown += 1;
       dispatch({ type: 'RECORD_AD_SHOWN' });
       loadedRef.current = false;
+      closedRef.current?.();
+    });
+
+    // A failed load or show must not leave the caller waiting for a close.
+    const unsubError = ad.addAdEventListener(AdEventType.ERROR, () => {
+      loadedRef.current = false;
+      closedRef.current?.();
     });
 
     ad.load();
@@ -75,6 +87,7 @@ export function useInterstitialAd() {
     return () => {
       unsubLoaded();
       unsubClosed();
+      unsubError();
       // A consent change re-creates the ad: never show one that has not loaded.
       adRef.current = null;
       loadedRef.current = false;
@@ -82,17 +95,22 @@ export function useInterstitialAd() {
   }, [adsAllowed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
-   * Call this at a natural break point (e.g. after finishing a lesson).
-   * It is safe to call even if the ad hasn't loaded yet — it will simply
-   * no-op rather than throw.
+   * Call this at a natural break point (leaving Results).  Resolves when the
+   * ad is closed — so the screen that shows it stays mounted and counts the
+   * impression — or at once when no ad is shown (not loaded, not eligible).
    */
-  function showInterstitial() {
-    if (!canRequestAd({ unitId: INTERSTITIAL_UNIT_ID, isPremium: state.isPremium, adsAllowed: adConsent.allowed() })) return;
-    if (state.dailyAdsShown >= MAX_DAILY_ADS) return;
-    if (sessionInterstitialsShown >= MAX_SESSION_INTERSTITIALS) return;
-    if (!loadedRef.current || !adRef.current) return;
+  function showInterstitial(): Promise<void> {
+    if (!eligible) return Promise.resolve();
+    if (!canRequestAd({ unitId: INTERSTITIAL_UNIT_ID, isPremium: state.isPremium, adsAllowed: adConsent.allowed() })) return Promise.resolve();
+    if (state.dailyAdsShown >= MAX_DAILY_ADS) return Promise.resolve();
+    if (sessionInterstitialsShown >= MAX_SESSION_INTERSTITIALS) return Promise.resolve();
+    if (!loadedRef.current || !adRef.current) return Promise.resolve();
 
-    adRef.current.show();
+    const ad = adRef.current;
+    return new Promise<void>(resolve => {
+      closedRef.current = () => { closedRef.current = null; resolve(); };
+      Promise.resolve(ad.show()).catch(() => closedRef.current?.());
+    });
   }
 
   return { showInterstitial };

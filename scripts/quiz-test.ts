@@ -514,6 +514,18 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('P7 redo session earns no streak bonus', bonus('redo'), false);
   expect('P7 Zorlandıklarım practice earns no streak bonus', bonus('practice'), false);
   expect('P7 no lesson kind → no streak bonus', bonus(undefined), false);
+
+  // C4 (Sprint A): a wrong-words redo pays at most the plain first-answer XP
+  // per word — never a streak bonus, nothing for a retry.  The reducer then
+  // pays a word once per day (srs X8), so an already paid word gets 0.
+  const redoBonus = Lesson ? Lesson.lessonEarnsStreakBonus('redo') : true;
+  const redoPay = (streak: number) => {
+    const s = computeAnswerXp({ isFirstAttempt: true, streak, streakBonusEnabled: redoBonus });
+    return s.baseXp + s.bonusXp;
+  };
+  expect('P8 a redo answer never pays more than the plain first-answer XP',
+    Math.max(...[0, 1, 2, 5, 8, 9, 11].map(redoPay)), BASE_QUIZ_XP);
+  expect('P8 a redo retry pays nothing', computeAnswerXp({ isFirstAttempt: false, streak: 2, streakBonusEnabled: redoBonus }).baseXp, 0);
 }
 
 // ── T: session tally — what Results shows (Sprint 8) ──────────────────────────

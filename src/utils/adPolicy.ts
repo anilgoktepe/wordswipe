@@ -21,9 +21,10 @@
  *
  *   An ad is requested only for a free user, after saved progress (and with
  *   it the Premium flag) has loaded and the first subscription check has
- *   answered (a reinstalled subscriber has no saved Premium flag yet), once
+ *   answered (a reinstalled subscriber has no saved Premium flag yet), after
+ *   the first session is complete (no consent form or ad before that), once
  *   the consent gate allows ads (UMP canRequestAds), and only for a
- *   configured unit.
+ *   configured unit.  A redo is never interrupted by an ad.
  */
 
 export type AdMode = 'off' | 'test' | 'production';
@@ -79,9 +80,49 @@ export function resolveAdUnits(mode: AdMode, platform: AdPlatform, production: P
   return units;
 }
 
-/** Whether to run the consent gate (and with it any ad loading) at all. */
-export function shouldStartAds(s: { mode: AdMode; isLoaded: boolean; isPremium: boolean; entitlementChecked: boolean }): boolean {
-  return s.mode !== 'off' && s.isLoaded && s.entitlementChecked && !s.isPremium;
+/**
+ * Whether to run the consent gate (and with it any ad loading) at all.  Not
+ * before the first session is complete: the UMP / ATT dialogs never stack on
+ * onboarding or the first lesson's Results.
+ */
+export function shouldStartAds(s: {
+  mode: AdMode; isLoaded: boolean; isPremium: boolean; entitlementChecked: boolean; firstSessionComplete: boolean;
+}): boolean {
+  return s.mode !== 'off' && s.isLoaded && s.entitlementChecked && !s.isPremium && s.firstSessionComplete;
+}
+
+/**
+ * The ad bootstrap effect (hooks/useAdBootstrap.ts): with start false,
+ * rewarded ads stop and the consent gate is not asked.  Otherwise the gate
+ * runs once per launch and rewarded ads preload only while it allows ads.
+ * Returns the effect's cleanup.
+ */
+export function startAds(
+  start: boolean,
+  gate: Pick<ConsentGate, 'ensure' | 'allowed' | 'subscribe'>,
+  rewarded: { preload(): void; stop(): void },
+): (() => void) | undefined {
+  if (!start) {
+    rewarded.stop();
+    return undefined;
+  }
+  const sync = () => {
+    if (gate.allowed()) rewarded.preload();
+    else rewarded.stop();
+  };
+  const unsubscribe = gate.subscribe(sync);
+  void gate.ensure();
+  sync();
+  return unsubscribe;
+}
+
+/**
+ * A natural break that may carry an ad (the Results banner, the interstitial
+ * when Results is left): a free user, after the first session, never in a
+ * wrong-words or lesson redo.  Consent, unit and caps are checked as well.
+ */
+export function adBreakAllowed(s: { isPremium: boolean; firstSessionComplete: boolean; redo: boolean }): boolean {
+  return !s.isPremium && s.firstSessionComplete && !s.redo;
 }
 
 /**
@@ -130,6 +171,24 @@ export function rewardedChoice(s: { isPremium: boolean; availability: RewardedAv
   if (s.availability === 'ready') return 'show_ad';
   if (s.availability === 'loading') return 'wait';
   return 'unavailable';
+}
+
+/**
+ * Results' full lesson redo: not offered in the first session; Premium (no
+ * ad) always; a free user not inside a redo (a redo is ad-free) and only
+ * when an ad can come.
+ */
+export function fullRedoOffer(s: {
+  isPremium: boolean; firstSessionComplete: boolean; redo: boolean; availability: RewardedAvailability;
+}): boolean {
+  if (!s.firstSessionComplete) return false;
+  if (s.isPremium) return true;
+  return !s.redo && s.availability !== 'unavailable';
+}
+
+/** A rewarded entry says it shows an ad (AdMob policy); Premium is granted without one. */
+export function rewardedLabel(title: string, isPremium: boolean): string {
+  return isPremium ? title : `${title} · Reklam izle`;
 }
 
 // ─── Consent gate (Google UMP) ───────────────────────────────────────────────

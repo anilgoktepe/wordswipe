@@ -15,7 +15,7 @@ import { ProgressBar } from '../components/ProgressBar';
 import { ActionRow } from '../components/ActionRow';
 import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, toneColors } from '../utils/theme';
-import { FREE_SESSION_CAP } from '../utils/monetization';
+import { dailyGoal } from '../utils/dailyAllowance';
 import { groupByStage } from '../utils/reviewQueue';
 import { quizStatsRate } from '../utils/progressStats';
 
@@ -36,11 +36,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   const difficultCount = stageGroups.difficult.length;
 
   // Daily goal: the same numbers Home shows.
-  const lessonSize = state.lessonSize ?? 20;
-  const goalTotal = state.isPremium
-    ? lessonSize
-    : (state.dailyLessonBonusClaimed ? FREE_SESSION_CAP + 5 : FREE_SESSION_CAP);
-  const goalDone = Math.min(state.dailyProgress, goalTotal);
+  const { done: goalDone, target: goalTotal } = dailyGoal(state);
 
   let usedSum = 0;
   let recallSum = 0;
@@ -67,14 +63,14 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
           </Text>
           <View style={styles.goalHeader}>
             <Text style={[styles.label, { color: theme.textSecondary }]}>Günlük hedef</Text>
-            <Text style={[styles.value, { color: theme.text }]}>{goalDone} / {goalTotal} kelime</Text>
+            <Text style={[styles.value, { color: theme.text }]}>{goalDone} / {goalTotal} ders</Text>
           </View>
           <ProgressBar
             value={goalDone}
             max={goalTotal}
             theme={theme}
             accessibilityLabel="Günlük hedef"
-            valueText={`${goalDone} / ${goalTotal} kelime`}
+            valueText={`${goalDone} / ${goalTotal} ders`}
             height={10}
           />
 

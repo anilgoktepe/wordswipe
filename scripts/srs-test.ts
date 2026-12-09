@@ -518,7 +518,7 @@ function studiedToday(): AppState {
   return {
     ...run(fresh(), learn(1), learn(2), quizXp(1)),
     dailyAdsShown: 2,
-    dailyBaseSessionStarted: true,
+    dailyFreeLessonsStarted: 2,
     dailyLessonBonusClaimed: true,
     dailyBonusSessionStarted: true,
     lastReviewWordIds: [1],
@@ -543,7 +543,7 @@ test('G3: CHECK_NEW_DAY resets dailyAdsShown', () => {
 test('G5: CHECK_NEW_DAY resets the session flags', () => {
   const s = studiedToday(); advance(DAY);
   const n = run(s, { type: 'CHECK_NEW_DAY' });
-  eq(n.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted');
+  eq(n.dailyFreeLessonsStarted, 0, 'dailyFreeLessonsStarted');
   eq(n.dailyLessonBonusClaimed, false, 'dailyLessonBonusClaimed');
   eq(n.dailyBonusSessionStarted, false, 'dailyBonusSessionStarted');
 });
@@ -558,7 +558,7 @@ test('G7: answering after midnight without CHECK_NEW_DAY resets the session flag
   setNow(RealDate.parse('2026-12-04T00:05:00+03:00'));
   const n = run(s, learn(3));
   eq(n.dailyProgress, 1, 'dailyProgress');
-  eq(n.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted (a Free user must not be locked out of the new day)');
+  eq(n.dailyFreeLessonsStarted, 0, 'dailyFreeLessonsStarted (a Free user must not be locked out of the new day)');
   eq(n.dailyLessonBonusClaimed, false, 'dailyLessonBonusClaimed');
 });
 
@@ -575,7 +575,7 @@ test('G9: a session started after midnight on a stale state keeps its flags thro
   // Each setter alone, so each one's own day roll is what is tested.
   const then = (type: string) => run(s, act({ type }), learn(3));
   eq(then('MARK_BASE_SESSION_STARTED').todayDate, dayString(now()), 'todayDate');
-  eq(then('MARK_BASE_SESSION_STARTED').dailyBaseSessionStarted, true, 'dailyBaseSessionStarted (no second free base session)');
+  eq(then('MARK_BASE_SESSION_STARTED').dailyFreeLessonsStarted, 1, 'dailyFreeLessonsStarted (no second free base session)');
   eq(then('CLAIM_LESSON_BONUS').dailyLessonBonusClaimed, true, 'dailyLessonBonusClaimed');
   eq(then('MARK_BONUS_SESSION_STARTED').dailyBonusSessionStarted, true, 'dailyBonusSessionStarted');
   eq(then('RECORD_AD_SHOWN').dailyAdsShown, 1, 'dailyAdsShown');
@@ -659,10 +659,10 @@ test('K7: flying east (Istanbul → Tokyo) reaches the next day early — one no
 
 test('K8: clock set back several days → counters reset (no lock-out), todayDate follows the clock', () => {
   let s = run(fresh(), learn(1));
-  s = { ...s, dailyBaseSessionStarted: true };
+  s = { ...s, dailyFreeLessonsStarted: 1 };
   setNow(T0 - 3 * DAY);
   s = run(s, { type: 'CHECK_NEW_DAY' });
-  eq(s.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted');
+  eq(s.dailyFreeLessonsStarted, 0, 'dailyFreeLessonsStarted');
   eq(s.todayDate, dayString(now()), 'todayDate');
 });
 
@@ -697,6 +697,19 @@ test('K11: a long absence (400 days) — streak ends, nothing is lost, every rev
   const q = Queue.buildReviewQueue(words(...range(1, 30)), n.wordProgress, { now: now(), cap: 10 });
   eq(q.dueCount, 30, 'dueCount');
   eq(q.words.length, 10, 'session capped');
+});
+
+test('K12 [C7]: flying west after midnight does not reset the daily ad count (same day rule as rollDay)', () => {
+  setNow(T0 + 14 * HOUR); // 00:00 Istanbul, 4 Dec
+  let s = run(fresh(), { type: 'RECORD_AD_SHOWN' }, { type: 'RECORD_AD_SHOWN' });
+  eq(s.dailyAdsShown, 2, 'two ads today');
+  process.env.TZ = 'America/New_York'; // 16:00, 3 Dec there — the stored day is one ahead
+  eq(run(s, { type: 'RECORD_AD_SHOWN' }).dailyAdsShown, 3, 'the next ad counts on, not from 0');
+  s = reloadState(s);
+  eq(s.dailyAdsShown, 2, 'a cold start keeps the count');
+  advance(10 * HOUR); // 02:00, 4 Dec in New York: the stored day (4 Dec) is simply today now
+  eq(s.todayDate, dayString(now()), 'the stored day did not move back');
+  eq(run(s, { type: 'RECORD_AD_SHOWN' }).dailyAdsShown, 3, 'still the same ad day as the other daily counters');
 });
 
 // ═══ X. Quiz XP ledger (reducer side of Quiz Policy A) ════════════════════════
@@ -1360,7 +1373,7 @@ test('P1 [A10]: starting a free lesson records it and uses today\'s free right i
   eq(l.wordIds.join(), '1,2,3', 'wordIds');
   eq(l.cardIndex, 0, 'cardIndex');
   eq(l.quiz, null, 'quiz not started');
-  eq(s.dailyBaseSessionStarted, true, 'free right used');
+  eq(s.dailyFreeLessonsStarted, 1, 'free right used');
   eq(s.sessionWords.length, 3, 'session words');
   eq(Object.keys(s.wordProgress).length, 3, 'words seeded like SET_SESSION_WORDS');
 });
@@ -1368,9 +1381,9 @@ test('P1 [A10]: starting a free lesson records it and uses today\'s free right i
 test('P2 [A10]: the bonus lesson uses the bonus flag; a Premium lesson uses no free right', () => {
   const b = run(fresh(), startLesson('free-bonus', [1]));
   eq(b.dailyBonusSessionStarted, true, 'bonus flag');
-  eq(b.dailyBaseSessionStarted, false, 'base flag untouched');
+  eq(b.dailyFreeLessonsStarted, 0, 'base flag untouched');
   const p = run({ ...fresh(), isPremium: true }, startLesson('premium', [1]));
-  eq(p.dailyBaseSessionStarted || p.dailyBonusSessionStarted, false, 'premium uses no flag');
+  eq(p.dailyFreeLessonsStarted > 0 || p.dailyBonusSessionStarted, false, 'premium uses no flag');
   eq(lessonOf(p).kind, 'premium', 'kind');
 });
 
@@ -1388,7 +1401,7 @@ test('P4 [A10]: the current card and the used right survive a restart the same d
   const n = reloadState(s);
   eq(lessonOf(n)?.cardIndex, 2, 'cardIndex after restart');
   eq(lessonOf(n)?.kind, 'free-base', 'kind after restart');
-  eq(n.dailyBaseSessionStarted, true, 'the right stays used — no new free lesson');
+  eq(n.dailyFreeLessonsStarted, 1, 'the right stays used — no new free lesson');
 });
 
 test('P5 [A10]: updates for another lesson id change nothing', () => {
@@ -1444,7 +1457,7 @@ test('P9 [A10]: finishing clears the lesson; nothing is left to resume', () => {
   const s = run(fresh(), startLesson('free-base', [1]), lessonQuizStart(storedQuiz([1])), finishLesson());
   eq(lessonOf(s), null, 'cleared');
   eq(lessonOf(reloadState(s)), null, 'cleared after restart');
-  eq(s.dailyBaseSessionStarted, true, 'the right stays used');
+  eq(s.dailyFreeLessonsStarted, 1, 'the right stays used');
 });
 
 test('P10 [A10]: yesterday\'s lesson resumes the next day without using the new day\'s right', () => {
@@ -1453,12 +1466,12 @@ test('P10 [A10]: yesterday\'s lesson resumes the next day without using the new 
   advance(DAY);
   s = reloadState(s);
   eq(lessonOf(s)?.day, yesterday, 'the lesson is kept, dated yesterday');
-  eq(s.dailyBaseSessionStarted, false, 'today\'s right is still free');
+  eq(s.dailyFreeLessonsStarted, 0, 'today\'s right is still free');
   s = run(s, finishLesson());
-  eq(s.dailyBaseSessionStarted, false, 'finishing yesterday\'s lesson does not use today\'s right');
+  eq(s.dailyFreeLessonsStarted, 0, 'finishing yesterday\'s lesson does not use today\'s right');
   s = run(s, startLesson('free-base', [3], 'L2'));
   eq(lessonOf(s)?.id, 'L2', 'today\'s lesson starts');
-  eq(s.dailyBaseSessionStarted, true, 'and uses today\'s right');
+  eq(s.dailyFreeLessonsStarted, 1, 'and uses today\'s right');
 });
 
 test('P11 [A10]: midnight with the app open keeps the lesson and frees the new day\'s right', () => {
@@ -1466,7 +1479,7 @@ test('P11 [A10]: midnight with the app open keeps the lesson and frees the new d
   advance(DAY);
   s = run(s, { type: 'CHECK_NEW_DAY' });
   eq(lessonOf(s)?.id, 'L1', 'lesson kept');
-  eq(s.dailyBaseSessionStarted, false, 'new day\'s right');
+  eq(s.dailyFreeLessonsStarted, 0, 'new day\'s right');
 });
 
 test('P12 [A10]: flying west after midnight does not open a second free lesson', () => {
@@ -1474,7 +1487,7 @@ test('P12 [A10]: flying west after midnight does not open a second free lesson',
   let s = run(fresh(), startLesson('free-base', [1]), finishLesson());
   process.env.TZ = 'America/New_York'; // 16:00, 3 Dec there
   s = reloadState(s);
-  eq(s.dailyBaseSessionStarted, true, 'the stored day is one ahead → still today, right stays used');
+  eq(s.dailyFreeLessonsStarted, 1, 'the stored day is one ahead → still today, right stays used');
 });
 
 test('P13 [A10]: migration — missing, malformed and valid saved lessons', () => {
@@ -1541,9 +1554,9 @@ test('P17 [A10]: a lesson started on a stale state past midnight uses the new da
   s = run(s, startLesson('free-base', [2], 'L2'));
   eq(s.todayDate, dayString(now()), 'day rolled first');
   eq(lessonOf(s)?.day, dayString(now()), 'lesson dated today');
-  eq(s.dailyBaseSessionStarted, true, 'today\'s right used');
+  eq(s.dailyFreeLessonsStarted, 1, 'today\'s right used');
   const reopened = reloadState(s);
-  eq(reopened.dailyBaseSessionStarted, true, 'and still used after a restart');
+  eq(reopened.dailyFreeLessonsStarted, 1, 'and still used after a restart');
 });
 
 test('P15 [A10]: RESET_PROGRESS clears the saved lesson', () => {
@@ -2105,7 +2118,7 @@ test('RS6 [P1-8]: restoring cannot pay a word\'s quiz XP twice the same day or r
   const paid = r.xp;
   eq(run(r, quizXp(2)).xp, paid, 'word 2 already paid today');
   eq(run(r, quizXp(1)).xp, paid, 'word 1 already paid today');
-  eq(r.dailyBaseSessionStarted, true, 'free lesson used after the reset stays used');
+  eq(r.dailyFreeLessonsStarted, 1, 'free lesson used after the reset stays used');
   eq((r as any).activeLesson?.id, 'L1', 'the lesson in progress is kept');
 });
 
@@ -2186,6 +2199,200 @@ test('TH4 [P2-7]: the preference is validated, persisted, idempotent and kept by
   const reset = run(s, { type: 'RESET_PROGRESS' });
   eq((reset as any).themePreference, 'light', 'reset keeps it');
   eq(reset.darkMode, false, 'and the effective appearance');
+});
+
+// ─── FL: daily free allowance — 2 lessons, shared across levels (Sprint A, C1/C3)
+//
+// A free user gets FREE_DAILY_LESSONS lessons of FREE_SESSION_CAP new words a
+// day, counted when a lesson starts (a paused lesson holds its right), shared
+// by every level.  The daily goal counts finished lessons, so a lesson with a
+// mistake still completes it.  Rules: src/utils/dailyAllowance.ts.
+
+function allowanceModule(): any {
+  try { return require('../src/utils/dailyAllowance'); }
+  catch (e) { throw new Error(`src/utils/dailyAllowance loads: ${String(e).slice(0, 120)}`); }
+}
+const freeUsed = (s: AppState) => (s as any).dailyFreeLessonsStarted;
+const twoFreeLessons = (s: AppState) =>
+  run(s, startLesson('free-base', [1, 2]), finishLesson(), startLesson('free-base', [3, 4], 'L2'), finishLesson('L2'));
+
+test('FL1 [C1]: each free lesson started counts — two a day; Premium and bonus lessons use no free lesson', () => {
+  eq(allowanceModule().FREE_DAILY_LESSONS, 2, 'two free lessons a day');
+  const one = run(fresh(), startLesson('free-base', [1, 2]));
+  eq(freeUsed(one), 1, 'counted when it starts');
+  eq(freeUsed(twoFreeLessons(fresh())), 2, 'second lesson counted');
+  eq(freeUsed(run({ ...fresh(), isPremium: true }, startLesson('premium', [1]))), 0, 'Premium');
+  eq(freeUsed(run(fresh(), startLesson('free-bonus', [1]))), 0, 'the bonus lesson has its own flag');
+});
+
+test('FL2 [C1, P2-2]: changing level hands out no extra free lesson and no extra bonus lesson', () => {
+  let s = twoFreeLessons({ ...fresh(), level: 'easy' });
+  s = run(s, { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [5], 'L3'), finishLesson('L3'));
+  s = run(s, { type: 'SET_LEVEL', level: 'medium' }, { type: 'SET_LEVEL', level: 'hard' });
+  eq(s.level, 'hard', 'level changed');
+  eq(freeUsed(s), 2, 'free lessons stay used');
+  eq(s.dailyBonusSessionStarted, true, 'bonus lesson stays used');
+  eq(allowanceModule().lessonLocked(s), true, 'Home stays locked for new lessons');
+});
+
+test('FL3 [C1]: the count belongs to the day — restart keeps it; midnight, next-day start and a stale state reset it', () => {
+  const s = twoFreeLessons(fresh());
+  eq(freeUsed(reloadState(s)), 2, 'same-day restart keeps it');
+  advance(DAY);
+  eq(freeUsed(run(s, { type: 'CHECK_NEW_DAY' })), 0, 'midnight with the app open');
+  eq(freeUsed(reloadState(s)), 0, 'cold start the next day');
+  eq(freeUsed(run(s, startLesson('free-base', [5], 'L3'))), 1, 'stale state: the day rolls first, then the lesson counts');
+});
+
+test('FL4 [C1]: migration — the old one-lesson flag becomes a count (same day true → 1); bad counts are dropped', () => {
+  const old = { xp: 10, todayDate: dayString(now()), dailyBaseSessionStarted: true };
+  const m = Mig.migratePersistedState(old, now());
+  eq((m.loaded as any).dailyFreeLessonsStarted, 1, 'true → 1');
+  sameJSON(Mig.migratePersistedState(m.loaded, now()).loaded, m.loaded, 'idempotent');
+  eq((Mig.migratePersistedState({ ...old, dailyBaseSessionStarted: false }, now()).loaded as any).dailyFreeLessonsStarted ?? 0, 0, 'false → 0');
+  eq((Mig.migratePersistedState({ ...old, dailyFreeLessonsStarted: 2 }, now()).loaded as any).dailyFreeLessonsStarted, 2, 'a saved count wins');
+  eq(freeUsed(run(fresh(), { type: 'LOAD_STATE', state: old as any })), 1, 'same day: one free lesson used');
+  const bad = Mig.migratePersistedState({ dailyFreeLessonsStarted: 'two' }, now());
+  eq(bad.report.invalidFields.includes('dailyFreeLessonsStarted'), true, 'a non-count is reported');
+  eq('dailyFreeLessonsStarted' in bad.loaded, false, 'and dropped');
+  advance(DAY);
+  eq(freeUsed(run(fresh(), { type: 'LOAD_STATE', state: old as any })), 0, 'a save from an earlier day: fresh count');
+});
+
+test('FL5 [C1]: undoing a reset cannot reopen a free lesson — the higher count wins', () => {
+  const before = twoFreeLessons(fresh());
+  const snap2 = JSON.parse(JSON.stringify(App.persistableState(before)));
+  const after = run(before, { type: 'RESET_PROGRESS' }, startLesson('free-base', [5], 'L3'));
+  eq(freeUsed(run(after, act({ type: 'RESTORE_PROGRESS', state: snap2 }))), 2, 'copy 2, now 1 → 2');
+  const snap1 = JSON.parse(JSON.stringify(App.persistableState(run(fresh(), startLesson('free-base', [1]), finishLesson()))));
+  eq(freeUsed(run(twoFreeLessons(fresh()), act({ type: 'RESTORE_PROGRESS', state: snap1 }))), 2, 'copy 1, now 2 → 2');
+});
+
+test('FL6 [C1/C2]: the lesson gate and the rewarded +5 offer', () => {
+  const A = allowanceModule();
+  const st = (p: Record<string, unknown>) => ({
+    isPremium: false, dailyFreeLessonsStarted: 0, dailyLessonBonusClaimed: false,
+    dailyBonusSessionStarted: false, firstSessionComplete: true, ...p,
+  });
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 0 })), false, '0 used → open');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 1 })), false, '1 used → the second lesson is open');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 2 })), true, '2 used → locked');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 2, dailyLessonBonusClaimed: true })), false, 'claimed +5 → the bonus lesson opens');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 2, dailyLessonBonusClaimed: true, dailyBonusSessionStarted: true })), true, 'bonus lesson used → locked');
+  eq(A.lessonLocked(st({ isPremium: true, dailyFreeLessonsStarted: 9 })), false, 'Premium is never locked');
+  eq(A.bonusWordsActive(st({ dailyLessonBonusClaimed: true })), true, 'claimed, not started → active');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 1 })), false, 'not while a free lesson is left');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2 })), true, 'after both free lessons');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2, firstSessionComplete: false })), false, 'never in the first session');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2, dailyLessonBonusClaimed: true })), false, 'once a day');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2, isPremium: true })), false, 'not on Home for Premium');
+});
+
+test('FL7 [C3, P2-1]: the daily goal counts finished lessons — a lesson with a mistake still counts', () => {
+  const A = allowanceModule();
+  const goal = (s: AppState) => { const g = A.dailyGoal(s); return `${g.done}/${g.target}/${g.complete}`; };
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), learn(1), learn(2), learn(3), learn(4), wrong(5), finishLesson());
+  eq(goal(s), '1/2/false', 'one of two free lessons, 4 of 5 first-attempt right');
+  s = run(s, startLesson('free-base', [6, 7], 'L2'), wrong(6), wrong(7), finishLesson('L2'));
+  eq(goal(s), '2/2/true', 'two finished lessons, mistakes and all → complete');
+  eq(goal(run(s, { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [8], 'L3'), finishLesson('L3'))), '2/2/true', 'never past the target');
+  eq(goal(run(fresh(), startLesson('free-base', [1]), learn(1))), '0/2/false', 'a lesson counts when it is finished');
+  eq(goal(run(fresh(), startLesson('free-base', [1]), finishLesson('other'))), '0/2/false', 'another lesson id counts nothing');
+  eq(goal(run({ ...fresh(), isPremium: true }, startLesson('premium', [1]), wrong(1), finishLesson())), '1/1/true', 'Premium: one finished lesson');
+  eq(goal(reloadState(s)), '2/2/true', 'kept across a restart');
+  advance(DAY);
+  eq(goal(run(s, { type: 'CHECK_NEW_DAY' })), '0/2/false', 'a new day starts at 0');
+});
+
+test('FL8 [C3, H3]: Home\'s main button is always a learning action — never Premium', () => {
+  const A = allowanceModule();
+  const p = (x: Record<string, unknown>) => A.homePrimary({
+    hasActiveLesson: false, reviewMode: 'none', canStartLesson: false, difficultCount: 0, learnedCount: 0, ...x,
+  });
+  eq(p({ hasActiveLesson: true, reviewMode: 'due', canStartLesson: true }), 'resume', 'a paused lesson first');
+  eq(p({ reviewMode: 'due', canStartLesson: true }), 'review', 'then due reviews');
+  eq(p({ canStartLesson: true, reviewMode: 'practice' }), 'lesson', 'then a new lesson');
+  eq(p({ reviewMode: 'practice', difficultCount: 2, learnedCount: 3 }), 'practice', 'lessons used → free practice');
+  eq(p({ difficultCount: 2, learnedCount: 3 }), 'difficult', 'then difficult words');
+  eq(p({ learnedCount: 3 }), 'sentence', 'then Cümle Kur');
+  eq(p({}), 'none', 'nothing to do → no main button');
+  const learning = new Set(['resume', 'review', 'lesson', 'practice', 'difficult', 'sentence', 'none']);
+  for (const hasActiveLesson of [false, true]) for (const reviewMode of ['none', 'due', 'practice'])
+    for (const canStartLesson of [false, true]) for (const difficultCount of [0, 2]) for (const learnedCount of [0, 3]) {
+      const r = p({ hasActiveLesson, reviewMode, canStartLesson, difficultCount, learnedCount });
+      assert(learning.has(r), `${JSON.stringify({ hasActiveLesson, reviewMode, canStartLesson, difficultCount, learnedCount })} → ${r}`);
+    }
+});
+
+// ─── FS: the first full learning session (Sprint A, C2) ──────────────────────
+//
+// Until the user leaves the Results of their first lesson: no ad, no consent
+// form, no Premium prompt, no reminder prompt.
+
+const firstDone = (s: AppState) => (s as any).firstSessionComplete;
+
+test('FS1 [C2]: off for a new user, on after the first Results, kept across restart and a progress reset', () => {
+  const s0 = fresh();
+  eq(firstDone(s0), false, 'new user');
+  eq(firstDone(reloadState(run(s0, startLesson('free-base', [1])))), false, 'left mid-lesson → still the first session after a restart');
+  const s = run(s0, startLesson('free-base', [1]), finishLesson(), act({ type: 'COMPLETE_FIRST_SESSION' }));
+  eq(firstDone(s), true, 'after the first Results');
+  assert(run(s, act({ type: 'COMPLETE_FIRST_SESSION' })) === s, 'again → same state (no re-render, no write)');
+  eq(firstDone(reloadState(s)), true, 'kept across a restart');
+  eq(firstDone(run(s, { type: 'RESET_PROGRESS' })), true, 'a progress reset is not a second ad-free first session');
+});
+
+test('FS2 [C2]: migration — a save from before the flag is done when it has any progress; a saved flag wins', () => {
+  const m = (raw: object) => (Mig.migratePersistedState(raw, now()).loaded as any).firstSessionComplete;
+  eq(m({ xp: 5 }), true, 'xp > 0');
+  eq(m({ xp: 0, wordProgress: { 1: { ...emptyProgress(), seenCount: 1, wrongCount: 1 } } }), true, 'any word progress');
+  eq(m({ learnedWordIds: [3] }), true, 'the oldest format with a learned word');
+  eq(m({ xp: 0 }), false, 'nothing yet → still the first session');
+  eq(m({ xp: 50, firstSessionComplete: false }), false, 'a saved flag wins');
+  const once = Mig.migratePersistedState({ xp: 5 }, now()).loaded;
+  sameJSON(Mig.migratePersistedState(once, now()).loaded, once, 'idempotent');
+  const bad = Mig.migratePersistedState({ firstSessionComplete: 'yes' }, now());
+  eq(bad.report.invalidFields.includes('firstSessionComplete'), true, 'a non-boolean is reported');
+  eq(firstDone(run(fresh(), { type: 'LOAD_STATE', state: { xp: 12 } as any })), true, 'LOAD_STATE of an older save with XP');
+  const done = run(fresh(), act({ type: 'COMPLETE_FIRST_SESSION' }));
+  eq(firstDone(run(done, act({ type: 'RESTORE_PROGRESS', state: JSON.parse(JSON.stringify(App.persistableState(fresh()))) }))), true, 'an undo cannot bring the first session back');
+});
+
+test('NR11 [C2]: the reminder is not offered on the first Results or after a redo — from the next session on', () => {
+  const R = reminderModule();
+  const offer = (p: object, ctx: object) => R.shouldOfferReminderAfterSession(p, ctx);
+  eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: false, redo: false }), false, 'first Results: no prompt');
+  eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: true, redo: false }), true, 'the next session\'s Results');
+  eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: true, redo: true }), false, 'not after a redo');
+  eq(offer({ ...R.DEFAULT_REMINDER, prompted: true }, { firstSessionComplete: true, redo: false }), false, 'asked once');
+  const results = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'ResultsScreen.tsx'), 'utf8');
+  assert(/shouldOfferReminderAfterSession\(state\.reminder,\s*\{\s*firstSessionComplete:\s*firstSessionAtMount/.test(results),
+    'Results asks with the flag as it was when the screen opened');
+});
+
+test('FL9 [C1, C3]: Home and Stats show the same lesson-based goal; free-plan copy says two lessons', () => {
+  const read = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', f), 'utf8');
+  for (const f of ['HomeScreen.tsx', 'StatsScreen.tsx']) {
+    const s = read(f);
+    assert(/dailyGoal\(state\)/.test(s), `${f} derives the goal from dailyGoal(state)`);
+    assert(!/dailyProgress, goalTotal|todayProgress/.test(s), `${f} no longer counts words for the goal`);
+    assert(/ders`/.test(s), `${f} labels the goal in lessons`);
+  }
+  const premium = read('PremiumScreen.tsx');
+  assert(premium.includes('günde iki ders'), 'Premium lists two free lessons a day');
+  assert(!premium.includes('günde bir ders'), 'old one-lesson copy removed');
+});
+
+test('X8 [C4]: a wrong-words redo cannot pay a word already paid today; a missed word pays once', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3]), quizXp(1), learn(1), quizXp(2), learn(2), wrong(3), finishLesson());
+  const afterLesson = s.xp;
+  eq(afterLesson, 10, 'lesson paid words 1 and 2');
+  // The redo sends the same AWARD_QUIZ_XP; whatever amount it asks, a paid word pays nothing.
+  s = run(s, quizXp(1, 8), quizXp(2, 8));
+  eq(s.xp, afterLesson, 'already paid today → nothing');
+  s = run(s, quizXp(3), quizXp(3), quizXp(3, 8));
+  eq(s.xp, afterLesson + 5, 'the missed word pays its first answer once');
+  eq(freeUsed(s), 1, 'a redo uses no free lesson');
 });
 
 // ─── Run ─────────────────────────────────────────────────────────────────────

@@ -21,7 +21,6 @@ import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
-import { useInterstitialAd } from '../hooks/useInterstitialAd';
 import { Word, PartOfSpeech } from '../data/vocabulary';
 import { getTheme, toneColors, brand, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
 import { BrandSurface } from '../components/BrandSurface';
@@ -505,7 +504,6 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   const [showSwipeHint, setShowSwipeHint] = useState(!state.hasSeenSwipeHint);
   const swipeHintAnim = useRef(new Animated.Value(0)).current;
   const knowHintFromSwipeRef = useRef(false);
-  const { showInterstitial } = useInterstitialAd();
 
   const words = state.sessionWords.length > 0 ? state.sessionWords : getDailyWords();
 
@@ -579,10 +577,11 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, [currentIndex, words.length, finishLesson, dispatch]);
 
-  const handleFinish = useCallback(async () => {
-    await showInterstitial();
+  // No ad between the flashcards and the quiz: the interstitial comes after
+  // Results (ResultsScreen), at a natural break.
+  const handleFinish = useCallback(() => {
     finishLesson(currentIndex);
-  }, [currentIndex, finishLesson, showInterstitial]);
+  }, [currentIndex, finishLesson]);
 
   const handleSwipeRight = useCallback(() => {
     setShowSwipeHint(false);

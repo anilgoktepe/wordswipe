@@ -154,14 +154,14 @@ async function main(): Promise<void> {
 
   // ── B  when an ad may be requested ─────────────────────────────────────────
   check('B1 Premium is never asked for consent and never gets ads',
-    !P.shouldStartAds({ mode: 'production', isLoaded: true, isPremium: true, entitlementChecked: true })
+    !P.shouldStartAds({ mode: 'production', isLoaded: true, isPremium: true, entitlementChecked: true, firstSessionComplete: true })
     && !P.canRequestAd({ unitId: REAL_UNIT, isPremium: true, adsAllowed: true }));
   check('B2 nothing starts before saved progress (and Premium) is loaded',
-    !P.shouldStartAds({ mode: 'test', isLoaded: false, isPremium: false, entitlementChecked: true }));
-  check('B3 mode off → consent is not even asked', !P.shouldStartAds({ mode: 'off', isLoaded: true, isPremium: false, entitlementChecked: true }));
-  check('B4 free + loaded + ads on → start', P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: true }));
+    !P.shouldStartAds({ mode: 'test', isLoaded: false, isPremium: false, entitlementChecked: true, firstSessionComplete: true }));
+  check('B3 mode off → consent is not even asked', !P.shouldStartAds({ mode: 'off', isLoaded: true, isPremium: false, entitlementChecked: true, firstSessionComplete: true }));
+  check('B4 free + loaded + ads on → start', P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: true, firstSessionComplete: true }));
   check('B8 nothing starts before the first subscription answer (a reinstalled Premium user is never asked)',
-    !P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: false }));
+    !P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: false, firstSessionComplete: true }));
   check('B5 no request before consent allows it', !P.canRequestAd({ unitId: REAL_UNIT, isPremium: false, adsAllowed: false }));
   check('B6 no request for a missing unit', !P.canRequestAd({ unitId: null, isPremium: false, adsAllowed: true }));
   check('B7 free + unit + consent → request', P.canRequestAd({ unitId: REAL_UNIT, isPremium: false, adsAllowed: true }));
@@ -352,6 +352,81 @@ async function main(): Promise<void> {
       ch({ isPremium: false, availability: 'unavailable' }) === 'unavailable');
   } catch (e) {
     failures.push(`H rewarded availability — ${(e as Error).message.slice(0, 100)}`);
+  }
+
+  // ── S  Sprint A placement: first session, redo, natural breaks ─────────────
+  // The first full lesson (until its Results is left) sees no ad and no
+  // consent form; a wrong-words redo never sees an ad; the interstitial comes
+  // after Results, not between flashcards and the quiz.
+  try {
+    const Q = P as any;
+    const free = { mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: true };
+    check('S1 the consent gate (UMP / ATT) does not start during the first session',
+      Q.shouldStartAds({ ...free, firstSessionComplete: false }) === false
+      && Q.shouldStartAds({ ...free, firstSessionComplete: true }) === true);
+
+    // The bootstrap effect itself (hooks/useAdBootstrap.ts runs exactly this).
+    const fakeGate = (allowNow: boolean) => {
+      const calls = { ensure: 0 };
+      let allowed = false;
+      const listeners = new Set<(a: boolean) => void>();
+      return {
+        calls,
+        decide() { allowed = allowNow; for (const l of listeners) l(allowed); },
+        gate: {
+          ensure() { calls.ensure++; return Promise.resolve(allowed); },
+          allowed: () => allowed,
+          subscribe(l: (a: boolean) => void) { listeners.add(l); return () => { listeners.delete(l); }; },
+        },
+      };
+    };
+    const fakeRewarded = () => {
+      const r = { preloads: 0, stops: 0, preload() { r.preloads++; }, stop() { r.stops++; } };
+      return r;
+    };
+    {
+      const g = fakeGate(true); const r = fakeRewarded();
+      Q.startAds(Q.shouldStartAds({ ...free, firstSessionComplete: false }), g.gate, r);
+      g.decide();
+      check('S2 before the first session is complete: ensure() is never called and nothing preloads',
+        g.calls.ensure === 0 && r.preloads === 0 && r.stops === 1, JSON.stringify({ ...g.calls, ...r }));
+    }
+    {
+      const g = fakeGate(false); const r = fakeRewarded();
+      Q.startAds(Q.shouldStartAds({ ...free, firstSessionComplete: true }), g.gate, r);
+      g.decide();
+      check('S3 after it: ensure() once; consent not allowed → no rewarded preload (no ad request)',
+        g.calls.ensure === 1 && r.preloads === 0, JSON.stringify({ ...g.calls, ...r }));
+    }
+    {
+      const g = fakeGate(true); const r = fakeRewarded();
+      const unsubscribe = Q.startAds(true, g.gate, r);
+      check('S4 nothing preloads before the gate decides', r.preloads === 0);
+      g.decide();
+      check('S5 consent allows ads → rewarded preload starts; the effect cleans up its listener',
+        r.preloads === 1 && typeof unsubscribe === 'function');
+    }
+
+    const brk = (p: Record<string, unknown>) => Q.adBreakAllowed({ isPremium: false, firstSessionComplete: true, redo: false, ...p });
+    check('S6 ad breaks (Results banner, interstitial after Results): free user after the first session',
+      brk({}) === true);
+    check('S7 no ad break in the first session, in a redo, or for Premium',
+      brk({ firstSessionComplete: false }) === false && brk({ redo: true }) === false && brk({ isPremium: true }) === false);
+
+    const redo = (p: Record<string, unknown>) => Q.fullRedoOffer({ isPremium: false, firstSessionComplete: true, redo: false, availability: 'ready', ...p });
+    check('S8 the ad-funded full redo is offered after the first session when an ad can come',
+      redo({}) === true && redo({ availability: 'loading' }) === true);
+    check('S9 …not in the first session (also not for Premium), not inside a redo, not when no ad can come',
+      redo({ firstSessionComplete: false }) === false && redo({ firstSessionComplete: false, isPremium: true }) === false
+      && redo({ redo: true }) === false && redo({ availability: 'unavailable' }) === false);
+    check('S10 Premium (no ad) keeps the full redo, also after a redo and with ads off',
+      redo({ isPremium: true, redo: true, availability: 'unavailable' }) === true);
+
+    check('S11 a rewarded entry says it shows an ad (free); Premium sees the plain title',
+      Q.rewardedLabel('Dersi Yeniden Çalış', false) === 'Dersi Yeniden Çalış · Reklam izle'
+      && Q.rewardedLabel('Dersi Yeniden Çalış', true) === 'Dersi Yeniden Çalış');
+  } catch (e) {
+    failures.push(`S first session / redo placement — ${(e as Error).message.slice(0, 100)}`);
   }
 
   } // if (P)
@@ -548,7 +623,7 @@ async function main(): Promise<void> {
     /canRequestAd\(\{\s*unitId:\s*BANNER_UNIT_ID,\s*isPremium:\s*state\.isPremium,\s*adsAllowed:\s*adConsent\.allowed\(\)/.test(src('src/screens/ResultsScreen.tsx')));
   check('G5 ad bootstrap waits for the first subscription answer',
     /shouldStartAds\(\{[^}]*entitlementChecked/.test(src('src/hooks/useAdBootstrap.ts'))
-    && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\)\)/.test(src('App.js')));
+    && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\)[,)]/.test(src('App.js')));
   check('G6 the first subscription answer (or no store) is signalled',
     /\.finally\(markEntitlementChecked\)/.test(src('src/hooks/useSubscription.ts')));
   const adFiles = ['src/components/AdBanner.native.tsx', 'src/hooks/useInterstitialAd.native.ts', 'src/services/rewardedAdService.native.ts'];
@@ -567,7 +642,7 @@ async function main(): Promise<void> {
     && /\{wrongCount > 0 && \(\s*<Button\s+title=\{`Yanlışlarını Yeniden Çalış/.test(results)
     && /_withRewardedAd\('retry',\s*_execRetry\)/.test(results)
     && !/freeWhenNoAds/.test(results + home + src('src/utils/adPolicy.ts'))
-    && /!redoUnavailable\s*&&\s*\(\s*<Button\s+title="Dersi Yeniden Çalış"/.test(results)
+    && /offerFullRedo\s*&&\s*\(\s*<Button\s+title=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
     && /consent:\s*adConsent\.status\(\)/.test(results) && /consent:\s*adConsent\.status\(\)/.test(home));
   check('G11 Home bonus goes through rewardedChoice without a free path and is hidden when ads cannot come',
     /rewardedChoice\(\{[\s\S]{0,300}?\}\)\)\s*\{\s*case 'unavailable':\s*return;/.test(home) && /canOfferLessonBonusAd\s*&&\s*!bonusUnavailable/.test(home));
@@ -578,6 +653,32 @@ async function main(): Promise<void> {
     /privacyEntry\(\{[^}]*isPremium:\s*state\.isPremium[^}]*\}\)/.test(src('src/screens/SettingsScreen.tsx'))
     && /\{privacyRow && \(/.test(src('src/screens/SettingsScreen.tsx'))
     && !/adConsent\.showPrivacyOptions\(\)/.test(src('src/screens/SettingsScreen.tsx').replace(/\{privacyRow && \([\s\S]*?\n {12}\)\}/, '')));
+
+  // Sprint A (C2/C4/C5/C6): the wiring around the S-section rules.
+  const flash = src('src/screens/FlashcardScreen.tsx');
+  const quiz = src('src/screens/QuizScreen.tsx');
+  check('G13 no interstitial between flashcards and the quiz (or inside the quiz)',
+    !/useInterstitialAd|showInterstitial/.test(flash + quiz));
+  check('G14 the interstitial comes when Results is left for Home, only for an ad break, and Home waits for it to close',
+    /useInterstitialAd\(\s*adBreak\s*\)/.test(results)
+    && /const adBreak = useRef\(\s*adBreakAllowed\(\{[^}]*firstSessionComplete:\s*firstSessionAtMount[^}]*redo:\s*isRedo/.test(results)
+    && /const handleNewLesson = async \(\) => \{\s*await showInterstitial\(\);[\s\S]{0,200}navigation\.replace\('Main'\)/.test(results));
+  check('G15 the interstitial hook neither preloads nor shows outside an ad break',
+    (inter.match(/if \(!eligible\) return/g) ?? []).length === 2);
+  check('G16 the Results banner needs an ad break as well as consent; the ad bootstrap waits for the first session',
+    /adBreak\s*&&\s*state\.dailyAdsShown < MAX_DAILY_ADS\s*&&\s*canRequestAd\(/.test(results)
+    && /startAds\(\s*shouldStartAds\(\{[^}]*firstSessionComplete[^}]*\}\)/.test(src('src/hooks/useAdBootstrap.ts'))
+    && !/adConsent\.ensure\(\)/.test(src('src/hooks/useAdBootstrap.ts'))
+    && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\),\s*state\.firstSessionComplete\)/.test(src('App.js')));
+  check('G17 every rewarded entry says it shows an ad (title and accessibility label)',
+    /title=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
+    && /accessibilityLabel=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
+    && /rewardedLabel\('\+5 Bonus Kelime',\s*isPremium\)/.test(home)
+    && (home.match(/rewardedLabel\(/g) ?? []).length >= 2);
+  check('G18 leaving the first Results ends the first session; Home hides Premium entries until then',
+    /return \(\) => \{\s*dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(results)
+    && /premiumPromptsAllowed\(state\)/.test(home)
+    && !/'Premium ile Devam Et'/.test(home));
 
   // ── I  device test build without a backend ─────────────────────────────────
   {

@@ -315,7 +315,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       type: 'SET_SESSION_RESULTS',
       results: { correct, incorrect, wrongWordIds, xpBefore: xpBeforeRef.current },
     });
-    navigation.replace('Results');
+    // Results needs the kind: a redo shows no ad and offers no reminder.
+    navigation.replace('Results', { kind: lessonKind });
   };
 
   if (questions.length === 0) {

@@ -63,7 +63,7 @@ const BENEFITS = [
     icon: 'calendar-check' as const,
     iconLib: 'mci' as const,
     title: 'Günlük ders sınırı yok',
-    desc: 'Ücretsiz sürümde günde bir ders (reklamla +5 kelime); Premium\'da istediğin kadar',
+    desc: 'Ücretsiz sürümde günde iki ders (reklamla +5 kelime); Premium\'da istediğin kadar',
   },
   {
     icon: 'dumbbell' as const,

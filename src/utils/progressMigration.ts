@@ -106,6 +106,12 @@ export function migratePersistedState(
   keep('hasSeenSwipeHint', v => typeof v === 'boolean');
   keep('profileName', v => typeof v === 'string');
   keep('dailyBaseSessionStarted', v => typeof v === 'boolean');
+  keep('dailyFreeLessonsStarted', isCount);
+  keep('dailyLessonsCompleted', isCount);
+  // Sprint A: two free lessons a day.  The old one-lesson flag becomes a
+  // count; LOAD_STATE drops it with the other daily counters on a new day.
+  if (!('dailyFreeLessonsStarted' in out) && out.dailyBaseSessionStarted === true) out.dailyFreeLessonsStarted = 1;
+  keep('firstSessionComplete', v => typeof v === 'boolean');
   keep('dailyLessonBonusClaimed', v => typeof v === 'boolean');
   keep('dailyBonusSessionStarted', v => typeof v === 'boolean');
   // A paused lesson (Sprint 8.5): kept whole or dropped whole — a half-valid
@@ -160,6 +166,13 @@ export function migratePersistedState(
     const learned = Array.isArray(src.learnedWordIds) ? src.learnedWordIds.filter(Number.isInteger) : [];
     const difficult = Array.isArray(src.difficultWords) ? src.difficultWords.filter(Number.isInteger) : [];
     out.wordProgress = migrateFromLegacy(learned as number[], difficult as number[], now);
+  }
+
+  // A save from before the first-session flag: any progress means the user
+  // is past their first session (no ad-free first lesson again).
+  if (!('firstSessionComplete' in out)) {
+    out.firstSessionComplete = (isCount(src.xp) && src.xp > 0)
+      || Object.keys(out.wordProgress as object).length > 0;
   }
 
   out.schemaVersion = SCHEMA_VERSION;
