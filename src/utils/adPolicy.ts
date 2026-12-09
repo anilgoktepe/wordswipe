@@ -126,6 +126,51 @@ export function adBreakAllowed(s: { isPremium: boolean; firstSessionComplete: bo
 }
 
 /**
+ * Leaving Results ends the first session (and with it starts the consent
+ * gate, shouldStartAds) — except when it is left into a redo: UMP / ATT must
+ * not open on top of the redo's flashcards.  The redo's own Results ends the
+ * first session when it is left for Home.
+ */
+export function resultsExitEndsFirstSession(exit: 'home' | 'redo'): boolean {
+  return exit !== 'redo';
+}
+
+/** How long Results waits for an interstitial's CLOSED / ERROR before going on. */
+export const INTERSTITIAL_TIMEOUT_MS = 60_000;
+
+/**
+ * One interstitial show at a time (hooks/useInterstitialAd.native.ts).
+ * `show(done)` starts the ad and calls `done` on CLOSED or ERROR.  A call while
+ * one is in flight gets the same promise and shows nothing; with no `done`
+ * within INTERSTITIAL_TIMEOUT_MS the promise resolves anyway, so a lost event
+ * cannot keep the user on Results.
+ */
+export function createAdShowGate(
+  timers: { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(t: unknown): void } =
+    { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: t => clearTimeout(t as ReturnType<typeof setTimeout>) },
+): (show: (done: () => void) => void) => Promise<void> {
+  let pending: Promise<void> | null = null;
+  return show => {
+    if (pending) return pending;
+    const p = new Promise<void>(resolve => {
+      let settled = false;
+      let timer: unknown = null;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) timers.clearTimeout(timer);
+        resolve();
+      };
+      timer = timers.setTimeout(finish, INTERSTITIAL_TIMEOUT_MS);
+      try { show(finish); } catch { finish(); }
+    });
+    pending = p;
+    void p.then(() => { if (pending === p) pending = null; });
+    return p;
+  };
+}
+
+/**
  * What Settings' privacy row opens: Google's UMP form where it requires an
  * entry point (EEA/UK), otherwise the app's page in iOS Settings (the
  * Tracking toggle).  null: no row — the build serves no ads, or Premium.

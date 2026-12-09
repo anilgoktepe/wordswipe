@@ -222,6 +222,7 @@ export type Action =
   | { type: 'LESSON_QUIZ_START'; id: string; quiz: LessonQuizState }
   | { type: 'LESSON_QUIZ_PROGRESS'; id: string; patch: Partial<LessonQuizState> }
   | { type: 'FINISH_LESSON'; id: string }
+  | { type: 'DISCARD_LESSON'; id: string }
   | { type: 'COMPLETE_FIRST_SESSION' }
   // Sentence Builder awards (Sprint 8.5, A3)
   | { type: 'APPLY_SENTENCE_AWARD'; awardId: string; xp: number }
@@ -623,6 +624,13 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...day, activeLesson: null, dailyLessonsCompleted: day.dailyLessonsCompleted + 1 };
     }
 
+    // A paused lesson that can no longer run (all its words deleted) is
+    // dropped: it finished nothing, so the daily goal does not move.  The free
+    // lesson it started with stays used.
+    case 'DISCARD_LESSON':
+      if (state.activeLesson?.id !== action.id) return state;
+      return { ...state, activeLesson: null };
+
     // Results of the first session left (ResultsScreen).
     case 'COMPLETE_FIRST_SESSION':
       return state.firstSessionComplete ? state : { ...state, firstSessionComplete: true };
@@ -704,7 +712,14 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     // ── Full reset (keeps level + dark mode + premium status) ────────────────
-    case 'RESET_PROGRESS':
+    // Today's lesson rights, bonus, ad count and quiz-XP ledger are not
+    // progress: a reset (or reset + undo) must not open another free lesson
+    // or pay a word twice today.  Kept for the same day only, as in
+    // RESTORE_PROGRESS.
+    case 'RESET_PROGRESS': {
+      const now = Date.now();
+      const day = rollDay(state, now);
+      const adsToday = isCurrentDay(day.adsDate, now);
       return {
         ...initialState,
         level:       state.level,
@@ -720,15 +735,17 @@ export function reducer(state: AppState, action: Action): AppState {
         // An award applied before the reset must not pay again into the new start.
         appliedSentenceAwards: state.appliedSentenceAwards,
         // initialState.todayDate is computed once at module load and can be
-        // stale if the app runs past midnight. Always use the real current date
-        // so dailyLearnedIds / dailyProgress start clean from the correct day.
-        todayDate:          new Date().toDateString(),
-        adsDate:            new Date().toDateString(),
-        dailyFreeLessonsStarted: 0,
-        dailyLessonsCompleted: 0,
-        dailyLessonBonusClaimed: false,
-        dailyBonusSessionStarted: false,
+        // stale if the app runs past midnight; rollDay gives the real day.
+        todayDate:               day.todayDate,
+        adsDate:                 adsToday ? day.adsDate : dayString(now),
+        dailyAdsShown:           adsToday ? day.dailyAdsShown : 0,
+        dailyFreeLessonsStarted: day.dailyFreeLessonsStarted,
+        dailyLessonsCompleted:   day.dailyLessonsCompleted,
+        dailyLessonBonusClaimed: day.dailyLessonBonusClaimed,
+        dailyBonusSessionStarted: day.dailyBonusSessionStarted,
+        quizXpWordIds:           day.quizXpWordIds,
       };
+    }
 
     // ── Undo a reset (Settings, utils/progressSnapshot.ts) ───────────────────
     // The copy goes through LOAD_STATE (the cold-start migration), so it is

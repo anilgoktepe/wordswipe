@@ -19,7 +19,7 @@ import { useApp, Level, persistableState } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
 import { countKnownCorrect } from '../utils/progressStats';
 import { getTheme, spacing, radius, typography, minTouch, iconSize, type ThemePreference } from '../utils/theme';
-import { snapshotThen, latestSnapshot, readSnapshot, type SnapshotInfo } from '../utils/progressSnapshot';
+import { snapshotThen, listSnapshots, readSnapshot, describeSnapshot, type SnapshotInfo } from '../utils/progressSnapshot';
 import { restoreSubscriptions, restoreResultMessage } from '../services/subscriptionService';
 import { privacyEntry } from '../utils/adPolicy';
 import { AD_MODE } from '../config/adConfig';
@@ -152,7 +152,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const privacyRow = privacyEntry({ mode: AD_MODE, isPremium: state.isPremium, privacyOptionsRequired: adPrivacyOptionsRequired });
   const theme = getTheme(state.darkMode);
   const [showThemePicker, setShowThemePicker] = useState(false);
-  const [lastSnapshot, setLastSnapshot] = useState<SnapshotInfo | null>(null);
+  const [snapshots, setSnapshots] = useState<SnapshotInfo[]>([]);
   const [isRestoringPurchases, setIsRestoringPurchases] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [showSizePicker, setShowSizePicker] = useState(false);
@@ -273,7 +273,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const refreshSnapshot = useCallback(() => {
-    latestSnapshot(AsyncStorage).then(setLastSnapshot);
+    listSnapshots(AsyncStorage).then(setSnapshots);
   }, []);
 
   useEffect(() => {
@@ -286,8 +286,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
       'Silinir: puan, seri, doğru bildiğin ve zorlandığın kelimeler, tekrar takvimi, istatistikler ve yarım kalan ders. Tekrar Et boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
-        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin.\n\n' +
-        'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Sıfırlamayı Geri Al" ile geri dönebilirsin.\n\n' +
+        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve bugün kullandığın ders hakları.\n\n' +
+        'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Kopyaya Dön" ile geri dönebilirsin.\n\n' +
         'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
       [
         { text: 'İptal', style: 'cancel' },
@@ -312,14 +312,13 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     );
   };
 
-  const handleUndoReset = () => {
-    const snap = lastSnapshot;
-    if (!snap) return;
+  const handleRestoreCopy = (snap: SnapshotInfo) => {
     const copyXp = snap.xp !== null ? ` (${snap.xp} puan)` : '';
+    const why = snap.origin === 'restore' ? 'geri yüklemeden önce' : 'sıfırlamadan önce';
     Alert.alert(
-      'Sıfırlamayı Geri Al',
-      `${formatSavedAt(snap.savedAt)} tarihinde kaydedilen ilerleme${copyXp} geri yüklenir.\n\n` +
-        `Şu anki ilerlemen (${state.xp} puan), sıfırlamadan sonra yaptıkların dahil, bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
+      'Kopyaya Dön',
+      `${formatSavedAt(snap.savedAt)} tarihinde, ${why} kaydedilen ilerleme${copyXp} geri yüklenir.\n\n` +
+        `Şu anki ilerlemen (${state.xp} puan) bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
         'Eklediğin kelimeler, adın, seviyen ve ayarların değişmez.',
       [
         { text: 'İptal', style: 'cancel' },
@@ -334,7 +333,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             }
             const ok = await snapshotThen(AsyncStorage, persistableState(state), Date.now(), () => {
               dispatch({ type: 'RESTORE_PROGRESS', state: saved });
-            });
+            }, 'restore');
             refreshSnapshot();
             Alert.alert(
               ok ? 'Geri yüklendi' : 'Geri yüklenemedi',
@@ -721,24 +720,13 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
           <SettingsGroup title="ABONELİK" theme={theme}>
             {isPremium ? (
-              <>
-                <SettingRow
-                  icon={<Ionicons name="card-outline" size={iconSize.md} color={theme.primary} />}
-                  title="Aboneliği Yönet"
-                  subtitle="App Store'da açılır"
-                  onPress={() => Linking.openURL(MANAGE_SUBSCRIPTIONS_URL).catch(() => {})}
-                  theme={theme}
-                />
-                <Divider theme={theme} />
-                <SettingRow
-                  icon={<Ionicons name="refresh-outline" size={iconSize.md} color={theme.primary} />}
-                  title="Satın Alımları Geri Yükle"
-                  subtitle={isRestoringPurchases ? 'Kontrol ediliyor…' : undefined}
-                  onPress={handleRestorePurchases}
-                  accessibilityState={{ busy: isRestoringPurchases }}
-                  theme={theme}
-                />
-              </>
+              <SettingRow
+                icon={<Ionicons name="card-outline" size={iconSize.md} color={theme.primary} />}
+                title="Aboneliği Yönet"
+                subtitle="App Store'da açılır"
+                onPress={() => Linking.openURL(MANAGE_SUBSCRIPTIONS_URL).catch(() => {})}
+                theme={theme}
+              />
             ) : (
               <SettingRow
                 icon={<Ionicons name="sparkles-outline" size={iconSize.md} color={theme.primary} />}
@@ -748,22 +736,34 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                 theme={theme}
               />
             )}
+            <Divider theme={theme} />
+            <SettingRow
+              icon={<Ionicons name="refresh-outline" size={iconSize.md} color={theme.primary} />}
+              title="Satın Alımları Geri Yükle"
+              subtitle={isRestoringPurchases ? 'Kontrol ediliyor…' : undefined}
+              onPress={handleRestorePurchases}
+              accessibilityState={{ busy: isRestoringPurchases }}
+              theme={theme}
+            />
           </SettingsGroup>
 
           <SettingsGroup title="VERİ" theme={theme}>
-            {lastSnapshot && (
-              <>
-                <SettingRow
-                  icon={<MaterialCommunityIcons name="backup-restore" size={iconSize.md} color={theme.primary} />}
-                  title="Sıfırlamayı Geri Al"
-                  subtitle={`Kopya: ${formatSavedAt(lastSnapshot.savedAt)}${lastSnapshot.xp !== null ? ` · ${lastSnapshot.xp} puan` : ''}`}
-                  onPress={handleUndoReset}
-                  accessibilityHint="Geri yüklemeden önce onay ister"
-                  theme={theme}
-                />
-                <Divider theme={theme} />
-              </>
-            )}
+            {snapshots.map(snap => {
+              const label = describeSnapshot(snap, formatSavedAt(snap.savedAt));
+              return (
+                <React.Fragment key={snap.key}>
+                  <SettingRow
+                    icon={<MaterialCommunityIcons name="backup-restore" size={iconSize.md} color={theme.primary} />}
+                    title={label.title}
+                    subtitle={label.subtitle}
+                    onPress={() => handleRestoreCopy(snap)}
+                    accessibilityHint="Geri yüklemeden önce onay ister"
+                    theme={theme}
+                  />
+                  <Divider theme={theme} />
+                </React.Fragment>
+              );
+            })}
             <SettingRow
               icon={<MaterialCommunityIcons name="delete-outline" size={iconSize.md} color={theme.incorrect} />}
               title="İlerlemeyi Sıfırla"

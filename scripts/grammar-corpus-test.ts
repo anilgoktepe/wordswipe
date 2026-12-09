@@ -533,6 +533,29 @@ async function sectionF(): Promise<void> {
     ['she go home', 'She goes home.', 'structural'],
     ['teh cat sleeps', 'The cat sleeps.', 'structural'],
     ['I recieve mail and go.', 'I receive mail and goes.', 'structural'],
+    // A tense / irregular form change is grammar, in either direction.
+    ['I write a letter yesterday.', 'I wrote a letter yesterday.', 'structural'],
+    ['I wrote every day.', 'I write every day.', 'structural'],
+    ["She didn't came back.", "She didn't come back.", 'structural'],
+    ['I make a cake yesterday.', 'I made a cake yesterday.', 'structural'],
+    ['He fall down yesterday.', 'He fell down yesterday.', 'structural'],
+    ['I find my keys yesterday.', 'I found my keys yesterday.', 'structural'],
+    ['I have wrote it.', 'I have written it.', 'structural'],
+    ['This box is heavier.', 'This box is heavy.', 'structural'],
+    ['He runs quick.', 'He runs quickly.', 'structural'],
+    // Confusable words are a word choice, not a spelling slip.
+    ['She is taller then me.', 'She is taller than me.', 'structural'],
+    ['Their is a cat.', 'There is a cat.', 'structural'],
+    ['Your welcome.', "You're welcome.", 'structural'],
+    ['Its raining.', "It's raining.", 'structural'],
+    ['I am to tired.', 'I am too tired.', 'structural'],
+    ['Dont loose your keys.', "Don't lose your keys.", 'structural'],
+    // True typos stay spelling, including typos of irregular forms.
+    ['The view is beautifull.', 'The view is beautiful.', 'spelling'],
+    ['He is my best freind.', 'He is my best friend.', 'spelling'],
+    ['See you tommorow.', 'See you tomorrow.', 'spelling'],
+    ['I have writen it.', 'I have written it.', 'spelling'],
+    ['She has a lovly smile.', 'She has a lovely smile.', 'spelling'],
   ];
   for (const [a, b, want] of kinds) {
     const got = classifyCorrectionEdit(a, b);

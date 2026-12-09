@@ -1157,6 +1157,14 @@ async function salesScenarios(kit: Kit): Promise<void> {
         && msg?.({ status: 'none' }) === 'Aktif abonelik bulunamadı.'
         && msg?.({ status: 'unavailable' }) === 'Abonelik şu anda doğrulanamıyor. Lütfen biraz sonra tekrar dene.',
         typeof msg);
+      // A reinstalled subscriber is free until restored: Settings offers the
+      // restore to everyone, not only inside the Premium branch.
+      const settingsSrc = fs.readFileSync(path.join(ROOT, 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+      const subGroup = settingsSrc.slice(settingsSrc.indexOf('title="ABONELİK"'), settingsSrc.indexOf('</SettingsGroup>', settingsSrc.indexOf('title="ABONELİK"')));
+      check('S62 client: Settings shows "Satın Alımları Geri Yükle" to free users too (outside the isPremium branch)',
+        /\{isPremium \? \([\s\S]*?\) : \([\s\S]*?\)\}\s*<Divider theme=\{theme\} \/>\s*<SettingRow[\s\S]{0,200}?title="Satın Alımları Geri Yükle"[\s\S]{0,120}?onPress=\{handleRestorePurchases\}/.test(subGroup)
+        && (subGroup.match(/Satın Alımları Geri Yükle/g) ?? []).length === 1
+        && /title="WordSwipe Premium"/.test(subGroup));
       store.state.purchases = [];
     } finally { await off.stop(); }
 

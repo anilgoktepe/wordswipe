@@ -19,7 +19,7 @@ import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
 import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
 import { BANNER_UNIT_ID, MAX_DAILY_ADS, REWARDED_UNIT_ID } from '../config/adConfig';
-import { adBreakAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, rewardedChoice, rewardedLabel } from '../utils/adPolicy';
+import { adBreakAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, resultsExitEndsFirstSession, rewardedChoice, rewardedLabel } from '../utils/adPolicy';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
@@ -135,10 +135,12 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   // The interstitial comes when Results is left for Home — not inside a lesson.
   const { showInterstitial } = useInterstitialAd(adBreak);
 
-  // Leaving the first session's Results (any way out) ends the first session:
-  // from then on ads, the consent form and Premium prompts may appear.
+  // Leaving the first session's Results ends the first session — unless it is
+  // left into a redo: from then on ads, the consent form and Premium prompts
+  // may appear.
+  const exitRef = useRef<'home' | 'redo'>('home');
   useEffect(() => {
-    return () => { dispatch({ type: 'COMPLETE_FIRST_SESSION' }); };
+    return () => { if (resultsExitEndsFirstSession(exitRef.current)) dispatch({ type: 'COMPLETE_FIRST_SESSION' }); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const adRecorded = useRef(false);
@@ -243,6 +245,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     dispatch({ type: 'SET_SESSION_WORDS', words: state.sessionWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
     // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    exitRef.current = 'redo';
     navigation.replace('Flashcard', { kind: 'redo' });
   };
 
@@ -253,6 +256,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     dispatch({ type: 'SET_SESSION_WORDS', words: wrongWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
     // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    exitRef.current = 'redo';
     navigation.replace('Flashcard', { kind: 'redo' });
   };
 
@@ -299,7 +303,10 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // Devam Et: the natural break for the interstitial (only at an ad break,
   // see adBreak); Home opens when it is closed.  No gate — always works.
+  const leavingRef = useRef(false);
   const handleNewLesson = async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
     await showInterstitial();
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
     navigation.replace('Main');

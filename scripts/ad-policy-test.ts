@@ -425,6 +425,47 @@ async function main(): Promise<void> {
     check('S11 a rewarded entry says it shows an ad (free); Premium sees the plain title',
       Q.rewardedLabel('Dersi Yeniden Çalış', false) === 'Dersi Yeniden Çalış · Reklam izle'
       && Q.rewardedLabel('Dersi Yeniden Çalış', true) === 'Dersi Yeniden Çalış');
+    check('S12 leaving Results for Home ends the first session; leaving it into a redo does not (no UMP / ATT on the redo\'s flashcards)',
+      Q.resultsExitEndsFirstSession('home') === true && Q.resultsExitEndsFirstSession('redo') === false);
+
+    // The interstitial show: one at a time, and never an endless wait on Results.
+    {
+      const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+      const fakeTimers = {
+        setTimeout: (fn: () => void, ms: number) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+        clearTimeout: (t: any) => { if (t) t.cleared = true; },
+      };
+      const flush = () => new Promise<void>(r => setImmediate(r));
+      const gate = Q.createAdShowGate(fakeTimers);
+      let shows = 0;
+      let done: (() => void) | null = null;
+      let resolved = 0;
+      const show = (d: () => void) => { shows++; done = d; };
+      const p1 = gate(show).then(() => { resolved++; });
+      const p2 = gate(show).then(() => { resolved++; });
+      await flush();
+      check('S13 a second tap while the ad is up shows no second ad and gets the same wait',
+        shows === 1 && resolved === 0 && timers.length === 1, JSON.stringify({ shows, resolved, timers: timers.length }));
+      done!();
+      await Promise.all([p1, p2]);
+      check('S14 CLOSED / ERROR ends the wait for both taps and cancels the timeout',
+        resolved === 2 && timers[0].cleared === true);
+      const p4 = gate(show);
+      check('S15 after it ends, the next show is a new one', shows === 2);
+      done!();
+      await p4;
+      let late = 0;
+      const p3 = gate(() => { shows++; }).then(() => { late++; });
+      await flush();
+      const t = timers[timers.length - 1];
+      check('S16 no CLOSED / ERROR → the wait ends after INTERSTITIAL_TIMEOUT_MS (60 s)',
+        late === 0 && Q.INTERSTITIAL_TIMEOUT_MS === 60_000 && t.ms === Q.INTERSTITIAL_TIMEOUT_MS);
+      t.fn();
+      await p3;
+      check('S17 …and then it resolves', late === 1);
+      await gate(() => { throw new Error('show failed'); });
+      check('S18 a show that throws ends the wait at once', true);
+    }
   } catch (e) {
     failures.push(`S first session / redo placement — ${(e as Error).message.slice(0, 100)}`);
   }
@@ -662,7 +703,7 @@ async function main(): Promise<void> {
   check('G14 the interstitial comes when Results is left for Home, only for an ad break, and Home waits for it to close',
     /useInterstitialAd\(\s*adBreak\s*\)/.test(results)
     && /const adBreak = useRef\(\s*adBreakAllowed\(\{[^}]*firstSessionComplete:\s*firstSessionAtMount[^}]*redo:\s*isRedo/.test(results)
-    && /const handleNewLesson = async \(\) => \{\s*await showInterstitial\(\);[\s\S]{0,200}navigation\.replace\('Main'\)/.test(results));
+    && /const handleNewLesson = async \(\) => \{\s*if \(leavingRef\.current\) return;\s*leavingRef\.current = true;\s*await showInterstitial\(\);[\s\S]{0,200}navigation\.replace\('Main'\)/.test(results));
   check('G15 the interstitial hook neither preloads nor shows outside an ad break',
     (inter.match(/if \(!eligible\) return/g) ?? []).length === 2);
   check('G16 the Results banner needs an ad break as well as consent; the ad bootstrap waits for the first session',
@@ -676,7 +717,7 @@ async function main(): Promise<void> {
     && /rewardedLabel\('\+5 Bonus Kelime',\s*isPremium\)/.test(home)
     && (home.match(/rewardedLabel\(/g) ?? []).length >= 2);
   check('G18 leaving the first Results ends the first session; Home hides Premium entries until then',
-    /return \(\) => \{\s*dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(results)
+    /return \(\) => \{\s*if \(resultsExitEndsFirstSession\(exitRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(results)
     && /premiumPromptsAllowed\(state\)/.test(home)
     && !/'Premium ile Devam Et'/.test(home));
 
@@ -703,6 +744,15 @@ async function main(): Promise<void> {
   check('G21 ModalScroll renders its footer outside the ScrollView, so it never scrolls away; nobody else is affected',
     /\{scroll\}\s*<View>\s*\{footer\}\s*<\/View>/.test(src('src/components/ModalScroll.tsx'))
     && /footer\?:\s*React\.ReactNode/.test(src('src/components/ModalScroll.tsx')));
+  check('G23 the interstitial goes through the single-flight, time-limited gate; Results leaves for Home once',
+    /createAdShowGate\(\)/.test(inter)
+    && /return showGateRef\.current\(done => \{/.test(inter)
+    && !/new Promise<void>\(resolve =>/.test(inter)
+    && /const handleNewLesson = async \(\) => \{\s*if \(leavingRef\.current\) return;\s*leavingRef\.current = true;/.test(results));
+  check('G22 both redo paths mark the exit as a redo before replacing Results; nothing else dispatches COMPLETE_FIRST_SESSION',
+    (results.match(/navigation\.replace\('Flashcard'/g) ?? []).length === 2
+    && (results.match(/exitRef\.current = 'redo';\s*navigation\.replace\('Flashcard', \{ kind: 'redo' \}\)/g) ?? []).length === 2
+    && (results.match(/COMPLETE_FIRST_SESSION/g) ?? []).length === 1);
 
   // ── I  device test build without a backend ─────────────────────────────────
   {

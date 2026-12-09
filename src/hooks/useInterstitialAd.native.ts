@@ -33,7 +33,7 @@ import {
   MAX_SESSION_INTERSTITIALS,
 } from '../config/adConfig';
 import { adConsent, useAdsAllowed } from '../services/adConsent';
-import { canRequestAd } from '../utils/adPolicy';
+import { canRequestAd, createAdShowGate } from '../utils/adPolicy';
 
 // Module-level counter — resets to 0 each time the JS bundle is loaded
 // (i.e. each cold start), which is exactly the "per session" scope we want.
@@ -44,6 +44,7 @@ export function useInterstitialAd(eligible: boolean) {
   const adRef = useRef<any>(null);
   const loadedRef = useRef(false);
   const closedRef = useRef<(() => void) | null>(null);
+  const showGateRef = useRef(createAdShowGate());
   const adsAllowed = useAdsAllowed();
 
   // Pre-load the interstitial as soon as the hook mounts, but only if it
@@ -97,7 +98,9 @@ export function useInterstitialAd(eligible: boolean) {
   /**
    * Call this at a natural break point (leaving Results).  Resolves when the
    * ad is closed — so the screen that shows it stays mounted and counts the
-   * impression — or at once when no ad is shown (not loaded, not eligible).
+   * impression — or at once when no ad is shown (not loaded, not eligible),
+   * or after INTERSTITIAL_TIMEOUT_MS.  A second call while the ad is up
+   * shows nothing and gets the same wait.
    */
   function showInterstitial(): Promise<void> {
     if (!eligible) return Promise.resolve();
@@ -107,8 +110,8 @@ export function useInterstitialAd(eligible: boolean) {
     if (!loadedRef.current || !adRef.current) return Promise.resolve();
 
     const ad = adRef.current;
-    return new Promise<void>(resolve => {
-      closedRef.current = () => { closedRef.current = null; resolve(); };
+    return showGateRef.current(done => {
+      closedRef.current = () => { closedRef.current = null; done(); };
       Promise.resolve(ad.show()).catch(() => closedRef.current?.());
     });
   }

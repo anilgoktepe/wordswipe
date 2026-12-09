@@ -2248,6 +2248,68 @@ test('RS8 [P1-8]: reset → undo: the restore itself is undoable and nothing is 
   eq(second.xp, 5, 'it holds the progress made after the reset');
 });
 
+const rsCopyKeys = (store: { map: Map<string, string> }) =>
+  [...store.map.keys()].filter(k => /^@wordswipe_state_prereset_\d/.test(k)).sort();
+
+test('RS9 [review P2]: reset → reset → repeated undos never prune the copy with the most progress', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage({ [`${RS_PREFIX}notanumber`]: '{"xp":9999}' });
+  let s = progressed();
+  await Snap.snapshotThen(store, App.persistableState(s), T0, () => { s = run(s, { type: 'RESET_PROGRESS' }); });
+  await Snap.snapshotThen(store, App.persistableState(s), T0 + 1, () => { s = run(s, quizXp(7)); }, 'reset');
+  for (let i = 2; i <= 6; i++) {
+    await Snap.snapshotThen(store, { ...App.persistableState(s), xp: i }, T0 + i, () => {}, 'restore');
+  }
+  const listed = await Snap.listSnapshots(store);
+  const best = listed.find((c: any) => c.xp === 422);
+  assert(!!best, 'the 422-point copy is still stored and listed');
+  eq(best?.savedAt, T0, 'it is the copy taken before the first reset');
+  eq(listed.length, Snap.MAX_SNAPSHOTS + 1, 'bounded: the 3 newest + the most valuable older one');
+  eq(rsCopyKeys(store).length, Snap.MAX_SNAPSHOTS + 1, 'nothing else left in storage');
+  eq(listed.map((c: any) => c.savedAt).join(), [T0 + 6, T0 + 5, T0 + 4, T0].join(), 'newest first');
+  eq(store.map.get(`${RS_PREFIX}notanumber`), '{"xp":9999}', 'a foreign key is never touched');
+});
+
+test('RS10 [review P2]: no new copy when the state equals the newest copy; the action still runs', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage();
+  const state = App.persistableState(progressed());
+  await Snap.snapshotThen(store, state, T0, () => {});
+  let applied = false;
+  const ok = await Snap.snapshotThen(store, JSON.parse(JSON.stringify(state)), T0 + 1, () => { applied = true; }, 'restore');
+  eq(ok, true, 'returns true');
+  eq(applied, true, 'the action runs');
+  eq(rsCopyKeys(store).length, 1, 'no duplicate copy');
+  await Snap.snapshotThen(store, { ...state, xp: 1 }, T0 + 2, () => {});
+  eq(rsCopyKeys(store).length, 2, 'a different state is copied');
+});
+
+test('RS11 [review P2]: a copy records why it was taken; old copies read as taken before a reset', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage({ [`${RS_PREFIX}${T0}`]: '{"xp":422}' });
+  await Snap.snapshotThen(store, { xp: 5 }, T0 + 1, () => {}, 'restore');
+  await Snap.snapshotThen(store, { xp: 6 }, T0 + 2, () => {});
+  const listed = await Snap.listSnapshots(store);
+  eq(listed.map((c: any) => `${c.xp}:${c.origin}`).join(), '6:reset,5:restore,422:reset', 'origin per copy');
+  eq((await Snap.latestSnapshot(store))?.origin, 'reset', 'latestSnapshot carries the origin too');
+  sameJSON(JSON.parse(store.map.get(listed[1].key)!), { xp: 5 }, 'the stored value is the state itself');
+});
+
+test('RS12 [review P2]: Settings offers every stored copy by its content, not as "undo the reset"', () => {
+  const Snap = snapshotModule();
+  const before = Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: 422, origin: 'reset' }, '3 Aralık 14:05');
+  eq(before.title, 'Kopyaya Dön · 422 puan', 'title names the content');
+  eq(before.subtitle, '3 Aralık 14:05 · sıfırlamadan önce kaydedildi', 'reset copy');
+  const undo = Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: 5, origin: 'restore' }, '3 Aralık 14:06');
+  eq(undo.subtitle, '3 Aralık 14:06 · geri yüklemeden önce kaydedildi', 'restore copy');
+  eq(Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: null, origin: 'reset' }, 'x').title, 'Kopyaya Dön', 'no xp → no number');
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  assert(/listSnapshots\(/.test(settings), 'Settings lists the stored copies');
+  assert(/describeSnapshot\(/.test(settings), 'rows are labelled by content');
+  assert(!/Sıfırlamayı Geri Al/.test(settings), 'no row or alert still claims to undo the reset');
+  assert(/'restore'\)/.test(settings), 'the copy taken before a restore is marked as such');
+});
+
 // ─── TH: system / light / dark theme (Sprint A, P2-7) ────────────────────────
 
 test('TH1 [P2-7]: a new user follows the system appearance', () => {
@@ -2359,7 +2421,8 @@ test('FL4 [C1]: migration — the old one-lesson flag becomes a count (same day 
 test('FL5 [C1]: undoing a reset cannot reopen a free lesson — the higher count wins', () => {
   const before = twoFreeLessons(fresh());
   const snap2 = JSON.parse(JSON.stringify(App.persistableState(before)));
-  const after = run(before, { type: 'RESET_PROGRESS' }, startLesson('free-base', [5], 'L3'));
+  // A reset keeps today's count (FL10), so "now 1" is a state that started one lesson.
+  const after = run(fresh(), startLesson('free-base', [5], 'L3'));
   eq(freeUsed(run(after, act({ type: 'RESTORE_PROGRESS', state: snap2 }))), 2, 'copy 2, now 1 → 2');
   const snap1 = JSON.parse(JSON.stringify(App.persistableState(run(fresh(), startLesson('free-base', [1]), finishLesson()))));
   eq(freeUsed(run(twoFreeLessons(fresh()), act({ type: 'RESTORE_PROGRESS', state: snap1 }))), 2, 'copy 1, now 2 → 2');
@@ -2490,6 +2553,40 @@ test('X8 [C4]: a wrong-words redo cannot pay a word already paid today; a missed
   s = run(s, quizXp(3), quizXp(3), quizXp(3, 8));
   eq(s.xp, afterLesson + 5, 'the missed word pays its first answer once');
   eq(freeUsed(s), 1, 'a redo uses no free lesson');
+});
+
+test('FL10 [review P3]: a reset keeps today\'s lesson rights, bonus, ad count and quiz-XP ledger — reset + undo opens no extra lesson', () => {
+  const A = allowanceModule();
+  const used = run(twoFreeLessons(fresh()), { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [8], 'L3'),
+    finishLesson('L3'), { type: 'RECORD_AD_SHOWN' }, quizXp(1));
+  const snap = JSON.parse(JSON.stringify(App.persistableState(used)));
+  const reset = run(used, { type: 'RESET_PROGRESS' });
+  eq(reset.xp, 0, 'progress is reset');
+  eq(freeUsed(reset), 2, 'free lessons used today stay used');
+  eq(reset.dailyLessonBonusClaimed, true, 'the +5 claimed today stays claimed');
+  eq(reset.dailyBonusSessionStarted, true, 'the bonus lesson started today stays started');
+  eq(reset.dailyAdsShown, used.dailyAdsShown, 'today\'s ad count is kept');
+  eq(reset.dailyLessonsCompleted, used.dailyLessonsCompleted, 'today\'s finished lessons are kept');
+  eq(run(reset, quizXp(1)).xp, 0, 'a word paid today pays nothing after the reset');
+  eq(A.lessonLocked(reset), true, 'no new free lesson after a reset');
+  eq(A.lessonLocked(run(reset, act({ type: 'RESTORE_PROGRESS', state: snap }))), true, 'nor after reset + undo');
+  advance(DAY);
+  const nextDay = run(used, { type: 'RESET_PROGRESS' });
+  eq(freeUsed(nextDay), 0, 'a reset on a later day starts that day fresh');
+  eq(nextDay.dailyLessonBonusClaimed, false, 'yesterday\'s bonus does not carry over');
+  eq(nextDay.quizXpWordIds.length, 0, 'yesterday\'s ledger does not carry over');
+  eq(nextDay.todayDate, dayString(now()), 'the day is today');
+});
+
+test('FL11 [review P3]: discarding a paused lesson whose words are gone does not count as a finished lesson', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2]), act({ type: 'DISCARD_LESSON', id: 'L1' }));
+  eq(lessonOf(s), null, 'the paused lesson is gone');
+  eq(s.dailyLessonsCompleted, 0, 'not counted toward the daily goal');
+  eq(freeUsed(s), 1, 'the free lesson it started with stays used');
+  eq(run(fresh(), startLesson('free-base', [1]), act({ type: 'DISCARD_LESSON', id: 'other' })).activeLesson?.id, 'L1', 'another id changes nothing');
+  const home = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'HomeScreen.tsx'), 'utf8');
+  assert(!/type: 'FINISH_LESSON'/.test(home), 'Home never finishes a lesson it did not run');
+  assert(/type: 'DISCARD_LESSON'/.test(home), 'Home discards the unrecoverable lesson');
 });
 
 // ─── Run ─────────────────────────────────────────────────────────────────────

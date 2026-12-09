@@ -183,7 +183,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     const words = getActiveLessonWords();
     if (words.length === 0) {
       // Every word of it is gone (deleted custom words): nothing to resume.
-      dispatch({ type: 'FINISH_LESSON', id: activeLesson.id });
+      dispatch({ type: 'DISCARD_LESSON', id: activeLesson.id });
       return;
     }
     dispatch({ type: 'SET_SESSION_WORDS', words });
