@@ -567,16 +567,16 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     navigation.replace('SentenceBuilder');
   }, [navigation]);
 
-  // ── Empty state: no learned words ───────────────────────────────────────────
+  // ── Empty state: no known-correct words ───────────────────────────────────────────
   if (learnedIds.length === 0) {
     return (
       <View style={[styles.container, styles.centered, { backgroundColor: theme.background }]}>
         <MaterialCommunityIcons name="book-open-variant" size={48} color={theme.textTertiary} style={{ marginBottom: spacing.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
         <Text style={[typography.h3, styles.centerText, { color: theme.text, marginBottom: spacing.sm }]} accessibilityRole="header">
-          Henüz kelime öğrenmedin
+          Henüz doğru bildiğin kelime yok
         </Text>
         <Text style={[typography.body, styles.centerText, { color: theme.textSecondary, marginBottom: spacing.xl }]}>
-          Önce bir ders tamamla ve kelimeleri öğren, sonra cümle kurma pratiği yap.
+          Önce bir ders tamamla ve testte kelimeleri doğru cevapla, sonra cümle kurma pratiği yap.
         </Text>
         <Button title="Geri Dön" onPress={goBack} theme={theme} />
       </View>

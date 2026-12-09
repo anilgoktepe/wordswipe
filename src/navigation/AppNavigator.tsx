@@ -26,7 +26,7 @@ export type RootStackParamList = {
   Quiz: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords' } | undefined;
   Results: undefined;
   /** The word library ("Kelime Havuzu"): words by SRS stage plus custom words. */
-  DifficultWords: { initialFilter?: 'difficult' | 'all' | 'new' | 'learning' | 'reviewing' | 'mastered' | 'custom' } | undefined;
+  DifficultWords: { initialFilter?: 'difficult' | 'all' | 'learning' | 'reviewing' | 'mastered' | 'custom' } | undefined;
   Settings: undefined;
   SentenceBuilder: { wordIds?: number[] } | undefined;
   Premium: undefined;

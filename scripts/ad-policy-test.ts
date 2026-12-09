@@ -680,6 +680,30 @@ async function main(): Promise<void> {
     && /premiumPromptsAllowed\(state\)/.test(home)
     && !/'Premium ile Devam Et'/.test(home));
 
+  // Sprint A (D2): the in-lesson confirm modals keep their buttons reachable at the
+  // largest text sizes.  The title and message scroll inside ModalScroll; the action
+  // buttons are its pinned `footer`, so they never sit below the fold.  (Before, the
+  // buttons were scrollable content and the quiz exit dialog was reported as a dead end.)
+  const pinnedFooterModal = (code: string, title: string, buttons: string[]): boolean => {
+    const at = code.indexOf(title);
+    if (at < 0) return false;
+    const opens = [...code.slice(0, at).matchAll(/<Modal\s/g)];
+    const block = code.slice(opens.length ? opens[opens.length - 1].index : at, code.indexOf('</Modal>', at));
+    const footerAt = block.indexOf('footer={');
+    return /<ModalScroll[\s>]/.test(block) && /onRequestClose=\{/.test(block) && /accessibilityViewIsModal/.test(block)
+      && footerAt >= 0 && footerAt < block.indexOf(title)
+      && buttons.every(b => block.indexOf(b) > footerAt && block.indexOf(b) < block.indexOf(title))
+      && (block.match(/accessibilityRole="button"/g) ?? []).length >= buttons.length;
+  };
+  check('G19 the quiz exit confirmation: message scrolls in ModalScroll, both buttons are its pinned footer (the prop that precedes the title), back gesture dismisses',
+    pinnedFooterModal(quiz, 'Testten çıkılsın mı?', ['Teste Devam Et', 'Yine de çık']));
+  check('G20 the flashcard exit confirmation and the "Biliyor musun?" hint modal use the same pinned footer',
+    pinnedFooterModal(flash, 'Dersten çıkılsın mı?', ['Öğrenmeye Devam', 'Yine de çık'])
+    && pinnedFooterModal(flash, 'Biliyor musun?', ['Evet, bu kelimeyi iyi biliyorum', 'Öğrenmeye başla', 'İptal']));
+  check('G21 ModalScroll renders its footer outside the ScrollView, so it never scrolls away; nobody else is affected',
+    /\{scroll\}\s*<View>\s*\{footer\}\s*<\/View>/.test(src('src/components/ModalScroll.tsx'))
+    && /footer\?:\s*React\.ReactNode/.test(src('src/components/ModalScroll.tsx')));
+
   // ── I  device test build without a backend ─────────────────────────────────
   {
     const B = await import('../src/utils/backendUrl').catch((e: Error) => {

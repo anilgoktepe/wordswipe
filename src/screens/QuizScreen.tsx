@@ -529,27 +529,32 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <ModalScroll>
+            <ModalScroll
+              footer={
+                <>
+                  <TouchableOpacity
+                    onPress={() => setShowExitModal(false)}
+                    accessibilityRole="button"
+                    style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
+                  >
+                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={confirmExit}
+                    accessibilityRole="button"
+                    style={styles.modalBtnSecondary}
+                  >
+                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
+                  </TouchableOpacity>
+                </>
+              }
+            >
               <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
               <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 {lessonId
                   ? 'Kaldığın yer kaydedildi; Ana Sayfa\'dan devam edebilirsin.'
                   : 'Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?'}
               </Text>
-              <TouchableOpacity
-                onPress={() => setShowExitModal(false)}
-                accessibilityRole="button"
-                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
-              >
-                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={confirmExit}
-                accessibilityRole="button"
-                style={styles.modalBtnSecondary}
-              >
-                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
-              </TouchableOpacity>
             </ModalScroll>
           </View>
         </View>

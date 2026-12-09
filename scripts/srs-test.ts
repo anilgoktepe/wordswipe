@@ -1294,17 +1294,18 @@ test('W1: every word in the pool sits in exactly the stage masteryOf gives it', 
   const s = stagedState();
   const g = Queue.groupByStage(words(1, 2, 3, 4, 5, 6), s.wordProgress, now());
   const where = (id: number) => (Object.keys(g) as Array<keyof typeof g>).filter(k => g[k].some(w => w.id === id));
-  for (const id of [1, 2, 3, 4, 5]) {
+  for (const id of [2, 3, 4, 5]) {
     const stages = where(id);
     eq(stages.length, 1, `word ${id}: number of stages`);
     eq(stages[0], masteryOf(wp(s, id), now()), `word ${id}: stage`);
   }
+  eq(where(1).length, 0, 'a word seeded by a lesson but never answered is in no stage (Sprint A, D1)');
   eq(where(6).length, 0, 'a word never shown is in no stage');
 });
 
-test('W2: stage counts — Yeni 1, Öğreniliyor 1, Tekrarda 1, Zorlu 1, Pekişti 1', () => {
+test('W2: stage counts — Öğreniliyor 1, Tekrarda 1, Zorlu 1, Pekişti 1; the seeded word is no stage', () => {
   const g = Queue.groupByStage(words(1, 2, 3, 4, 5, 6), stagedState().wordProgress, now());
-  eq(g.new.length, 1, 'new'); eq(g.learning.length, 1, 'learning'); eq(g.reviewing.length, 1, 'reviewing');
+  eq(g.new.length, 0, 'new'); eq(g.learning.length, 1, 'learning'); eq(g.reviewing.length, 1, 'reviewing');
   eq(g.difficult.length, 1, 'difficult'); eq(g.mastered.length, 1, 'mastered');
 });
 
@@ -1334,6 +1335,102 @@ test('W5: Stats first-attempt rate counts quiz answers only, not verified senten
   eq(Stats!.quizFirstAttemptRate([wp(s, 1), wp(s, 2)]), 50, 'quiz first-attempt rate');
   eq(Stats!.quizFirstAttemptRate([]), null, 'nothing answered → no rate');
   eq(Stats!.quizFirstAttemptRate([wp(run(fresh(), learn(3, 'use')), 3)]), null, 'only sentence uses → no rate');
+});
+
+// ═══ WM. One definition per word metric (Sprint A, Package D1) ═══════════════
+//
+//   Tanıştığın    = the word was graded in a quiz at least once (correct or wrong).
+//                   A record seeded by SET_SESSION_WORDS is not enough: no per-card
+//                   exposure event is stored, so a flashcard-only word is not counted.
+//   Doğru bildiğin = answered correctly on the first attempt at least once
+//                   (isLearned, or correctCount >= 1 for a record that lost the flag).
+//                   The Home "Cümle Kur" badge, the Settings count and the Sentence
+//                   Builder pool (state.learnedWordIds) are all this one set.
+//   Aşama          = masteryOf, unchanged.
+
+function metrics(): any {
+  try { return require('../src/utils/progressStats'); } catch (e) { assert(false, `progressStats loads: ${String(e).slice(0, 120)}`); }
+}
+
+test('WM1: a word seeded at session start is not met; the first graded answer — right or wrong — meets it', () => {
+  const M = metrics();
+  let s = run(fresh(), { type: 'SET_SESSION_WORDS', words: words(1, 2, 3) });
+  eq(Object.keys(s.wordProgress).length, 3, 'seeded records');
+  eq(M.isMet(wp(s, 1)), false, 'seeded word');
+  eq(M.isMet(undefined), false, 'no record');
+  s = run(s, learn(2), wrong(3));
+  eq(M.isMet(wp(s, 2)), true, 'first-attempt correct');
+  eq(M.isMet(wp(s, 3)), true, 'first-attempt wrong');
+  eq(M.isMet(wp(s, 1)), false, 'still seeded only');
+});
+
+test('WM2: countMet counts met words of the vocabulary — custom words included, orphan records and unmet words not', () => {
+  const M = metrics();
+  const custom = word(900, { source: 'custom' });
+  let s = run(fresh(), { type: 'SET_SESSION_WORDS', words: words(1, 2) }, learn(1), learn(900), wrong(901));
+  s = run(s, { type: 'ADD_CUSTOM_WORD', word: custom });
+  const vocab = [...words(1, 2, 3), custom];
+  eq(M.countMet(vocab, s.wordProgress), 2, 'word 1 (built-in) + word 900 (custom); 2 only seeded, 3 untouched, 901 not in vocabulary');
+  eq(M.countMet([], s.wordProgress), 0, 'empty vocabulary');
+});
+
+test('WM3: isKnownCorrect — first-attempt correct yes; only wrong no; wrong then right yes; unseen no', () => {
+  const M = metrics();
+  const s = run(fresh(), learn(1), wrong(2), wrong(3), learn(3));
+  eq(M.isKnownCorrect(wp(s, 1)), true, 'correct');
+  eq(M.isKnownCorrect(wp(s, 2)), false, 'only wrong');
+  eq(M.isKnownCorrect(wp(s, 3)), true, 'wrong, then right on a later review');
+  eq(M.isKnownCorrect(undefined), false, 'no record');
+  eq(M.isKnownCorrect(emptyProgress()), false, 'seeded');
+});
+
+test('WM4: isKnownCorrect never drops a word either old rule counted (isLearned flag, or correctCount >= 1)', () => {
+  const M = metrics();
+  eq(M.isKnownCorrect({ ...emptyProgress(), isLearned: true }), true, 'flag only (old SB pool / Settings)');
+  eq(M.isKnownCorrect({ ...emptyProgress(), correctCount: 2 }), true, 'count only (old Home badge)');
+});
+
+test('WM5: Home badge, Settings count and the Sentence Builder pool are one set, custom words included', () => {
+  const M = metrics();
+  const custom = word(900, { source: 'custom' });
+  let s = run(fresh(), { type: 'ADD_CUSTOM_WORD', word: custom }, learn(1), learn(900), wrong(2), learn(3, 'use'));
+  s = { ...s, wordProgress: { ...s.wordProgress, 4: { ...emptyProgress(), correctCount: 1 } } };
+  s = run(s, wrong(5));
+  const vocab = [...words(1, 2, 3, 4, 5, 6), custom];
+  const pool = vocab.filter(w => s.learnedWordIds.includes(w.id)).map(w => w.id).sort((a, b) => a - b);
+  eq(pool.join(), '1,3,4,900', 'Sentence Builder pool (state.learnedWordIds ∩ vocabulary)');
+  eq(M.countKnownCorrect(vocab, s.wordProgress), pool.length, 'badge / Settings count = pool size');
+  eq(M.knownCorrectWords(vocab, s.wordProgress).map((w: Word) => w.id).sort((a: number, b: number) => a - b).join(), pool.join(), 'same words');
+});
+
+test('WM6: quizCorrectCount is the first-attempt quiz successes — verified sentence uses are not in it', () => {
+  const M = metrics();
+  const s = run(fresh(), learn(1), learn(1, 'use'), learn(2, 'use'), wrong(3));
+  eq(wp(s, 1).correctCount, 2, 'correctCount includes the sentence');
+  eq(M.quizCorrectCount(wp(s, 1)), 1, 'quiz successes of word 1');
+  eq(M.quizCorrectCount(wp(s, 2)), 0, 'sentence only');
+  eq(M.quizCorrectCount(wp(s, 3)), 0, 'wrong only');
+});
+
+test('WM7: the screens read these metrics from progressStats, not from their own filters', () => {
+  const src = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').replace(/\/\/.*$/gm, '');
+  const home = src('screens/HomeScreen.tsx');
+  const settings = src('screens/SettingsScreen.tsx');
+  eq(/countKnownCorrect\(/.test(home) && /countMet\(/.test(home), true, 'Home uses countKnownCorrect and countMet');
+  eq(/p\.correctCount > 0 \|\| p\.wrongCount > 0|wp\.correctCount >= 1/.test(home), false, 'Home has no private filter');
+  eq(/countKnownCorrect\(/.test(settings), true, 'Settings uses countKnownCorrect');
+  eq(/p\.isLearned === true/.test(settings), false, 'Settings has no private filter');
+  eq(/countMet\(/.test(src('screens/StatsScreen.tsx')), true, 'Stats uses countMet');
+  eq(/countMet\(/.test(src('screens/MyWordsScreen.tsx')), true, 'My Words uses countMet');
+  eq(/countMet\(|metWords\(/.test(src('screens/DifficultWordsScreen.tsx')), true, 'word pool uses the same metric');
+  eq(/quizCorrectCount\(/.test(src('screens/DifficultWordsScreen.tsx')), true, 'word card shows the quiz first-attempt count');
+});
+
+test('WM8: no screen shows "öğrenilen" / "Öğrendiğin" for a word set any more (glossary: Tanıştığın / Doğru bildiğin)', () => {
+  const dir = path.join(__dirname, '..', 'src', 'screens');
+  const offenders = fs.readdirSync(dir).filter(f => f.endsWith('.tsx'))
+    .filter(f => /öğrenilen kelime|Öğrendiğin kelime|öğrendiğin ve zorlandığın|öğrendiklerini|kelime öğrenmedin|kelimeleri öğren,|pekiştir/i.test(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\/.*$/gm, '')));
+  eq(offenders.join(), '', 'files still using the old wording');
 });
 
 // ═══ P. Paused lesson — resume (Sprint 8.5, A10) ═════════════════════════════

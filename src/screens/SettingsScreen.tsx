@@ -16,7 +16,8 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp, Level, persistableState } from '../context/AppContext';
-import { getLocalWords } from '../services/vocabularyService';
+import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
+import { countKnownCorrect } from '../utils/progressStats';
 import { getTheme, spacing, radius, typography, minTouch, iconSize, type ThemePreference } from '../utils/theme';
 import { snapshotThen, latestSnapshot, readSnapshot, type SnapshotInfo } from '../utils/progressSnapshot';
 import { restoreSubscriptions, restoreResultMessage } from '../services/subscriptionService';
@@ -284,7 +285,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Silinir: puan, seri, öğrendiğin ve zorlandığın kelimeler, tekrar takvimi, istatistikler ve yarım kalan ders. Tekrar Et boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
+      'Silinir: puan, seri, doğru bildiğin ve zorlandığın kelimeler, tekrar takvimi, istatistikler ve yarım kalan ders. Tekrar Et boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
         'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin.\n\n' +
         'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Sıfırlamayı Geri Al" ile geri dönebilirsin.\n\n' +
         'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
@@ -361,7 +362,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     setEditingName(false);
   };
 
-  const learnedCount = Object.values(state.wordProgress).filter(p => p.isLearned === true).length;
+  const knownCorrectCount = countKnownCorrect(getEffectiveVocab(vocabulary, state.customWords), state.wordProgress);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -434,7 +435,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                 </TouchableOpacity>
               )}
               <Text style={[styles.profileSub, { color: theme.textSecondary }]}>
-                {state.xp} puan · {state.streak} gün serisi · {learnedCount} öğrenilen kelime
+                {state.xp} puan · {state.streak} gün serisi · {knownCorrectCount} doğru bildiğin kelime
               </Text>
             </View>
           </View>

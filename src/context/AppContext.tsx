@@ -13,7 +13,7 @@ import { type ActiveLesson, type SavedLessonKind, type LessonQuizState } from '.
 import {
   withAppliedAward, withPendingAttempt, withoutPendingAttempts, type PendingSentenceAttempt,
 } from '../utils/sentenceAwardLedger';
-import { startQuizStats, countQuizFirstAnswer, type QuizStats } from '../utils/progressStats';
+import { startQuizStats, countQuizFirstAnswer, isKnownCorrect, type QuizStats } from '../utils/progressStats';
 import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
 import { isThemePreference, resolveDarkMode, type ThemePreference } from '../utils/theme';
 
@@ -285,7 +285,7 @@ function deriveFromProgress(
   const difficultWords: number[] = [];
   for (const key of Object.keys(wp)) {
     const id = Number(key);
-    if (wp[id].isLearned)   learnedWordIds.push(id);
+    if (isKnownCorrect(wp[id])) learnedWordIds.push(id);
     if (wp[id].isDifficult) difficultWords.push(id);
   }
   return { learnedWordIds, difficultWords };

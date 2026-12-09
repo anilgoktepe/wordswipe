@@ -17,7 +17,7 @@ import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, toneColors } from '../utils/theme';
 import { dailyGoal } from '../utils/dailyAllowance';
 import { groupByStage } from '../utils/reviewQueue';
-import { quizStatsRate } from '../utils/progressStats';
+import { quizStatsRate, countMet, metWords as metWordsOf } from '../utils/progressStats';
 
 const localVocabularyStatic = getLocalWords();
 
@@ -31,8 +31,8 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   // derived from stored wordProgress for these words only.
   const effectiveVocab = getEffectiveVocab(localVocabularyStatic, state.customWords);
   const stageGroups = groupByStage(effectiveVocab, state.wordProgress, Date.now());
-  const metWords = STAGE_ORDER.flatMap(stage => stageGroups[stage]);
-  const metCount = metWords.length;
+  const metWords = metWordsOf(effectiveVocab, state.wordProgress);
+  const metCount = countMet(effectiveVocab, state.wordProgress);
   const difficultCount = stageGroups.difficult.length;
 
   // Daily goal: the same numbers Home shows.

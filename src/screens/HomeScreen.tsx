@@ -21,7 +21,8 @@ import { ProgressBar } from '../components/ProgressBar';
 import { Notice } from '../components/Notice';
 import { BrandSurface } from '../components/BrandSurface';
 import { useReduceMotion } from '../hooks/useReduceMotion';
-import { getLocalWords } from '../services/vocabularyService';
+import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
+import { countMet, countKnownCorrect } from '../utils/progressStats';
 import { getTheme, toneColors, brand, spacing, radius, typography, minTouch, motion } from '../utils/theme';
 import {
   ALL_LESSON_SIZES,
@@ -150,7 +151,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   //             • isDifficult flag still set (in active recovery: got some right
   //               but hasn't cleared 3 consecutive yet), OR
   //             • wrongCount > 0 AND correctCount === 0 (wrong, never correct)
-  // seenCount = words answered at least once (not just seeded at session start)
+  // seenCount = words met: graded in a quiz at least once, not just seeded at
+  // session start (progressStats countMet; built-in and custom words).
   const difficultWords = getDifficultWordObjects();
   // Tekrar Et (utils/reviewQueue buildReviewQueue): while any review is due,
   // the session holds due words only — most overdue first, difficult words
@@ -161,10 +163,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const reviewQueue = getReviewQueue(reviewCap);
   const reviewSessionSize = reviewQueue.words.length;
 
-  const seenCount = vocabulary.filter(w => {
-    const p = state.wordProgress[w.id];
-    return p !== undefined && (p.correctCount > 0 || p.wrongCount > 0);
-  }).length;
+  const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
+  const seenCount = countMet(effectiveVocab, state.wordProgress);
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -301,11 +301,9 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 
   const goalComplete = goal.complete;
 
-  // Learned word count for Cümle Kur badge
-  const learnedCount = vocabulary.filter(w => {
-    const wp = state.wordProgress[w.id];
-    return wp ? wp.correctCount >= 1 : false;
-  }).length;
+  // Words known correct (first attempt, at least once) for the Cümle Kur badge:
+  // the same set as the Sentence Builder pool (progressStats).
+  const learnedCount = countKnownCorrect(effectiveVocab, state.wordProgress);
 
 
   // ── Today plan ───────────────────────────────────────────────────────────
@@ -351,7 +349,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     primary === 'resume' ? resumeSubtitle
     : primary === 'lesson' ? `${cappedDailyWords.length} yeni kelime`
     : primary === 'difficult' ? `${difficultWords.length} zorlu kelime`
-    : primary === 'sentence' ? 'Öğrendiğin kelimelerle cümle kur'
+    : primary === 'sentence' ? 'Doğru bildiğin kelimelerle cümle kur'
     : reviewSubtitle(reviewQueue);
   const ctaIcon: React.ComponentProps<typeof Ionicons>['name'] =
     primary === 'lesson' || primary === 'resume' ? 'play'
@@ -465,7 +463,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   style={{ marginTop: spacing.md }}
                   message={primary === 'none'
                     ? 'Bugünkü derslerin tamam! Yarın yeni kelimeler seni bekliyor.'
-                    : 'Bugünkü derslerin tamam! Şimdi pratikle pekiştirebilirsin.'}
+                    : 'Bugünkü derslerin tamam! Şimdi pratikle tekrar edebilirsin.'}
                 />
               )}
 
@@ -639,9 +637,9 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   subtitle={learnedCount === 0
                     ? 'Önce birkaç kelime öğren, sonra cümle kur'
                     : isPremium
-                      ? 'Öğrendiğin kelimelerle cümle kur, puan kazan'
+                      ? 'Doğru bildiğin kelimelerle cümle kur, puan kazan'
                       // Free gets the local quick check only, which never awards points.
-                      : 'Öğrendiğin kelimelerle cümle kur'}
+                      : 'Doğru bildiğin kelimelerle cümle kur'}
                   badge={learnedCount > 0 ? `${learnedCount} kelime` : undefined}
                   onPress={() => navigation.navigate('SentenceBuilder')}
                   theme={theme}

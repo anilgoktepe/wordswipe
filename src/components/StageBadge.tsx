@@ -44,8 +44,12 @@ export const STAGE_META: Record<Mastery, { label: string; icon: IconName; tone: 
   },
 };
 
-/** Display order: the path a word takes, with Zorlu last as the side branch. */
-export const STAGE_ORDER: Mastery[] = ['new', 'learning', 'reviewing', 'mastered', 'difficult'];
+/**
+ * Display order: the path a word takes, with Zorlu last as the side branch.
+ * 'new' is not listed: a word only becomes part of the pool once it is graded
+ * (progressStats isMet), so no listed word is ever in that stage.
+ */
+export const STAGE_ORDER: Mastery[] = ['learning', 'reviewing', 'mastered', 'difficult'];
 
 interface StageBadgeProps {
   stage: Mastery;

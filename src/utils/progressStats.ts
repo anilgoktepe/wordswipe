@@ -1,4 +1,4 @@
-import type { WordProgress } from './srs';
+import { isNewWord, type WordProgress } from './srs';
 
 type Counts = Pick<WordProgress, 'correctCount' | 'wrongCount' | 'usedCorrect'>;
 
@@ -68,4 +68,56 @@ export function isQuizStats(v: unknown): v is QuizStats {
   const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
   return isCount(q.answered) && isCount(q.correct) && q.correct <= q.answered
     && (q.since === null || typeof q.since === 'string');
+}
+
+// ─── Word metrics: one definition each (Sprint A, D1) ────────────────────────
+//
+// Stats, Kelimelerim, the word pool, Settings, the Home "Cümle Kur" badge and
+// the Sentence Builder pool all read these, so no two screens count the same
+// words differently.  Stages are masteryOf (srs.ts), unchanged.
+//
+//   Tanıştığın (met)       the word was graded in a quiz at least once, right
+//                          or wrong.  A record seeded by SET_SESSION_WORDS is
+//                          not enough: nothing records that a flashcard was
+//                          actually shown, so a flashcard-only word is not met.
+//   Doğru bildiğin         answered correctly on the first attempt at least
+//   (known correct)        once (a verified Sentence Builder use counts, as it
+//                          always did).  This is the Sentence Builder pool.
+//
+// Counts run over the vocabulary passed in (built-in + custom, as the screens
+// build it), so an orphan record never inflates them.
+
+type Rec = Record<number, WordProgress>;
+
+export function isMet(p: WordProgress | undefined): p is WordProgress {
+  return !!p && !isNewWord(p);
+}
+
+/** isLearned, or correctCount >= 1 for a record that lost the flag: neither old rule's words are dropped. */
+export function isKnownCorrect(p: WordProgress | undefined): boolean {
+  return !!p && (p.isLearned || p.correctCount >= 1);
+}
+
+export function metWords<W extends { id: number }>(words: W[], wp: Rec): W[] {
+  return words.filter(w => isMet(wp[w.id]));
+}
+
+export function countMet(words: { id: number }[], wp: Rec): number {
+  return metWords(words, wp).length;
+}
+
+export function knownCorrectWords<W extends { id: number }>(words: W[], wp: Rec): W[] {
+  return words.filter(w => isKnownCorrect(wp[w.id]));
+}
+
+export function countKnownCorrect(words: { id: number }[], wp: Rec): number {
+  return knownCorrectWords(words, wp).length;
+}
+
+/**
+ * First-attempt quiz successes of one word.  correctCount also holds verified
+ * Sentence Builder uses (usedCorrect); wrongCount is quiz-only.
+ */
+export function quizCorrectCount(p: Pick<WordProgress, 'correctCount' | 'usedCorrect'>): number {
+  return Math.max(0, p.correctCount - p.usedCorrect);
 }

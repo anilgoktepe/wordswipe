@@ -18,6 +18,7 @@ import { StageBadge, STAGE_ORDER, STAGE_META } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, minTouch, toneColors, type Tone } from '../utils/theme';
 import { FREE_SESSION_CAP } from '../utils/monetization';
 import { groupByStage } from '../utils/reviewQueue';
+import { countMet } from '../utils/progressStats';
 
 interface Props {
   navigation: any;
@@ -103,12 +104,9 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
     );
   };
 
-  const stageGroups = groupByStage(
-    getEffectiveVocab(vocabulary, state.customWords),
-    state.wordProgress,
-    Date.now(),
-  );
-  const metCount = STAGE_ORDER.reduce((n, stage) => n + stageGroups[stage].length, 0);
+  const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
+  const stageGroups = groupByStage(effectiveVocab, state.wordProgress, Date.now());
+  const metCount = countMet(effectiveVocab, state.wordProgress);
   const difficultCount = stageGroups.difficult.length;
 
   const library = (
