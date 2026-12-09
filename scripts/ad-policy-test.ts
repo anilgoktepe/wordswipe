@@ -166,6 +166,21 @@ async function main(): Promise<void> {
   check('B6 no request for a missing unit', !P.canRequestAd({ unitId: null, isPremium: false, adsAllowed: true }));
   check('B7 free + unit + consent → request', P.canRequestAd({ unitId: REAL_UNIT, isPremium: false, adsAllowed: true }));
 
+  // Settings privacy entry (Sprint A, P1-10): every free user of an ad-serving
+  // build can reach it, not only where UMP requires it (EEA/UK).
+  const entry = (P as any).privacyEntry as undefined | ((s: { mode: string; isPremium: boolean; privacyOptionsRequired: boolean }) => string | null);
+  check('B9 privacy entry: UMP requires options → the UMP privacy form',
+    entry?.({ mode: 'production', isPremium: false, privacyOptionsRequired: true }) === 'ump-form');
+  check('B10 privacy entry: not required (e.g. Turkey) → the iOS app settings (Tracking toggle)',
+    entry?.({ mode: 'production', isPremium: false, privacyOptionsRequired: false }) === 'app-settings'
+    && entry?.({ mode: 'test', isPremium: false, privacyOptionsRequired: false }) === 'app-settings');
+  check('B11 privacy entry: no row in a build without ads or for Premium',
+    entry !== undefined
+    && entry({ mode: 'off', isPremium: false, privacyOptionsRequired: true }) === null
+    && entry({ mode: 'production', isPremium: true, privacyOptionsRequired: true }) === null);
+  check('B12 Settings decides the privacy row with the build\'s AD_MODE',
+    /privacyEntry\(\{[^}]*mode:\s*AD_MODE/.test(readText('src/screens/SettingsScreen.tsx')));
+
   // ── C  consent gate ────────────────────────────────────────────────────────
   type Info = { canRequestAds: boolean; privacyOptionsRequirementStatus: string };
   function fakeConsent(opts: { gatherThrows?: boolean; info?: Info; infoThrows?: boolean; initThrows?: boolean; afterOptions?: Info; holdInit?: boolean }) {
@@ -558,8 +573,11 @@ async function main(): Promise<void> {
     /rewardedChoice\(\{[\s\S]{0,300}?\}\)\)\s*\{\s*case 'unavailable':\s*return;/.test(home) && /canOfferLessonBonusAd\s*&&\s*!bonusUnavailable/.test(home));
   check('G12 "Reklam Hazır Değil" is only shown for the temporary state',
     [results, home].every(t => (t.match(/Reklam Hazır Değil/g) ?? []).length === 1 && /case 'wait'[\s\S]{0,200}Reklam Hazır Değil/.test(t)));
+  // Sprint A: the row's condition moved into privacyEntry (null for Premium, B11).
   check('G7 the ad privacy row is never shown to Premium',
-    /!state\.isPremium\s*&&\s*adPrivacyOptionsRequired\s*&&/.test(src('src/screens/SettingsScreen.tsx')));
+    /privacyEntry\(\{[^}]*isPremium:\s*state\.isPremium[^}]*\}\)/.test(src('src/screens/SettingsScreen.tsx'))
+    && /\{privacyRow && \(/.test(src('src/screens/SettingsScreen.tsx'))
+    && !/adConsent\.showPrivacyOptions\(\)/.test(src('src/screens/SettingsScreen.tsx').replace(/\{privacyRow && \([\s\S]*?\n {12}\)\}/, '')));
 
   // ── I  device test build without a backend ─────────────────────────────────
   {

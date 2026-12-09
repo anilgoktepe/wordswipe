@@ -20,6 +20,7 @@ import { isValidActiveLesson } from './activeLesson';
 import { isAppliedAwardList, isPendingAttemptList } from './sentenceAwardLedger';
 import { isQuizStats } from './progressStats';
 import { isReminderPrefs } from './reminderPlan';
+import { isThemePreference } from './theme';
 
 export const SCHEMA_VERSION = 2;
 
@@ -91,6 +92,10 @@ export function migratePersistedState(
   keep('streak', isCount);
   keep('lastStudyDate', v => v === null || typeof v === 'string');
   keep('darkMode', v => typeof v === 'boolean');
+  keep('themePreference', isThemePreference);
+  // Before the theme preference existed darkMode defaulted to false, so a
+  // saved true can only be the user's own choice; false or missing → system.
+  if (!('themePreference' in src) && src.darkMode === true) out.themePreference = 'dark';
   keep('lessonSize', v => isCount(v) && v >= 1);
   keep('dailyProgress', isCount);
   keep('todayDate', v => typeof v === 'string');

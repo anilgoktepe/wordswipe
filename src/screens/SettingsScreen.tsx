@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -14,9 +15,13 @@ import {
   AccessibilityState,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useApp, Level } from '../context/AppContext';
+import { useApp, Level, persistableState } from '../context/AppContext';
 import { getLocalWords } from '../services/vocabularyService';
-import { getTheme, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
+import { getTheme, spacing, radius, typography, minTouch, iconSize, type ThemePreference } from '../utils/theme';
+import { snapshotThen, latestSnapshot, readSnapshot, type SnapshotInfo } from '../utils/progressSnapshot';
+import { restoreSubscriptions, restoreResultMessage } from '../services/subscriptionService';
+import { privacyEntry } from '../utils/adPolicy';
+import { AD_MODE } from '../config/adConfig';
 import { clearEnrichmentCache } from '../services/wordEnrichment';
 import { pickChallengeWord, buildChallengeContent } from '../services/curiosityNotification';
 import { requestReminderPermission } from '../services/streakNotification';
@@ -25,7 +30,7 @@ import { ALL_LESSON_SIZES, FREE_SESSION_CAP } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Notice } from '../components/Notice';
-import { APP_STORE_REVIEW_URL } from '../config/legalLinks';
+import { APP_STORE_REVIEW_URL, MANAGE_SUBSCRIPTIONS_URL, PRIVACY_POLICY_URL } from '../config/legalLinks';
 import { adConsent, usePrivacyOptionsRequired } from '../services/adConsent';
 
 const vocabulary = getLocalWords();
@@ -37,6 +42,15 @@ const levelLabels: Record<Level, string> = {
   medium: 'Orta (B1-\u2060B2)',
   hard: 'İleri (C1-\u2060C2)',
 };
+
+const themeLabels: Record<ThemePreference, string> = {
+  system: 'Sistem',
+  light: 'Açık',
+  dark: 'Koyu',
+};
+
+const formatSavedAt = (ms: number) =>
+  new Date(ms).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 type AppTheme = ReturnType<typeof getTheme>;
 
@@ -133,7 +147,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   // Google UMP: where consent rules apply (e.g. EEA/UK), the user must be
   // able to change their ad privacy choices at any time.
   const adPrivacyOptionsRequired = usePrivacyOptionsRequired();
+  // Elsewhere (e.g. Turkey) the row opens iOS Settings, where the Tracking toggle lives.
+  const privacyRow = privacyEntry({ mode: AD_MODE, isPremium: state.isPremium, privacyOptionsRequired: adPrivacyOptionsRequired });
   const theme = getTheme(state.darkMode);
+  const [showThemePicker, setShowThemePicker] = useState(false);
+  const [lastSnapshot, setLastSnapshot] = useState<SnapshotInfo | null>(null);
+  const [isRestoringPurchases, setIsRestoringPurchases] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [showSizePicker, setShowSizePicker] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -252,17 +271,36 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     setShowLevelPicker(false);
   };
 
+  const refreshSnapshot = useCallback(() => {
+    latestSnapshot(AsyncStorage).then(setLastSnapshot);
+  }, []);
+
+  useEffect(() => {
+    refreshSnapshot();
+    return navigation?.addListener?.('focus', refreshSnapshot);
+  }, [navigation, refreshSnapshot]);
+
+  // The lists below follow RESET_PROGRESS in context/AppContext.tsx.
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Tüm ilerlemen, puanın ve serin silinecek. Emin misin?',
+      'Silinir: puan, seri, öğrendiğin ve zorlandığın kelimeler, tekrar takvimi, istatistikler ve yarım kalan ders. Tekrar Et boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
+        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin.\n\n' +
+        'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Sıfırlamayı Geri Al" ile geri dönebilirsin.\n\n' +
+        'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
       [
         { text: 'İptal', style: 'cancel' },
         {
           text: 'Sıfırla',
           style: 'destructive',
-          onPress: () => {
-            dispatch({ type: 'RESET_PROGRESS' });
+          onPress: async () => {
+            const ok = await snapshotThen(AsyncStorage, persistableState(state), Date.now(), () => {
+              dispatch({ type: 'RESET_PROGRESS' });
+            });
+            if (!ok) {
+              Alert.alert('Sıfırlanmadı', 'İlerlemenin kopyası kaydedilemedi, bu yüzden hiçbir şey silinmedi. Lütfen tekrar dene.');
+              return;
+            }
             clearEnrichmentCache(); // also wipe optional API cache
             if (navigation && navigation.replace) {
               navigation.replace('LevelSelection');
@@ -271,6 +309,51 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
         },
       ]
     );
+  };
+
+  const handleUndoReset = () => {
+    const snap = lastSnapshot;
+    if (!snap) return;
+    const copyXp = snap.xp !== null ? ` (${snap.xp} puan)` : '';
+    Alert.alert(
+      'Sıfırlamayı Geri Al',
+      `${formatSavedAt(snap.savedAt)} tarihinde kaydedilen ilerleme${copyXp} geri yüklenir.\n\n` +
+        `Şu anki ilerlemen (${state.xp} puan), sıfırlamadan sonra yaptıkların dahil, bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
+        'Eklediğin kelimeler, adın, seviyen ve ayarların değişmez.',
+      [
+        { text: 'İptal', style: 'cancel' },
+        {
+          text: 'Geri Yükle',
+          onPress: async () => {
+            const saved = await readSnapshot(AsyncStorage, snap.key);
+            if (!saved) {
+              Alert.alert('Geri yüklenemedi', 'Kopya okunamadı. İlerlemen değişmedi.');
+              refreshSnapshot();
+              return;
+            }
+            const ok = await snapshotThen(AsyncStorage, persistableState(state), Date.now(), () => {
+              dispatch({ type: 'RESTORE_PROGRESS', state: saved });
+            });
+            refreshSnapshot();
+            Alert.alert(
+              ok ? 'Geri yüklendi' : 'Geri yüklenemedi',
+              ok ? 'İlerlemen kopyadan geri yüklendi.' : 'Şu anki ilerlemenin kopyası kaydedilemedi, bu yüzden hiçbir şey değişmedi.',
+            );
+          },
+        },
+      ]
+    );
+  };
+
+  const handleRestorePurchases = async () => {
+    if (isRestoringPurchases) return;
+    setIsRestoringPurchases(true);
+    try {
+      // SET_PREMIUM is dispatched by the app-level callback with the answer.
+      Alert.alert('Satın Alımları Geri Yükle', restoreResultMessage(await restoreSubscriptions()));
+    } finally {
+      setIsRestoringPurchases(false);
+    }
   };
 
   const saveName = () => {
@@ -463,21 +546,39 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           <SettingsGroup title="GÖRÜNÜM" theme={theme}>
             <SettingRow
               icon={<MaterialCommunityIcons name="moon-waning-crescent" size={iconSize.md} color={theme.primary} />}
-              title="Karanlık Mod"
+              title="Tema"
+              subtitle={themeLabels[state.themePreference]}
+              onPress={() => setShowThemePicker(!showThemePicker)}
+              accessibilityState={{ expanded: showThemePicker }}
               theme={theme}
-              rightElement={
-                <Switch
-                  value={state.darkMode}
-                  onValueChange={() => dispatch({ type: 'TOGGLE_DARK_MODE' })}
-                  trackColor={{ false: theme.border, true: theme.primaryFill }}
-                  thumbColor={theme.onPrimary}
-                  ios_backgroundColor={theme.border}
-                  accessibilityRole="switch"
-                  accessibilityLabel="Karanlık mod"
-                  accessibilityState={{ checked: state.darkMode }}
-                />
-              }
             />
+            {showThemePicker && (
+              <View accessibilityRole="radiogroup" accessibilityLabel="Tema seç">
+                {(['system', 'light', 'dark'] as ThemePreference[]).map(pref => {
+                  const isSelected = state.themePreference === pref;
+                  return (
+                    <React.Fragment key={pref}>
+                      <Divider theme={theme} />
+                      <TouchableOpacity
+                        onPress={() => {
+                          dispatch({ type: 'SET_THEME_PREFERENCE', preference: pref });
+                          setShowThemePicker(false);
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityLabel={pref === 'system' ? 'Sistem, cihazın görünüm ayarını izler' : themeLabels[pref]}
+                        accessibilityState={{ selected: isSelected, checked: isSelected }}
+                        style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
+                      >
+                        <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
+                          {themeLabels[pref]}
+                        </Text>
+                        {isSelected && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                      </TouchableOpacity>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            )}
           </SettingsGroup>
 
           <SettingsGroup title="BİLDİRİMLER" theme={theme}>
@@ -591,25 +692,81 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               onPress={() => Linking.openURL('mailto:support@wordswipe.app').catch(() => {})}
               theme={theme}
             />
-            {!state.isPremium && adPrivacyOptionsRequired && (
+            {privacyRow && (
               <>
                 <Divider theme={theme} />
                 <SettingRow
                   icon={<Ionicons name="shield-checkmark-outline" size={iconSize.md} color={theme.primary} />}
-                  title="Reklam Gizlilik Tercihleri"
-                  subtitle="Reklam izinlerini değiştir"
-                  onPress={() => { void adConsent.showPrivacyOptions(); }}
+                  title="Gizlilik Tercihleri"
+                  subtitle={privacyRow === 'ump-form'
+                    ? 'Reklam izinlerini değiştir'
+                    : Platform.OS === 'ios' ? "iPhone Ayarları'nda WordSwipe izinlerini açar" : 'Uygulama ayarlarını açar'}
+                  onPress={() => {
+                    if (privacyRow === 'ump-form') void adConsent.showPrivacyOptions();
+                    else Linking.openSettings().catch(() => {});
+                  }}
                   theme={theme}
                 />
               </>
             )}
+            <Divider theme={theme} />
+            <SettingRow
+              icon={<Ionicons name="document-text-outline" size={iconSize.md} color={theme.primary} />}
+              title="Gizlilik Politikası"
+              onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => {})}
+              theme={theme}
+            />
+          </SettingsGroup>
+
+          <SettingsGroup title="ABONELİK" theme={theme}>
+            {isPremium ? (
+              <>
+                <SettingRow
+                  icon={<Ionicons name="card-outline" size={iconSize.md} color={theme.primary} />}
+                  title="Aboneliği Yönet"
+                  subtitle="App Store'da açılır"
+                  onPress={() => Linking.openURL(MANAGE_SUBSCRIPTIONS_URL).catch(() => {})}
+                  theme={theme}
+                />
+                <Divider theme={theme} />
+                <SettingRow
+                  icon={<Ionicons name="refresh-outline" size={iconSize.md} color={theme.primary} />}
+                  title="Satın Alımları Geri Yükle"
+                  subtitle={isRestoringPurchases ? 'Kontrol ediliyor…' : undefined}
+                  onPress={handleRestorePurchases}
+                  accessibilityState={{ busy: isRestoringPurchases }}
+                  theme={theme}
+                />
+              </>
+            ) : (
+              <SettingRow
+                icon={<Ionicons name="sparkles-outline" size={iconSize.md} color={theme.primary} />}
+                title="WordSwipe Premium"
+                subtitle="Planları gör"
+                onPress={() => navigation.navigate('Premium')}
+                theme={theme}
+              />
+            )}
           </SettingsGroup>
 
           <SettingsGroup title="VERİ" theme={theme}>
+            {lastSnapshot && (
+              <>
+                <SettingRow
+                  icon={<MaterialCommunityIcons name="backup-restore" size={iconSize.md} color={theme.primary} />}
+                  title="Sıfırlamayı Geri Al"
+                  subtitle={`Kopya: ${formatSavedAt(lastSnapshot.savedAt)}${lastSnapshot.xp !== null ? ` · ${lastSnapshot.xp} puan` : ''}`}
+                  onPress={handleUndoReset}
+                  accessibilityHint="Geri yüklemeden önce onay ister"
+                  theme={theme}
+                />
+                <Divider theme={theme} />
+              </>
+            )}
             <SettingRow
               icon={<MaterialCommunityIcons name="delete-outline" size={iconSize.md} color={theme.incorrect} />}
               title="İlerlemeyi Sıfırla"
-              subtitle="Tüm verilerin silinir"
+              subtitle="Puan, seri ve kelime ilerlemen silinir"
               onPress={handleReset}
               accessibilityHint="Silmeden önce onay ister"
               theme={theme}

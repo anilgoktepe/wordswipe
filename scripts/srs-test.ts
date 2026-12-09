@@ -1989,6 +1989,205 @@ test('NR10 [§5]: without the permission nothing is scheduled; concurrent applie
   eq(n.scheduled.has('ws_reminder_2026-12-03'), true, 'recovers after a failure');
 });
 
+// ─── RS: reset copy and undo (Sprint A, P1-8) ────────────────────────────────
+
+function snapshotModule(): any {
+  try { return require('../src/utils/progressSnapshot'); } catch (e) { assert(false, `progressSnapshot loads: ${String(e).slice(0, 120)}`); }
+}
+
+/** An in-memory AsyncStorage stand-in; failWrites makes setItem throw, dropWrites loses the value. */
+function memoryStorage(seed: Record<string, string> = {}, opts: { failWrites?: boolean; dropWrites?: boolean } = {}) {
+  const map = new Map<string, string>(Object.entries(seed));
+  return {
+    map,
+    getItem: async (k: string) => (map.has(k) ? map.get(k)! : null),
+    setItem: async (k: string, v: string) => {
+      if (opts.failWrites) throw new Error('disk full');
+      if (!opts.dropWrites) map.set(k, v);
+    },
+    removeItem: async (k: string) => { map.delete(k); },
+    getAllKeys: async () => [...map.keys()],
+  };
+}
+
+const RS_PREFIX = '@wordswipe_state_prereset_';
+
+function progressed(): AppState {
+  const s = run(fresh(), learn(1), learn(2), wrong(3), quizXp(1), { type: 'UPDATE_STREAK' },
+    { type: 'ADD_CUSTOM_WORD', word: word(9001) });
+  return { ...s, xp: 422 };
+}
+
+test('RS1 [P1-8]: the copy is written before the reset runs, under its own key, and holds the saved progress', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage();
+  const s = progressed();
+  const order: string[] = [];
+  const ok = await Snap.snapshotThen(store, App.persistableState(s), T0, () => {
+    order.push(store.map.has(`${RS_PREFIX}${T0}`) ? 'copy-then-apply' : 'apply-without-copy');
+  });
+  eq(ok, true, 'returns true');
+  eq(order.join(), 'copy-then-apply', 'apply runs after the copy exists');
+  sameJSON(JSON.parse(store.map.get(`${RS_PREFIX}${T0}`)!), JSON.parse(JSON.stringify(App.persistableState(s))), 'copy = the persisted state');
+});
+
+test('RS2 [P1-8]: when the copy cannot be written, nothing is applied', async () => {
+  const Snap = snapshotModule();
+  for (const store of [memoryStorage({}, { failWrites: true }), memoryStorage({}, { dropWrites: true })]) {
+    let applied = false;
+    const ok = await Snap.snapshotThen(store, App.persistableState(progressed()), T0, () => { applied = true; });
+    eq(ok, false, 'returns false');
+    eq(applied, false, 'reset not applied');
+  }
+});
+
+test('RS3 [P1-8]: only the 3 newest copies are kept; no other key is ever touched', async () => {
+  const Snap = snapshotModule();
+  const others: Record<string, string> = {
+    [App.STORAGE_KEY]: '{"xp":1}',
+    [App.BACKUP_KEY]: '{"upgrade":"copy"}',
+    [`${App.CORRUPT_KEY_PREFIX}5`]: '{bad',
+    [`${RS_PREFIX}notanumber`]: '{"xp":2}',
+    '@other_app_key': 'x',
+  };
+  const store = memoryStorage({ ...others });
+  for (let i = 1; i <= 5; i++) await Snap.snapshotThen(store, { xp: i }, T0 + i, () => {});
+  const copies = [...store.map.keys()].filter(k => /^@wordswipe_state_prereset_\d+$/.test(k)).sort();
+  eq(copies.join(), [3, 4, 5].map(i => `${RS_PREFIX}${T0 + i}`).join(), 'the 3 newest copies');
+  for (const [k, v] of Object.entries(others)) eq(store.map.get(k), v, `untouched ${k}`);
+});
+
+test('RS4 [P1-8]: the latest readable copy is offered (with its XP); none → null', async () => {
+  const Snap = snapshotModule();
+  eq(await Snap.latestSnapshot(memoryStorage({ [App.BACKUP_KEY]: '{"xp":5}' })), null, 'no copy → null');
+  const store = memoryStorage({
+    [`${RS_PREFIX}${T0 + 1}`]: JSON.stringify(App.persistableState(progressed())),
+    [`${RS_PREFIX}${T0 + 2}`]: '{"xp": 7, "wordProgress": {',
+  });
+  const latest = await Snap.latestSnapshot(store);
+  eq(latest?.key, `${RS_PREFIX}${T0 + 1}`, 'an unreadable newer copy is skipped');
+  eq(latest?.savedAt, T0 + 1, 'savedAt from the key');
+  eq(latest?.xp, 422, 'xp');
+  eq(await Snap.readSnapshot(store, `${RS_PREFIX}${T0 + 2}`), null, 'unreadable → null');
+  eq(await Snap.readSnapshot(memoryStorage({ k: '42' }), 'k'), null, 'not an object → null');
+});
+
+test('RS5 [P1-8]: RESTORE_PROGRESS brings back the progress through the load path; what a reset keeps stays as it is now', () => {
+  const before = progressed();
+  const snap = JSON.parse(JSON.stringify(App.persistableState(before)));
+  let after = run(before, { type: 'RESET_PROGRESS' });
+  after = run(after,
+    act({ type: 'SET_THEME_PREFERENCE', preference: 'dark' }),
+    act({ type: 'SET_REMINDER', patch: { enabled: true, hour: 9, minute: 0, prompted: true } }),
+    { type: 'SET_PROFILE_NAME', name: 'Ayşe' },
+    { type: 'SET_LEVEL', level: 'medium' },
+    { type: 'ADD_CUSTOM_WORD', word: word(9002) },
+    { type: 'SET_PREMIUM', isPremium: true });
+  const r = run(after, act({ type: 'RESTORE_PROGRESS', state: snap }));
+  eq(r.xp, 422, 'xp back');
+  eq(r.streak, before.streak, 'streak back');
+  sameJSON(r.wordProgress, before.wordProgress, 'word progress back');
+  eq(r.learnedWordIds.join(), before.learnedWordIds.join(), 'derived learned ids');
+  eq(r.difficultWords.join(), before.difficultWords.join(), 'derived difficult ids');
+  eq((r as any).themePreference, 'dark', 'theme choice kept');
+  eq(r.reminder.hour, 9, 'reminder kept');
+  eq(r.profileName, 'Ayşe', 'name kept');
+  eq(r.level, 'medium', 'level kept');
+  eq(r.isPremium, true, 'subscription state kept (server-owned)');
+  eq(r.customWords.map(w => w.id).join(), '9001,9002', 'custom words kept as they are now');
+});
+
+test('RS6 [P1-8]: restoring cannot pay a word\'s quiz XP twice the same day or reopen a used free lesson', () => {
+  const before = run(fresh(), quizXp(1));
+  const snap = JSON.parse(JSON.stringify(App.persistableState(before)));
+  const after = run(before, { type: 'RESET_PROGRESS' }, quizXp(2), startLesson('free-base', [5]));
+  const r = run(after, act({ type: 'RESTORE_PROGRESS', state: snap }));
+  const paid = r.xp;
+  eq(run(r, quizXp(2)).xp, paid, 'word 2 already paid today');
+  eq(run(r, quizXp(1)).xp, paid, 'word 1 already paid today');
+  eq(r.dailyBaseSessionStarted, true, 'free lesson used after the reset stays used');
+  eq((r as any).activeLesson?.id, 'L1', 'the lesson in progress is kept');
+});
+
+test('RS7 [P1-8]: a malformed copy changes nothing; bad entries are dropped by the migration', () => {
+  const s = progressed();
+  for (const bad of [null, 42, 'x', [1, 2]]) {
+    eq(run(s, act({ type: 'RESTORE_PROGRESS', state: bad })), s, `ignored ${JSON.stringify(bad)}`);
+  }
+  const snap = JSON.parse(JSON.stringify(App.persistableState(s)));
+  snap.wordProgress['notanid'] = { garbage: true };
+  snap.xp = 'lots';
+  const r = run(fresh(), act({ type: 'RESTORE_PROGRESS', state: snap }));
+  eq(Object.keys(r.wordProgress).sort().join(), Object.keys(s.wordProgress).sort().join(), 'the bad entry is dropped');
+  eq(r.xp, 0, 'an invalid xp is not trusted');
+});
+
+test('RS8 [P1-8]: reset → undo: the restore itself is undoable and nothing is lost', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage();
+  let s = progressed();
+  await Snap.snapshotThen(store, App.persistableState(s), T0, () => { s = run(s, { type: 'RESET_PROGRESS' }); });
+  eq(s.xp, 0, 'reset');
+  s = run(s, quizXp(7));
+  const first = await Snap.latestSnapshot(store);
+  const snap = await Snap.readSnapshot(store, first.key);
+  await Snap.snapshotThen(store, App.persistableState(s), T0 + 1000, () => { s = run(s, act({ type: 'RESTORE_PROGRESS', state: snap })); });
+  eq(s.xp, 422, 'progress back');
+  const second = await Snap.latestSnapshot(store);
+  eq(second.key, `${RS_PREFIX}${T0 + 1000}`, 'the state replaced by the restore is the newest copy');
+  eq(second.xp, 5, 'it holds the progress made after the reset');
+});
+
+// ─── TH: system / light / dark theme (Sprint A, P2-7) ────────────────────────
+
+test('TH1 [P2-7]: a new user follows the system appearance', () => {
+  const s = fresh();
+  eq((s as any).themePreference, 'system', 'default preference');
+  eq(run(s, act({ type: 'SET_SYSTEM_DARK', dark: true })).darkMode, true, 'system dark → dark');
+  eq(run(s, act({ type: 'SET_SYSTEM_DARK', dark: true }), act({ type: 'SET_SYSTEM_DARK', dark: false })).darkMode, false, 'system light → light');
+});
+
+test('TH2 [P2-7]: an explicit Light / Dark choice wins over the system; an unknown value is ignored', () => {
+  const sysDark = run(fresh(), act({ type: 'SET_SYSTEM_DARK', dark: true }));
+  eq(run(sysDark, act({ type: 'SET_THEME_PREFERENCE', preference: 'light' })).darkMode, false, 'light while the system is dark');
+  const dark = run(fresh(), act({ type: 'SET_THEME_PREFERENCE', preference: 'dark' }));
+  eq(dark.darkMode, true, 'dark while the system is light');
+  eq(run(dark, act({ type: 'SET_SYSTEM_DARK', dark: false })).darkMode, true, 'a system change does not override the choice');
+  eq((run(dark, act({ type: 'SET_THEME_PREFERENCE', preference: 'purple' })) as any).themePreference, 'dark', 'unknown preference ignored');
+  eq(run(dark, act({ type: 'SET_THEME_PREFERENCE', preference: 'system' })).darkMode, false, 'back to the (light) system');
+});
+
+test('TH3 [P2-7]: an older save — darkMode true → Dark; false or missing → System', () => {
+  const v1 = fixture('progress-v1.json');
+  eq(v1.darkMode, true, 'fixture premise');
+  const sysDark = run(fresh(), act({ type: 'SET_SYSTEM_DARK', dark: true }));
+  const fromTrue = run(fresh(), { type: 'LOAD_STATE', state: v1 });
+  eq((fromTrue as any).themePreference, 'dark', 'saved true → dark');
+  eq(fromTrue.darkMode, true, 'dark even when the system is light');
+  const fromFalse = run(sysDark, { type: 'LOAD_STATE', state: { ...v1, darkMode: false } });
+  eq((fromFalse as any).themePreference, 'system', 'saved false → system');
+  eq(fromFalse.darkMode, true, 'follows the (dark) system');
+  const { darkMode: _d, ...missing } = v1;
+  eq((run(fresh(), { type: 'LOAD_STATE', state: missing }) as any).themePreference, 'system', 'missing → system');
+});
+
+test('TH4 [P2-7]: the preference is validated, persisted, idempotent and kept by a reset', () => {
+  const s = run(fresh(), act({ type: 'SET_THEME_PREFERENCE', preference: 'light' }), act({ type: 'SET_SYSTEM_DARK', dark: true }));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(s)));
+  eq(saved.themePreference, 'light', 'persisted');
+  eq('systemDark' in saved, false, 'the system appearance is not persisted');
+  const once = Mig.migratePersistedState(saved, now());
+  eq(once.loaded.themePreference, 'light', 'migration keeps a valid value');
+  sameJSON(Mig.migratePersistedState(once.loaded, now()).loaded, once.loaded, 'idempotent');
+  const bad = Mig.migratePersistedState({ ...saved, themePreference: 'purple', darkMode: true }, now());
+  eq('themePreference' in bad.loaded, false, 'an invalid value is dropped');
+  assert(bad.report.invalidFields.includes('themePreference'), 'and reported');
+  eq((reloadState(s) as any).themePreference, 'light', 'restart keeps it');
+  const reset = run(s, { type: 'RESET_PROGRESS' });
+  eq((reset as any).themePreference, 'light', 'reset keeps it');
+  eq(reset.darkMode, false, 'and the effective appearance');
+});
+
 // ─── Run ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {

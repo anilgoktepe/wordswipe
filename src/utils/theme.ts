@@ -87,6 +87,15 @@ export const brand = {
 export const getTheme = (darkMode: boolean): Theme =>
   darkMode ? darkTheme : lightTheme;
 
+/** The user's appearance choice; 'system' follows the device setting. */
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export const isThemePreference = (v: unknown): v is ThemePreference =>
+  v === 'system' || v === 'light' || v === 'dark';
+
+export const resolveDarkMode = (preference: ThemePreference, systemDark: boolean): boolean =>
+  preference === 'system' ? systemDark : preference === 'dark';
+
 /** Semantic tones shared by Notice, StageBadge, ActionRow and status chips. */
 export type Tone = 'neutral' | 'primary' | 'success' | 'warning' | 'error' | 'info';
 

@@ -1150,6 +1150,13 @@ async function salesScenarios(kit: Kit): Promise<void> {
       const rr = await svc.restoreSubscriptions();
       check('S62 client: restore works while Premium is not for sale', rr.status === 'restored', JSON.stringify(rr));
       check('S62 client: restore does not ask the sales policy', !requested.some(u => u.endsWith('/api/entitlement/policy')), requested.join(' '));
+      // Settings and the paywall show the same restore result (Sprint A, P1-10).
+      const msg = svc.restoreResultMessage as undefined | ((r: { status: string }) => string);
+      check('S62 client: one restore message per result, shared by Settings and the paywall',
+        msg?.(rr) === 'Aboneliğiniz başarıyla geri yüklendi!'
+        && msg?.({ status: 'none' }) === 'Aktif abonelik bulunamadı.'
+        && msg?.({ status: 'unavailable' }) === 'Abonelik şu anda doğrulanamıyor. Lütfen biraz sonra tekrar dene.',
+        typeof msg);
       store.state.purchases = [];
     } finally { await off.stop(); }
 

@@ -84,6 +84,16 @@ export function shouldStartAds(s: { mode: AdMode; isLoaded: boolean; isPremium: 
   return s.mode !== 'off' && s.isLoaded && s.entitlementChecked && !s.isPremium;
 }
 
+/**
+ * What Settings' privacy row opens: Google's UMP form where it requires an
+ * entry point (EEA/UK), otherwise the app's page in iOS Settings (the
+ * Tracking toggle).  null: no row — the build serves no ads, or Premium.
+ */
+export function privacyEntry(s: { mode: AdMode; isPremium: boolean; privacyOptionsRequired: boolean }): 'ump-form' | 'app-settings' | null {
+  if (s.mode === 'off' || s.isPremium) return null;
+  return s.privacyOptionsRequired ? 'ump-form' : 'app-settings';
+}
+
 export function canRequestAd(s: { unitId: string | null; isPremium: boolean; adsAllowed: boolean }): boolean {
   return !!s.unitId && !s.isPremium && s.adsAllowed;
 }

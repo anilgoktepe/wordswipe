@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useReducer, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState as RNAppState } from 'react-native';
+import { AppState as RNAppState, useColorScheme } from 'react-native';
 import { Word, getLocalWords, getWords, WordSource, getEffectiveVocab } from '../services/vocabularyService';
 import { DEBUG_FORCE_PREMIUM } from '../utils/monetization';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../utils/sentenceAwardLedger';
 import { startQuizStats, countQuizFirstAnswer, type QuizStats } from '../utils/progressStats';
 import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
+import { isThemePreference, resolveDarkMode, type ThemePreference } from '../utils/theme';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -40,7 +41,16 @@ export interface AppState {
   difficultWords: number[];
   learnedWordIds: number[];
 
+  /**
+   * The effective appearance every screen reads: themePreference resolved
+   * against the device setting.  Derived — set only through
+   * SET_THEME_PREFERENCE / SET_SYSTEM_DARK / LOAD_STATE.
+   */
   darkMode: boolean;
+  /** Sistem / Açık / Koyu (Settings).  A setting, kept across a progress reset. */
+  themePreference: ThemePreference;
+  /** The device appearance (useColorScheme); not persisted. */
+  systemDark: boolean;
   sessionWords: Word[];
   sessionResults: {
     correct: number;
@@ -180,7 +190,8 @@ export type Action =
   | { type: 'REMOVE_DIFFICULT_WORD'; wordId: number }
   | { type: 'MARK_WORD_LEARNED'; wordId: number; evidence?: Evidence }
   | { type: 'AWARD_QUIZ_XP'; wordId: number; amount: number }
-  | { type: 'TOGGLE_DARK_MODE' }
+  | { type: 'SET_THEME_PREFERENCE'; preference: ThemePreference }
+  | { type: 'SET_SYSTEM_DARK'; dark: boolean }
   | { type: 'SET_SESSION_WORDS'; words: Word[] }
   | { type: 'SET_SESSION_RESULTS'; results: AppState['sessionResults'] }
   | { type: 'SET_LAST_LESSON_WORDS'; wordIds: number[] }
@@ -188,6 +199,8 @@ export type Action =
   | { type: 'SET_LESSON_SIZE'; size: number }
   | { type: 'LOAD_STATE'; state: Partial<AppState> }
   | { type: 'RESET_PROGRESS' }
+  /** A copy from utils/progressSnapshot.ts (undo of a reset). */
+  | { type: 'RESTORE_PROGRESS'; state: unknown }
   | { type: 'RECORD_AD_SHOWN' }
   | { type: 'SET_PREMIUM'; isPremium: boolean }
   | { type: 'SET_PRACTICE_SEEN_IDS'; ids: number[] }
@@ -225,6 +238,8 @@ export const initialState: AppState = {
   difficultWords: [],
   learnedWordIds: [],
   darkMode: false,
+  themePreference: 'system',
+  systemDark: false,
   sessionWords: [],
   sessionResults: null,
   lastLessonWordIds: [],
@@ -344,8 +359,13 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...day, xp: day.xp + action.amount, quizXpWordIds: [...day.quizXpWordIds, action.wordId] };
     }
 
-    case 'TOGGLE_DARK_MODE':
-      return { ...state, darkMode: !state.darkMode };
+    case 'SET_THEME_PREFERENCE':
+      if (!isThemePreference(action.preference)) return state;
+      return { ...state, themePreference: action.preference, darkMode: resolveDarkMode(action.preference, state.systemDark) };
+
+    case 'SET_SYSTEM_DARK':
+      if (action.dark === state.systemDark) return state;
+      return { ...state, systemDark: action.dark, darkMode: resolveDarkMode(state.themePreference, action.dark) };
 
     case 'SET_SESSION_WORDS': {
       // Seed every lesson word into wordProgress if not already present.
@@ -442,6 +462,8 @@ export function reducer(state: AppState, action: Action): AppState {
       // If the user hasn't studied yesterday or today, the streak is broken.
       const savedLastStudy = loaded.lastStudyDate ?? null;
       const validatedStreak = liveStreak(loaded.streak ?? 0, savedLastStudy, now);
+      // The migration maps an older save's darkMode to a preference.
+      const themePreference = loaded.themePreference ?? 'system';
 
       return {
         ...state,
@@ -449,7 +471,8 @@ export function reducer(state: AppState, action: Action): AppState {
         xp:                loaded.xp                ?? state.xp,
         streak:            validatedStreak,
         lastStudyDate:     savedLastStudy,
-        darkMode:          loaded.darkMode          ?? state.darkMode,
+        themePreference,
+        darkMode:          resolveDarkMode(themePreference, state.systemDark),
         lastLessonWordIds: loaded.lastLessonWordIds ?? state.lastLessonWordIds,
         lessonSize:        loaded.lessonSize        ?? state.lessonSize,
         wordProgress,
@@ -674,6 +697,8 @@ export function reducer(state: AppState, action: Action): AppState {
         ...initialState,
         level:       state.level,
         darkMode:    state.darkMode,
+        themePreference: state.themePreference,
+        systemDark:  state.systemDark,
         isPremium:   state.isPremium,   // preserve subscription across resets
         customWords: state.customWords, // preserve user's own word list across resets
         profileName: state.profileName, // preserve display name across learning resets
@@ -689,6 +714,44 @@ export function reducer(state: AppState, action: Action): AppState {
         dailyLessonBonusClaimed: false,
         dailyBonusSessionStarted: false,
       };
+
+    // ── Undo a reset (Settings, utils/progressSnapshot.ts) ───────────────────
+    // The copy goes through LOAD_STATE (the cold-start migration), so it is
+    // never trusted raw.  What RESET_PROGRESS keeps stays as it is now, and
+    // today's quiz-XP ledger and free-lesson gates stay used: an undo must not
+    // pay a word twice in a day or hand out a second free lesson.
+    case 'RESTORE_PROGRESS': {
+      const snap = action.state;
+      if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return state;
+      const now = Date.now();
+      const cur = rollDay(state, now);
+      const restored = reducer(cur, { type: 'LOAD_STATE', state: snap as Partial<AppState> });
+      const keptCustomIds = new Set(cur.customWords.map(w => w.id));
+      const goneCustomIds = new Set(restored.customWords.map(w => w.id).filter(id => !keptCustomIds.has(id)));
+      const wordProgress = goneCustomIds.size === 0
+        ? restored.wordProgress
+        : Object.fromEntries(Object.entries(restored.wordProgress).filter(([id]) => !goneCustomIds.has(Number(id))));
+      return {
+        ...restored,
+        wordProgress,
+        ...deriveFromProgress(wordProgress),
+        level:                 cur.level,
+        themePreference:       cur.themePreference,
+        darkMode:              cur.darkMode,
+        isPremium:             cur.isPremium,
+        customWords:           cur.customWords,
+        profileName:           cur.profileName,
+        reminder:              cur.reminder,
+        appliedSentenceAwards: cur.appliedSentenceAwards,
+        pendingSentenceAttempts: cur.pendingSentenceAttempts,
+        activeLesson:          cur.activeLesson ?? restored.activeLesson,
+        quizXpWordIds:         [...new Set([...restored.quizXpWordIds, ...cur.quizXpWordIds])],
+        dailyBaseSessionStarted:  restored.dailyBaseSessionStarted  || cur.dailyBaseSessionStarted,
+        dailyLessonBonusClaimed:  restored.dailyLessonBonusClaimed  || cur.dailyLessonBonusClaimed,
+        dailyBonusSessionStarted: restored.dailyBonusSessionStarted || cur.dailyBonusSessionStarted,
+        dailyAdsShown:         Math.max(restored.dailyAdsShown, cur.dailyAdsShown),
+      };
+    }
 
     default:
       return state;
@@ -725,7 +788,7 @@ export const CORRUPT_KEY_PREFIX = '@wordswipe_state_corrupt_';
  * (learnedWordIds / difficultWords), which LOAD_STATE recomputes.
  */
 export function persistableState(state: AppState) {
-  const { sessionWords, sessionResults, learnedWordIds, difficultWords, ...persistable } = state;
+  const { sessionWords, sessionResults, learnedWordIds, difficultWords, systemDark, ...persistable } = state;
   return persistable;
 }
 
@@ -762,8 +825,15 @@ export async function readSavedState(now: number): Promise<unknown> {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  // The first render already has the device appearance, so a system-dark
+  // phone never flashes the light theme.
+  const systemDark = useColorScheme() === 'dark';
+  const [state, dispatch] = useReducer(reducer, initialState, s => reducer(s, { type: 'SET_SYSTEM_DARK', dark: systemDark }));
   const [isLoaded, setIsLoaded] = useState(false);
+
+  useEffect(() => {
+    dispatch({ type: 'SET_SYSTEM_DARK', dark: systemDark });
+  }, [systemDark]);
 
   // ── Vocabulary source ──────────────────────────────────────────────────────
   // Preserved for future use. Does NOT affect the main lesson/quiz/progress
