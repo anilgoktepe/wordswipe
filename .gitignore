@@ -44,6 +44,9 @@ google-play-service-account.json
 /ios
 /android
 .env
+# Every env variant (.env.production, .env.staging, …) stays local; only the template is tracked.
+.env.*
+!.env.example
 
 # Claude Code: agent definitions and the automation doc ARE tracked on purpose.
 # Only the per-machine permission cache is not.
