@@ -1,8 +1,9 @@
 /**
  * adConfig.native.ts  (iOS + Android)
  *
- * Central source of truth for the ad mode, the active AdMob unit ids and the
- * ad frequency limits.  Metro picks this file over adConfig.ts on native.
+ * Central source of truth for the ad mode and the active AdMob unit ids (the
+ * frequency limits are in utils/adPolicy.ts).  Metro picks this file over
+ * adConfig.ts on native.
  *
  * ─── Mode and ids ────────────────────────────────────────────────────────────
  *
@@ -31,13 +32,5 @@ export const INTERSTITIAL_UNIT_ID: string | null = units.interstitial;
 export const REWARDED_UNIT_ID: string | null     = units.rewarded;
 
 // ─── Frequency caps ───────────────────────────────────────────────────────────
-
-/** Total ads (banner + interstitial combined) shown per calendar day per free user. */
-export const MAX_DAILY_ADS = 2;
-
-/**
- * Maximum interstitial ads shown per app session.
- * Prevents the interstitial from firing on every lesson completion
- * even when the daily cap hasn't been reached yet.
- */
-export const MAX_SESSION_INTERSTITIALS = 1;
+// One cap per format and the gap between full-screen ads: AD_FREQUENCY in
+// utils/adPolicy.ts (pure, so scripts/ad-policy-test.ts checks the numbers).

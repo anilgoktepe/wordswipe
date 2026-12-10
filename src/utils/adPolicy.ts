@@ -125,6 +125,43 @@ export function adBreakAllowed(s: { isPremium: boolean; firstSessionComplete: bo
   return !s.isPremium && s.firstSessionComplete && !s.redo;
 }
 
+// ─── Frequency: each format its own cap ──────────────────────────────────────
+//
+// Banner and interstitial are counted apart (owner decision 2026-12-11): a
+// Results banner must never use up the day's interstitial.  A rewarded ad is
+// asked for by the user and keeps its own limits (one +5 bonus a day, the full
+// redo per tap); it counts against neither cap.  Every full-screen ad —
+// interstitial or rewarded — starts a gap in which no interstitial follows,
+// so two full-screen ads never come back to back.  The counts and the time are
+// saved (AppContext), so a restart opens no new quota and ends no gap.
+
+export const AD_FREQUENCY = {
+  /** Results banners a day, one per eligible Results visit. */
+  bannersPerDay: 2,
+  /** Interstitials a day, only when an eligible Results is left for Home. */
+  interstitialsPerDay: 2,
+  /** No interstitial within this time of the last full-screen ad. */
+  minFullScreenGapMs: 5 * 60_000,
+} as const;
+
+export function bannerAllowed(s: { adBreak: boolean; bannersShownToday: number }): boolean {
+  return s.adBreak && s.bannersShownToday < AD_FREQUENCY.bannersPerDay;
+}
+
+/**
+ * The gap counts both ways around the saved time: a clock set back a little
+ * cannot cut it short.  A jump of more than the gap (the clock set by hours)
+ * ends it, so nobody is locked out — the daily cap still holds.
+ */
+export function interstitialAllowed(s: {
+  adBreak: boolean; interstitialsShownToday: number; lastFullScreenAdAt: number | null; now: number;
+}): boolean {
+  if (!s.adBreak || s.interstitialsShownToday >= AD_FREQUENCY.interstitialsPerDay) return false;
+  const last = s.lastFullScreenAdAt;
+  if (typeof last !== 'number' || !Number.isFinite(last)) return true;
+  return Math.abs(s.now - last) >= AD_FREQUENCY.minFullScreenGapMs;
+}
+
 /**
  * Leaving Results ends the first session (and with it starts the consent
  * gate, shouldStartAds) — except when it is left into a redo: UMP / ATT must

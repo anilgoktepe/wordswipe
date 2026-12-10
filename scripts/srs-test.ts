@@ -517,7 +517,8 @@ test('R6: evidence kinds are recorded separately; recognition is the default', (
 function studiedToday(): AppState {
   return {
     ...run(fresh(), learn(1), learn(2), quizXp(1)),
-    dailyAdsShown: 2,
+    dailyBannersShown: 2,
+    dailyInterstitialsShown: 2,
     dailyFreeLessonsStarted: 2,
     dailyLessonBonusClaimed: true,
     dailyBonusSessionStarted: true,
@@ -535,9 +536,11 @@ test('G2: CHECK_NEW_DAY resets dailyLearnedIds', () => {
   eq(run(s, { type: 'CHECK_NEW_DAY' }).dailyLearnedIds.length, 0, 'dailyLearnedIds');
 });
 
-test('G3: CHECK_NEW_DAY resets dailyAdsShown', () => {
+test('G3: CHECK_NEW_DAY resets both daily ad counts', () => {
   const s = studiedToday(); advance(DAY);
-  eq(run(s, { type: 'CHECK_NEW_DAY' }).dailyAdsShown, 0, 'dailyAdsShown');
+  const n = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(n.dailyBannersShown, 0, 'dailyBannersShown');
+  eq(n.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
 });
 
 test('G5: CHECK_NEW_DAY resets the session flags', () => {
@@ -578,7 +581,7 @@ test('G9: a session started after midnight on a stale state keeps its flags thro
   eq(then('MARK_BASE_SESSION_STARTED').dailyFreeLessonsStarted, 1, 'dailyFreeLessonsStarted (no second free base session)');
   eq(then('CLAIM_LESSON_BONUS').dailyLessonBonusClaimed, true, 'dailyLessonBonusClaimed');
   eq(then('MARK_BONUS_SESSION_STARTED').dailyBonusSessionStarted, true, 'dailyBonusSessionStarted');
-  eq(then('RECORD_AD_SHOWN').dailyAdsShown, 1, 'dailyAdsShown');
+  eq(run(s, act({ type: 'RECORD_AD_SHOWN', format: 'interstitial' }), learn(3)).dailyInterstitialsShown, 1, 'dailyInterstitialsShown');
 });
 
 // ═══ K. Time zones, DST, clock changes ════════════════════════════════════════
@@ -701,15 +704,95 @@ test('K11: a long absence (400 days) — streak ends, nothing is lost, every rev
 
 test('K12 [C7]: flying west after midnight does not reset the daily ad count (same day rule as rollDay)', () => {
   setNow(T0 + 14 * HOUR); // 00:00 Istanbul, 4 Dec
-  let s = run(fresh(), { type: 'RECORD_AD_SHOWN' }, { type: 'RECORD_AD_SHOWN' });
-  eq(s.dailyAdsShown, 2, 'two ads today');
+  const banner = act({ type: 'RECORD_AD_SHOWN', format: 'banner' });
+  let s = run(fresh(), banner, banner);
+  eq(s.dailyBannersShown, 2, 'two banners today');
   process.env.TZ = 'America/New_York'; // 16:00, 3 Dec there — the stored day is one ahead
-  eq(run(s, { type: 'RECORD_AD_SHOWN' }).dailyAdsShown, 3, 'the next ad counts on, not from 0');
+  eq(run(s, banner).dailyBannersShown, 3, 'the next banner counts on, not from 0');
   s = reloadState(s);
-  eq(s.dailyAdsShown, 2, 'a cold start keeps the count');
+  eq(s.dailyBannersShown, 2, 'a cold start keeps the count');
   advance(10 * HOUR); // 02:00, 4 Dec in New York: the stored day (4 Dec) is simply today now
   eq(s.todayDate, dayString(now()), 'the stored day did not move back');
-  eq(run(s, { type: 'RECORD_AD_SHOWN' }).dailyAdsShown, 3, 'still the same ad day as the other daily counters');
+  eq(run(s, banner).dailyBannersShown, 3, 'still the same ad day as the other daily counters');
+});
+
+// ═══ AF. Ad frequency: each format its own daily cap (Sprint A final, 2026-12-11) ══
+// Banner and interstitial no longer share one count: a Results banner must not
+// use up the day's interstitial (device QA 2026-12-10).  A rewarded ad counts
+// against neither; every full-screen ad (interstitial, rewarded) starts the gap
+// that keeps two of them from coming back to back.
+
+const adShown = (format: string) => act({ type: 'RECORD_AD_SHOWN', format });
+
+test('AF1: a banner counts only against the banner cap and starts no full-screen gap', () => {
+  const s = run(fresh(), adShown('banner'));
+  eq(s.dailyBannersShown, 1, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, null, 'lastFullScreenAdAt');
+});
+
+test('AF2: an interstitial counts only against the interstitial cap and starts the gap', () => {
+  const s = run(fresh(), adShown('banner'), adShown('banner'), adShown('interstitial'));
+  eq(s.dailyBannersShown, 2, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 1, 'dailyInterstitialsShown (two banners took none of it)');
+  eq(s.lastFullScreenAdAt, now(), 'lastFullScreenAdAt');
+});
+
+test('AF3: a rewarded ad uses neither daily cap but starts the gap', () => {
+  const s = run(fresh(), adShown('rewarded'));
+  eq(s.dailyBannersShown, 0, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, now(), 'lastFullScreenAdAt');
+});
+
+test('AF4: a new day resets both counts — on CHECK_NEW_DAY and on the next ad of a stale state; the gap stays', () => {
+  const s = run(fresh(), adShown('banner'), adShown('interstitial'));
+  const at = s.lastFullScreenAdAt;
+  advance(DAY);
+  const n = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(n.dailyBannersShown, 0, 'dailyBannersShown');
+  eq(n.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
+  eq(n.lastFullScreenAdAt, at, 'lastFullScreenAdAt (a time, not a daily count)');
+  const m = run(s, adShown('interstitial'));
+  eq(m.dailyInterstitialsShown, 1, 'the first interstitial of the new day counts from 0');
+  eq(m.dailyBannersShown, 0, 'yesterday\'s banners are gone too');
+});
+
+test('AF5: a cold start keeps both counts and the gap', () => {
+  const s = reloadState(run(fresh(), adShown('banner'), adShown('interstitial'), adShown('interstitial')));
+  eq(s.dailyBannersShown, 1, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 2, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, now(), 'lastFullScreenAdAt');
+});
+
+test('AF6: a reset keeps today\'s counts and the gap; undo takes the larger count and the later gap', () => {
+  const used = run(fresh(), adShown('banner'), adShown('interstitial'));
+  const snap = JSON.parse(JSON.stringify(App.persistableState(run(fresh(), adShown('banner'), adShown('banner')))));
+  const reset = run(used, { type: 'RESET_PROGRESS' });
+  eq(reset.dailyBannersShown, 1, 'dailyBannersShown kept');
+  eq(reset.dailyInterstitialsShown, 1, 'dailyInterstitialsShown kept');
+  eq(reset.lastFullScreenAdAt, used.lastFullScreenAdAt, 'lastFullScreenAdAt kept');
+  const undone = run(reset, act({ type: 'RESTORE_PROGRESS', state: snap }));
+  eq(undone.dailyBannersShown, 2, 'the larger banner count');
+  eq(undone.dailyInterstitialsShown, 1, 'the larger interstitial count');
+  eq(undone.lastFullScreenAdAt, used.lastFullScreenAdAt, 'the later gap');
+});
+
+test('AF7: an older save with one shared count fills both caps with it — the upgrade day never shows more ads than before', () => {
+  const old = { ...JSON.parse(JSON.stringify(App.persistableState(fresh()))), dailyAdsShown: 2 };
+  delete old.dailyBannersShown; delete old.dailyInterstitialsShown; delete old.lastFullScreenAdAt;
+  const s = run(fresh(), { type: 'LOAD_STATE', state: old });
+  eq(s.dailyBannersShown, 2, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 2, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, null, 'no gap known');
+  eq((s as any).dailyAdsShown, undefined, 'the shared count is gone');
+});
+
+test('AF8: a malformed gap time or count is dropped by the migration', () => {
+  const bad = { ...JSON.parse(JSON.stringify(App.persistableState(fresh()))), lastFullScreenAdAt: 'soon', dailyInterstitialsShown: -1 };
+  const s = run(fresh(), { type: 'LOAD_STATE', state: bad });
+  eq(s.lastFullScreenAdAt, null, 'lastFullScreenAdAt');
+  eq(s.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
 });
 
 // ═══ X. Quiz XP ledger (reducer side of Quiz Policy A) ════════════════════════
@@ -2580,14 +2663,14 @@ test('X8 [C4]: a wrong-words redo cannot pay a word already paid today; a missed
 test('FL10 [review P3]: a reset keeps today\'s lesson rights, bonus, ad count and quiz-XP ledger — reset + undo opens no extra lesson', () => {
   const A = allowanceModule();
   const used = run(twoFreeLessons(fresh()), { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [8], 'L3'),
-    finishLesson('L3'), { type: 'RECORD_AD_SHOWN' }, quizXp(1));
+    finishLesson('L3'), act({ type: 'RECORD_AD_SHOWN', format: 'interstitial' }), quizXp(1));
   const snap = JSON.parse(JSON.stringify(App.persistableState(used)));
   const reset = run(used, { type: 'RESET_PROGRESS' });
   eq(reset.xp, 0, 'progress is reset');
   eq(freeUsed(reset), 2, 'free lessons used today stay used');
   eq(reset.dailyLessonBonusClaimed, true, 'the +5 claimed today stays claimed');
   eq(reset.dailyBonusSessionStarted, true, 'the bonus lesson started today stays started');
-  eq(reset.dailyAdsShown, used.dailyAdsShown, 'today\'s ad count is kept');
+  eq(reset.dailyInterstitialsShown, used.dailyInterstitialsShown, 'today\'s ad count is kept');
   eq(reset.dailyLessonsCompleted, used.dailyLessonsCompleted, 'today\'s finished lessons are kept');
   eq(run(reset, quizXp(1)).xp, 0, 'a word paid today pays nothing after the reset');
   eq(A.lessonLocked(reset), true, 'no new free lesson after a reset');

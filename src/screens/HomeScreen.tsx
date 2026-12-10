@@ -278,6 +278,9 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     showRewardedAd((rewarded) => {
       setBonusAdLoading(false);
       if (rewarded) {
+        // Watched: starts the full-screen gap (a rewarded ad has no daily cap
+        // of its own here — the bonus is once a day).
+        dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
         // Layer 3: reward-time re-verification.
         // Confirm the bonus can still be honored before dispatching.
         // No game interactions are possible while a full-screen ad is shown,
@@ -285,7 +288,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         // Uses session counters only — not dailyProgress — so eligibility is
         // never affected by first-attempt-correct counts.
         if (canOfferLessonBonus(state)) {
-          dispatch({ type: 'RECORD_AD_SHOWN' });
           dispatch({ type: 'CLAIM_LESSON_BONUS' });
         } else {
           // Eligibility was lost while the ad played — show the premium gate

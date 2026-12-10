@@ -18,8 +18,8 @@ import { Button } from '../components/Button';
 import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
 import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
-import { BANNER_UNIT_ID, MAX_DAILY_ADS, REWARDED_UNIT_ID } from '../config/adConfig';
-import { adBreakAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, resultsExitEndsFirstSession, rewardedChoice, rewardedLabel } from '../utils/adPolicy';
+import { BANNER_UNIT_ID, REWARDED_UNIT_ID } from '../config/adConfig';
+import { adBreakAllowed, bannerAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, resultsExitEndsFirstSession, rewardedChoice, rewardedLabel } from '../utils/adPolicy';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
@@ -117,7 +117,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // ── Ad eligibility ──────────────────────────────────────────────────────────
   // Frozen in a ref at mount so the banner stays visible for the entire screen
-  // visit even after RECORD_AD_SHOWN increments dailyAdsShown and triggers a
+  // visit even after RECORD_AD_SHOWN increments dailyBannersShown and triggers a
   // re-render (which would otherwise recompute the condition to false, causing
   // the banner to flash and disappear on the 2nd eligible visit of the day).
   // No consent, no banner unit or ads off in this build → no banner and no
@@ -129,7 +129,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     adBreakAllowed({ isPremium: state.isPremium, firstSessionComplete: firstSessionAtMount, redo: isRedo }),
   ).current;
   const shouldShowAd = useRef(
-    adBreak && state.dailyAdsShown < MAX_DAILY_ADS
+    bannerAllowed({ adBreak, bannersShownToday: state.dailyBannersShown })
       && canRequestAd({ unitId: BANNER_UNIT_ID, isPremium: state.isPremium, adsAllowed: adConsent.allowed() }),
   ).current;
   // The interstitial comes when Results is left for Home — not inside a lesson.
@@ -182,11 +182,11 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Record the ad impression exactly once per screen visit
+  // Record the banner impression exactly once per screen visit (banner cap only)
   useEffect(() => {
     if (shouldShowAd && !adRecorded.current) {
       adRecorded.current = true;
-      dispatch({ type: 'RECORD_AD_SHOWN' });
+      dispatch({ type: 'RECORD_AD_SHOWN', format: 'banner' });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -290,7 +290,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     showRewardedAd((rewarded) => {
       setAdLoading(null);
       if (rewarded) {
-        dispatch({ type: 'RECORD_AD_SHOWN' });
+        dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
         onGranted();
       }
       // rewarded=false: ad skipped or failed → do nothing (access not granted).
@@ -339,6 +339,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
             <BrandSurface style={styles.summary}>
               <View
                 accessible
+                accessibilityRole="text"
                 accessibilityLabel={`İlk denemede doğru: yüzde ${successRate}. ${correct} doğru, ${incorrect} yanlış.`}
                 style={styles.summaryInner}
               >
@@ -367,6 +368,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
                 <View
                   style={[styles.xpRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
                   accessible
+                  accessibilityRole="text"
                   accessibilityLabel={`Bu testte kazanılan: ${sessionXp} puan`}
                 >
                   <Ionicons name="star" size={22} color={theme.xp} />

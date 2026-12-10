@@ -25,9 +25,3 @@ export const INTERSTITIAL_UNIT_ID: string | null = null;
 
 /** Never used on web; exists for TypeScript type parity with adConfig.native.ts. */
 export const REWARDED_UNIT_ID: string | null = null;
-
-/** Total ads (banner + interstitial combined) shown per calendar day per free user. */
-export const MAX_DAILY_ADS = 2;
-
-/** Maximum interstitial ads shown per app session. */
-export const MAX_SESSION_INTERSTITIALS = 1;

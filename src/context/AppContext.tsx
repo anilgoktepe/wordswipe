@@ -16,6 +16,7 @@ import {
 import { startQuizStats, countQuizFirstAnswer, isKnownCorrect, type QuizStats } from '../utils/progressStats';
 import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
 import { isThemePreference, resolveDarkMode, type ThemePreference } from '../utils/theme';
+import { type AdFormat } from '../utils/adPolicy';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -73,10 +74,14 @@ export interface AppState {
   // ── Ad system ──────────────────────────────────────────────────────────────
   /** Premium users see no ads */
   isPremium: boolean;
-  /** How many ads have been shown today */
-  dailyAdsShown: number;
-  /** Date string matching dailyAdsShown — resets counter on a new day */
+  /** Results banners shown today (own daily cap, utils/adPolicy AD_FREQUENCY) */
+  dailyBannersShown: number;
+  /** Interstitials shown today (own daily cap, utils/adPolicy AD_FREQUENCY) */
+  dailyInterstitialsShown: number;
+  /** Day of both counts above — they reset on a new day */
   adsDate: string;
+  /** When the last full-screen ad (interstitial or rewarded) closed; not day-bound */
+  lastFullScreenAdAt: number | null;
 
   /**
    * Words manually added by the user via "Kelime Ekle".
@@ -204,7 +209,7 @@ export type Action =
   | { type: 'RESET_PROGRESS' }
   /** A copy from utils/progressSnapshot.ts (undo of a reset). */
   | { type: 'RESTORE_PROGRESS'; state: unknown }
-  | { type: 'RECORD_AD_SHOWN' }
+  | { type: 'RECORD_AD_SHOWN'; format: AdFormat }
   | { type: 'SET_PREMIUM'; isPremium: boolean }
   | { type: 'SET_PRACTICE_SEEN_IDS'; ids: number[] }
   | { type: 'CLAIM_LESSON_BONUS' }
@@ -254,8 +259,10 @@ export const initialState: AppState = {
   todayDate: new Date().toDateString(),
   dailyLearnedIds: [],
   isPremium: DEBUG_FORCE_PREMIUM,
-  dailyAdsShown: 0,
+  dailyBannersShown: 0,
+  dailyInterstitialsShown: 0,
   adsDate: new Date().toDateString(),
+  lastFullScreenAdAt: null,
   practiceSeenIds: [],
   dailyFreeLessonsStarted: 0,
   dailyLessonsCompleted: 0,
@@ -329,7 +336,8 @@ function rollDay(state: AppState, now: number): AppState {
     dailyLessonsCompleted:    0,
     dailyLessonBonusClaimed:  false,
     dailyBonusSessionStarted: false,
-    dailyAdsShown:            0,
+    dailyBannersShown:        0,
+    dailyInterstitialsShown:  0,
     adsDate:                  today,
     lastReviewWordIds:        [],
     quizXpWordIds:            [],
@@ -491,8 +499,10 @@ export function reducer(state: AppState, action: Action): AppState {
         schemaVersion:     SCHEMA_VERSION,
         // Ad state
         isPremium:             DEBUG_FORCE_PREMIUM || (loaded.isPremium ?? false),
-        dailyAdsShown:         isNewAdsDay ? 0 : (loaded.dailyAdsShown   ?? 0),
+        dailyBannersShown:       isNewAdsDay ? 0 : (loaded.dailyBannersShown       ?? 0),
+        dailyInterstitialsShown: isNewAdsDay ? 0 : (loaded.dailyInterstitialsShown ?? 0),
         adsDate:               isNewAdsDay ? today : savedAdsDate,
+        lastFullScreenAdAt:    loaded.lastFullScreenAdAt ?? null,
         // Practice cycle — persisted across restarts; never day-reset
         practiceSeenIds:       loaded.practiceSeenIds ?? [],
         // Lesson bonus + session-started flags all reset every calendar day
@@ -525,6 +535,9 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     // ── Ad impression tracking ────────────────────────────────────────────────
+    // Each format its own count (utils/adPolicy AD_FREQUENCY): a banner counts
+    // only as a banner, an interstitial only as an interstitial, a rewarded ad
+    // in neither.  A full-screen ad (interstitial, rewarded) starts the gap.
     case 'RECORD_AD_SHOWN': {
       // rollDay first: past midnight on a stale state the next answer would
       // otherwise roll the day and wipe this count.  Same day rule as rollDay
@@ -532,7 +545,15 @@ export function reducer(state: AppState, action: Action): AppState {
       const now = Date.now();
       const day = rollDay(state, now);
       const sameDay = isCurrentDay(day.adsDate, now);
-      return { ...day, dailyAdsShown: (sameDay ? day.dailyAdsShown : 0) + 1, adsDate: sameDay ? day.adsDate : dayString(now) };
+      const banners = sameDay ? day.dailyBannersShown : 0;
+      const interstitials = sameDay ? day.dailyInterstitialsShown : 0;
+      return {
+        ...day,
+        adsDate:                 sameDay ? day.adsDate : dayString(now),
+        dailyBannersShown:       banners + (action.format === 'banner' ? 1 : 0),
+        dailyInterstitialsShown: interstitials + (action.format === 'interstitial' ? 1 : 0),
+        lastFullScreenAdAt:      action.format === 'banner' ? day.lastFullScreenAdAt : now,
+      };
     }
 
     // ── Subscription entitlement ─────────────────────────────────────────────
@@ -712,7 +733,7 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     // ── Full reset (keeps level + dark mode + premium status) ────────────────
-    // Today's lesson rights, bonus, ad count and quiz-XP ledger are not
+    // Today's lesson rights, bonus, ad counts, ad gap and quiz-XP ledger are not
     // progress: a reset (or reset + undo) must not open another free lesson
     // or pay a word twice today.  Kept for the same day only, as in
     // RESTORE_PROGRESS.
@@ -738,7 +759,9 @@ export function reducer(state: AppState, action: Action): AppState {
         // stale if the app runs past midnight; rollDay gives the real day.
         todayDate:               day.todayDate,
         adsDate:                 adsToday ? day.adsDate : dayString(now),
-        dailyAdsShown:           adsToday ? day.dailyAdsShown : 0,
+        dailyBannersShown:       adsToday ? day.dailyBannersShown : 0,
+        dailyInterstitialsShown: adsToday ? day.dailyInterstitialsShown : 0,
+        lastFullScreenAdAt:      day.lastFullScreenAdAt,
         dailyFreeLessonsStarted: day.dailyFreeLessonsStarted,
         dailyLessonsCompleted:   day.dailyLessonsCompleted,
         dailyLessonBonusClaimed: day.dailyLessonBonusClaimed,
@@ -783,7 +806,9 @@ export function reducer(state: AppState, action: Action): AppState {
         firstSessionComplete:     restored.firstSessionComplete || cur.firstSessionComplete,
         dailyLessonBonusClaimed:  restored.dailyLessonBonusClaimed  || cur.dailyLessonBonusClaimed,
         dailyBonusSessionStarted: restored.dailyBonusSessionStarted || cur.dailyBonusSessionStarted,
-        dailyAdsShown:         Math.max(restored.dailyAdsShown, cur.dailyAdsShown),
+        dailyBannersShown:       Math.max(restored.dailyBannersShown, cur.dailyBannersShown),
+        dailyInterstitialsShown: Math.max(restored.dailyInterstitialsShown, cur.dailyInterstitialsShown),
+        lastFullScreenAdAt:      Math.max(restored.lastFullScreenAdAt ?? 0, cur.lastFullScreenAdAt ?? 0) || null,
       };
     }
 

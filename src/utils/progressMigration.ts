@@ -100,8 +100,18 @@ export function migratePersistedState(
   keep('dailyProgress', isCount);
   keep('todayDate', v => typeof v === 'string');
   keep('isPremium', v => typeof v === 'boolean');
-  keep('dailyAdsShown', isCount);
+  keep('dailyBannersShown', isCount);
+  keep('dailyInterstitialsShown', isCount);
   keep('adsDate', v => typeof v === 'string');
+  keep('lastFullScreenAdAt', v => v === null || (typeof v === 'number' && Number.isFinite(v)));
+  // Before 2026-12-11 banner, interstitial and rewarded shared one count.  It
+  // fills both new caps, so the upgrade day never shows more ads than before.
+  // Kept as read (never drop a valid value); LOAD_STATE no longer uses it.
+  keep('dailyAdsShown', isCount);
+  if (isCount(src.dailyAdsShown)) {
+    if (!('dailyBannersShown' in src)) out.dailyBannersShown = src.dailyAdsShown;
+    if (!('dailyInterstitialsShown' in src)) out.dailyInterstitialsShown = src.dailyAdsShown;
+  }
   keep('hasSeenKnowHint', v => typeof v === 'boolean');
   keep('hasSeenSwipeHint', v => typeof v === 'boolean');
   keep('profileName', v => typeof v === 'string');

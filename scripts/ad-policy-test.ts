@@ -470,6 +470,34 @@ async function main(): Promise<void> {
     failures.push(`S first session / redo placement — ${(e as Error).message.slice(0, 100)}`);
   }
 
+  // ── T  ad frequency: each format its own cap (Sprint A final, 2026-12-11) ──
+  // Device QA 2026-12-10: the Results banner used up the one shared daily
+  // count, so the interstitial almost never came.  Now each format has its own
+  // daily cap, and a full-screen ad never follows another one within the gap.
+  try {
+    const F = (P as any).AD_FREQUENCY;
+    check('T1 caps: banners 2 a day and interstitials 2 a day, counted apart; 5 min between full-screen ads',
+      F?.bannersPerDay === 2 && F?.interstitialsPerDay === 2 && F?.minFullScreenGapMs === 5 * 60_000, JSON.stringify(F));
+    const NOW = Date.parse('2026-12-11T12:00:00Z');
+    const GAP = 5 * 60_000;
+    const ban = (p: Record<string, unknown>) => (P as any).bannerAllowed({ adBreak: true, bannersShownToday: 0, ...p });
+    check('T2 a banner needs an ad break and room under its own daily cap',
+      ban({}) === true && ban({ bannersShownToday: 1 }) === true && ban({ bannersShownToday: 2 }) === false && ban({ adBreak: false }) === false);
+    const int = (p: Record<string, unknown>) => (P as any).interstitialAllowed({ adBreak: true, interstitialsShownToday: 0, lastFullScreenAdAt: null, now: NOW, ...p });
+    check('T3 an interstitial needs an ad break and room under its own daily cap (2 a day)',
+      int({}) === true && int({ interstitialsShownToday: 1 }) === true && int({ interstitialsShownToday: 2 }) === false && int({ adBreak: false }) === false);
+    check('T4 no interstitial within 5 min of the last full-screen ad (interstitial or rewarded)',
+      int({ lastFullScreenAdAt: NOW - 60_000 }) === false && int({ lastFullScreenAdAt: NOW - (GAP - 1) }) === false
+      && int({ lastFullScreenAdAt: NOW - GAP }) === true);
+    check('T5 a clock set back a little keeps the gap; a jump of hours either way does not lock ads out (the daily cap still holds)',
+      int({ lastFullScreenAdAt: NOW + 60_000 }) === false && int({ lastFullScreenAdAt: NOW + 3_600_000 }) === true
+      && int({ lastFullScreenAdAt: NOW - 86_400_000 }) === true);
+    check('T6 a malformed gap time is ignored, never a crash',
+      int({ lastFullScreenAdAt: Number.NaN }) === true && int({ lastFullScreenAdAt: undefined }) === true);
+  } catch (e) {
+    failures.push(`T ad frequency — ${(e as Error).message.slice(0, 100)}`);
+  }
+
   } // if (P)
 
   // ── D  rewarded ad service ─────────────────────────────────────────────────
@@ -711,7 +739,7 @@ async function main(): Promise<void> {
   check('G15 the interstitial hook neither preloads nor shows outside an ad break',
     (inter.match(/if \(!eligible\) return/g) ?? []).length === 2);
   check('G16 the Results banner needs an ad break as well as consent; the ad bootstrap waits for the first session',
-    /adBreak\s*&&\s*state\.dailyAdsShown < MAX_DAILY_ADS\s*&&\s*canRequestAd\(/.test(results)
+    /bannerAllowed\(\{\s*adBreak,\s*bannersShownToday:\s*state\.dailyBannersShown\s*\}\)\s*&&\s*canRequestAd\(/.test(results)
     && /startAds\(\s*shouldStartAds\(\{[^}]*firstSessionComplete[^}]*\}\)/.test(src('src/hooks/useAdBootstrap.ts'))
     && !/adConsent\.ensure\(\)/.test(src('src/hooks/useAdBootstrap.ts'))
     && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\),\s*state\.firstSessionComplete\)/.test(src('App.js')));
@@ -724,6 +752,19 @@ async function main(): Promise<void> {
     /return \(\) => \{\s*if \(resultsExitEndsFirstSession\(exitRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(results)
     && /premiumPromptsAllowed\(state\)/.test(home)
     && !/'Premium ile Devam Et'/.test(home));
+  // Sprint A final (2026-12-11): banner and interstitial counted apart.
+  const adConfigs = src('src/config/adConfig.native.ts') + src('src/config/adConfig.ts');
+  check('G19 the interstitial shows only through interstitialAllowed (its own count, the full-screen gap); no shared or per-launch count is left',
+    /interstitialAllowed\(\{\s*adBreak:\s*eligible,\s*interstitialsShownToday:\s*state\.dailyInterstitialsShown,\s*lastFullScreenAdAt:\s*state\.lastFullScreenAdAt,\s*now:\s*Date\.now\(\)\s*\}\)/.test(inter)
+    && /state\.dailyInterstitialsShown >= AD_FREQUENCY\.interstitialsPerDay/.test(inter)
+    && !/MAX_DAILY_ADS|MAX_SESSION_INTERSTITIALS|sessionInterstitialsShown|dailyAdsShown/.test(inter + results + home + adConfigs));
+  const recorded = (t: string, f: string) => (t.match(new RegExp(`type: 'RECORD_AD_SHOWN', format: '${f}'`, 'g')) ?? []).length;
+  check('G20 every impression names its format: Results banner, interstitial on close, both rewarded entries',
+    recorded(results, 'banner') === 1 && recorded(inter, 'interstitial') === 1
+    && recorded(results, 'rewarded') === 1 && recorded(home, 'rewarded') === 1
+    && !/type: 'RECORD_AD_SHOWN' \}/.test(results + home + inter));
+  check('G21 flashcards and the quiz carry no ad of any format',
+    !/AdBanner|showRewardedAd|RECORD_AD_SHOWN|useInterstitialAd/.test(flash + quiz));
 
   // Sprint A (D2): the in-lesson confirm modals keep their buttons reachable at the
   // largest text sizes.  The title and message scroll inside ModalScroll; the action
