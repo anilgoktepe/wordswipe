@@ -778,7 +778,7 @@ test('AF6: a reset keeps today\'s counts and the gap; undo takes the larger coun
   eq(undone.lastFullScreenAdAt, used.lastFullScreenAdAt, 'the later gap');
 });
 
-test('AF7: an older save with one shared count fills both caps with it — the upgrade day never shows more ads than before', () => {
+test('AF7: an older save with one shared count fills both caps with it (each format starts the day at least as used)', () => {
   const old = { ...JSON.parse(JSON.stringify(App.persistableState(fresh()))), dailyAdsShown: 2 };
   delete old.dailyBannersShown; delete old.dailyInterstitialsShown; delete old.lastFullScreenAdAt;
   const s = run(fresh(), { type: 'LOAD_STATE', state: old });

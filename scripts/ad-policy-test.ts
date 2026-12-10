@@ -759,10 +759,17 @@ async function main(): Promise<void> {
     && /state\.dailyInterstitialsShown >= AD_FREQUENCY\.interstitialsPerDay/.test(inter)
     && !/MAX_DAILY_ADS|MAX_SESSION_INTERSTITIALS|sessionInterstitialsShown|dailyAdsShown/.test(inter + results + home + adConfigs));
   const recorded = (t: string, f: string) => (t.match(new RegExp(`type: 'RECORD_AD_SHOWN', format: '${f}'`, 'g')) ?? []).length;
-  check('G20 every impression names its format: Results banner, interstitial on close, both rewarded entries',
+  check('G20 every impression names its format: Results banner, the interstitial, both rewarded entries',
     recorded(results, 'banner') === 1 && recorded(inter, 'interstitial') === 1
     && recorded(results, 'rewarded') === 1 && recorded(home, 'rewarded') === 1
     && !/type: 'RECORD_AD_SHOWN' \}/.test(results + home + inter));
+  // Review 2026-12-11: counted on CLOSED, an interstitial left open past the
+  // 60 s wait (Results gone, listener removed) or a killed app was never
+  // counted; a rewarded ad closed before its reward started no gap.
+  check('G22 a full-screen ad counts (and starts the gap) as it is shown, not when it closes or pays out',
+    /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'interstitial' \}\);\s*Promise\.resolve\(ad\.show\(\)\)/.test(inter)
+    && !/AdEventType\.CLOSED, \(\) => \{[^}]*RECORD_AD_SHOWN/.test(inter)
+    && [results, home].every(t => /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'rewarded' \}\);\s*showRewardedAd\(/.test(t)));
   check('G21 flashcards and the quiz carry no ad of any format',
     !/AdBanner|showRewardedAd|RECORD_AD_SHOWN|useInterstitialAd/.test(flash + quiz));
 

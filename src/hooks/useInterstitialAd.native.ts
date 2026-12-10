@@ -9,7 +9,7 @@
  *   - only at an ad break (utils/adPolicy adBreakAllowed): not in the first
  *     session, never in a redo — the caller passes that as `eligible`
  *   - never requested before the consent gate allows ads
- *   - dispatches RECORD_AD_SHOWN (interstitial) when the ad is closed
+ *   - dispatches RECORD_AD_SHOWN (interstitial) as the ad is shown
  *   - silently no-ops if the ad fails to load
  *
  * Usage (inside any screen component):
@@ -59,9 +59,6 @@ export function useInterstitialAd(eligible: boolean) {
     });
 
     const unsubClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
-      // Count the impression only after the user dismisses — this matches
-      // when the user has actually seen the ad.  Also starts the gap.
-      dispatch({ type: 'RECORD_AD_SHOWN', format: 'interstitial' });
       loadedRef.current = false;
       closedRef.current?.();
     });
@@ -101,6 +98,10 @@ export function useInterstitialAd(eligible: boolean) {
     const ad = adRef.current;
     return showGateRef.current(done => {
       closedRef.current = () => { closedRef.current = null; done(); };
+      // Counted (and the gap started) as it is shown, not on CLOSED: an ad
+      // left open past the 60 s wait — Results gone, listener removed — or a
+      // killed app still counts.  A show that fails uses up one: the safe side.
+      dispatch({ type: 'RECORD_AD_SHOWN', format: 'interstitial' });
       Promise.resolve(ad.show()).catch(() => closedRef.current?.());
     });
   }

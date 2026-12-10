@@ -132,7 +132,8 @@ export function adBreakAllowed(s: { isPremium: boolean; firstSessionComplete: bo
 // asked for by the user and keeps its own limits (one +5 bonus a day, the full
 // redo per tap); it counts against neither cap.  Every full-screen ad —
 // interstitial or rewarded — starts a gap in which no interstitial follows,
-// so two full-screen ads never come back to back.  The counts and the time are
+// so two full-screen ads never come back to back.  Both are recorded as the ad
+// is shown, not when it closes.  The counts and the time are
 // saved (AppContext), so a restart opens no new quota and ends no gap.
 
 export const AD_FREQUENCY = {

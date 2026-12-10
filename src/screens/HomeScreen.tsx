@@ -276,12 +276,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         return;
     }
     setBonusAdLoading(true);
+    // Starts the full-screen gap as the ad is shown — also when it is closed
+    // before the reward.  A rewarded ad has no daily cap here (the bonus is
+    // once a day).
+    dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
     showRewardedAd((rewarded) => {
       setBonusAdLoading(false);
       if (rewarded) {
-        // Watched: starts the full-screen gap (a rewarded ad has no daily cap
-        // of its own here — the bonus is once a day).
-        dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
         // Layer 3: reward-time re-verification.
         // Confirm the bonus can still be honored before dispatching.
         // No game interactions are possible while a full-screen ad is shown,

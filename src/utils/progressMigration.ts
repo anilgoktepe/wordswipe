@@ -105,7 +105,8 @@ export function migratePersistedState(
   keep('adsDate', v => typeof v === 'string');
   keep('lastFullScreenAdAt', v => v === null || (typeof v === 'number' && Number.isFinite(v)));
   // Before 2026-12-11 banner, interstitial and rewarded shared one count.  It
-  // fills both new caps, so the upgrade day never shows more ads than before.
+  // fills both new caps (conservative: each format starts the upgrade day at
+  // least as used as the shared count).
   // Kept as read (never drop a valid value); LOAD_STATE no longer uses it.
   keep('dailyAdsShown', isCount);
   if (isCount(src.dailyAdsShown)) {

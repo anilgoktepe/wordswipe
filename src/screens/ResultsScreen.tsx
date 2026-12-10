@@ -287,10 +287,12 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
         return;
     }
     setAdLoading(key);
+    // Starts the full-screen gap as the ad is shown — also when it is closed
+    // before the reward (no interstitial right after it).
+    dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
     showRewardedAd((rewarded) => {
       setAdLoading(null);
       if (rewarded) {
-        dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
         onGranted();
       }
       // rewarded=false: ad skipped or failed → do nothing (access not granted).
