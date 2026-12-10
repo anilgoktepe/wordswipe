@@ -24,9 +24,21 @@
 
 ## 1. Veri akışı envanteri (koddan)
 
+**Cihaz yedeği (2026-12-10 kararı):** AsyncStorage'ın tamamı iOS cihaz yedeğine girer:
+öğrenme verisi, sıfırlama öncesi kopyalar, rastgele kurulum kimliği
+(`@wordswipe_install_id`), sunucunun son bildirdiği Premium bitiş tarihi
+(`@wordswipe_premium_access_until`), AI onayı ve sözlük önbelleği. Canlı senkronizasyon
+yok. Yedek Apple'da veya kullanıcının bilgisayarında, kullanıcının kendi hesabında durur;
+geliştiriciye iletilmediği için Apple'ın "collect" tanımına girmez. Hassas veri incelemesi:
+satın alma JWS'i, oturum token'ı ve API anahtarı **saklanmıyor** (token yalnızca bellekte);
+kurulum kimliği tek başına oturum açmaz (`/api/entitlement/verify` Apple imzalı işlem
+ister); geri yüklenen `isPremium` yalnızca yerel ücretsiz kolaylıkları açar ve açılışta
+App Store'a sorulur, işlem yoksa `false` olur. Bilinen yan etki: aynı yedekten kurulan iki
+cihaz aynı kurulum kimliğini paylaşır, yani sunucunun cihaz sınırında tek cihaz sayılır.
+
 | Veri | Cihazda | Bizim sunucumuza | Üçüncü tarafa | Saklama | Kullanıcıya bağlı mı |
 |---|---|---|---|---|---|
-| Öğrenme geçmişi, XP, seri, ayarlar | Evet (AsyncStorage) | Hayır | Hayır | Cihazda | — (toplanmıyor) |
+| Öğrenme geçmişi, XP, seri, ayarlar | Evet (AsyncStorage; iOS cihaz yedeğine **dahil**, `RCTAsyncStorageExcludeFromBackup: false`) | Hayır | Hayır | Cihazda + kullanıcının iCloud/bilgisayar yedeğinde (bizim erişimimiz yok) | — (toplanmıyor) |
 | Free Sentence Builder cümlesi | Evet (yerel kurallar) | Hayır | Hayır | — | — (toplanmıyor) |
 | Premium Sentence Builder cümlesi, hedef kelime, yerel kontrol sonucu | Evet | Evet (`/api/sentence-analysis/detailed`) | OpenAI | Sonuç sunucuda abonelikle birlikte ~1 saat (`reservations.result`, yinelenen ücretlendirmeyi önlemek için); loglara yazılmaz | Evet (abonelik) |
 | Sentence Builder ödül kaydı (hedef kelime, gün, XP) | Evet | Evet (`sb_awards`, `sb_xp_ledger`) | Hayır | ~3 gün / 2 gün | Evet (abonelik + kurulum kimliği) |

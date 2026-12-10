@@ -24,11 +24,13 @@ By downloading or using WordSwipe, you agree to the practices described in this 
 WordSwipe does not require you to create an account or log in. We do not collect any personally identifiable information (PII) such as your name, email address, or phone number.
 Premium subscription verification: if you subscribe to Premium or restore a purchase, the App sends the purchase information signed by Apple to our server so that the server can confirm the subscription. Our server stores the subscription status it needs to grant access (Apple's original transaction identifier, product, expiry date, renewal and refund status, and whether it is a sandbox or a real purchase), a random installation identifier for each device that uses the subscription (at most five), daily usage counts for the Premium AI quota (kept for about 40 days), and, for each Sentence Builder analysis that earns points, a record of the target word, the day and the points (kept for about 3 days, so the same sentence is never rewarded twice). This information contains no name, email address or payment details; Apple does not share those with us. The subscription status and installation identifiers are not deleted automatically when a subscription ends; they are kept until you ask us to delete them (see Section 8).
 2.2 Information Stored Locally on Your Device
-WordSwipe stores the following data locally on your device only:
+WordSwipe stores the following data locally on your device:
 Your learning progress (learned words, difficult words, quiz results)
 Daily learning streak and experience points (XP)
 App preferences and settings (e.g., dark mode, daily goal size)
-This learning data never leaves your device and is not transmitted to our servers.
+Safety copies of your progress, taken before a reset or a data repair, so they can be restored from Settings
+A random installation identifier, the Premium access date our server last reported, your choice about AI sentence analysis, and cached dictionary results
+Your learning data is not transmitted to our servers. The installation identifier is sent only to verify a Premium subscription (Section 2.1). All of this data is included in your device backup (see Section 6.2).
 2.3 Information Collected Automatically
 The App itself does not automatically collect usage analytics or crash reports. However, certain third-party services integrated into the App may collect limited technical data as described below.
 When the App contacts our server, the server processes your IP address to protect the service from abuse (rate limiting). Our server's logs may contain your IP address and technical details of requests (such as time, status and duration). They never contain the sentences you write or access tokens, and a subscription appears in them only as a short one-way hash.
@@ -97,9 +99,10 @@ No personal data is transmitted to dictionaryapi.dev.
 
 6. Data Storage and Security
 6.1 Local Storage
-All learning progress data (words learned, quiz results, streaks, settings) is stored exclusively on your device using AsyncStorage. This data is not uploaded to any server and remains under your control.
-6.2 No Cloud Sync
-WordSwipe does not currently offer cloud backup or sync. If you uninstall the App, your local learning progress will be permanently deleted.
+All learning progress data (words learned, quiz results, streaks, settings) is stored on your device using AsyncStorage. It is not uploaded to our servers and remains under your control.
+6.2 Device Backup, No Live Sync
+WordSwipe has no account and no live cloud sync: your progress is not kept up to date across devices. The App's local data is included in your device backup, that is iCloud Backup when it is turned on, or a backup you make with your computer. Restoring that backup to the same or a new device restores your progress. These backups are stored by Apple or on your computer under your own settings; we cannot access them. A Premium status restored this way is not a purchase record: the App checks it again with the App Store, and our server answers only for a verified purchase. You can exclude WordSwipe from iCloud Backup in your device's iCloud backup settings.
+If you uninstall the App, its data on the device is deleted. Copies in earlier device backups remain until those backups are deleted or replaced.
 6.3 Security
 Although all data is stored locally, we recommend keeping your device software up to date to benefit from the latest security patches provided by your operating system.
 
@@ -112,7 +115,7 @@ If you are between 13 and 17 years of age, please review this policy with a pare
 8. Your Rights
 Depending on your location, you may have the following rights regarding your data:
 Access: You can view all of your learning data directly within the App.
-Deletion: You can reset all progress data at any time via Settings → Reset Progress. Uninstalling the App also deletes all locally stored data.
+Deletion: You can reset all progress data at any time via Settings → Reset Progress. Uninstalling the App also deletes all locally stored data on the device; copies in your device backups are kept until you delete those backups (see Section 6.2).
 Ad choices: The App requests non-personalised ads only. Where consent rules apply, you can change your ad privacy choices in the App's Settings (see Section 3.2). On iOS, tracking permission is changed in iOS Settings (see Section 3).
 Notification control: You can enable or disable push notifications at any time via your device’s system settings.
 WordSwipe has no accounts and keeps no profile of you on its servers. The only server-side records are the Premium subscription records described in Section 2.1. To request deletion of the record linked to your purchase, contact us at the email address below; Premium access on your devices ends until the purchase is verified again.

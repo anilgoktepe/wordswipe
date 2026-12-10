@@ -649,6 +649,10 @@ async function main(): Promise<void> {
     /^\/ios$/m.test(readText('.gitignore')) && (easIgnore === null || /^\/?ios\/?$/m.test(easIgnore)));
   check('F16 privacy policy does not promise deletion when the subscription ends (entitlements are not pruned)',
     !/kept while the subscription is in use/.test(readText('privacy.html')));
+  check('F22 privacy policy matches the backup scope: device backups (iCloud / computer) include the local data; no live sync; no "never leaves the device" claim',
+    /iCloud/.test(privacy) && /device backup/i.test(privacy) && /no live (cloud )?sync/i.test(privacy)
+    && !/does not currently offer cloud backup/.test(privacy) && !/never leaves your device/.test(privacy)
+    && !/stored exclusively on your device/.test(privacy) && !/locally on your device only/.test(privacy));
 
   // ── G  where ads are actually requested (static wiring) ────────────────────
   const src = (f: string) => readText(f).replace(/\/\/.*$/gm, '');
@@ -899,6 +903,15 @@ async function main(): Promise<void> {
         JSON.stringify({ mic: plist.NSMicrophoneUsageDescription, bg: plist.UIBackgroundModes }));
       check('J6 bundle id and team are the beta ones',
         intro.ios?.bundleIdentifier === 'com.anilgoktepe.wordswipe' && intro.ios?.appleTeamId === 'YYCVR2LB33');
+      // Both keys must come from the config (app.json), not from a hand-edited
+      // ios/Info.plist: prebuild regenerates that file, and CI has no ios/.
+      check('J10 Google measurement waits for the consent gate (GADDelayAppMeasurementInit from the ads plugin option)',
+        plist.GADDelayAppMeasurementInit === true, String(plist.GADDelayAppMeasurementInit));
+      // AsyncStorage excludes its directory from device backups unless this is
+      // false (RNCAsyncStorage.mm).  Learning progress must survive a device
+      // restore; there is no live cloud sync.
+      check('J11 learning data is included in the iOS device backup (RCTAsyncStorageExcludeFromBackup = false)',
+        plist.RCTAsyncStorageExcludeFromBackup === false, String(plist.RCTAsyncStorageExcludeFromBackup));
     }
   }
 
