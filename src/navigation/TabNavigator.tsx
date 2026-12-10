@@ -81,8 +81,10 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
       </View>
 
       {/* Tab Bar */}
+      {/* iOS: only "tabbar" becomes UIAccessibilityTraitTabBar in React Native
+          ("tablist" carries no trait), so VoiceOver says "tab, 1 of 5". */}
       <View
-        accessibilityRole="tablist"
+        accessibilityRole={Platform.OS === 'ios' ? 'tabbar' : 'tablist'}
         style={[
           styles.tabBar,
           tabBarPositionStyle,

@@ -956,6 +956,53 @@ async function main(): Promise<void> {
     }
   }
 
+  // ── L  accessibility tree (device QA 2026-12-10, fixed 2026-12-11) ─────────
+  // On iOS React Native gives an accessible View without a role no trait, so
+  // XCUITest (and Mobile MCP's list) shows it as "Other"; a read-only summary
+  // gets the StaticText trait (role text) so the tree says what it is.
+  {
+    // The accessibilityRole → iOS trait table (fromString(…, AccessibilityTraits &)): to its fallback.
+    const rnAll = readText('node_modules/react-native/ReactCommon/react/renderer/components/view/accessibilityPropsConversions.h');
+    const traitsAt = rnAll.indexOf('if (string == "button" || string == "togglebutton")');
+    const rnRoles = rnAll.slice(traitsAt, rnAll.indexOf('  result = AccessibilityTraits::None;\n}', traitsAt));
+    const tabs = src('src/navigation/TabNavigator.tsx');
+    check('L1 the tab bar carries the iOS tab bar trait (RN maps only "tabbar" to it, "tablist" to none), each tab its selected state',
+      /string == "tabbar"\)\s*\{\s*result = AccessibilityTraits::TabBar/.test(rnRoles) && !/string == "tablist"/.test(rnRoles)
+      && /accessibilityRole=\{Platform\.OS === 'ios' \? 'tabbar' : 'tablist'\}/.test(tabs)
+      && /accessibilityRole="tab"\s*accessibilityLabel=\{tab\.label\}\s*accessibilityState=\{\{ selected: focused \}\}/.test(tabs));
+    const textGroup = (code: string, label: string) =>
+      new RegExp(`accessible\\s+accessibilityRole="text"\\s+accessibilityLabel=\\{${label}`).test(code);
+    const homeA = src('src/screens/HomeScreen.tsx');
+    const resA = src('src/screens/ResultsScreen.tsx');
+    const statsA = src('src/screens/StatsScreen.tsx');
+    const sbA = src('src/screens/SentenceBuilderScreen.tsx');
+    check('L2 Home: streak and puan are one text element each; the daily goal is a labelled progress bar',
+      textGroup(homeA, '`Çalışma serisi') && textGroup(homeA, '`Toplam puan')
+      && /<ProgressBar[\s\S]{0,300}accessibilityLabel="Günlük hedef"\s*valueText=/.test(homeA));
+    check('L3 Results: the ring and the earned puan are read as text with their numbers',
+      textGroup(resA, '`İlk denemede doğru: yüzde') && textGroup(resA, '`Bu testte kazanılan'));
+    check('L4 Stats: streak and total puan tiles are text; a stage row is read once — stage, count and total from its bar',
+      textGroup(statsA, '`Çalışma serisi') && textGroup(statsA, '`Toplam puan')
+      && /<View style=\{styles\.stageTop\} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">/.test(statsA)
+      && /accessibilityLabel=\{`\$\{STAGE_META\[stage\]\.label\} aşaması`\}\s*valueText=\{`\$\{count\} \/ \$\{metCount\} kelime`\}/.test(statsA));
+    check('L5 Sentence Builder: the verdict card is text, and the verdict with its puan line is announced when it appears or changes',
+      textGroup(sbA, 'verdictA11yLabel')
+      && /AccessibilityInfo\.announceForAccessibility\(resultAnnouncement\)/.test(sbA)
+      && /const resultAnnouncement = result\s*\?\s*\[verdictA11yLabel, xpNotice\?\.text\]/.test(sbA)
+      && sbA.indexOf('const xpNotice') < sbA.indexOf('if (learnedIds.length === 0)'));
+    // Device QA 2026-12-10: opening the keyboard folds the example button and
+    // the input area moves ~40 pt; "Analiz Et" sat 4 pt above "Bu kelimeyi atla",
+    // which discards the typed sentence.
+    check('L7 Sentence Builder: "Bu kelimeyi atla" sits 16 pt below "Analiz Et" and ignores a tap while the keyboard moves the layout',
+      /title="Bu kelimeyi atla"[\s\S]{0,200}style=\{\{ marginTop: spacing\.md \}\}/.test(sbA)
+      && /const KEYBOARD_SETTLE_MS = 400;/.test(sbA)
+      && (sbA.match(/keyboardMovedAtRef\.current = Date\.now\(\)/g) ?? []).length === 2
+      && /const handleSkipTap = useCallback\(\(\) => \{\s*if \(Date\.now\(\) - keyboardMovedAtRef\.current < KEYBOARD_SETTLE_MS\) return;\s*handleSkip\(\);/.test(sbA)
+      && /title="Bu kelimeyi atla"\s*onPress=\{handleSkipTap\}/.test(sbA));
+    check('L6 a Notice (status message, e.g. the puan line) is one text element',
+      textGroup(src('src/components/Notice.tsx'), 'title \\?'));
+  }
+
   // ── K  native modules start on this React Native ───────────────────────────
   // RN 0.88's RCTTurboModuleManager installs JSI bindings only through
   // `installJSIBindingsWithRuntime:callInvoker:`; the one-argument form was

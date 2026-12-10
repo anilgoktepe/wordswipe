@@ -78,6 +78,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             <View
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
+              accessibilityRole="text"
               accessibilityLabel={`Çalışma serisi: ${state.streak} gün`}
             >
               <Ionicons name="flame" size={20} color={theme.streak} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
@@ -89,7 +90,8 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             <View
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
-              accessibilityLabel={`${state.xp} puan`}
+              accessibilityRole="text"
+              accessibilityLabel={`Toplam puan: ${state.xp}`}
             >
               <Ionicons name="star" size={20} color={theme.xp} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View>
@@ -149,7 +151,10 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
                 const count = stageGroups[stage].length;
                 return (
                   <View key={stage} style={styles.stageRow}>
-                    <View style={styles.stageTop}>
+                    {/* Read once, by the bar: "Öğreniliyor aşaması, 17 / 20 kelime".
+                        The badge and the bare count would repeat it (the count alone
+                        was read without context). */}
+                    <View style={styles.stageTop} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                       <StageBadge stage={stage} theme={theme} />
                       <Text style={[styles.value, { color: theme.text }]}>{count}</Text>
                     </View>
@@ -157,7 +162,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
                       value={count}
                       max={metCount}
                       theme={theme}
-                      accessibilityLabel={STAGE_META[stage].label}
+                      accessibilityLabel={`${STAGE_META[stage].label} aşaması`}
                       valueText={`${count} / ${metCount} kelime`}
                       color={toneColors(theme, STAGE_META[stage].tone).fg}
                       height={6}

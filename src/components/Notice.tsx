@@ -32,6 +32,7 @@ export const Notice: React.FC<NoticeProps> = ({ tone, message, title, icon, them
       <View
         style={styles.row}
         accessible
+        accessibilityRole="text"
         accessibilityLabel={title ? `${title}. ${message}` : message}
       >
         <Ionicons name={icon ?? DEFAULT_ICON[tone]} size={20} color={fg} style={styles.icon} />

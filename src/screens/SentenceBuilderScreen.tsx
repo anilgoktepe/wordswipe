@@ -14,6 +14,7 @@ import {
   Easing,
   ActivityIndicator,
   Linking,
+  AccessibilityInfo,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -52,6 +53,14 @@ import { useReduceMotion } from '../hooks/useReduceMotion';
 import type { PartOfSpeech } from '../data/vocabulary';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+/**
+ * How long "Bu kelimeyi atla" ignores a tap after the keyboard starts to open
+ * or close: the example button folds and the input area moves ~40 pt, so a tap
+ * aimed at "Analiz Et" can land on it (device QA 2026-12-10).  Covers the
+ * keyboard animation (~250 ms) and the layout that follows.
+ */
+const KEYBOARD_SETTLE_MS = 400;
 
 const POS_LABEL_TR: Partial<Record<PartOfSpeech, string>> = {
   noun: 'isim',
@@ -321,6 +330,43 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                      : effectiveStatus === 'partial'  ? 'warning'
                      :                                  'close-circle';
 
+  // Puan line — what the server's award added (A3: at most 10 per word per
+  // day, the day's best).  Only a verified AI evaluation earns points; nothing
+  // is shown while loading.  A grammar error or a missing target word is
+  // 0 points on every tier — never "only with the detailed analysis".
+  // A copy of an example says so (A11).
+  const awardedXp = detailedResult?.reward && reward ? awardXpToApply(detailedResult.reward, reward.xp) : null;
+  const xpNotice: { tone: Tone; icon: IconName; text: string } | null = copied && result ? (
+    { tone: 'neutral', icon: 'copy-outline', text: 'Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur.' }
+  ) : result && reward && !isDetailedAnalyzing ? (
+    (reward.kind === 'verified-perfect' || reward.kind === 'verified-acceptable') && awardedXp === null
+                                          ? { tone: 'neutral', icon: 'information-circle-outline', text: 'Puan şu an kaydedilemedi' } :
+    reward.kind === 'verified-perfect'    ? (
+      awardedXp === 10 ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
+      awardedXp! > 0   ? { tone: 'success', icon: 'star', text: `+${awardedXp} puan kazandın — bu kelimenin bugünkü 10 puanı tamam` } :
+                         { tone: 'success', icon: 'checkmark-circle-outline', text: 'Doğru! Bu kelimenin bugünkü puanını zaten aldın' }) :
+    reward.kind === 'verified-acceptable' ? (
+      awardedXp! > 0   ? { tone: 'warning', icon: 'star-outline', text: `+${awardedXp} puan (düzeltirsen +5 puan daha)` } :
+                         { tone: 'warning', icon: 'star-outline', text: '0 puan — bu kelimeden bugün zaten puan aldın' }) :
+    reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
+    reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
+                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — hedef kelime kullanılmadı' } :
+    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : FREE_STRUCTURAL_SCORE_TR } :
+    { tone: 'neutral', icon: 'information-circle-outline',
+      text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' }
+  ) : null;
+
+  // VoiceOver: the verdict and its puan line appear in place (no new screen),
+  // so they are announced — and again only when they change (e.g. when the
+  // detailed analysis replaces the quick check).
+  const verdictA11yLabel = verifiedDetail ? localVerdictText : `Hızlı dilbilgisi kontrolü. ${localVerdictText}`;
+  const resultAnnouncement = result
+    ? [verdictA11yLabel, xpNotice?.text].filter(Boolean).join('. ')
+    : '';
+  useEffect(() => {
+    if (resultAnnouncement) AccessibilityInfo.announceForAccessibility(resultAnnouncement);
+  }, [resultAnnouncement]);
+
   // ── Animations ──────────────────────────────────────────────────────────────
   // Functional reveal only; skipped under Reduce Motion.
   const reduceMotion = useReduceMotion();
@@ -345,6 +391,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // The example hint folds away while typing so the target word, the input
   // and the submit button fit above the keyboard on a 375×667 screen.
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const keyboardMovedAtRef = useRef(0);
 
   // The example sentence is opt-in, per word: shown up front it hands the
   // learner a ready answer to copy.  Keyed by index so it closes on every new word.
@@ -352,8 +399,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvent, () => { keyboardVisibleRef.current = true; setKeyboardVisible(true); });
-    const hide = Keyboard.addListener(hideEvent, () => { keyboardVisibleRef.current = false; setKeyboardVisible(false); });
+    const show = Keyboard.addListener(showEvent, () => { keyboardMovedAtRef.current = Date.now(); keyboardVisibleRef.current = true; setKeyboardVisible(true); });
+    const hide = Keyboard.addListener(hideEvent, () => { keyboardMovedAtRef.current = Date.now(); keyboardVisibleRef.current = false; setKeyboardVisible(false); });
     return () => { show.remove(); hide.remove(); };
   }, []);
 
@@ -553,6 +600,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setCurrentIndex(prev => prev + 1);
   }, []);
 
+  // The skip button's own tap: not while the keyboard moves the layout (it
+  // discards the typed sentence).  A second tap a moment later works.
+  const handleSkipTap = useCallback(() => {
+    if (Date.now() - keyboardMovedAtRef.current < KEYBOARD_SETTLE_MS) return;
+    handleSkip();
+  }, [handleSkip]);
+
   const handleRetry = useCallback(() => {
     if (detailedInFlightRef.current) return;
     setResult(null);
@@ -633,31 +687,6 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     + (totalXp > 0 && !result ? ` · +${totalXp} puan` : '');
   const quotaResetText = formatResetTime(quotaHit?.resetAt ?? null);
 
-  // Puan line — what the server's award added (A3: at most 10 per word per
-  // day, the day's best).  Only a verified AI evaluation earns points; nothing
-  // is shown while loading.  A grammar error or a missing target word is
-  // 0 points on every tier — never "only with the detailed analysis".
-  // A copy of an example says so (A11).
-  const awardedXp = detailedResult?.reward && reward ? awardXpToApply(detailedResult.reward, reward.xp) : null;
-  const xpNotice: { tone: Tone; icon: IconName; text: string } | null = copied && result ? (
-    { tone: 'neutral', icon: 'copy-outline', text: 'Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur.' }
-  ) : result && reward && !isDetailedAnalyzing ? (
-    (reward.kind === 'verified-perfect' || reward.kind === 'verified-acceptable') && awardedXp === null
-                                          ? { tone: 'neutral', icon: 'information-circle-outline', text: 'Puan şu an kaydedilemedi' } :
-    reward.kind === 'verified-perfect'    ? (
-      awardedXp === 10 ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
-      awardedXp! > 0   ? { tone: 'success', icon: 'star', text: `+${awardedXp} puan kazandın — bu kelimenin bugünkü 10 puanı tamam` } :
-                         { tone: 'success', icon: 'checkmark-circle-outline', text: 'Doğru! Bu kelimenin bugünkü puanını zaten aldın' }) :
-    reward.kind === 'verified-acceptable' ? (
-      awardedXp! > 0   ? { tone: 'warning', icon: 'star-outline', text: `+${awardedXp} puan (düzeltirsen +5 puan daha)` } :
-                         { tone: 'warning', icon: 'star-outline', text: '0 puan — bu kelimeden bugün zaten puan aldın' }) :
-    reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
-    reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
-                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — hedef kelime kullanılmadı' } :
-    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : FREE_STRUCTURAL_SCORE_TR } :
-    { tone: 'neutral', icon: 'information-circle-outline',
-      text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' }
-  ) : null;
 
   return (
     <KeyboardAvoidingView
@@ -790,11 +819,11 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
                 <Button
                   title="Bu kelimeyi atla"
-                  onPress={handleSkip}
+                  onPress={handleSkipTap}
                   variant="ghost"
                   size="sm"
                   theme={theme}
-                  style={{ marginTop: spacing.xs }}
+                  style={{ marginTop: spacing.md }}
                 />
               </>
             )}
@@ -813,7 +842,8 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 <View
                   style={[styles.verdict, { backgroundColor: statusColors.bg }]}
                   accessible
-                  accessibilityLabel={verifiedDetail ? localVerdictText : `Hızlı dilbilgisi kontrolü. ${localVerdictText}`}
+                  accessibilityRole="text"
+                  accessibilityLabel={verdictA11yLabel}
                 >
                   <Ionicons name={statusIcon} size={iconSize.lg} color={statusColors.fg} />
                   <View style={{ flex: 1 }}>

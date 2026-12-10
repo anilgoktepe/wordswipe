@@ -238,7 +238,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   // ── Bonus words rewarded ad ───────────────────────────────────────────────
-  // Extends the very next free lesson by +5 words (5 → 10).
+  // Opens one extra 5-word bonus lesson for today (a lesson of its own, after
+  // the free lessons are used — not a longer free lesson).
   //
   // Three layers of eligibility enforcement — all derived from canOfferLessonBonusAd:
   //
@@ -408,11 +409,11 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   </Text>
                 ) : (
                   <View style={styles.chipRow}>
-                    <View accessible accessibilityLabel={`Çalışma serisi: ${state.streak} gün`} style={styles.chip}>
+                    <View accessible accessibilityRole="text" accessibilityLabel={`Çalışma serisi: ${state.streak} gün`} style={styles.chip}>
                       <Ionicons name="flame" size={16} color={brand.streak} />
                       <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.streak} gün seri</Text>
                     </View>
-                    <View accessible accessibilityLabel={`${state.xp} puan`} style={styles.chip}>
+                    <View accessible accessibilityRole="text" accessibilityLabel={`Toplam puan: ${state.xp}`} style={styles.chip}>
                       <Ionicons name="star" size={16} color={brand.xp} />
                       <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.xp} puan</Text>
                     </View>
