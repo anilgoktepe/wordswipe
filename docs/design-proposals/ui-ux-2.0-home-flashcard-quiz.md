@@ -615,6 +615,23 @@ halka 56'ya iner. Erişilebilirlik §2.3. Reduce Motion: segment anında dolu.
 Varlık (asset) gerekmiyor: illüstrasyon, maskot, font yok. İkon değişiklikleri kurulu
 pakette (`flag`, `fire`, `sparkles`).
 
+### 8.1 Ürün sahibi kararları (2026-12-10)
+
+Bu kararlar kaydedildi; **UI/UX 2.0 kodlaması henüz başlamadı**. Uygulama §9'daki
+fazlarla, her faz ayrı PR olarak yapılacak.
+
+| Konu | Karar |
+|---|---|
+| `GoalRing` ölçüsü | Halka **günlük tamamlanan ders sayısını** ölçer: `0/2`, `1/2`, `2/2` (`FREE_DAILY_LESSONS`). İlk denemede doğru bilinen kelime hedefi **ayrı bir metrik** olarak korunur; halkayla birleştirilmez. |
+| `WeekStrip` verisi | Gerçek çalışma günlerini kaydeden **sınırlı** bir `studyDays` alanı onaylandı (§9 Faz 5). Eski verilerden bilinmeyen günler **uydurulmaz**: alan ilk kayıttan itibaren dolar, geçmiş günler boş gösterilir. |
+| Flashcard alt butonu | Büyük "Bitir ve Teste Geç" butonu **kaldırılır**; üstteki erişilebilir "Teste Geç" seçeneği **korunur** (§3.3). |
+| Ayarlar'daki Premium satırı | **Kalır.** |
+| Interstitial konumu | Results sonrası konum **kabul edildi**. İlk oturumdan çıkışta ve yanlış kelime tekrarında reklam **gösterilmez** — Sprint A'da uygulandı ve `test:ads` ile korunuyor (`resultsExitEndsFirstSession`, `adBreakAllowed`). |
+
+Yukarıdaki tablonun "Bitir ve Teste Geç", interstitial ve `studyDays` satırları bu
+kararlarla kapanmıştır; diğer satırlar (token v2, metinler, Premium'u ilk gün gizleme)
+hâlâ faz bazında onay bekler.
+
 ## 9. Aşamalı uygulama planı
 
 Önkoşul: Sprint A birleşmiş olmalı (`HomeScreen`, `QuizScreen`, `FlashcardScreen` onun
