@@ -30,7 +30,7 @@ doğrulanmadı · **[kullanıcı]** senin yapacağın adım.
   `NODE_BINARY`. Xcode'un
   bundle aşaması bu dosyayı okur. Böylece **Xcode uygulamasından** başlatılan bir Release
   build de aynı değerleri alır; Xcode'un ortamını kontrol etmiyoruz.
-- Build yine `.env`'siz worktree'den alınır (`wordswipe.worktrees/device-beta`). Ana
+- Build yine `.env`'siz worktree'den alınır (`wordswipe.worktrees/device-beta`; SDK 58: `wordswipe.worktrees/sdk58`). Ana
   checkout'ta bir `.env` var (içeriği okunmadı). `prepare`, kendi üretmediği bir `ios/`'u
   **değiştirmeyi reddeder**; ana checkout'taki el yapımı `ios/` bu yüzden korunur.
 - App ID gizli değildir: her uygulamanın `Info.plist`'inde açıkça durur. Beta App ID'si
@@ -130,6 +130,11 @@ bir prebuild'dir; ajan için `CLAUDE.md` onay kapısı geçerli.
   aranır.
 
 ### Tekrar üretilebilirlik: `plugins/withIosNativeFixes.js`
+
+> **Expo SDK 58 ile kaldırıldı (2026-12-08).** Bu bölüm SDK 55 dönemini anlatır. İki
+> düzeltme de artık Expo'da: autolinking resource-bundle hedeflerini kendi pod'unun
+> hedefine çıkarıyor, expo-notifications `enableRemoteNotifications: false` ile
+> `aps-environment` eklemiyor. Ayrıntı: aşağıda "Expo SDK 58 geçişi".
 
 `ios/` gitignore'da ve prebuild çıktısı. Oradaki el düzenlemesi bir sonraki prebuild'de
 kaybolur ve EAS'e hiç ulaşmaz. Bu yüzden iki native ayar yerel bir Expo config plugin'ine
@@ -231,9 +236,9 @@ Hazırlık bitti; buradan sonrası imza ve cihaz.
    aç → yeniden başlat → açılışta **Aç**. Seçenek, cihaz bir kez Xcode'a bağlandıktan sonra
    görünür.
 4. **İmzayı onayla.**
-   - Xcode'da `wordswipe.worktrees/device-beta/ios/WordSwipengilizceren.xcworkspace`'i aç.
+   - Xcode'da `wordswipe.worktrees/sdk58/ios/WordSwipeIngilizceOgren.xcworkspace`'i aç.
      `.xcodeproj` değil, `.xcworkspace`.
-   - Hedef `WordSwipengilizceren` → **Signing & Capabilities**:
+   - Hedef `WordSwipeIngilizceOgren` → **Signing & Capabilities**:
      - "Automatically manage signing" işaretli olmalı;
      - Team: `YYCVR2LB33`'ün adı.
    - Xcode development sertifikası ve profil oluşturmayı önerir; bunu **sen onaylarsın**.
@@ -243,12 +248,12 @@ Hazırlık bitti; buradan sonrası imza ve cihaz.
 5. **Build ve kurulum** — iki yoldan biri:
    - **Terminal (önerilen, doğrulamalı):**
      ```
-     cd ~/Projects/wordswipe.worktrees/device-beta
+     cd ~/Projects/wordswipe.worktrees/sdk58
      xcrun devicectl list devices          # iPhone'un kimliği
      scripts/device-beta-ios.sh build --device <kimlik>   # imzalı Release
      scripts/device-beta-ios.sh verify     # Info.plist, bundle, entitlement
      xcrun devicectl device install app --device <kimlik> \
-       ios/build/Build/Products/Release-iphoneos/WordSwipengilizceren.app
+       ios/build/Build/Products/Release-iphoneos/WordSwipeIngilizceOgren.app
      ```
      Takımda henüz cihaz yokken çıplak `build` (`generic/platform=iOS`) profil
      oluşturamaz: "Your team has no devices…" (ölçüldü, 2026-12-07). `--device`
@@ -278,6 +283,73 @@ Hazırlık bitti; buradan sonrası imza ve cihaz.
   Info.plist'te sahne manifesti. `ExpoAppSceneDelegate` olayları AppDelegate
   abonelerine (splash, notifications) iletiyor. SDK 58 = RN 0.88.1, React 19.3.
 - Yükseltme büyük bağımlılık değişikliği; ayrı onay ister. Yapılmadı.
+  → 2026-12-08'de kullanıcı onayıyla yapıldı; aşağıda.
+
+### Expo SDK 58 geçişi (2026-12-08, `feat/expo-sdk-58`, worktree `wordswipe.worktrees/sdk58`)
+
+Kademeli: SDK 55 → 56 → 57 → 58, her adım ayrı commit ve etiket (`sdk58/rollback-base` =
+8c739b4, `sdk58/step-56`, `sdk58/step-57`, `sdk58/step-58-js`, `sdk58/step-native`).
+SDK 58 = RN 0.88.1, React 19.3, Hermes V1. Uygulamanın asgari iOS sürümü **15.1 → 16.4**
+(Expo SDK 56'dan beri).
+
+- **UIScene:** prebuild Expo'nun resmî şablonunu üretiyor (`SceneDelegate:
+  ExpoAppSceneDelegate`, `UIApplicationSceneManifest`, tek sahne). Özel SceneDelegate yok.
+- **`plugins/withIosNativeFixes.js` kaldırıldı**; ikisi de ölçülerek gereksiz bulundu:
+  - Podfile hook'u olmadan `pod install` logu: *"Raised resource bundle deployment targets
+    to match their pods: Google-Mobile-Ads-SDK-GoogleMobileAdsResources,
+    GoogleUserMessagingPlatform-UserMessagingPlatformResources,
+    RNCAsyncStorage-RNCAsyncStorage_resources"*. 15.0'ın altında hedef kalmadı.
+  - `expo-notifications` `enableRemoteNotifications: false`: imzalı entitlement `{}`.
+- **İki SDK 58 regresyonu bulundu ve düzeltildi:**
+  - Splash: plugin seçeneksiz listelenince üst düzey `splash` okunmuyor, açılış ekranı
+    boş çıkıyordu. Plugin'e aynı görsel/renk ve SDK 55 tam ekran düzeni
+    (`enableFullScreenImage_legacy`) verildi. `test:ads` J7, `verify` splash kontrolü.
+  - Durum çubuğu: iOS 27 SDK'da uygulama düzeyi API etkisiz; native-stack
+    `statusBarStyle` uygulamanın koyu modundan geliyor. `test:ads` J9.
+- İmzalı Release build: **BUILD SUCCEEDED**, `verify` **16/16**, `codesign --verify
+  --deep --strict` geçerli (Apple Development, takım `YYCVR2LB33`). Uygulama 63 MB.
+
+**Cihaz (iPhone 15, iOS 27.2.1):**
+- Kurulumdan önce: cihazdaki tek kopya PR #13'ün yerel build'i (1.1.0 (2),
+  `builtByDeveloper`), TestFlight değil. Veri kabında 13 KB AsyncStorage (son yazım
+  23.08.2026). İçeriği okunmadan Mac'e yedeklendi. AsyncStorage 2.2.0, sürüm değişmedi.
+- Kurulum üzerine yapıldı (silme yok). Veri kabı aynen duruyor.
+- **Soğuk açılış 3/3:** süreç ayakta, yeni çökme kaydı yok. SDK 55'teki UIScene çökmesi
+  giderildi. **Ama bu yeterli değildi:** kullanıcı cihazda splash'in 2 dakikadan uzun
+  kaldığını gördü (P0, aşağıda). "Süreç ayakta" kullanılabilirlik kanıtı sayılmaz.
+
+### P0: splash'te asılı kalma (2026-12-08) — kök neden ve düzeltme
+
+- **Ölçüm** (`devicectl … process launch --console`, ekran görüntüsü yok): JS paketi
+  değerlendirilirken yakalanmamış istisna:
+  *"Failed to install Nitro: installJSIBindingsWithRuntime: was not called - JSI Bindings
+  could not be installed!"*. Paket yarıda kaldığı için `App` hiç render olmadı,
+  `SplashScreen.hideAsync()` hiç çağrılmadı; AsyncStorage dosyası da hiç yazılmadı.
+- **Kök neden (SDK 58 / RN 0.88):** RN 0.88 `RCTTurboModuleManager.mm:351` JSI
+  bağlamalarını yalnızca `installJSIBindingsWithRuntime:callInvoker:` ile kuruyor; tek
+  argümanlı biçim (RN 0.83'te deprecated) kaldırıldı. `react-native-iap` 14.7.19'un
+  istediği `react-native-nitro-modules` 0.35.x yalnızca tek argümanlıyı uyguluyor →
+  `NitroModulesProxy` kurulmuyor → `import 'react-native-iap'` atıyor. İki argümanlı
+  biçim Nitro **0.36.5**'te geldi (0.35.3, 0.35.10, 0.36.0'da yok).
+- **Düzeltme:** `react-native-iap` ^14.7.19 → ^15.6.2 (peer `react-native-nitro-modules`
+  ^0.36.1 → 0.36.5; native `openiap` 1.3.x → 2.4.4, aynı kaynak). Yeni paket yok; Amazon
+  peer'ları `optional`, kurulmadı. Splash mantığına dokunulmadı.
+- **iap 15 davranış farkı incelendi:** kullandığımız 9 fonksiyonun imzası aynı;
+  `ErrorCode` değerleri aynı; iOS satın alma dedupe'u 14'te de vardı, 15'te varsayılan;
+  `fetchProducts` hatası artık `PurchaseError` (bizde genel `catch`);
+  `deepLinkToSubscriptions` iOS'ta artık hatayı fırlatıyor (bizde web yedeği var).
+  GitHub deposu 16.11.2026'da arşivlenmiş — bakım riski.
+- **Regresyon testi:** `test:ads` K1/K2: RN yalnızca iki argümanlı biçimi çağırıyor, ve
+  `node_modules`'teki hiçbir native modül yalnızca tek argümanlıyı uygulamıyor. Düzeltmeden
+  önce K2 Nitro dosyasını göstererek kırmızıydı.
+- **Cihaz (düzeltilmiş build):** `"Running "main""`, React ağacı monte oldu
+  (`RCTScrollViewComponentView … on screen`), StoreKit / UMP / Google Mobile Ads (test
+  cihazı uyarısıyla) başladı, AsyncStorage 18:43'te yazıldı (mevcut veri okundu, silinmedi),
+  süreç 40 sn aynı PID, yeni çökme yok. Görsel doğrulama (splash kapandı, ana ekran,
+  dokunma) **kullanıcıda**.
+- Henüz doğrulanmadı (cihazda kullanıcı gerekiyor): arka plan/ön plan, ders akışı,
+  test reklamları + ATT/UMP, yerel bildirim, splash görünümü, koyu modda durum çubuğu.
+  Kontrol listesi § 8.
 
 ## 8. Gerçek cihaz test kontrol listesi [cihaz]
 

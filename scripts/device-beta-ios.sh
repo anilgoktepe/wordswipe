@@ -23,7 +23,14 @@ IOS="$ROOT/ios"
 MARK="$IOS/.device-beta"
 BUILD="$IOS/build"
 APP_ID_IOS='ca-app-pub-6314763035298663~7899037162'
-SCHEME='WordSwipengilizceren'
+# Prebuild derives the Xcode project name from the app name, and SDK 58
+# derives it differently from SDK 55 (WordSwipeIngilizceOgren vs
+# WordSwipengilizceren), so read it from the one workspace in ios/.
+scheme() {
+  local ws=("$IOS"/*.xcworkspace)
+  [[ ${#ws[@]} -eq 1 && -d "${ws[0]}" ]] || { echo "expected exactly one .xcworkspace in ios/" >&2; exit 1; }
+  basename "${ws[0]}" .xcworkspace
+}
 
 clean_env() {
   env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 TERM=dumb \
@@ -72,6 +79,7 @@ build() {
       dest="platform=iOS,id=$2" ;;
     *) echo "build: unknown argument '$1' (only --unsigned or --device <udid>)" >&2; exit 2 ;;
   esac
+  local SCHEME; SCHEME="$(scheme)"
   cd "$IOS"
   clean_env xcodebuild -workspace "$SCHEME.xcworkspace" -scheme "$SCHEME" \
     -configuration Release -destination "$dest" \
@@ -80,6 +88,7 @@ build() {
 }
 
 verify() {
+  local SCHEME; SCHEME="$(scheme)"
   local products="$BUILD/Build/Products/Release-iphoneos"
   local app="$products/$SCHEME.app" js="$products/main.jsbundle" fail=0
   local plist="$app/Info.plist"
@@ -90,9 +99,18 @@ verify() {
   ok "bundle id com.anilgoktepe.wordswipe"  '[[ "$(pl CFBundleIdentifier)" == com.anilgoktepe.wordswipe ]]'
   ok "real AdMob App ID"                    '[[ "$(pl GADApplicationIdentifier)" == "$APP_ID_IOS" ]]'
   ok "ATT usage description"                '[[ -n "$(pl NSUserTrackingUsageDescription)" ]]'
-  ok "minimum iOS 15.1"                     '[[ "$(pl MinimumOSVersion)" == 15.1 ]]'
+  ok "minimum iOS 16.4 (Expo SDK 58)"       '[[ "$(pl MinimumOSVersion)" == 16.4 ]]'
+  # iOS 27 refuses to launch an app built with its SDK unless it adopts the
+  # scene life cycle; Expo SDK 58 ships the SceneDelegate.
+  ok "UIScene: Expo SceneDelegate, one scene" '[[ "$(pl UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName)" == "$SCHEME.SceneDelegate" && "$(pl UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes)" == false ]]'
+  # expo-audio's config plugin is deliberately not used: it would add these.
+  ok "no microphone usage, no background modes" '[[ -z "$(pl NSMicrophoneUsageDescription)$(pl UIBackgroundModes)" ]]'
   ok "no removed legacy keys"               '[[ -z "$(pl NSUserNotificationsUsageDescription)$(pl NSLocalNetworkUsageDescription)" ]]'
   ok "privacy manifest in the app"          '[[ -f "$app/PrivacyInfo.xcprivacy" ]]'
+  # SDK 58's splash plugin needs explicit options (app.json); without them the
+  # launch screen has no image and no brand colour.
+  local car; car="$(xcrun assetutil --info "$app/Assets.car" 2>/dev/null)" || car=''
+  ok "launch screen: splash image and colour compiled" '[[ "$car" == *\"SplashScreenLegacy\"* && "$car" == *\"SplashScreenBackground\"* ]]'
   ok "JS bundle is Hermes bytecode"         '[[ "$(head -c 4 "$app/main.jsbundle" | xxd -p)" == c61fbc03 ]]'
   # The JS bundle before Hermes compilation (not minified): EXPO_PUBLIC_*
   # values are inlined at bundle time, an unset one as `undefined`.

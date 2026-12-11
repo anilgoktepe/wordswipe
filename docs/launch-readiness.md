@@ -95,6 +95,9 @@ profil olduğu için sınır yalnızca yerel deneme build'lerini etkiler.
   - Yerelde ölçüldü: temiz prebuild sonrası imzasız Release build başarılı.
   - Plugin `app.json`'da kayıtlı olduğu için EAS prebuild'i de onu uygular. EAS'in Xcode
     imajında henüz **build yapılmadı**; sonuç beklenen, ölçülmüş değil.
+  - **Expo SDK 58 (2026-12-08, `feat/expo-sdk-58`):** plugin kaldırıldı. Taban artık Expo
+    autolinking'de, push entitlement'ı resmî `enableRemoteNotifications: false` ile kapalı.
+    EAS'te yine ölçülmedi.
   - Plugin `aps-environment`'ı da kaldırıyor. EAS'in yetenek senkronu bu yüzden App ID'deki
     Push Notifications'ı **kapatabilir**. Bu doğrulanmadı; yalnızca yerel bildirim
     kullanan uygulama için zararsız.

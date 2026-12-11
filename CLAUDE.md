@@ -550,6 +550,11 @@ dur ve sor — PR'ı açmak serbest, onu merge etmek değil.
   prebuild'de yeniden üretiliyor (iPhoneOS 27.2 SDK minimumu 15.0, ölçüldü). Kapı **aynen
   geçerli**: ana checkout'un `ios/`'u o plugin'den önce üretildi, prebuild yerel dosyaları
   (`.xcode.env.local`, `ios/build`) da siler. Podfile'ı yine `ios/` dışına kopyala.
+  **Güncelleme (2026-12-08, Expo SDK 58 dalı):** SDK 58'de plugin gereksizleşti ve
+  kaldırıldı. Resource-bundle tabanını Expo autolinking kendisi yükseltiyor
+  (`reconcile_resource_bundle_deployment_targets`, hook'suz pod install'da ölçüldü), push
+  entitlement'ı resmî `enableRemoteNotifications: false` ile kapanıyor. Kapı yine **aynen
+  geçerli**: ana checkout SDK 55'te ve `ios/`'u elle üretilmiş.
 - **Global kurulum** — kullanıcı düzeyi (`~/.claude/`) veya sistem geneli herhangi bir kurulum
 - **Yeni hook veya MCP sunucusu** eklemek, etkinleştirmek; yeni plugin/marketplace kurmak
 - **Yetki genişletme** — ajan `tools`/`disallowedTools` değişikliği, izin kuralı ekleme,

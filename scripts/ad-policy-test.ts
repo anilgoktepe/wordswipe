@@ -23,9 +23,10 @@
  *   I  device test build without a backend: no localhost / old URL fallback
  *      in a release build, no request to the backend or a paid provider,
  *      Premium cannot be bought and the paywall says why; iOS ad units
- *   J  native iOS config reproduced by prebuild (plugins/withIosNativeFixes.js):
- *      Xcode 27 pod deployment-target floor, no push entitlement; the device
- *      beta's App ID, ATT text, bundle id and team reach the generated config
+ *   J  native iOS config reproduced by prebuild (Expo SDK 58): no push
+ *      entitlement (local notifications only), Xcode 27 resource-bundle floor
+ *      from Expo autolinking; the device beta's App ID, ATT text, bundle id and
+ *      team reach the generated config; the launch screen keeps its splash
  *
  * Fake SDKs only — nothing here touches the network or a device.
  */
@@ -642,55 +643,42 @@ async function main(): Promise<void> {
   }
 
   // ── J  native iOS config is reproducible by prebuild ───────────────────────
+  // SDK 58 made the local plugins/withIosNativeFixes.js redundant (measured
+  // 2026-12-08): expo-notifications has an official switch for the APNs
+  // entitlement, and Expo autolinking raises resource-bundle pod targets to
+  // their pod's deployment target (Xcode 27 rejects anything below iOS 15.0).
   {
-    const pluginPath = path.join(ROOT, 'plugins/withIosNativeFixes.js');
-    let N: { addPodDeploymentTargetFloor(podfile: string): string; removePushEntitlement(e: Record<string, unknown>): Record<string, unknown> } | null = null;
-    try { N = require(pluginPath); } catch (e) {
-      failures.push(`plugins/withIosNativeFixes.js unavailable — ${(e as Error).message.split('\n')[0].slice(0, 100)}`);
-    }
     const plugins = (readJson('app.json').expo?.plugins ?? []) as unknown[];
-    const names = plugins.map(p => (Array.isArray(p) ? p[0] : p));
-    // For one mod type the plugin listed later runs first, so "before" in the
-    // list means its entitlements mod runs after expo-notifications' (J8).
-    check('J1 app.json lists the native-fixes plugin before expo-notifications',
-      names.includes('./plugins/withIosNativeFixes') && names.indexOf('./plugins/withIosNativeFixes') < names.indexOf('expo-notifications'),
-      names.join(', '));
+    const notif = plugins.find(p => Array.isArray(p) && p[0] === 'expo-notifications') as [string, Record<string, unknown>] | undefined;
+    check('J1 expo-notifications is configured for local notifications only (enableRemoteNotifications: false)',
+      notif?.[1]?.enableRemoteNotifications === false, JSON.stringify(notif?.[1] ?? null));
 
-    // The post_install block exactly as `expo prebuild` (SDK 55) writes it.
-    const PODFILE = [
-      "target 'App' do",
-      '  post_install do |installer|',
-      '    react_native_post_install(',
-      '      installer,',
-      '      config[:reactNativePath],',
-      '      :mac_catalyst_enabled => false,',
-      '      :ccache_enabled => ccache_enabled?(podfile_properties),',
-      '    )',
-      '  end',
-      'end',
-      '',
-    ].join('\n');
-    if (N) {
-      const once = N.addPodDeploymentTargetFloor(PODFILE);
-      const rnEnd = once.indexOf('    )\n');
-      const floor = once.indexOf("IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'");
-      check('J2 Podfile: pod targets below iOS 15.1 are raised to it, after react_native_post_install',
-        rnEnd > 0 && floor > rnEnd && /current > 0 && current < 15\.1\n/.test(once) && floor < once.lastIndexOf('  end\nend'), once);
-      check('J3 Podfile: applying it twice changes nothing', N.addPodDeploymentTargetFloor(once) === once);
-      let threw = false;
-      try { N.addPodDeploymentTargetFloor("target 'App' do\nend\n"); } catch { threw = true; }
-      check('J4 Podfile without the post_install anchor fails the prebuild instead of building without the floor', threw);
+    const installer = path.join(ROOT, 'node_modules/expo-modules-autolinking/scripts/ios/cocoapods/installer.rb');
+    const rb = fs.existsSync(installer) ? fs.readFileSync(installer, 'utf8') : '';
+    check('J2 Expo autolinking raises resource-bundle pod targets (the Xcode 27 floor needs no local Podfile hook)',
+      /^\s*reconcile_resource_bundle_deployment_targets\(\)/m.test(rb) && /def reconcile_resource_bundle_deployment_targets/.test(rb),
+      rb ? 'reconcile call or definition missing' : `${installer} missing`);
 
-      const tmp = path.join(require('os').tmpdir(), `wordswipe-podfile-${process.pid}.rb`);
-      fs.writeFileSync(tmp, once);
-      const ruby = require('child_process').spawnSync('ruby', ['-c', tmp], { encoding: 'utf8' });
-      fs.unlinkSync(tmp);
-      check('J5 the generated Podfile is valid Ruby', ruby.status === 0, ruby.error ? String(ruby.error) : (ruby.stderr || '').slice(0, 200));
+    // SDK 58's expo-splash-screen ignores the top-level `splash` when the plugin
+    // is listed without options (SDK 55 read it): the launch screen came out
+    // blank white/black.  The options must carry the same image and colour, in
+    // the SDK 55 full-screen layout.
+    const splashTop = readJson('app.json').expo?.splash ?? {};
+    const splashPlugin = plugins.find(p => Array.isArray(p) && p[0] === 'expo-splash-screen') as [string, Record<string, unknown>] | undefined;
+    const sp = splashPlugin?.[1] ?? {};
+    check('J7 launch screen keeps the branded splash (image, #6C63FF, full-screen layout) on SDK 58',
+      !!splashTop.image && sp.image === splashTop.image && sp.backgroundColor === splashTop.backgroundColor
+      && sp.resizeMode === splashTop.resizeMode && sp.enableFullScreenImage_legacy === true,
+      JSON.stringify(splashPlugin ?? 'expo-splash-screen listed without options'));
 
-      const ent = N.removePushEntitlement({ 'aps-environment': 'development', 'com.apple.developer.associated-domains': ['x'] });
-      check('J6 entitlements: aps-environment removed, others kept',
-        !('aps-environment' in ent) && Array.isArray(ent['com.apple.developer.associated-domains']));
-    }
+    // iOS 27 SDK: the app-level status-bar API is a no-op (RN 0.88's
+    // RCTStatusBarManager) and SDK 58 turns on view-controller-based appearance;
+    // react-native-screens then asks the top screen, which follows the *system*
+    // theme unless the navigator sets a style.  App.js's <StatusBar> alone no
+    // longer follows the in-app dark mode.
+    const nav = src('src/navigation/AppNavigator.tsx');
+    check('J9 the status bar follows the in-app theme on iOS 27 (native-stack statusBarStyle from darkMode)',
+      /screenOptions=\{\{[^}]*statusBarStyle:\s*state\.darkMode\s*\?\s*'light'\s*:\s*'dark'/.test(nav));
 
     // End to end: the config prebuild would apply (mods run, nothing written).
     const env: Record<string, string> = {
@@ -701,18 +689,61 @@ async function main(): Promise<void> {
       ['config', '--type', 'introspect', '--json'], { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 32 << 20 });
     let intro: any = null;
     try { intro = JSON.parse(out.stdout); } catch { /* reported below */ }
-    check('J7 introspect runs', !!intro, (out.stderr || out.error?.message || '').slice(0, 200));
+    check('J3 introspect runs', !!intro, (out.stderr || out.error?.message || '').slice(0, 200));
     if (intro) {
       const plist = intro.ios?.infoPlist ?? {};
-      check('J8 final entitlements carry no push capability (local notifications only)',
+      check('J4 final entitlements carry no push capability (local notifications only)',
         !!intro.ios?.entitlements && !('aps-environment' in intro.ios.entitlements), JSON.stringify(intro.ios?.entitlements));
-      check('J9 device beta: the real iOS App ID and the ATT description reach Info.plist',
+      check('J5 device beta: the real iOS App ID and the ATT description reach Info.plist',
         plist.GADApplicationIdentifier === 'ca-app-pub-6314763035298663~7899037162'
         && typeof plist.NSUserTrackingUsageDescription === 'string' && plist.NSUserTrackingUsageDescription.length > 40,
         String(plist.GADApplicationIdentifier));
-      check('J10 bundle id and team are the beta ones',
+      // expo-audio's config plugin is deliberately not listed: by default it
+      // adds a microphone usage string, background audio and RECORD_AUDIO, and
+      // the app only plays sound effects.
+      check('J8 no microphone usage string or background modes reach Info.plist',
+        !('NSMicrophoneUsageDescription' in plist) && !('UIBackgroundModes' in plist),
+        JSON.stringify({ mic: plist.NSMicrophoneUsageDescription, bg: plist.UIBackgroundModes }));
+      check('J6 bundle id and team are the beta ones',
         intro.ios?.bundleIdentifier === 'com.anilgoktepe.wordswipe' && intro.ios?.appleTeamId === 'YYCVR2LB33');
     }
+  }
+
+  // ── K  native modules start on this React Native ───────────────────────────
+  // RN 0.88's RCTTurboModuleManager installs JSI bindings only through
+  // `installJSIBindingsWithRuntime:callInvoker:`; the one-argument form was
+  // removed.  react-native-nitro-modules 0.35.x implemented only that one, so
+  // NitroModulesProxy was never installed, `import 'react-native-iap'` threw
+  // while the bundle was evaluated and the app sat on the splash screen
+  // forever (iPhone 15, 2026-12-08).  Any native module like that breaks
+  // startup the same way, so every one under node_modules is checked.
+  {
+    const manager = readText('node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModuleManager.mm');
+    const callsTwoArg = /respondsToSelector:@selector\(installJSIBindingsWithRuntime:callInvoker:\)/.test(manager);
+    const callsOneArg = /respondsToSelector:@selector\(installJSIBindingsWithRuntime:\)/.test(manager);
+    const oneArgOnly: string[] = [];
+    let implementers = 0;
+    const walk = (dir: string, depth: number): void => {
+      if (depth > 12) return;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (e.name === 'android' || e.name === '.bin' || e.name === 'samples') continue;
+          walk(p, depth + 1);
+        } else if (/\.mm?$/.test(e.name)) {
+          const code = fs.readFileSync(p, 'utf8');
+          if (!/-\s*\(void\)\s*installJSIBindingsWithRuntime\s*:/.test(code)) continue;
+          implementers++;
+          const twoArg = /installJSIBindingsWithRuntime\s*:\s*\([^)]*\)\s*\w+\s*callInvoker\s*:/.test(code);
+          if (!twoArg) oneArgOnly.push(path.relative(ROOT, p));
+        }
+      }
+    };
+    walk(path.join(ROOT, 'node_modules'), 0);
+    check('K1 React Native installs JSI bindings only with the callInvoker form (premise of K2)',
+      callsTwoArg && !callsOneArg, JSON.stringify({ callsTwoArg, callsOneArg }));
+    check('K2 no native module implements only the one-argument installJSIBindingsWithRuntime: (never called on RN 0.88)',
+      implementers > 0 && oneArgOnly.length === 0, JSON.stringify({ implementers, oneArgOnly }));
   }
 
   console.log(`\nads and launch config: ${passed} passed, ${failures.length} failed`);

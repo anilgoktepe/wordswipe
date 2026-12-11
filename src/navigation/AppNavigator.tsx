@@ -163,7 +163,9 @@ export const AppNavigator: React.FC = () => {
       <Stack.Navigator
         id="root"
         initialRouteName={hasLevel ? 'Main' : 'LevelSelection'}
-        screenOptions={{ headerShown: false, animation: 'slide_from_right' }}
+        // statusBarStyle: with the iOS 27 SDK the top screen decides the status
+        // bar; without it the icons follow the system theme, not the app's.
+        screenOptions={{ headerShown: false, animation: 'slide_from_right', statusBarStyle: state.darkMode ? 'light' : 'dark' }}
       >
         <Stack.Screen name="LevelSelection" component={LevelSelectionScreen} />
         {/* Main is the Tab Navigator */}

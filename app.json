@@ -100,17 +100,25 @@
     "owner": "anilgoktepe",
     "plugins": [
       "expo-font",
-      "./plugins/withIosNativeFixes",
       [
         "expo-notifications",
         {
           "icon": "./assets/icon.png",
           "color": "#6C63FF",
           "sounds": [],
-          "defaultChannel": "default"
+          "defaultChannel": "default",
+          "enableRemoteNotifications": false
         }
       ],
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#6C63FF",
+          "enableFullScreenImage_legacy": true
+        }
+      ],
       [
         "react-native-google-mobile-ads",
         {
