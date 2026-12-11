@@ -1052,6 +1052,12 @@ async function main(): Promise<void> {
         && replay([['move', 0], ['in', 399]]) === false
         && replay([['move', 0], ['in', 400]]) === true
         && replay([['in', 5]]) === true);
+      // RN's Pressability.onClick (an accessibility click, e.g. TalkBack)
+      // calls onPress with no onPressIn: a press-in decides one press only.
+      const g = KG.createKeyboardTapGuard();
+      g.keyboardMoved(0); g.pressIn(100);
+      check('L8e a blocked tap does not block a later press that had no press-in (accessibility click)',
+        g.pressAllowed() === false && g.pressAllowed() === true);
     }
     check('L6 a Notice (status message, e.g. the puan line) is one text element',
       textGroup(src('src/components/Notice.tsx'), 'title \\?'));

@@ -21,8 +21,11 @@ export function createKeyboardTapGuard() {
     pressIn(at: number): void {
       pressBeganDuringMove = at - movedAt < KEYBOARD_SETTLE_MS;
     },
+    /** Decides one press: an accessibility click (onPress with no press-in) is never judged by an earlier tap. */
     pressAllowed(): boolean {
-      return !pressBeganDuringMove;
+      const allowed = !pressBeganDuringMove;
+      pressBeganDuringMove = false;
+      return allowed;
     },
   };
 }
