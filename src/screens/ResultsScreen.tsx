@@ -19,7 +19,7 @@ import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
 import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
 import { BANNER_UNIT_ID, REWARDED_UNIT_ID } from '../config/adConfig';
-import { adBreakAllowed, bannerAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, resultsExitEndsFirstSession, rewardedChoice, rewardedLabel } from '../utils/adPolicy';
+import { adBreakAllowed, adFreeSession, bannerAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, resultsExitEndsFirstSession, rewardedChoice, rewardedLabel, type SessionFocus } from '../utils/adPolicy';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
@@ -97,7 +97,7 @@ const ringStyles = StyleSheet.create({
 
 interface Props {
   navigation: any;
-  route?: { params?: { kind?: LessonKind } };
+  route?: { params?: { kind?: LessonKind; focus?: SessionFocus } };
 }
 
 export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -121,12 +121,13 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   // re-render (which would otherwise recompute the condition to false, causing
   // the banner to flash and disappear on the 2nd eligible visit of the day).
   // No consent, no banner unit or ads off in this build → no banner and no
-  // counted impression.  The first session's Results and a redo's Results
-  // are not an ad break (utils/adPolicy adBreakAllowed).
+  // counted impression.  The first session's Results and an ad-free session's
+  // Results (a redo, Zorlu Kelimeler) are not an ad break (utils/adPolicy).
   const isRedo = route?.params?.kind === 'redo';
+  const adFree = adFreeSession(route?.params);
   const firstSessionAtMount = useRef(state.firstSessionComplete).current;
   const adBreak = useRef(
-    adBreakAllowed({ isPremium: state.isPremium, firstSessionComplete: firstSessionAtMount, redo: isRedo }),
+    adBreakAllowed({ isPremium: state.isPremium, firstSessionComplete: firstSessionAtMount, redo: adFree }),
   ).current;
   const shouldShowAd = useRef(
     bannerAllowed({ adBreak, bannersShownToday: state.dailyBannersShown })
@@ -229,12 +230,12 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   // button, both redo buttons disabled while the ad plays.
   const [adLoading, setAdLoading] = useState<'retry' | null>(null);
   const consentStatus = useConsentStatus();
-  // Not in the first session, not inside a redo (a redo is ad-free), and not
-  // when no ad will come in this launch; Premium always (no ad).
+  // Not in the first session, not inside an ad-free session (a redo, Zorlu
+  // Kelimeler), and not when no ad will come in this launch; Premium always (no ad).
   const offerFullRedo = fullRedoOffer({
     isPremium,
     firstSessionComplete: firstSessionAtMount,
-    redo: isRedo,
+    redo: adFree,
     availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: consentStatus, ready: false }),
   });
 

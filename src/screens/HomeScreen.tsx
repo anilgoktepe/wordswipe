@@ -226,7 +226,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       ? difficultWords
       : difficultWords.slice(0, FREE_SESSION_CAP);
     dispatch({ type: 'SET_SESSION_WORDS', words });
-    navigation.navigate('Quiz', { source: 'difficult' });
+    navigation.navigate('Quiz', { source: 'difficult', focus: 'difficult' });
   };
 
   const handleReviewWords = () => {

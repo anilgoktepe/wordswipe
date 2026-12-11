@@ -30,6 +30,7 @@ import {
   lessonEarnsStreakBonus, isSavedLessonKind, restoreQuestions, toStoredQuestion,
   type LessonKind, type LessonQuizState,
 } from '../utils/activeLesson';
+import type { SessionFocus } from '../utils/adPolicy';
 
 // Haptics helper — only fires on native
 function haptic(type: 'success' | 'error' | 'light') {
@@ -47,7 +48,7 @@ function haptic(type: 'success' | 'error' | 'light') {
 
 interface Props {
   navigation: any;
-  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords'; kind?: LessonKind } };
+  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords'; kind?: LessonKind; focus?: SessionFocus } };
 }
 
 export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -315,8 +316,9 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       type: 'SET_SESSION_RESULTS',
       results: { correct, incorrect, wrongWordIds, xpBefore: xpBeforeRef.current },
     });
-    // Results needs the kind: a redo shows no ad and offers no reminder.
-    navigation.replace('Results', { kind: lessonKind });
+    // Results needs the kind and focus: a redo shows no ad and offers no
+    // reminder; Zorlu Kelimeler shows no ad (utils/adPolicy adFreeSession).
+    navigation.replace('Results', { kind: lessonKind, focus: route?.params?.focus });
   };
 
   if (questions.length === 0) {

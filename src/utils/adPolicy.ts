@@ -121,6 +121,18 @@ export function startAds(
  * when Results is left): a free user, after the first session, never in a
  * wrong-words or lesson redo.  Consent, unit and caps are checked as well.
  */
+/**
+ * A session with no ad at all (owner decision 2026-12-11): a redo (wrong words
+ * or the full lesson) and Zorlu Kelimeler — the Home test or the "Zorlu"
+ * practice in Kelime Havuzu — whichever screen starts it.  The entry marks the
+ * session with `focus: 'difficult'`; Flashcard and Quiz pass it on to Results.
+ * Ads only: XP, SRS and the redo rules do not read it.
+ */
+export type SessionFocus = 'difficult';
+export function adFreeSession(p: { kind?: string; focus?: SessionFocus } | undefined): boolean {
+  return p?.kind === 'redo' || p?.focus === 'difficult';
+}
+
 export function adBreakAllowed(s: { isPremium: boolean; firstSessionComplete: boolean; redo: boolean }): boolean {
   return !s.isPremium && s.firstSessionComplete && !s.redo;
 }

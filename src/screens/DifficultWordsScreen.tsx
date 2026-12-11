@@ -270,8 +270,9 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
 
     dispatch({ type: 'SET_PRACTICE_SEEN_IDS', ids: newSeenIds });
     dispatch({ type: 'SET_SESSION_WORDS', words: batch });
-    // Practice: no daily right, not saved, no streak bonus (A1 / A10).
-    navigation.navigate('Flashcard', { kind: 'practice' });
+    // Practice: no daily right, not saved, no streak bonus (A1 / A10).  From
+    // the "Zorlu" filter it is a Zorlu Kelimeler session: no ad (adFreeSession).
+    navigation.navigate('Flashcard', { kind: 'practice', focus: activeTab === 'difficult' ? 'difficult' : undefined });
   };
 
   const practiceCount = isPremium ? displayWords.length : Math.min(displayWords.length, FREE_SESSION_CAP);

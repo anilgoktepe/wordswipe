@@ -421,6 +421,13 @@ async function main(): Promise<void> {
       && redo({ redo: true }) === false && redo({ availability: 'unavailable' }) === false);
     check('S10 Premium (no ad) keeps the full redo, also after a redo and with ads off',
       redo({ isPremium: true, redo: true, availability: 'unavailable' }) === true);
+    // Owner decision 2026-12-11: Zorlu Kelimeler and the redos carry no ad,
+    // whichever screen starts them.
+    check('S10b a redo or a Zorlu Kelimeler session is ad-free from any entry; lessons, review and other practice are not',
+      Q.adFreeSession({ kind: 'redo' }) === true && Q.adFreeSession({ focus: 'difficult' }) === true
+      && Q.adFreeSession({ kind: 'practice', focus: 'difficult' }) === true
+      && Q.adFreeSession({ kind: 'practice' }) === false && Q.adFreeSession({ kind: 'free-base' }) === false
+      && Q.adFreeSession({}) === false && Q.adFreeSession(undefined) === false);
 
     check('S11 a rewarded entry says it shows an ad (free); Premium sees the plain title',
       Q.rewardedLabel('Dersi Yeniden Çalış', false) === 'Dersi Yeniden Çalış · Reklam izle'
@@ -734,7 +741,7 @@ async function main(): Promise<void> {
     !/useInterstitialAd|showInterstitial/.test(flash + quiz));
   check('G14 the interstitial comes when Results is left for Home, only for an ad break, and Home waits for it to close',
     /useInterstitialAd\(\s*adBreak\s*\)/.test(results)
-    && /const adBreak = useRef\(\s*adBreakAllowed\(\{[^}]*firstSessionComplete:\s*firstSessionAtMount[^}]*redo:\s*isRedo/.test(results)
+    && /const adBreak = useRef\(\s*adBreakAllowed\(\{[^}]*firstSessionComplete:\s*firstSessionAtMount[^}]*redo:\s*adFree/.test(results)
     && /const handleNewLesson = async \(\) => \{\s*if \(leavingRef\.current\) return;\s*leavingRef\.current = true;\s*await showInterstitial\(\);[\s\S]{0,200}navigation\.replace\('Main'\)/.test(results));
   check('G15 the interstitial hook neither preloads nor shows outside an ad break',
     (inter.match(/if \(!eligible\) return/g) ?? []).length === 2);
@@ -770,6 +777,15 @@ async function main(): Promise<void> {
     /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'interstitial' \}\);\s*Promise\.resolve\(ad\.show\(\)\)/.test(inter)
     && !/AdEventType\.CLOSED, \(\) => \{[^}]*RECORD_AD_SHOWN/.test(inter)
     && [results, home].every(t => /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'rewarded' \}\);\s*showRewardedAd\(/.test(t)));
+  // Device QA 2026-12-11: Home's Zorlu Kelimeler test showed a banner on its
+  // Results.  Both entries mark the session; Flashcard and Quiz pass it on.
+  check('G23 Zorlu Kelimeler (Home test, Kelime Havuzu "Zorlu" practice) reaches Results as ad-free: no banner, interstitial or ad-funded redo',
+    /const adFree = adFreeSession\(route\?\.params\);/.test(results)
+    && /fullRedoOffer\(\{[^}]*redo:\s*adFree/.test(results)
+    && /navigation\.navigate\('Quiz', \{ source: 'difficult', focus: 'difficult' \}\)/.test(home)
+    && /navigation\.navigate\('Flashcard', \{ kind: 'practice', focus: activeTab === 'difficult' \? 'difficult' : undefined \}\)/.test(src('src/screens/DifficultWordsScreen.tsx'))
+    && /navigation\.navigate\('Quiz', \{[^}]*focus: route\?\.params\?\.focus,?[^}]*\}\)/.test(src('src/screens/FlashcardScreen.tsx'))
+    && /navigation\.replace\('Results', \{ kind: lessonKind, focus: route\?\.params\?\.focus \}\)/.test(src('src/screens/QuizScreen.tsx')));
   check('G21 flashcards and the quiz carry no ad of any format',
     !/AdBanner|showRewardedAd|RECORD_AD_SHOWN|useInterstitialAd/.test(flash + quiz));
 

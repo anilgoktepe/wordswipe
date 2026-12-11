@@ -30,6 +30,7 @@ import { ProgressBar } from '../components/ProgressBar';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { prefetchEnrichments } from '../services/wordEnrichment';
 import { SoundService } from '../utils/sound';
+import type { SessionFocus } from '../utils/adPolicy';
 
 function haptic(type: 'light' | 'medium' | 'success' | 'warning') {
   if (Platform.OS === 'web') return;
@@ -183,7 +184,7 @@ const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; 
 interface Props {
   navigation: any;
   /** Set for sessions that use no daily right and are not saved (A1 / A10). */
-  route?: { params?: { kind?: 'redo' | 'practice' } };
+  route?: { params?: { kind?: 'redo' | 'practice'; focus?: SessionFocus } };
 }
 
 const FlashCard: React.FC<{
@@ -565,8 +566,9 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
       selfRatings: selfRatingsRef.current,
       source: 'lesson',
       kind: transientKind ?? lessonRef.current?.kind,
+      focus: route?.params?.focus,
     });
-  }, [words, dispatch, navigation, transientKind]);
+  }, [words, dispatch, navigation, transientKind, route?.params?.focus]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < words.length - 1) {
