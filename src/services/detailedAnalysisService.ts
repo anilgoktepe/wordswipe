@@ -64,7 +64,8 @@ import { parseSentenceAward, MAX_RECOVERY_IDS, type SentenceAwardView } from '..
  * When non-empty, the backend handles LanguageTool server-side and folds its
  * findings into the normalized result — no double-call from the client.
  */
-const DETAILED_API_URL = `${API_BASE_URL}/api/sentence-analysis/detailed`;
+// Empty without a backend: the analysis then uses the local mock path.
+const DETAILED_API_URL = API_BASE_URL ? `${API_BASE_URL}/api/sentence-analysis/detailed` : '';
 /** Recovery of awards whose analysis response was lost (Sprint 8.5, A3). */
 const AWARDS_API_URL = `${API_BASE_URL}/api/sentence-analysis/awards`;
 

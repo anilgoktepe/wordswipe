@@ -30,6 +30,7 @@ export async function translateWord(
 ): Promise<string | null> {
   const trimmed = text.trim();
   if (!trimmed || trimmed.length < 2) return null;
+  if (!API_BASE_URL) return null; // no backend in this build
 
   _activeController?.abort();
   const controller = new AbortController();

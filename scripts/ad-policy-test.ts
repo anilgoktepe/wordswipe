@@ -20,6 +20,12 @@
  *      requests only, no own tracking around ATT
  *   H  rewarded ads that cannot come (ads off, no consent) are not offered as
  *      "not ready yet"; redo practice is not blocked by them
+ *   I  device test build without a backend: no localhost / old URL fallback
+ *      in a release build, no request to the backend or a paid provider,
+ *      Premium cannot be bought and the paywall says why; iOS ad units
+ *   J  native iOS config reproduced by prebuild (plugins/withIosNativeFixes.js):
+ *      Xcode 27 pod deployment-target floor, no push entitlement; the device
+ *      beta's App ID, ATT text, bundle id and team reach the generated config
  *
  * Fake SDKs only — nothing here touches the network or a device.
  */
@@ -72,10 +78,22 @@ const fakeSdk = {
 const FAKE_SDK_ID = path.join(ROOT, 'scripts', 'support', '__fake-google-mobile-ads__');
 const M = Module as unknown as { _resolveFilename: (r: string, ...rest: unknown[]) => string };
 const origResolve = M._resolveFilename;
+// In-memory AsyncStorage for the entitlement service (section I).
+const memoryStore = new Map<string, string>();
+const fakeAsyncStorage = {
+  getItem: async (k: string) => memoryStore.get(k) ?? null,
+  setItem: async (k: string, v: string) => { memoryStore.set(k, v); },
+  removeItem: async (k: string) => { memoryStore.delete(k); },
+};
+const FAKE_STORAGE_ID = path.join(ROOT, 'scripts', 'support', '__fake-async-storage__');
 M._resolveFilename = function (request: string, ...rest: unknown[]) {
-  return request === 'react-native-google-mobile-ads' ? FAKE_SDK_ID : origResolve.call(this, request, ...rest);
+  if (request === 'react-native-google-mobile-ads') return FAKE_SDK_ID;
+  if (request === '@react-native-async-storage/async-storage') return FAKE_STORAGE_ID;
+  return origResolve.call(this, request, ...rest);
 };
 require.cache[FAKE_SDK_ID] = { id: FAKE_SDK_ID, filename: FAKE_SDK_ID, loaded: true, exports: fakeSdk } as NodeJS.Module;
+require.cache[FAKE_STORAGE_ID] = { id: FAKE_STORAGE_ID, filename: FAKE_STORAGE_ID, loaded: true,
+  exports: { __esModule: true, default: fakeAsyncStorage } } as NodeJS.Module;
 
 // Google's official demo ad units, copied from the docs (not from our code):
 //   https://developers.google.com/admob/ios/test-ads
@@ -541,6 +559,161 @@ async function main(): Promise<void> {
     [results, home].every(t => (t.match(/Reklam Hazır Değil/g) ?? []).length === 1 && /case 'wait'[\s\S]{0,200}Reklam Hazır Değil/.test(t)));
   check('G7 the ad privacy row is never shown to Premium',
     /!state\.isPremium\s*&&\s*adPrivacyOptionsRequired\s*&&/.test(src('src/screens/SettingsScreen.tsx')));
+
+  // ── I  device test build without a backend ─────────────────────────────────
+  {
+    const B = await import('../src/utils/backendUrl').catch((e: Error) => {
+      check('I0 src/utils/backendUrl loads', false, e.message.slice(0, 120)); return null;
+    });
+    if (B) {
+      const r = B.resolveApiBaseUrl;
+      check('I1 a release build without EXPO_PUBLIC_API_URL has no backend (no localhost, no old URL)',
+        r({ envUrl: undefined, isDev: false, platform: 'ios' }) === '' && r({ envUrl: '   ', isDev: false, platform: 'android' }) === '');
+      check('I2 a development build keeps the local backend default (Simulator / Android emulator)',
+        r({ envUrl: '', isDev: true, platform: 'ios' }) === 'http://localhost:8787'
+        && r({ envUrl: undefined, isDev: true, platform: 'android' }) === 'http://10.0.2.2:8787');
+      check('I3 an explicit URL always wins, trimmed',
+        r({ envUrl: ' https://api.example.test ', isDev: false, platform: 'ios' }) === 'https://api.example.test'
+        && r({ envUrl: 'https://api.example.test', isDev: true, platform: 'ios' }) === 'https://api.example.test');
+    }
+
+    // The app's services, loaded as a release build without a backend.
+    const savedUrl = process.env.EXPO_PUBLIC_API_URL;
+    const g = globalThis as { __DEV__?: boolean };
+    const savedDev = g.__DEV__;
+    const realFetch = globalThis.fetch;
+    const urls: string[] = [];
+    delete process.env.EXPO_PUBLIC_API_URL;
+    g.__DEV__ = false;
+    globalThis.fetch = (async (input: unknown) => {
+      urls.push(String(input));
+      throw new Error('offline');
+    }) as typeof fetch;
+    try {
+      const A = await import('../src/config/apiConfig');
+      check('I4 the release app resolves to no backend', A.API_BASE_URL === '' && A.BACKEND_CONFIGURED === false, `"${A.API_BASE_URL}"`);
+      const E = await import('../src/services/entitlementService');
+      const policy = await E.fetchPremiumPolicy();
+      check('I5 no backend → Premium is not for sale (a lasting state, not "retry"), no request',
+        policy.sales === 'not_for_sale' && policy.dailyLimit === null && urls.length === 0, `${policy.sales} ${urls.join(' ')}`);
+      const verify = await E.verifyTransactions(['header.payload.signature']);
+      check('I6 no backend → a transaction is not verified (never Premium), no request',
+        verify.kind === 'unavailable' && urls.length === 0, `${verify.kind} ${urls.join(' ')}`);
+      const T = await import('../src/services/translationService');
+      const tr = await T.translateWord('apple', 'en', 'tr');
+      check('I7 no backend → translation answers nothing, no request (no DeepL)', tr === null && urls.length === 0, urls.join(' '));
+      const D = await import('../src/services/detailedAnalysisService');
+      const session = { getToken: async () => ({ kind: 'token' as const, token: 'fake-token' }) };
+      const analysis = await D.analyzeSentenceDetailed({
+        targetWord: 'apple', sentence: 'I eat an apple every morning.', userLevel: 'beginner',
+        localAnalysis: { status: 'correct', usedTargetWord: true, targetWordMode: 'exact', score: 90, confidence: 'high', issues: [] } as never,
+        attemptId: D.newAttemptId(),
+      } as never, session as never);
+      const recovered = await D.recoverSentenceAwards(['a1'], session as never);
+      check('I8 no backend → no paid AI request even with a token; the answer is an unverified local result',
+        urls.length === 0 && recovered === null && !!analysis && (analysis as { verified?: boolean }).verified === false,
+        `${urls.join(' ')} verified=${(analysis as { verified?: boolean })?.verified}`);
+    } catch (e) {
+      check('I4-I8 services load as a release build', false, String(e).slice(0, 160));
+    } finally {
+      globalThis.fetch = realFetch;
+      if (savedUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL; else process.env.EXPO_PUBLIC_API_URL = savedUrl;
+      if (savedDev === undefined) delete g.__DEV__; else g.__DEV__ = savedDev;
+    }
+
+    const premium = src('src/screens/PremiumScreen.tsx');
+    check('I9 the paywall says purchases are unavailable in this test build when there is no backend',
+      /BACKEND_CONFIGURED/.test(premium) && /Bu test sürümünde/.test(premium));
+    check('I10 purchases stay gated on the server policy (no local bypass, no forced Premium)',
+      /if \(sales === 'not_for_sale'\) return \{ status: 'not_for_sale' \};/.test(src('src/services/subscriptionService.ts'))
+      && /DEBUG_FORCE_PREMIUM\s*=\s*false/.test(src('src/utils/monetization.ts'))
+      && !/DEBUG_FORCE_PREMIUM\s*=\s*true/.test(src('src/utils/monetization.ts')));
+
+    const units = readJson('src/config/admobUnits.json');
+    const pub = (id: string) => id.split('/')[0];
+    const ios = ['banner', 'interstitial', 'rewarded'].map(f => units.ios[f] as string);
+    check('I11 iOS production units are real AdMob ids of the same publisher as the Android units',
+      ios.every(id => isProdUnit(id))
+      && new Set([...ios, ...Object.values(units.android as Record<string, string>).filter(Boolean)].map(pub)).size === 1, ios.join(' '));
+    check('I12 test mode still serves only Google demo units, whatever the unit file holds',
+      !!P && (['ios', 'android'] as const).every(pl =>
+        JSON.stringify(P.resolveAdUnits('test', pl, units)) === JSON.stringify(DOC_TEST_UNITS[pl])));
+    check('I13 app.json carries the Apple Team ID for signing', readJson('app.json').expo?.ios?.appleTeamId === 'YYCVR2LB33');
+  }
+
+  // ── J  native iOS config is reproducible by prebuild ───────────────────────
+  {
+    const pluginPath = path.join(ROOT, 'plugins/withIosNativeFixes.js');
+    let N: { addPodDeploymentTargetFloor(podfile: string): string; removePushEntitlement(e: Record<string, unknown>): Record<string, unknown> } | null = null;
+    try { N = require(pluginPath); } catch (e) {
+      failures.push(`plugins/withIosNativeFixes.js unavailable — ${(e as Error).message.split('\n')[0].slice(0, 100)}`);
+    }
+    const plugins = (readJson('app.json').expo?.plugins ?? []) as unknown[];
+    const names = plugins.map(p => (Array.isArray(p) ? p[0] : p));
+    // For one mod type the plugin listed later runs first, so "before" in the
+    // list means its entitlements mod runs after expo-notifications' (J8).
+    check('J1 app.json lists the native-fixes plugin before expo-notifications',
+      names.includes('./plugins/withIosNativeFixes') && names.indexOf('./plugins/withIosNativeFixes') < names.indexOf('expo-notifications'),
+      names.join(', '));
+
+    // The post_install block exactly as `expo prebuild` (SDK 55) writes it.
+    const PODFILE = [
+      "target 'App' do",
+      '  post_install do |installer|',
+      '    react_native_post_install(',
+      '      installer,',
+      '      config[:reactNativePath],',
+      '      :mac_catalyst_enabled => false,',
+      '      :ccache_enabled => ccache_enabled?(podfile_properties),',
+      '    )',
+      '  end',
+      'end',
+      '',
+    ].join('\n');
+    if (N) {
+      const once = N.addPodDeploymentTargetFloor(PODFILE);
+      const rnEnd = once.indexOf('    )\n');
+      const floor = once.indexOf("IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'");
+      check('J2 Podfile: pod targets below iOS 15.1 are raised to it, after react_native_post_install',
+        rnEnd > 0 && floor > rnEnd && /current > 0 && current < 15\.1\n/.test(once) && floor < once.lastIndexOf('  end\nend'), once);
+      check('J3 Podfile: applying it twice changes nothing', N.addPodDeploymentTargetFloor(once) === once);
+      let threw = false;
+      try { N.addPodDeploymentTargetFloor("target 'App' do\nend\n"); } catch { threw = true; }
+      check('J4 Podfile without the post_install anchor fails the prebuild instead of building without the floor', threw);
+
+      const tmp = path.join(require('os').tmpdir(), `wordswipe-podfile-${process.pid}.rb`);
+      fs.writeFileSync(tmp, once);
+      const ruby = require('child_process').spawnSync('ruby', ['-c', tmp], { encoding: 'utf8' });
+      fs.unlinkSync(tmp);
+      check('J5 the generated Podfile is valid Ruby', ruby.status === 0, ruby.error ? String(ruby.error) : (ruby.stderr || '').slice(0, 200));
+
+      const ent = N.removePushEntitlement({ 'aps-environment': 'development', 'com.apple.developer.associated-domains': ['x'] });
+      check('J6 entitlements: aps-environment removed, others kept',
+        !('aps-environment' in ent) && Array.isArray(ent['com.apple.developer.associated-domains']));
+    }
+
+    // End to end: the config prebuild would apply (mods run, nothing written).
+    const env: Record<string, string> = {
+      PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1',
+      EXPO_PUBLIC_AD_MODE: 'test', ADMOB_APP_ID_IOS: 'ca-app-pub-6314763035298663~7899037162',
+    };
+    const out = require('child_process').spawnSync(path.join(ROOT, 'node_modules/.bin/expo'),
+      ['config', '--type', 'introspect', '--json'], { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 32 << 20 });
+    let intro: any = null;
+    try { intro = JSON.parse(out.stdout); } catch { /* reported below */ }
+    check('J7 introspect runs', !!intro, (out.stderr || out.error?.message || '').slice(0, 200));
+    if (intro) {
+      const plist = intro.ios?.infoPlist ?? {};
+      check('J8 final entitlements carry no push capability (local notifications only)',
+        !!intro.ios?.entitlements && !('aps-environment' in intro.ios.entitlements), JSON.stringify(intro.ios?.entitlements));
+      check('J9 device beta: the real iOS App ID and the ATT description reach Info.plist',
+        plist.GADApplicationIdentifier === 'ca-app-pub-6314763035298663~7899037162'
+        && typeof plist.NSUserTrackingUsageDescription === 'string' && plist.NSUserTrackingUsageDescription.length > 40,
+        String(plist.GADApplicationIdentifier));
+      check('J10 bundle id and team are the beta ones',
+        intro.ios?.bundleIdentifier === 'com.anilgoktepe.wordswipe' && intro.ios?.appleTeamId === 'YYCVR2LB33');
+    }
+  }
 
   console.log(`\nads and launch config: ${passed} passed, ${failures.length} failed`);
   for (const f of failures) console.log(`  ✗ ${f}`);
