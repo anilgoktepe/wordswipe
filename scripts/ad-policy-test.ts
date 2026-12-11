@@ -1016,12 +1016,43 @@ async function main(): Promise<void> {
     // Device QA 2026-12-10: opening the keyboard folds the example button and
     // the input area moves ~40 pt; "Analiz Et" sat 4 pt above "Bu kelimeyi atla",
     // which discards the typed sentence.
-    check('L7 Sentence Builder: "Bu kelimeyi atla" sits 16 pt below "Analiz Et" and ignores a tap while the keyboard moves the layout',
-      /title="Bu kelimeyi atla"[\s\S]{0,200}style=\{\{ marginTop: spacing\.md \}\}/.test(sbA)
-      && /const KEYBOARD_SETTLE_MS = 400;/.test(sbA)
-      && (sbA.match(/keyboardMovedAtRef\.current = Date\.now\(\)/g) ?? []).length === 2
-      && /const handleSkipTap = useCallback\(\(\) => \{\s*if \(Date\.now\(\) - keyboardMovedAtRef\.current < KEYBOARD_SETTLE_MS\) return;\s*handleSkip\(\);/.test(sbA)
-      && /title="Bu kelimeyi atla"\s*onPress=\{handleSkipTap\}/.test(sbA));
+    // Device QA 2026-12-11: the guard read the clock when the finger lifted
+    // (onPress), so a tap that came down 346 ms after the move but lifted at
+    // 462 ms skipped the word.  It is judged where the finger comes down.
+    check('L7 Sentence Builder: "Bu kelimeyi atla" sits 16 pt below "Analiz Et" and ignores a tap that began while the keyboard moved the layout',
+      /title="Bu kelimeyi atla"[\s\S]{0,250}style=\{\{ marginTop: spacing\.md \}\}/.test(sbA)
+      && (sbA.match(/skipTapGuard\.keyboardMoved\(Date\.now\(\)\)/g) ?? []).length === 2
+      && /const handleSkipPressIn = useCallback\(\(\) => \{\s*skipTapGuard\.pressIn\(Date\.now\(\)\);/.test(sbA)
+      && /const handleSkipTap = useCallback\(\(\) => \{\s*if \(!skipTapGuard\.pressAllowed\(\)\) return;\s*handleSkip\(\);/.test(sbA)
+      && /title="Bu kelimeyi atla"\s*onPressIn=\{handleSkipPressIn\}\s*onPress=\{handleSkipTap\}/.test(sbA)
+      && !/keyboardMovedAtRef|KEYBOARD_SETTLE_MS/.test(sbA)
+      && /onPressIn\?: \(\) => void;/.test(src('src/components/Button.tsx'))
+      && /const handlePressIn = \(\) => \{\s*onPressIn\?\.\(\);/.test(src('src/components/Button.tsx')));
+    // The same rule replayed on the SBDIAG timestamps (ms) from the device.
+    const KG = await import('../src/utils/keyboardTapGuard').catch((e: Error) => {
+      check('L8 the keyboard tap guard loads', false, e.message);
+      return null;
+    });
+    if (KG) {
+      const replay = (events: Array<['move' | 'in', number]>): boolean => {
+        const g = KG.createKeyboardTapGuard();
+        for (const [kind, at] of events) {
+          if (kind === 'move') g.keyboardMoved(at); else g.pressIn(at);
+        }
+        return g.pressAllowed();
+      };
+      check('L8a a skip tap that came down 346 ms after the keyboard moved the layout is ignored (it lifted at 462 ms)',
+        replay([['move', 862076], ['in', 862422]]) === false);
+      check('L8b a skip tap that came down before the keyboard moved (the tap itself raised it) still skips',
+        replay([['move', 719860], ['in', 720755], ['move', 720865]]) === true);
+      check('L8c a skip tap on a settled layout skips',
+        replay([['move', 833112], ['in', 834035]]) === true);
+      check('L8d the window is 400 ms from the move to the finger coming down',
+        KG.KEYBOARD_SETTLE_MS === 400
+        && replay([['move', 0], ['in', 399]]) === false
+        && replay([['move', 0], ['in', 400]]) === true
+        && replay([['in', 5]]) === true);
+    }
     check('L6 a Notice (status message, e.g. the puan line) is one text element',
       textGroup(src('src/components/Notice.tsx'), 'title \\?'));
   }

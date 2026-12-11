@@ -45,6 +45,7 @@ import { PREMIUM_DEMO_EXAMPLES } from '../data/premiumDemoExamples';
 import { PRIVACY_POLICY_URL } from '../config/legalLinks';
 import { getTheme, spacing, radius, typography, toneColors, Tone, minTouch, iconSize, motion } from '../utils/theme';
 import { FREE_SENTENCE_SESSION_CAP } from '../utils/monetization';
+import { createKeyboardTapGuard } from '../utils/keyboardTapGuard';
 import { AiConsentModal } from '../components/MonetizationModals';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
@@ -53,14 +54,6 @@ import { useReduceMotion } from '../hooks/useReduceMotion';
 import type { PartOfSpeech } from '../data/vocabulary';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
-
-/**
- * How long "Bu kelimeyi atla" ignores a tap after the keyboard starts to open
- * or close: the example button folds and the input area moves ~40 pt, so a tap
- * aimed at "Analiz Et" can land on it (device QA 2026-12-10).  Covers the
- * keyboard animation (~250 ms) and the layout that follows.
- */
-const KEYBOARD_SETTLE_MS = 400;
 
 const POS_LABEL_TR: Partial<Record<PartOfSpeech, string>> = {
   noun: 'isim',
@@ -391,7 +384,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // The example hint folds away while typing so the target word, the input
   // and the submit button fit above the keyboard on a 375×667 screen.
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const keyboardMovedAtRef = useRef(0);
+  const skipTapGuard = useMemo(() => createKeyboardTapGuard(), []);
 
   // The example sentence is opt-in, per word: shown up front it hands the
   // learner a ready answer to copy.  Keyed by index so it closes on every new word.
@@ -399,10 +392,10 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvent, () => { keyboardMovedAtRef.current = Date.now(); keyboardVisibleRef.current = true; setKeyboardVisible(true); });
-    const hide = Keyboard.addListener(hideEvent, () => { keyboardMovedAtRef.current = Date.now(); keyboardVisibleRef.current = false; setKeyboardVisible(false); });
+    const show = Keyboard.addListener(showEvent, () => { skipTapGuard.keyboardMoved(Date.now()); keyboardVisibleRef.current = true; setKeyboardVisible(true); });
+    const hide = Keyboard.addListener(hideEvent, () => { skipTapGuard.keyboardMoved(Date.now()); keyboardVisibleRef.current = false; setKeyboardVisible(false); });
     return () => { show.remove(); hide.remove(); };
-  }, []);
+  }, [skipTapGuard]);
 
   // At the largest text sizes the folded hint is not enough: the input and
   // "Analiz Et" stayed under the keyboard (measured on iPhone SE).  While the
@@ -600,12 +593,15 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setCurrentIndex(prev => prev + 1);
   }, []);
 
-  // The skip button's own tap: not while the keyboard moves the layout (it
-  // discards the typed sentence).  A second tap a moment later works.
+  // The skip button's own tap: not one that came down while the keyboard
+  // moved the layout (it discards the typed sentence).  A second tap works.
+  const handleSkipPressIn = useCallback(() => {
+    skipTapGuard.pressIn(Date.now());
+  }, [skipTapGuard]);
   const handleSkipTap = useCallback(() => {
-    if (Date.now() - keyboardMovedAtRef.current < KEYBOARD_SETTLE_MS) return;
+    if (!skipTapGuard.pressAllowed()) return;
     handleSkip();
-  }, [handleSkip]);
+  }, [skipTapGuard, handleSkip]);
 
   const handleRetry = useCallback(() => {
     if (detailedInFlightRef.current) return;
@@ -819,6 +815,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
                 <Button
                   title="Bu kelimeyi atla"
+                  onPressIn={handleSkipPressIn}
                   onPress={handleSkipTap}
                   variant="ghost"
                   size="sm"
