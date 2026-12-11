@@ -517,8 +517,9 @@ test('R6: evidence kinds are recorded separately; recognition is the default', (
 function studiedToday(): AppState {
   return {
     ...run(fresh(), learn(1), learn(2), quizXp(1)),
-    dailyAdsShown: 2,
-    dailyBaseSessionStarted: true,
+    dailyBannersShown: 2,
+    dailyInterstitialsShown: 2,
+    dailyFreeLessonsStarted: 2,
     dailyLessonBonusClaimed: true,
     dailyBonusSessionStarted: true,
     lastReviewWordIds: [1],
@@ -535,15 +536,17 @@ test('G2: CHECK_NEW_DAY resets dailyLearnedIds', () => {
   eq(run(s, { type: 'CHECK_NEW_DAY' }).dailyLearnedIds.length, 0, 'dailyLearnedIds');
 });
 
-test('G3: CHECK_NEW_DAY resets dailyAdsShown', () => {
+test('G3: CHECK_NEW_DAY resets both daily ad counts', () => {
   const s = studiedToday(); advance(DAY);
-  eq(run(s, { type: 'CHECK_NEW_DAY' }).dailyAdsShown, 0, 'dailyAdsShown');
+  const n = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(n.dailyBannersShown, 0, 'dailyBannersShown');
+  eq(n.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
 });
 
 test('G5: CHECK_NEW_DAY resets the session flags', () => {
   const s = studiedToday(); advance(DAY);
   const n = run(s, { type: 'CHECK_NEW_DAY' });
-  eq(n.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted');
+  eq(n.dailyFreeLessonsStarted, 0, 'dailyFreeLessonsStarted');
   eq(n.dailyLessonBonusClaimed, false, 'dailyLessonBonusClaimed');
   eq(n.dailyBonusSessionStarted, false, 'dailyBonusSessionStarted');
 });
@@ -558,7 +561,7 @@ test('G7: answering after midnight without CHECK_NEW_DAY resets the session flag
   setNow(RealDate.parse('2026-12-04T00:05:00+03:00'));
   const n = run(s, learn(3));
   eq(n.dailyProgress, 1, 'dailyProgress');
-  eq(n.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted (a Free user must not be locked out of the new day)');
+  eq(n.dailyFreeLessonsStarted, 0, 'dailyFreeLessonsStarted (a Free user must not be locked out of the new day)');
   eq(n.dailyLessonBonusClaimed, false, 'dailyLessonBonusClaimed');
 });
 
@@ -575,10 +578,10 @@ test('G9: a session started after midnight on a stale state keeps its flags thro
   // Each setter alone, so each one's own day roll is what is tested.
   const then = (type: string) => run(s, act({ type }), learn(3));
   eq(then('MARK_BASE_SESSION_STARTED').todayDate, dayString(now()), 'todayDate');
-  eq(then('MARK_BASE_SESSION_STARTED').dailyBaseSessionStarted, true, 'dailyBaseSessionStarted (no second free base session)');
+  eq(then('MARK_BASE_SESSION_STARTED').dailyFreeLessonsStarted, 1, 'dailyFreeLessonsStarted (no second free base session)');
   eq(then('CLAIM_LESSON_BONUS').dailyLessonBonusClaimed, true, 'dailyLessonBonusClaimed');
   eq(then('MARK_BONUS_SESSION_STARTED').dailyBonusSessionStarted, true, 'dailyBonusSessionStarted');
-  eq(then('RECORD_AD_SHOWN').dailyAdsShown, 1, 'dailyAdsShown');
+  eq(run(s, act({ type: 'RECORD_AD_SHOWN', format: 'interstitial' }), learn(3)).dailyInterstitialsShown, 1, 'dailyInterstitialsShown');
 });
 
 // ═══ K. Time zones, DST, clock changes ════════════════════════════════════════
@@ -659,10 +662,10 @@ test('K7: flying east (Istanbul → Tokyo) reaches the next day early — one no
 
 test('K8: clock set back several days → counters reset (no lock-out), todayDate follows the clock', () => {
   let s = run(fresh(), learn(1));
-  s = { ...s, dailyBaseSessionStarted: true };
+  s = { ...s, dailyFreeLessonsStarted: 1 };
   setNow(T0 - 3 * DAY);
   s = run(s, { type: 'CHECK_NEW_DAY' });
-  eq(s.dailyBaseSessionStarted, false, 'dailyBaseSessionStarted');
+  eq(s.dailyFreeLessonsStarted, 0, 'dailyFreeLessonsStarted');
   eq(s.todayDate, dayString(now()), 'todayDate');
 });
 
@@ -697,6 +700,99 @@ test('K11: a long absence (400 days) — streak ends, nothing is lost, every rev
   const q = Queue.buildReviewQueue(words(...range(1, 30)), n.wordProgress, { now: now(), cap: 10 });
   eq(q.dueCount, 30, 'dueCount');
   eq(q.words.length, 10, 'session capped');
+});
+
+test('K12 [C7]: flying west after midnight does not reset the daily ad count (same day rule as rollDay)', () => {
+  setNow(T0 + 14 * HOUR); // 00:00 Istanbul, 4 Dec
+  const banner = act({ type: 'RECORD_AD_SHOWN', format: 'banner' });
+  let s = run(fresh(), banner, banner);
+  eq(s.dailyBannersShown, 2, 'two banners today');
+  process.env.TZ = 'America/New_York'; // 16:00, 3 Dec there — the stored day is one ahead
+  eq(run(s, banner).dailyBannersShown, 3, 'the next banner counts on, not from 0');
+  s = reloadState(s);
+  eq(s.dailyBannersShown, 2, 'a cold start keeps the count');
+  advance(10 * HOUR); // 02:00, 4 Dec in New York: the stored day (4 Dec) is simply today now
+  eq(s.todayDate, dayString(now()), 'the stored day did not move back');
+  eq(run(s, banner).dailyBannersShown, 3, 'still the same ad day as the other daily counters');
+});
+
+// ═══ AF. Ad frequency: each format its own daily cap (Sprint A final, 2026-12-11) ══
+// Banner and interstitial no longer share one count: a Results banner must not
+// use up the day's interstitial (device QA 2026-12-10).  A rewarded ad counts
+// against neither; every full-screen ad (interstitial, rewarded) starts the gap
+// that keeps two of them from coming back to back.
+
+const adShown = (format: string) => act({ type: 'RECORD_AD_SHOWN', format });
+
+test('AF1: a banner counts only against the banner cap and starts no full-screen gap', () => {
+  const s = run(fresh(), adShown('banner'));
+  eq(s.dailyBannersShown, 1, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, null, 'lastFullScreenAdAt');
+});
+
+test('AF2: an interstitial counts only against the interstitial cap and starts the gap', () => {
+  const s = run(fresh(), adShown('banner'), adShown('banner'), adShown('interstitial'));
+  eq(s.dailyBannersShown, 2, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 1, 'dailyInterstitialsShown (two banners took none of it)');
+  eq(s.lastFullScreenAdAt, now(), 'lastFullScreenAdAt');
+});
+
+test('AF3: a rewarded ad uses neither daily cap but starts the gap', () => {
+  const s = run(fresh(), adShown('rewarded'));
+  eq(s.dailyBannersShown, 0, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, now(), 'lastFullScreenAdAt');
+});
+
+test('AF4: a new day resets both counts — on CHECK_NEW_DAY and on the next ad of a stale state; the gap stays', () => {
+  const s = run(fresh(), adShown('banner'), adShown('interstitial'));
+  const at = s.lastFullScreenAdAt;
+  advance(DAY);
+  const n = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(n.dailyBannersShown, 0, 'dailyBannersShown');
+  eq(n.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
+  eq(n.lastFullScreenAdAt, at, 'lastFullScreenAdAt (a time, not a daily count)');
+  const m = run(s, adShown('interstitial'));
+  eq(m.dailyInterstitialsShown, 1, 'the first interstitial of the new day counts from 0');
+  eq(m.dailyBannersShown, 0, 'yesterday\'s banners are gone too');
+});
+
+test('AF5: a cold start keeps both counts and the gap', () => {
+  const s = reloadState(run(fresh(), adShown('banner'), adShown('interstitial'), adShown('interstitial')));
+  eq(s.dailyBannersShown, 1, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 2, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, now(), 'lastFullScreenAdAt');
+});
+
+test('AF6: a reset keeps today\'s counts and the gap; undo takes the larger count and the later gap', () => {
+  const used = run(fresh(), adShown('banner'), adShown('interstitial'));
+  const snap = JSON.parse(JSON.stringify(App.persistableState(run(fresh(), adShown('banner'), adShown('banner')))));
+  const reset = run(used, { type: 'RESET_PROGRESS' });
+  eq(reset.dailyBannersShown, 1, 'dailyBannersShown kept');
+  eq(reset.dailyInterstitialsShown, 1, 'dailyInterstitialsShown kept');
+  eq(reset.lastFullScreenAdAt, used.lastFullScreenAdAt, 'lastFullScreenAdAt kept');
+  const undone = run(reset, act({ type: 'RESTORE_PROGRESS', state: snap }));
+  eq(undone.dailyBannersShown, 2, 'the larger banner count');
+  eq(undone.dailyInterstitialsShown, 1, 'the larger interstitial count');
+  eq(undone.lastFullScreenAdAt, used.lastFullScreenAdAt, 'the later gap');
+});
+
+test('AF7: an older save with one shared count fills both caps with it (each format starts the day at least as used)', () => {
+  const old = { ...JSON.parse(JSON.stringify(App.persistableState(fresh()))), dailyAdsShown: 2 };
+  delete old.dailyBannersShown; delete old.dailyInterstitialsShown; delete old.lastFullScreenAdAt;
+  const s = run(fresh(), { type: 'LOAD_STATE', state: old });
+  eq(s.dailyBannersShown, 2, 'dailyBannersShown');
+  eq(s.dailyInterstitialsShown, 2, 'dailyInterstitialsShown');
+  eq(s.lastFullScreenAdAt, null, 'no gap known');
+  eq((s as any).dailyAdsShown, undefined, 'the shared count is gone');
+});
+
+test('AF8: a malformed gap time or count is dropped by the migration', () => {
+  const bad = { ...JSON.parse(JSON.stringify(App.persistableState(fresh()))), lastFullScreenAdAt: 'soon', dailyInterstitialsShown: -1 };
+  const s = run(fresh(), { type: 'LOAD_STATE', state: bad });
+  eq(s.lastFullScreenAdAt, null, 'lastFullScreenAdAt');
+  eq(s.dailyInterstitialsShown, 0, 'dailyInterstitialsShown');
 });
 
 // ═══ X. Quiz XP ledger (reducer side of Quiz Policy A) ════════════════════════
@@ -1281,17 +1377,18 @@ test('W1: every word in the pool sits in exactly the stage masteryOf gives it', 
   const s = stagedState();
   const g = Queue.groupByStage(words(1, 2, 3, 4, 5, 6), s.wordProgress, now());
   const where = (id: number) => (Object.keys(g) as Array<keyof typeof g>).filter(k => g[k].some(w => w.id === id));
-  for (const id of [1, 2, 3, 4, 5]) {
+  for (const id of [2, 3, 4, 5]) {
     const stages = where(id);
     eq(stages.length, 1, `word ${id}: number of stages`);
     eq(stages[0], masteryOf(wp(s, id), now()), `word ${id}: stage`);
   }
+  eq(where(1).length, 0, 'a word seeded by a lesson but never answered is in no stage (Sprint A, D1)');
   eq(where(6).length, 0, 'a word never shown is in no stage');
 });
 
-test('W2: stage counts — Yeni 1, Öğreniliyor 1, Tekrarda 1, Zorlu 1, Pekişti 1', () => {
+test('W2: stage counts — Öğreniliyor 1, Tekrarda 1, Zorlu 1, Pekişti 1; the seeded word is no stage', () => {
   const g = Queue.groupByStage(words(1, 2, 3, 4, 5, 6), stagedState().wordProgress, now());
-  eq(g.new.length, 1, 'new'); eq(g.learning.length, 1, 'learning'); eq(g.reviewing.length, 1, 'reviewing');
+  eq(g.new.length, 0, 'new'); eq(g.learning.length, 1, 'learning'); eq(g.reviewing.length, 1, 'reviewing');
   eq(g.difficult.length, 1, 'difficult'); eq(g.mastered.length, 1, 'mastered');
 });
 
@@ -1321,6 +1418,124 @@ test('W5: Stats first-attempt rate counts quiz answers only, not verified senten
   eq(Stats!.quizFirstAttemptRate([wp(s, 1), wp(s, 2)]), 50, 'quiz first-attempt rate');
   eq(Stats!.quizFirstAttemptRate([]), null, 'nothing answered → no rate');
   eq(Stats!.quizFirstAttemptRate([wp(run(fresh(), learn(3, 'use')), 3)]), null, 'only sentence uses → no rate');
+});
+
+// ═══ WM. One definition per word metric (Sprint A, Package D1) ═══════════════
+//
+//   Tanıştığın    = the word was graded in a quiz at least once (correct or wrong).
+//                   A record seeded by SET_SESSION_WORDS is not enough: no per-card
+//                   exposure event is stored, so a flashcard-only word is not counted.
+//   Doğru bildiğin = answered correctly on the first attempt at least once
+//                   (isLearned, or correctCount >= 1 for a record that lost the flag).
+//                   The Home "Cümle Kur" badge, the Settings count and the Sentence
+//                   Builder pool (state.learnedWordIds) are all this one set.
+//   Aşama          = masteryOf, unchanged.
+
+function metrics(): any {
+  try { return require('../src/utils/progressStats'); } catch (e) { assert(false, `progressStats loads: ${String(e).slice(0, 120)}`); }
+}
+
+test('WM1: a word seeded at session start is not met; the first graded answer — right or wrong — meets it', () => {
+  const M = metrics();
+  let s = run(fresh(), { type: 'SET_SESSION_WORDS', words: words(1, 2, 3) });
+  eq(Object.keys(s.wordProgress).length, 3, 'seeded records');
+  eq(M.isMet(wp(s, 1)), false, 'seeded word');
+  eq(M.isMet(undefined), false, 'no record');
+  s = run(s, learn(2), wrong(3));
+  eq(M.isMet(wp(s, 2)), true, 'first-attempt correct');
+  eq(M.isMet(wp(s, 3)), true, 'first-attempt wrong');
+  eq(M.isMet(wp(s, 1)), false, 'still seeded only');
+});
+
+test('WM2: countMet counts met words of the vocabulary — custom words included, orphan records and unmet words not', () => {
+  const M = metrics();
+  const custom = word(900, { source: 'custom' });
+  let s = run(fresh(), { type: 'SET_SESSION_WORDS', words: words(1, 2) }, learn(1), learn(900), wrong(901));
+  s = run(s, { type: 'ADD_CUSTOM_WORD', word: custom });
+  const vocab = [...words(1, 2, 3), custom];
+  eq(M.countMet(vocab, s.wordProgress), 2, 'word 1 (built-in) + word 900 (custom); 2 only seeded, 3 untouched, 901 not in vocabulary');
+  eq(M.countMet([], s.wordProgress), 0, 'empty vocabulary');
+});
+
+test('WM3: isKnownCorrect — first-attempt correct yes; only wrong no; wrong then right yes; unseen no', () => {
+  const M = metrics();
+  const s = run(fresh(), learn(1), wrong(2), wrong(3), learn(3));
+  eq(M.isKnownCorrect(wp(s, 1)), true, 'correct');
+  eq(M.isKnownCorrect(wp(s, 2)), false, 'only wrong');
+  eq(M.isKnownCorrect(wp(s, 3)), true, 'wrong, then right on a later review');
+  eq(M.isKnownCorrect(undefined), false, 'no record');
+  eq(M.isKnownCorrect(emptyProgress()), false, 'seeded');
+});
+
+test('WM4: isKnownCorrect never drops a word either old rule counted (isLearned flag, or correctCount >= 1)', () => {
+  const M = metrics();
+  eq(M.isKnownCorrect({ ...emptyProgress(), isLearned: true }), true, 'flag only (old SB pool / Settings)');
+  eq(M.isKnownCorrect({ ...emptyProgress(), correctCount: 2 }), true, 'count only (old Home badge)');
+});
+
+test('WM5: Home badge, Settings count and the Sentence Builder pool are one set, custom words included', () => {
+  const M = metrics();
+  const custom = word(900, { source: 'custom' });
+  let s = run(fresh(), { type: 'ADD_CUSTOM_WORD', word: custom }, learn(1), learn(900), wrong(2), learn(3, 'use'));
+  s = { ...s, wordProgress: { ...s.wordProgress, 4: { ...emptyProgress(), correctCount: 1 } } };
+  s = run(s, wrong(5));
+  const vocab = [...words(1, 2, 3, 4, 5, 6), custom];
+  const pool = vocab.filter(w => s.learnedWordIds.includes(w.id)).map(w => w.id).sort((a, b) => a - b);
+  eq(pool.join(), '1,3,4,900', 'Sentence Builder pool (state.learnedWordIds ∩ vocabulary)');
+  eq(M.countKnownCorrect(vocab, s.wordProgress), pool.length, 'badge / Settings count = pool size');
+  eq(M.knownCorrectWords(vocab, s.wordProgress).map((w: Word) => w.id).sort((a: number, b: number) => a - b).join(), pool.join(), 'same words');
+});
+
+test('WM6: quizCorrectCount is the first-attempt quiz successes — verified sentence uses are not in it', () => {
+  const M = metrics();
+  const s = run(fresh(), learn(1), learn(1, 'use'), learn(2, 'use'), wrong(3));
+  eq(wp(s, 1).correctCount, 2, 'correctCount includes the sentence');
+  eq(M.quizCorrectCount(wp(s, 1)), 1, 'quiz successes of word 1');
+  eq(M.quizCorrectCount(wp(s, 2)), 0, 'sentence only');
+  eq(M.quizCorrectCount(wp(s, 3)), 0, 'wrong only');
+});
+
+test('WM7: the screens read these metrics from progressStats, not from their own filters', () => {
+  const src = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').replace(/\/\/.*$/gm, '');
+  const home = src('screens/HomeScreen.tsx');
+  const settings = src('screens/SettingsScreen.tsx');
+  eq(/countKnownCorrect\(/.test(home) && /countMet\(/.test(home), true, 'Home uses countKnownCorrect and countMet');
+  eq(/p\.correctCount > 0 \|\| p\.wrongCount > 0|wp\.correctCount >= 1/.test(home), false, 'Home has no private filter');
+  eq(/countKnownCorrect\(/.test(settings), true, 'Settings uses countKnownCorrect');
+  eq(/p\.isLearned === true/.test(settings), false, 'Settings has no private filter');
+  eq(/countMet\(/.test(src('screens/StatsScreen.tsx')), true, 'Stats uses countMet');
+  eq(/countMet\(/.test(src('screens/MyWordsScreen.tsx')), true, 'My Words uses countMet');
+  eq(/countMet\(|metWords\(/.test(src('screens/DifficultWordsScreen.tsx')), true, 'word pool uses the same metric');
+  eq(/quizCorrectCount\(/.test(src('screens/DifficultWordsScreen.tsx')), true, 'word card shows the quiz first-attempt count');
+});
+
+test('WM8: no screen shows "öğrenilen" / "Öğrendiğin" for a word set any more (glossary: Tanıştığın / Doğru bildiğin)', () => {
+  const dir = path.join(__dirname, '..', 'src', 'screens');
+  const offenders = fs.readdirSync(dir).filter(f => f.endsWith('.tsx'))
+    .filter(f => /öğrenilen kelime|Öğrendiğin kelime|öğrendiğin ve zorlandığın|öğrendiklerini|kelime öğrenmedin|kelimeleri öğren,|pekiştir/i.test(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\/.*$/gm, '')));
+  eq(offenders.join(), '', 'files still using the old wording');
+});
+
+// Sprint A simulator QA: the reset alert says the level is kept, so the reset
+// must not send the user back through level selection; every Settings alert
+// has a Turkish button (an alert without buttons shows the system "OK").
+test('RS13: a reset keeps the level and returns to Home, not level selection', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  const reset = src.slice(src.indexOf("dispatch({ type: 'RESET_PROGRESS' })"), src.indexOf('const handleRestoreCopy'));
+  eq(/replace\('LevelSelection'\)/.test(reset), false, 'reset navigates to LevelSelection');
+  eq(/replace\('Main'\)/.test(reset), true, 'reset returns to Main');
+});
+
+test('RS14: no Settings alert falls back to the English system "OK" button', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  // Alert.alert(title, message) with no buttons array → the system "OK".
+  const bare = src.match(/Alert\.alert\(\s*[^\[]*?\)\s*;/g)?.filter(a => !/\[/.test(a)) ?? [];
+  eq(bare.length, 0, `alerts without buttons: ${bare.map(a => a.slice(0, 60)).join(' | ')}`);
+});
+
+test('RS15: Home never says "after your first lesson" once a lesson is done today', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'HomeScreen.tsx'), 'utf8');
+  eq(/\{isNewUser && goal\.done === 0 \? \(\s*<Text style=\{styles\.heroWelcome\}>/.test(src), true, 'welcome text gated on no lesson done today');
 });
 
 // ═══ P. Paused lesson — resume (Sprint 8.5, A10) ═════════════════════════════
@@ -1360,7 +1575,7 @@ test('P1 [A10]: starting a free lesson records it and uses today\'s free right i
   eq(l.wordIds.join(), '1,2,3', 'wordIds');
   eq(l.cardIndex, 0, 'cardIndex');
   eq(l.quiz, null, 'quiz not started');
-  eq(s.dailyBaseSessionStarted, true, 'free right used');
+  eq(s.dailyFreeLessonsStarted, 1, 'free right used');
   eq(s.sessionWords.length, 3, 'session words');
   eq(Object.keys(s.wordProgress).length, 3, 'words seeded like SET_SESSION_WORDS');
 });
@@ -1368,9 +1583,9 @@ test('P1 [A10]: starting a free lesson records it and uses today\'s free right i
 test('P2 [A10]: the bonus lesson uses the bonus flag; a Premium lesson uses no free right', () => {
   const b = run(fresh(), startLesson('free-bonus', [1]));
   eq(b.dailyBonusSessionStarted, true, 'bonus flag');
-  eq(b.dailyBaseSessionStarted, false, 'base flag untouched');
+  eq(b.dailyFreeLessonsStarted, 0, 'base flag untouched');
   const p = run({ ...fresh(), isPremium: true }, startLesson('premium', [1]));
-  eq(p.dailyBaseSessionStarted || p.dailyBonusSessionStarted, false, 'premium uses no flag');
+  eq(p.dailyFreeLessonsStarted > 0 || p.dailyBonusSessionStarted, false, 'premium uses no flag');
   eq(lessonOf(p).kind, 'premium', 'kind');
 });
 
@@ -1388,7 +1603,7 @@ test('P4 [A10]: the current card and the used right survive a restart the same d
   const n = reloadState(s);
   eq(lessonOf(n)?.cardIndex, 2, 'cardIndex after restart');
   eq(lessonOf(n)?.kind, 'free-base', 'kind after restart');
-  eq(n.dailyBaseSessionStarted, true, 'the right stays used — no new free lesson');
+  eq(n.dailyFreeLessonsStarted, 1, 'the right stays used — no new free lesson');
 });
 
 test('P5 [A10]: updates for another lesson id change nothing', () => {
@@ -1444,7 +1659,7 @@ test('P9 [A10]: finishing clears the lesson; nothing is left to resume', () => {
   const s = run(fresh(), startLesson('free-base', [1]), lessonQuizStart(storedQuiz([1])), finishLesson());
   eq(lessonOf(s), null, 'cleared');
   eq(lessonOf(reloadState(s)), null, 'cleared after restart');
-  eq(s.dailyBaseSessionStarted, true, 'the right stays used');
+  eq(s.dailyFreeLessonsStarted, 1, 'the right stays used');
 });
 
 test('P10 [A10]: yesterday\'s lesson resumes the next day without using the new day\'s right', () => {
@@ -1453,12 +1668,12 @@ test('P10 [A10]: yesterday\'s lesson resumes the next day without using the new 
   advance(DAY);
   s = reloadState(s);
   eq(lessonOf(s)?.day, yesterday, 'the lesson is kept, dated yesterday');
-  eq(s.dailyBaseSessionStarted, false, 'today\'s right is still free');
+  eq(s.dailyFreeLessonsStarted, 0, 'today\'s right is still free');
   s = run(s, finishLesson());
-  eq(s.dailyBaseSessionStarted, false, 'finishing yesterday\'s lesson does not use today\'s right');
+  eq(s.dailyFreeLessonsStarted, 0, 'finishing yesterday\'s lesson does not use today\'s right');
   s = run(s, startLesson('free-base', [3], 'L2'));
   eq(lessonOf(s)?.id, 'L2', 'today\'s lesson starts');
-  eq(s.dailyBaseSessionStarted, true, 'and uses today\'s right');
+  eq(s.dailyFreeLessonsStarted, 1, 'and uses today\'s right');
 });
 
 test('P11 [A10]: midnight with the app open keeps the lesson and frees the new day\'s right', () => {
@@ -1466,7 +1681,7 @@ test('P11 [A10]: midnight with the app open keeps the lesson and frees the new d
   advance(DAY);
   s = run(s, { type: 'CHECK_NEW_DAY' });
   eq(lessonOf(s)?.id, 'L1', 'lesson kept');
-  eq(s.dailyBaseSessionStarted, false, 'new day\'s right');
+  eq(s.dailyFreeLessonsStarted, 0, 'new day\'s right');
 });
 
 test('P12 [A10]: flying west after midnight does not open a second free lesson', () => {
@@ -1474,7 +1689,7 @@ test('P12 [A10]: flying west after midnight does not open a second free lesson',
   let s = run(fresh(), startLesson('free-base', [1]), finishLesson());
   process.env.TZ = 'America/New_York'; // 16:00, 3 Dec there
   s = reloadState(s);
-  eq(s.dailyBaseSessionStarted, true, 'the stored day is one ahead → still today, right stays used');
+  eq(s.dailyFreeLessonsStarted, 1, 'the stored day is one ahead → still today, right stays used');
 });
 
 test('P13 [A10]: migration — missing, malformed and valid saved lessons', () => {
@@ -1541,9 +1756,9 @@ test('P17 [A10]: a lesson started on a stale state past midnight uses the new da
   s = run(s, startLesson('free-base', [2], 'L2'));
   eq(s.todayDate, dayString(now()), 'day rolled first');
   eq(lessonOf(s)?.day, dayString(now()), 'lesson dated today');
-  eq(s.dailyBaseSessionStarted, true, 'today\'s right used');
+  eq(s.dailyFreeLessonsStarted, 1, 'today\'s right used');
   const reopened = reloadState(s);
-  eq(reopened.dailyBaseSessionStarted, true, 'and still used after a restart');
+  eq(reopened.dailyFreeLessonsStarted, 1, 'and still used after a restart');
 });
 
 test('P15 [A10]: RESET_PROGRESS clears the saved lesson', () => {
@@ -1987,6 +2202,496 @@ test('NR10 [§5]: without the permission nothing is scheduled; concurrent applie
   await flaky(first);
   await flaky(first);
   eq(n.scheduled.has('ws_reminder_2026-12-03'), true, 'recovers after a failure');
+});
+
+// ─── RS: reset copy and undo (Sprint A, P1-8) ────────────────────────────────
+
+function snapshotModule(): any {
+  try { return require('../src/utils/progressSnapshot'); } catch (e) { assert(false, `progressSnapshot loads: ${String(e).slice(0, 120)}`); }
+}
+
+/** An in-memory AsyncStorage stand-in; failWrites makes setItem throw, dropWrites loses the value. */
+function memoryStorage(seed: Record<string, string> = {}, opts: { failWrites?: boolean; dropWrites?: boolean } = {}) {
+  const map = new Map<string, string>(Object.entries(seed));
+  return {
+    map,
+    getItem: async (k: string) => (map.has(k) ? map.get(k)! : null),
+    setItem: async (k: string, v: string) => {
+      if (opts.failWrites) throw new Error('disk full');
+      if (!opts.dropWrites) map.set(k, v);
+    },
+    removeItem: async (k: string) => { map.delete(k); },
+    getAllKeys: async () => [...map.keys()],
+  };
+}
+
+const RS_PREFIX = '@wordswipe_state_prereset_';
+
+function progressed(): AppState {
+  const s = run(fresh(), learn(1), learn(2), wrong(3), quizXp(1), { type: 'UPDATE_STREAK' },
+    { type: 'ADD_CUSTOM_WORD', word: word(9001) });
+  return { ...s, xp: 422 };
+}
+
+test('RS1 [P1-8]: the copy is written before the reset runs, under its own key, and holds the saved progress', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage();
+  const s = progressed();
+  const order: string[] = [];
+  const ok = await Snap.snapshotThen(store, App.persistableState(s), T0, () => {
+    order.push(store.map.has(`${RS_PREFIX}${T0}`) ? 'copy-then-apply' : 'apply-without-copy');
+  });
+  eq(ok, true, 'returns true');
+  eq(order.join(), 'copy-then-apply', 'apply runs after the copy exists');
+  sameJSON(JSON.parse(store.map.get(`${RS_PREFIX}${T0}`)!), JSON.parse(JSON.stringify(App.persistableState(s))), 'copy = the persisted state');
+});
+
+test('RS2 [P1-8]: when the copy cannot be written, nothing is applied', async () => {
+  const Snap = snapshotModule();
+  for (const store of [memoryStorage({}, { failWrites: true }), memoryStorage({}, { dropWrites: true })]) {
+    let applied = false;
+    const ok = await Snap.snapshotThen(store, App.persistableState(progressed()), T0, () => { applied = true; });
+    eq(ok, false, 'returns false');
+    eq(applied, false, 'reset not applied');
+  }
+});
+
+test('RS3 [P1-8]: only the 3 newest copies are kept; no other key is ever touched', async () => {
+  const Snap = snapshotModule();
+  const others: Record<string, string> = {
+    [App.STORAGE_KEY]: '{"xp":1}',
+    [App.BACKUP_KEY]: '{"upgrade":"copy"}',
+    [`${App.CORRUPT_KEY_PREFIX}5`]: '{bad',
+    [`${RS_PREFIX}notanumber`]: '{"xp":2}',
+    '@other_app_key': 'x',
+  };
+  const store = memoryStorage({ ...others });
+  for (let i = 1; i <= 5; i++) await Snap.snapshotThen(store, { xp: i }, T0 + i, () => {});
+  const copies = [...store.map.keys()].filter(k => /^@wordswipe_state_prereset_\d+$/.test(k)).sort();
+  eq(copies.join(), [3, 4, 5].map(i => `${RS_PREFIX}${T0 + i}`).join(), 'the 3 newest copies');
+  for (const [k, v] of Object.entries(others)) eq(store.map.get(k), v, `untouched ${k}`);
+});
+
+test('RS4 [P1-8]: the latest readable copy is offered (with its XP); none → null', async () => {
+  const Snap = snapshotModule();
+  eq(await Snap.latestSnapshot(memoryStorage({ [App.BACKUP_KEY]: '{"xp":5}' })), null, 'no copy → null');
+  const store = memoryStorage({
+    [`${RS_PREFIX}${T0 + 1}`]: JSON.stringify(App.persistableState(progressed())),
+    [`${RS_PREFIX}${T0 + 2}`]: '{"xp": 7, "wordProgress": {',
+  });
+  const latest = await Snap.latestSnapshot(store);
+  eq(latest?.key, `${RS_PREFIX}${T0 + 1}`, 'an unreadable newer copy is skipped');
+  eq(latest?.savedAt, T0 + 1, 'savedAt from the key');
+  eq(latest?.xp, 422, 'xp');
+  eq(await Snap.readSnapshot(store, `${RS_PREFIX}${T0 + 2}`), null, 'unreadable → null');
+  eq(await Snap.readSnapshot(memoryStorage({ k: '42' }), 'k'), null, 'not an object → null');
+});
+
+test('RS5 [P1-8]: RESTORE_PROGRESS brings back the progress through the load path; what a reset keeps stays as it is now', () => {
+  const before = progressed();
+  const snap = JSON.parse(JSON.stringify(App.persistableState(before)));
+  let after = run(before, { type: 'RESET_PROGRESS' });
+  after = run(after,
+    act({ type: 'SET_THEME_PREFERENCE', preference: 'dark' }),
+    act({ type: 'SET_REMINDER', patch: { enabled: true, hour: 9, minute: 0, prompted: true } }),
+    { type: 'SET_PROFILE_NAME', name: 'Ayşe' },
+    { type: 'SET_LEVEL', level: 'medium' },
+    { type: 'ADD_CUSTOM_WORD', word: word(9002) },
+    { type: 'SET_PREMIUM', isPremium: true });
+  const r = run(after, act({ type: 'RESTORE_PROGRESS', state: snap }));
+  eq(r.xp, 422, 'xp back');
+  eq(r.streak, before.streak, 'streak back');
+  sameJSON(r.wordProgress, before.wordProgress, 'word progress back');
+  eq(r.learnedWordIds.join(), before.learnedWordIds.join(), 'derived learned ids');
+  eq(r.difficultWords.join(), before.difficultWords.join(), 'derived difficult ids');
+  eq((r as any).themePreference, 'dark', 'theme choice kept');
+  eq(r.reminder.hour, 9, 'reminder kept');
+  eq(r.profileName, 'Ayşe', 'name kept');
+  eq(r.level, 'medium', 'level kept');
+  eq(r.isPremium, true, 'subscription state kept (server-owned)');
+  eq(r.customWords.map(w => w.id).join(), '9001,9002', 'custom words kept as they are now');
+});
+
+test('RS6 [P1-8]: restoring cannot pay a word\'s quiz XP twice the same day or reopen a used free lesson', () => {
+  const before = run(fresh(), quizXp(1));
+  const snap = JSON.parse(JSON.stringify(App.persistableState(before)));
+  const after = run(before, { type: 'RESET_PROGRESS' }, quizXp(2), startLesson('free-base', [5]));
+  const r = run(after, act({ type: 'RESTORE_PROGRESS', state: snap }));
+  const paid = r.xp;
+  eq(run(r, quizXp(2)).xp, paid, 'word 2 already paid today');
+  eq(run(r, quizXp(1)).xp, paid, 'word 1 already paid today');
+  eq(r.dailyFreeLessonsStarted, 1, 'free lesson used after the reset stays used');
+  eq((r as any).activeLesson?.id, 'L1', 'the lesson in progress is kept');
+});
+
+test('RS7 [P1-8]: a malformed copy changes nothing; bad entries are dropped by the migration', () => {
+  const s = progressed();
+  for (const bad of [null, 42, 'x', [1, 2]]) {
+    eq(run(s, act({ type: 'RESTORE_PROGRESS', state: bad })), s, `ignored ${JSON.stringify(bad)}`);
+  }
+  const snap = JSON.parse(JSON.stringify(App.persistableState(s)));
+  snap.wordProgress['notanid'] = { garbage: true };
+  snap.xp = 'lots';
+  const r = run(fresh(), act({ type: 'RESTORE_PROGRESS', state: snap }));
+  eq(Object.keys(r.wordProgress).sort().join(), Object.keys(s.wordProgress).sort().join(), 'the bad entry is dropped');
+  eq(r.xp, 0, 'an invalid xp is not trusted');
+});
+
+test('RS8 [P1-8]: reset → undo: the restore itself is undoable and nothing is lost', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage();
+  let s = progressed();
+  await Snap.snapshotThen(store, App.persistableState(s), T0, () => { s = run(s, { type: 'RESET_PROGRESS' }); });
+  eq(s.xp, 0, 'reset');
+  s = run(s, quizXp(7));
+  const first = await Snap.latestSnapshot(store);
+  const snap = await Snap.readSnapshot(store, first.key);
+  await Snap.snapshotThen(store, App.persistableState(s), T0 + 1000, () => { s = run(s, act({ type: 'RESTORE_PROGRESS', state: snap })); });
+  eq(s.xp, 422, 'progress back');
+  const second = await Snap.latestSnapshot(store);
+  eq(second.key, `${RS_PREFIX}${T0 + 1000}`, 'the state replaced by the restore is the newest copy');
+  eq(second.xp, 5, 'it holds the progress made after the reset');
+});
+
+const rsCopyKeys = (store: { map: Map<string, string> }) =>
+  [...store.map.keys()].filter(k => /^@wordswipe_state_prereset_\d/.test(k)).sort();
+
+test('RS9 [review P2]: reset → reset → repeated undos never prune the copy with the most progress', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage({ [`${RS_PREFIX}notanumber`]: '{"xp":9999}' });
+  let s = progressed();
+  await Snap.snapshotThen(store, App.persistableState(s), T0, () => { s = run(s, { type: 'RESET_PROGRESS' }); });
+  await Snap.snapshotThen(store, App.persistableState(s), T0 + 1, () => { s = run(s, quizXp(7)); }, 'reset');
+  for (let i = 2; i <= 6; i++) {
+    await Snap.snapshotThen(store, { ...App.persistableState(s), xp: i }, T0 + i, () => {}, 'restore');
+  }
+  const listed = await Snap.listSnapshots(store);
+  const best = listed.find((c: any) => c.xp === 422);
+  assert(!!best, 'the 422-point copy is still stored and listed');
+  eq(best?.savedAt, T0, 'it is the copy taken before the first reset');
+  eq(listed.length, Snap.MAX_SNAPSHOTS + 1, 'bounded: the 3 newest + the most valuable older one');
+  eq(rsCopyKeys(store).length, Snap.MAX_SNAPSHOTS + 1, 'nothing else left in storage');
+  eq(listed.map((c: any) => c.savedAt).join(), [T0 + 6, T0 + 5, T0 + 4, T0].join(), 'newest first');
+  eq(store.map.get(`${RS_PREFIX}notanumber`), '{"xp":9999}', 'a foreign key is never touched');
+});
+
+test('RS10 [review P2]: no new copy when the state equals the newest copy; the action still runs', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage();
+  const state = App.persistableState(progressed());
+  await Snap.snapshotThen(store, state, T0, () => {});
+  let applied = false;
+  const ok = await Snap.snapshotThen(store, JSON.parse(JSON.stringify(state)), T0 + 1, () => { applied = true; }, 'restore');
+  eq(ok, true, 'returns true');
+  eq(applied, true, 'the action runs');
+  eq(rsCopyKeys(store).length, 1, 'no duplicate copy');
+  await Snap.snapshotThen(store, { ...state, xp: 1 }, T0 + 2, () => {});
+  eq(rsCopyKeys(store).length, 2, 'a different state is copied');
+});
+
+test('RS11 [review P2]: a copy records why it was taken; old copies read as taken before a reset', async () => {
+  const Snap = snapshotModule();
+  const store = memoryStorage({ [`${RS_PREFIX}${T0}`]: '{"xp":422}' });
+  await Snap.snapshotThen(store, { xp: 5 }, T0 + 1, () => {}, 'restore');
+  await Snap.snapshotThen(store, { xp: 6 }, T0 + 2, () => {});
+  const listed = await Snap.listSnapshots(store);
+  eq(listed.map((c: any) => `${c.xp}:${c.origin}`).join(), '6:reset,5:restore,422:reset', 'origin per copy');
+  eq((await Snap.latestSnapshot(store))?.origin, 'reset', 'latestSnapshot carries the origin too');
+  sameJSON(JSON.parse(store.map.get(listed[1].key)!), { xp: 5 }, 'the stored value is the state itself');
+});
+
+test('RS12 [review P2]: Settings offers every stored copy by its content, not as "undo the reset"', () => {
+  const Snap = snapshotModule();
+  const before = Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: 422, origin: 'reset' }, '3 Aralık 14:05');
+  eq(before.title, 'Kopyaya Dön · 422 puan', 'title names the content');
+  eq(before.subtitle, '3 Aralık 14:05 · sıfırlamadan önce kaydedildi', 'reset copy');
+  const undo = Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: 5, origin: 'restore' }, '3 Aralık 14:06');
+  eq(undo.subtitle, '3 Aralık 14:06 · geri yüklemeden önce kaydedildi', 'restore copy');
+  eq(Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: null, origin: 'reset' }, 'x').title, 'Kopyaya Dön', 'no xp → no number');
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  assert(/listSnapshots\(/.test(settings), 'Settings lists the stored copies');
+  assert(/describeSnapshot\(/.test(settings), 'rows are labelled by content');
+  assert(!/Sıfırlamayı Geri Al/.test(settings), 'no row or alert still claims to undo the reset');
+  assert(/'restore'\)/.test(settings), 'the copy taken before a restore is marked as such');
+});
+
+// ─── TH: system / light / dark theme (Sprint A, P2-7) ────────────────────────
+
+test('TH1 [P2-7]: a new user follows the system appearance', () => {
+  const s = fresh();
+  eq((s as any).themePreference, 'system', 'default preference');
+  eq(run(s, act({ type: 'SET_SYSTEM_DARK', dark: true })).darkMode, true, 'system dark → dark');
+  eq(run(s, act({ type: 'SET_SYSTEM_DARK', dark: true }), act({ type: 'SET_SYSTEM_DARK', dark: false })).darkMode, false, 'system light → light');
+});
+
+test('TH2 [P2-7]: an explicit Light / Dark choice wins over the system; an unknown value is ignored', () => {
+  const sysDark = run(fresh(), act({ type: 'SET_SYSTEM_DARK', dark: true }));
+  eq(run(sysDark, act({ type: 'SET_THEME_PREFERENCE', preference: 'light' })).darkMode, false, 'light while the system is dark');
+  const dark = run(fresh(), act({ type: 'SET_THEME_PREFERENCE', preference: 'dark' }));
+  eq(dark.darkMode, true, 'dark while the system is light');
+  eq(run(dark, act({ type: 'SET_SYSTEM_DARK', dark: false })).darkMode, true, 'a system change does not override the choice');
+  eq((run(dark, act({ type: 'SET_THEME_PREFERENCE', preference: 'purple' })) as any).themePreference, 'dark', 'unknown preference ignored');
+  eq(run(dark, act({ type: 'SET_THEME_PREFERENCE', preference: 'system' })).darkMode, false, 'back to the (light) system');
+});
+
+test('TH3 [P2-7]: an older save — darkMode true → Dark; false or missing → System', () => {
+  const v1 = fixture('progress-v1.json');
+  eq(v1.darkMode, true, 'fixture premise');
+  const sysDark = run(fresh(), act({ type: 'SET_SYSTEM_DARK', dark: true }));
+  const fromTrue = run(fresh(), { type: 'LOAD_STATE', state: v1 });
+  eq((fromTrue as any).themePreference, 'dark', 'saved true → dark');
+  eq(fromTrue.darkMode, true, 'dark even when the system is light');
+  const fromFalse = run(sysDark, { type: 'LOAD_STATE', state: { ...v1, darkMode: false } });
+  eq((fromFalse as any).themePreference, 'system', 'saved false → system');
+  eq(fromFalse.darkMode, true, 'follows the (dark) system');
+  const { darkMode: _d, ...missing } = v1;
+  eq((run(fresh(), { type: 'LOAD_STATE', state: missing }) as any).themePreference, 'system', 'missing → system');
+});
+
+test('TH4 [P2-7]: the preference is validated, persisted, idempotent and kept by a reset', () => {
+  const s = run(fresh(), act({ type: 'SET_THEME_PREFERENCE', preference: 'light' }), act({ type: 'SET_SYSTEM_DARK', dark: true }));
+  const saved = JSON.parse(JSON.stringify(App.persistableState(s)));
+  eq(saved.themePreference, 'light', 'persisted');
+  eq('systemDark' in saved, false, 'the system appearance is not persisted');
+  const once = Mig.migratePersistedState(saved, now());
+  eq(once.loaded.themePreference, 'light', 'migration keeps a valid value');
+  sameJSON(Mig.migratePersistedState(once.loaded, now()).loaded, once.loaded, 'idempotent');
+  const bad = Mig.migratePersistedState({ ...saved, themePreference: 'purple', darkMode: true }, now());
+  eq('themePreference' in bad.loaded, false, 'an invalid value is dropped');
+  assert(bad.report.invalidFields.includes('themePreference'), 'and reported');
+  eq((reloadState(s) as any).themePreference, 'light', 'restart keeps it');
+  const reset = run(s, { type: 'RESET_PROGRESS' });
+  eq((reset as any).themePreference, 'light', 'reset keeps it');
+  eq(reset.darkMode, false, 'and the effective appearance');
+});
+
+// ─── FL: daily free allowance — 2 lessons, shared across levels (Sprint A, C1/C3)
+//
+// A free user gets FREE_DAILY_LESSONS lessons of FREE_SESSION_CAP new words a
+// day, counted when a lesson starts (a paused lesson holds its right), shared
+// by every level.  The daily goal counts finished lessons, so a lesson with a
+// mistake still completes it.  Rules: src/utils/dailyAllowance.ts.
+
+function allowanceModule(): any {
+  try { return require('../src/utils/dailyAllowance'); }
+  catch (e) { throw new Error(`src/utils/dailyAllowance loads: ${String(e).slice(0, 120)}`); }
+}
+const freeUsed = (s: AppState) => (s as any).dailyFreeLessonsStarted;
+const twoFreeLessons = (s: AppState) =>
+  run(s, startLesson('free-base', [1, 2]), finishLesson(), startLesson('free-base', [3, 4], 'L2'), finishLesson('L2'));
+
+test('FL1 [C1]: each free lesson started counts — two a day; Premium and bonus lessons use no free lesson', () => {
+  eq(allowanceModule().FREE_DAILY_LESSONS, 2, 'two free lessons a day');
+  const one = run(fresh(), startLesson('free-base', [1, 2]));
+  eq(freeUsed(one), 1, 'counted when it starts');
+  eq(freeUsed(twoFreeLessons(fresh())), 2, 'second lesson counted');
+  eq(freeUsed(run({ ...fresh(), isPremium: true }, startLesson('premium', [1]))), 0, 'Premium');
+  eq(freeUsed(run(fresh(), startLesson('free-bonus', [1]))), 0, 'the bonus lesson has its own flag');
+});
+
+test('FL2 [C1, P2-2]: changing level hands out no extra free lesson and no extra bonus lesson', () => {
+  let s = twoFreeLessons({ ...fresh(), level: 'easy' });
+  s = run(s, { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [5], 'L3'), finishLesson('L3'));
+  s = run(s, { type: 'SET_LEVEL', level: 'medium' }, { type: 'SET_LEVEL', level: 'hard' });
+  eq(s.level, 'hard', 'level changed');
+  eq(freeUsed(s), 2, 'free lessons stay used');
+  eq(s.dailyBonusSessionStarted, true, 'bonus lesson stays used');
+  eq(allowanceModule().lessonLocked(s), true, 'Home stays locked for new lessons');
+});
+
+test('FL3 [C1]: the count belongs to the day — restart keeps it; midnight, next-day start and a stale state reset it', () => {
+  const s = twoFreeLessons(fresh());
+  eq(freeUsed(reloadState(s)), 2, 'same-day restart keeps it');
+  advance(DAY);
+  eq(freeUsed(run(s, { type: 'CHECK_NEW_DAY' })), 0, 'midnight with the app open');
+  eq(freeUsed(reloadState(s)), 0, 'cold start the next day');
+  eq(freeUsed(run(s, startLesson('free-base', [5], 'L3'))), 1, 'stale state: the day rolls first, then the lesson counts');
+});
+
+test('FL4 [C1]: migration — the old one-lesson flag becomes a count (same day true → 1); bad counts are dropped', () => {
+  const old = { xp: 10, todayDate: dayString(now()), dailyBaseSessionStarted: true };
+  const m = Mig.migratePersistedState(old, now());
+  eq((m.loaded as any).dailyFreeLessonsStarted, 1, 'true → 1');
+  sameJSON(Mig.migratePersistedState(m.loaded, now()).loaded, m.loaded, 'idempotent');
+  eq((Mig.migratePersistedState({ ...old, dailyBaseSessionStarted: false }, now()).loaded as any).dailyFreeLessonsStarted ?? 0, 0, 'false → 0');
+  eq((Mig.migratePersistedState({ ...old, dailyFreeLessonsStarted: 2 }, now()).loaded as any).dailyFreeLessonsStarted, 2, 'a saved count wins');
+  eq(freeUsed(run(fresh(), { type: 'LOAD_STATE', state: old as any })), 1, 'same day: one free lesson used');
+  const bad = Mig.migratePersistedState({ dailyFreeLessonsStarted: 'two' }, now());
+  eq(bad.report.invalidFields.includes('dailyFreeLessonsStarted'), true, 'a non-count is reported');
+  eq('dailyFreeLessonsStarted' in bad.loaded, false, 'and dropped');
+  advance(DAY);
+  eq(freeUsed(run(fresh(), { type: 'LOAD_STATE', state: old as any })), 0, 'a save from an earlier day: fresh count');
+});
+
+test('FL5 [C1]: undoing a reset cannot reopen a free lesson — the higher count wins', () => {
+  const before = twoFreeLessons(fresh());
+  const snap2 = JSON.parse(JSON.stringify(App.persistableState(before)));
+  // A reset keeps today's count (FL10), so "now 1" is a state that started one lesson.
+  const after = run(fresh(), startLesson('free-base', [5], 'L3'));
+  eq(freeUsed(run(after, act({ type: 'RESTORE_PROGRESS', state: snap2 }))), 2, 'copy 2, now 1 → 2');
+  const snap1 = JSON.parse(JSON.stringify(App.persistableState(run(fresh(), startLesson('free-base', [1]), finishLesson()))));
+  eq(freeUsed(run(twoFreeLessons(fresh()), act({ type: 'RESTORE_PROGRESS', state: snap1 }))), 2, 'copy 1, now 2 → 2');
+});
+
+test('FL6 [C1/C2]: the lesson gate and the rewarded +5 offer', () => {
+  const A = allowanceModule();
+  const st = (p: Record<string, unknown>) => ({
+    isPremium: false, dailyFreeLessonsStarted: 0, dailyLessonBonusClaimed: false,
+    dailyBonusSessionStarted: false, firstSessionComplete: true, ...p,
+  });
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 0 })), false, '0 used → open');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 1 })), false, '1 used → the second lesson is open');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 2 })), true, '2 used → locked');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 2, dailyLessonBonusClaimed: true })), false, 'claimed +5 → the bonus lesson opens');
+  eq(A.lessonLocked(st({ dailyFreeLessonsStarted: 2, dailyLessonBonusClaimed: true, dailyBonusSessionStarted: true })), true, 'bonus lesson used → locked');
+  eq(A.lessonLocked(st({ isPremium: true, dailyFreeLessonsStarted: 9 })), false, 'Premium is never locked');
+  eq(A.bonusWordsActive(st({ dailyLessonBonusClaimed: true })), true, 'claimed, not started → active');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 1 })), false, 'not while a free lesson is left');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2 })), true, 'after both free lessons');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2, firstSessionComplete: false })), false, 'never in the first session');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2, dailyLessonBonusClaimed: true })), false, 'once a day');
+  eq(A.canOfferLessonBonus(st({ dailyFreeLessonsStarted: 2, isPremium: true })), false, 'not on Home for Premium');
+});
+
+test('FL7 [C3, P2-1]: the daily goal counts finished lessons — a lesson with a mistake still counts', () => {
+  const A = allowanceModule();
+  const goal = (s: AppState) => { const g = A.dailyGoal(s); return `${g.done}/${g.target}/${g.complete}`; };
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), learn(1), learn(2), learn(3), learn(4), wrong(5), finishLesson());
+  eq(goal(s), '1/2/false', 'one of two free lessons, 4 of 5 first-attempt right');
+  s = run(s, startLesson('free-base', [6, 7], 'L2'), wrong(6), wrong(7), finishLesson('L2'));
+  eq(goal(s), '2/2/true', 'two finished lessons, mistakes and all → complete');
+  eq(goal(run(s, { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [8], 'L3'), finishLesson('L3'))), '2/2/true', 'never past the target');
+  eq(goal(run(fresh(), startLesson('free-base', [1]), learn(1))), '0/2/false', 'a lesson counts when it is finished');
+  eq(goal(run(fresh(), startLesson('free-base', [1]), finishLesson('other'))), '0/2/false', 'another lesson id counts nothing');
+  eq(goal(run({ ...fresh(), isPremium: true }, startLesson('premium', [1]), wrong(1), finishLesson())), '1/1/true', 'Premium: one finished lesson');
+  eq(goal(reloadState(s)), '2/2/true', 'kept across a restart');
+  advance(DAY);
+  eq(goal(run(s, { type: 'CHECK_NEW_DAY' })), '0/2/false', 'a new day starts at 0');
+});
+
+test('FL8 [C3, H3]: Home\'s main button is always a learning action — never Premium', () => {
+  const A = allowanceModule();
+  const p = (x: Record<string, unknown>) => A.homePrimary({
+    hasActiveLesson: false, reviewMode: 'none', canStartLesson: false, difficultCount: 0, learnedCount: 0, ...x,
+  });
+  eq(p({ hasActiveLesson: true, reviewMode: 'due', canStartLesson: true }), 'resume', 'a paused lesson first');
+  eq(p({ reviewMode: 'due', canStartLesson: true }), 'review', 'then due reviews');
+  eq(p({ canStartLesson: true, reviewMode: 'practice' }), 'lesson', 'then a new lesson');
+  eq(p({ reviewMode: 'practice', difficultCount: 2, learnedCount: 3 }), 'practice', 'lessons used → free practice');
+  eq(p({ difficultCount: 2, learnedCount: 3 }), 'difficult', 'then difficult words');
+  eq(p({ learnedCount: 3 }), 'sentence', 'then Cümle Kur');
+  eq(p({}), 'none', 'nothing to do → no main button');
+  const learning = new Set(['resume', 'review', 'lesson', 'practice', 'difficult', 'sentence', 'none']);
+  for (const hasActiveLesson of [false, true]) for (const reviewMode of ['none', 'due', 'practice'])
+    for (const canStartLesson of [false, true]) for (const difficultCount of [0, 2]) for (const learnedCount of [0, 3]) {
+      const r = p({ hasActiveLesson, reviewMode, canStartLesson, difficultCount, learnedCount });
+      assert(learning.has(r), `${JSON.stringify({ hasActiveLesson, reviewMode, canStartLesson, difficultCount, learnedCount })} → ${r}`);
+    }
+});
+
+// ─── FS: the first full learning session (Sprint A, C2) ──────────────────────
+//
+// Until the user leaves the Results of their first lesson: no ad, no consent
+// form, no Premium prompt, no reminder prompt.
+
+const firstDone = (s: AppState) => (s as any).firstSessionComplete;
+
+test('FS1 [C2]: off for a new user, on after the first Results, kept across restart and a progress reset', () => {
+  const s0 = fresh();
+  eq(firstDone(s0), false, 'new user');
+  eq(firstDone(reloadState(run(s0, startLesson('free-base', [1])))), false, 'left mid-lesson → still the first session after a restart');
+  const s = run(s0, startLesson('free-base', [1]), finishLesson(), act({ type: 'COMPLETE_FIRST_SESSION' }));
+  eq(firstDone(s), true, 'after the first Results');
+  assert(run(s, act({ type: 'COMPLETE_FIRST_SESSION' })) === s, 'again → same state (no re-render, no write)');
+  eq(firstDone(reloadState(s)), true, 'kept across a restart');
+  eq(firstDone(run(s, { type: 'RESET_PROGRESS' })), true, 'a progress reset is not a second ad-free first session');
+});
+
+test('FS2 [C2]: migration — a save from before the flag is done when it has any progress; a saved flag wins', () => {
+  const m = (raw: object) => (Mig.migratePersistedState(raw, now()).loaded as any).firstSessionComplete;
+  eq(m({ xp: 5 }), true, 'xp > 0');
+  eq(m({ xp: 0, wordProgress: { 1: { ...emptyProgress(), seenCount: 1, wrongCount: 1 } } }), true, 'any word progress');
+  eq(m({ learnedWordIds: [3] }), true, 'the oldest format with a learned word');
+  eq(m({ xp: 0 }), false, 'nothing yet → still the first session');
+  eq(m({ xp: 50, firstSessionComplete: false }), false, 'a saved flag wins');
+  const once = Mig.migratePersistedState({ xp: 5 }, now()).loaded;
+  sameJSON(Mig.migratePersistedState(once, now()).loaded, once, 'idempotent');
+  const bad = Mig.migratePersistedState({ firstSessionComplete: 'yes' }, now());
+  eq(bad.report.invalidFields.includes('firstSessionComplete'), true, 'a non-boolean is reported');
+  eq(firstDone(run(fresh(), { type: 'LOAD_STATE', state: { xp: 12 } as any })), true, 'LOAD_STATE of an older save with XP');
+  const done = run(fresh(), act({ type: 'COMPLETE_FIRST_SESSION' }));
+  eq(firstDone(run(done, act({ type: 'RESTORE_PROGRESS', state: JSON.parse(JSON.stringify(App.persistableState(fresh()))) }))), true, 'an undo cannot bring the first session back');
+});
+
+test('NR11 [C2]: the reminder is not offered on the first Results or after a redo — from the next session on', () => {
+  const R = reminderModule();
+  const offer = (p: object, ctx: object) => R.shouldOfferReminderAfterSession(p, ctx);
+  eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: false, redo: false }), false, 'first Results: no prompt');
+  eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: true, redo: false }), true, 'the next session\'s Results');
+  eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: true, redo: true }), false, 'not after a redo');
+  eq(offer({ ...R.DEFAULT_REMINDER, prompted: true }, { firstSessionComplete: true, redo: false }), false, 'asked once');
+  const results = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'ResultsScreen.tsx'), 'utf8');
+  assert(/shouldOfferReminderAfterSession\(state\.reminder,\s*\{\s*firstSessionComplete:\s*firstSessionAtMount/.test(results),
+    'Results asks with the flag as it was when the screen opened');
+});
+
+test('FL9 [C1, C3]: Home and Stats show the same lesson-based goal; free-plan copy says two lessons', () => {
+  const read = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', f), 'utf8');
+  for (const f of ['HomeScreen.tsx', 'StatsScreen.tsx']) {
+    const s = read(f);
+    assert(/dailyGoal\(state\)/.test(s), `${f} derives the goal from dailyGoal(state)`);
+    assert(!/dailyProgress, goalTotal|todayProgress/.test(s), `${f} no longer counts words for the goal`);
+    assert(/ders`/.test(s), `${f} labels the goal in lessons`);
+  }
+  const premium = read('PremiumScreen.tsx');
+  assert(premium.includes('günde iki ders'), 'Premium lists two free lessons a day');
+  assert(!premium.includes('günde bir ders'), 'old one-lesson copy removed');
+});
+
+test('X8 [C4]: a wrong-words redo cannot pay a word already paid today; a missed word pays once', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3]), quizXp(1), learn(1), quizXp(2), learn(2), wrong(3), finishLesson());
+  const afterLesson = s.xp;
+  eq(afterLesson, 10, 'lesson paid words 1 and 2');
+  // The redo sends the same AWARD_QUIZ_XP; whatever amount it asks, a paid word pays nothing.
+  s = run(s, quizXp(1, 8), quizXp(2, 8));
+  eq(s.xp, afterLesson, 'already paid today → nothing');
+  s = run(s, quizXp(3), quizXp(3), quizXp(3, 8));
+  eq(s.xp, afterLesson + 5, 'the missed word pays its first answer once');
+  eq(freeUsed(s), 1, 'a redo uses no free lesson');
+});
+
+test('FL10 [review P3]: a reset keeps today\'s lesson rights, bonus, ad count and quiz-XP ledger — reset + undo opens no extra lesson', () => {
+  const A = allowanceModule();
+  const used = run(twoFreeLessons(fresh()), { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [8], 'L3'),
+    finishLesson('L3'), act({ type: 'RECORD_AD_SHOWN', format: 'interstitial' }), quizXp(1));
+  const snap = JSON.parse(JSON.stringify(App.persistableState(used)));
+  const reset = run(used, { type: 'RESET_PROGRESS' });
+  eq(reset.xp, 0, 'progress is reset');
+  eq(freeUsed(reset), 2, 'free lessons used today stay used');
+  eq(reset.dailyLessonBonusClaimed, true, 'the +5 claimed today stays claimed');
+  eq(reset.dailyBonusSessionStarted, true, 'the bonus lesson started today stays started');
+  eq(reset.dailyInterstitialsShown, used.dailyInterstitialsShown, 'today\'s ad count is kept');
+  eq(reset.dailyLessonsCompleted, used.dailyLessonsCompleted, 'today\'s finished lessons are kept');
+  eq(run(reset, quizXp(1)).xp, 0, 'a word paid today pays nothing after the reset');
+  eq(A.lessonLocked(reset), true, 'no new free lesson after a reset');
+  eq(A.lessonLocked(run(reset, act({ type: 'RESTORE_PROGRESS', state: snap }))), true, 'nor after reset + undo');
+  advance(DAY);
+  const nextDay = run(used, { type: 'RESET_PROGRESS' });
+  eq(freeUsed(nextDay), 0, 'a reset on a later day starts that day fresh');
+  eq(nextDay.dailyLessonBonusClaimed, false, 'yesterday\'s bonus does not carry over');
+  eq(nextDay.quizXpWordIds.length, 0, 'yesterday\'s ledger does not carry over');
+  eq(nextDay.todayDate, dayString(now()), 'the day is today');
+});
+
+test('FL11 [review P3]: discarding a paused lesson whose words are gone does not count as a finished lesson', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2]), act({ type: 'DISCARD_LESSON', id: 'L1' }));
+  eq(lessonOf(s), null, 'the paused lesson is gone');
+  eq(s.dailyLessonsCompleted, 0, 'not counted toward the daily goal');
+  eq(freeUsed(s), 1, 'the free lesson it started with stays used');
+  eq(run(fresh(), startLesson('free-base', [1]), act({ type: 'DISCARD_LESSON', id: 'other' })).activeLesson?.id, 'L1', 'another id changes nothing');
+  const home = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'HomeScreen.tsx'), 'utf8');
+  assert(!/type: 'FINISH_LESSON'/.test(home), 'Home never finishes a lesson it did not run');
+  assert(/type: 'DISCARD_LESSON'/.test(home), 'Home discards the unrecoverable lesson');
 });
 
 // ─── Run ─────────────────────────────────────────────────────────────────────

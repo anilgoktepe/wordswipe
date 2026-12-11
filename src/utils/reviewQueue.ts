@@ -7,6 +7,7 @@
 
 import type { Word } from '../data/vocabulary';
 import { isDue, isNewWord, overdueRatio, masteryOf, MS_PER_DAY, type Mastery, type WordProgress } from './srs';
+import { isMet } from './progressStats';
 
 type Progress = Record<number, WordProgress>;
 
@@ -162,15 +163,16 @@ export function reviewSubtitle(q: ReviewQueue): string {
 }
 
 /**
- * The word library's stage view: every word the learner has met (it has a
- * progress record), grouped by masteryOf.  Words never met are left out.
+ * The word library's stage view: every word the learner has met (graded in a
+ * quiz at least once — progressStats isMet), grouped by masteryOf.  Words only
+ * seeded by a lesson, or never shown, are left out.
  * Derived on every call, so a word past its review shows its current stage.
  */
 export function groupByStage(words: Word[], wp: Progress, now: number): Record<Mastery, Word[]> {
   const groups: Record<Mastery, Word[]> = { new: [], learning: [], reviewing: [], difficult: [], mastered: [] };
   for (const w of uniqueById(words)) {
     const p = wp[w.id];
-    if (p) groups[masteryOf(p, now)].push(w);
+    if (p && isMet(p)) groups[masteryOf(p, now)].push(w);
   }
   return groups;
 }

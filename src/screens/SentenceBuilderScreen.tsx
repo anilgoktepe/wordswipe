@@ -14,13 +14,21 @@ import {
   Easing,
   ActivityIndicator,
   Linking,
+  AccessibilityInfo,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab, Word } from '../services/vocabularyService';
 import { analyzeSentenceLocal, LocalAnalysisResult, toLocalAnalysisSummary } from '../services/sentenceAnalysisService';
-import { decideCorrectionDisplay, CorrectionDisplay } from '../utils/correctionDisplay';
+import {
+  decideCorrectionDisplay,
+  CorrectionDisplay,
+  correctionLabel,
+  QUICK_CHECK_BADGE_TR,
+  QUICK_CHECK_NO_ISSUE_TR,
+  FREE_STRUCTURAL_SCORE_TR,
+} from '../utils/correctionDisplay';
 import { decideSentenceReward, sentenceSrsAction, isMeaningfulSentenceAttempt } from '../utils/sentenceReward';
 import { awardXpToApply } from '../utils/sentenceAwardLedger';
 import { cardCopyReferences, isExampleCopy } from '../utils/exampleCopy';
@@ -37,6 +45,7 @@ import { PREMIUM_DEMO_EXAMPLES } from '../data/premiumDemoExamples';
 import { PRIVACY_POLICY_URL } from '../config/legalLinks';
 import { getTheme, spacing, radius, typography, toneColors, Tone, minTouch, iconSize, motion } from '../utils/theme';
 import { FREE_SENTENCE_SESSION_CAP } from '../utils/monetization';
+import { createKeyboardTapGuard } from '../utils/keyboardTapGuard';
 import { AiConsentModal } from '../components/MonetizationModals';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
@@ -280,7 +289,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     if (!result) return '';
     // Local 'perfect' is a quick check, not a verification: no success wording
     // until a verified evaluation confirms it.
-    if (effectiveStatus === 'perfect') return verifiedDetail ? result.feedbackTr : 'Hızlı kontrolde belirgin bir hata bulunmadı.';
+    if (effectiveStatus === 'perfect') return verifiedDetail ? result.feedbackTr : QUICK_CHECK_NO_ISSUE_TR;
     // Local partial with no detailed result yet: say exactly what local found
     // (a typo, or that the structure could not be confirmed).
     if (effectiveStatus === 'partial' && !verifiedDetail && result.status === 'partial') return result.feedbackTr;
@@ -314,6 +323,43 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                      : effectiveStatus === 'partial'  ? 'warning'
                      :                                  'close-circle';
 
+  // Puan line — what the server's award added (A3: at most 10 per word per
+  // day, the day's best).  Only a verified AI evaluation earns points; nothing
+  // is shown while loading.  A grammar error or a missing target word is
+  // 0 points on every tier — never "only with the detailed analysis".
+  // A copy of an example says so (A11).
+  const awardedXp = detailedResult?.reward && reward ? awardXpToApply(detailedResult.reward, reward.xp) : null;
+  const xpNotice: { tone: Tone; icon: IconName; text: string } | null = copied && result ? (
+    { tone: 'neutral', icon: 'copy-outline', text: 'Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur.' }
+  ) : result && reward && !isDetailedAnalyzing ? (
+    (reward.kind === 'verified-perfect' || reward.kind === 'verified-acceptable') && awardedXp === null
+                                          ? { tone: 'neutral', icon: 'information-circle-outline', text: 'Puan şu an kaydedilemedi' } :
+    reward.kind === 'verified-perfect'    ? (
+      awardedXp === 10 ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
+      awardedXp! > 0   ? { tone: 'success', icon: 'star', text: `+${awardedXp} puan kazandın — bu kelimenin bugünkü 10 puanı tamam` } :
+                         { tone: 'success', icon: 'checkmark-circle-outline', text: 'Doğru! Bu kelimenin bugünkü puanını zaten aldın' }) :
+    reward.kind === 'verified-acceptable' ? (
+      awardedXp! > 0   ? { tone: 'warning', icon: 'star-outline', text: `+${awardedXp} puan (düzeltirsen +5 puan daha)` } :
+                         { tone: 'warning', icon: 'star-outline', text: '0 puan — bu kelimeden bugün zaten puan aldın' }) :
+    reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
+    reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
+                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — hedef kelime kullanılmadı' } :
+    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : FREE_STRUCTURAL_SCORE_TR } :
+    { tone: 'neutral', icon: 'information-circle-outline',
+      text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' }
+  ) : null;
+
+  // VoiceOver: the verdict and its puan line appear in place (no new screen),
+  // so they are announced — and again only when they change (e.g. when the
+  // detailed analysis replaces the quick check).
+  const verdictA11yLabel = verifiedDetail ? localVerdictText : `Hızlı dilbilgisi kontrolü. ${localVerdictText}`;
+  const resultAnnouncement = result
+    ? [verdictA11yLabel, xpNotice?.text].filter(Boolean).join('. ')
+    : '';
+  useEffect(() => {
+    if (resultAnnouncement) AccessibilityInfo.announceForAccessibility(resultAnnouncement);
+  }, [resultAnnouncement]);
+
   // ── Animations ──────────────────────────────────────────────────────────────
   // Functional reveal only; skipped under Reduce Motion.
   const reduceMotion = useReduceMotion();
@@ -338,6 +384,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   // The example hint folds away while typing so the target word, the input
   // and the submit button fit above the keyboard on a 375×667 screen.
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const skipTapGuard = useMemo(() => createKeyboardTapGuard(), []);
 
   // The example sentence is opt-in, per word: shown up front it hands the
   // learner a ready answer to copy.  Keyed by index so it closes on every new word.
@@ -345,10 +392,10 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvent, () => { keyboardVisibleRef.current = true; setKeyboardVisible(true); });
-    const hide = Keyboard.addListener(hideEvent, () => { keyboardVisibleRef.current = false; setKeyboardVisible(false); });
+    const show = Keyboard.addListener(showEvent, () => { skipTapGuard.keyboardMoved(Date.now()); keyboardVisibleRef.current = true; setKeyboardVisible(true); });
+    const hide = Keyboard.addListener(hideEvent, () => { skipTapGuard.keyboardMoved(Date.now()); keyboardVisibleRef.current = false; setKeyboardVisible(false); });
     return () => { show.remove(); hide.remove(); };
-  }, []);
+  }, [skipTapGuard]);
 
   // At the largest text sizes the folded hint is not enough: the input and
   // "Analiz Et" stayed under the keyboard (measured on iPhone SE).  While the
@@ -546,6 +593,16 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     setCurrentIndex(prev => prev + 1);
   }, []);
 
+  // The skip button's own tap: not one that came down while the keyboard
+  // moved the layout (it discards the typed sentence).  A second tap works.
+  const handleSkipPressIn = useCallback(() => {
+    skipTapGuard.pressIn(Date.now());
+  }, [skipTapGuard]);
+  const handleSkipTap = useCallback(() => {
+    if (!skipTapGuard.pressAllowed()) return;
+    handleSkip();
+  }, [skipTapGuard, handleSkip]);
+
   const handleRetry = useCallback(() => {
     if (detailedInFlightRef.current) return;
     setResult(null);
@@ -560,16 +617,16 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     navigation.replace('SentenceBuilder');
   }, [navigation]);
 
-  // ── Empty state: no learned words ───────────────────────────────────────────
+  // ── Empty state: no known-correct words ───────────────────────────────────────────
   if (learnedIds.length === 0) {
     return (
       <View style={[styles.container, styles.centered, { backgroundColor: theme.background }]}>
         <MaterialCommunityIcons name="book-open-variant" size={48} color={theme.textTertiary} style={{ marginBottom: spacing.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
         <Text style={[typography.h3, styles.centerText, { color: theme.text, marginBottom: spacing.sm }]} accessibilityRole="header">
-          Henüz kelime öğrenmedin
+          Henüz doğru bildiğin kelime yok
         </Text>
         <Text style={[typography.body, styles.centerText, { color: theme.textSecondary, marginBottom: spacing.xl }]}>
-          Önce bir ders tamamla ve kelimeleri öğren, sonra cümle kurma pratiği yap.
+          Önce bir ders tamamla ve testte kelimeleri doğru cevapla, sonra cümle kurma pratiği yap.
         </Text>
         <Button title="Geri Dön" onPress={goBack} theme={theme} />
       </View>
@@ -626,31 +683,6 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
     + (totalXp > 0 && !result ? ` · +${totalXp} puan` : '');
   const quotaResetText = formatResetTime(quotaHit?.resetAt ?? null);
 
-  // Puan line — what the server's award added (A3: at most 10 per word per
-  // day, the day's best).  Only a verified AI evaluation earns points; nothing
-  // is shown while loading.  Free never earns sentence points, so its zero
-  // lines say why.  A copy of an example says so (A11).
-  const freePointsRule = isPremium ? '' : '. Puan yalnızca ayrıntılı analizle verilir';
-  const awardedXp = detailedResult?.reward && reward ? awardXpToApply(detailedResult.reward, reward.xp) : null;
-  const xpNotice: { tone: Tone; icon: IconName; text: string } | null = copied && result ? (
-    { tone: 'neutral', icon: 'copy-outline', text: 'Örnek cümleyi doğru tekrar ettin. Puan kazanmak için kendi cümleni kur.' }
-  ) : result && reward && !isDetailedAnalyzing ? (
-    (reward.kind === 'verified-perfect' || reward.kind === 'verified-acceptable') && awardedXp === null
-                                          ? { tone: 'neutral', icon: 'information-circle-outline', text: 'Puan şu an kaydedilemedi' } :
-    reward.kind === 'verified-perfect'    ? (
-      awardedXp === 10 ? { tone: 'success', icon: 'star', text: '+10 puan kazandın!' } :
-      awardedXp! > 0   ? { tone: 'success', icon: 'star', text: `+${awardedXp} puan kazandın — bu kelimenin bugünkü 10 puanı tamam` } :
-                         { tone: 'success', icon: 'checkmark-circle-outline', text: 'Doğru! Bu kelimenin bugünkü puanını zaten aldın' }) :
-    reward.kind === 'verified-acceptable' ? (
-      awardedXp! > 0   ? { tone: 'warning', icon: 'star-outline', text: `+${awardedXp} puan (düzeltirsen +5 puan daha)` } :
-                         { tone: 'warning', icon: 'star-outline', text: '0 puan — bu kelimeden bugün zaten puan aldın' }) :
-    reward.kind === 'verified-flawed'     ? { tone: 'neutral', icon: 'close-circle-outline', text: '0 puan — yapısal hata düzeltilmeli' } :
-    reward.kind === 'verified-rejected' || (reward.kind === 'local-fail' && !result.usedTargetWord)
-                                          ? { tone: 'neutral', icon: 'close-circle-outline', text: `0 puan — hedef kelime kullanılmadı${freePointsRule}` } :
-    reward.kind === 'local-fail'          ? { tone: 'neutral', icon: 'close-circle-outline', text: isPremium ? '0 puan — dilbilgisi hatası düzeltilmeli' : `0 puan — dilbilgisi hatası${freePointsRule}` } :
-    { tone: 'neutral', icon: 'information-circle-outline',
-      text: isPremium ? 'Puan yok — cümle AI ile doğrulanamadı' : 'Puan yok — puan yalnızca ayrıntılı analizle verilir' }
-  ) : null;
 
   return (
     <KeyboardAvoidingView
@@ -783,11 +815,12 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 
                 <Button
                   title="Bu kelimeyi atla"
-                  onPress={handleSkip}
+                  onPressIn={handleSkipPressIn}
+                  onPress={handleSkipTap}
                   variant="ghost"
                   size="sm"
                   theme={theme}
-                  style={{ marginTop: spacing.xs }}
+                  style={{ marginTop: spacing.md }}
                 />
               </>
             )}
@@ -806,12 +839,13 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                 <View
                   style={[styles.verdict, { backgroundColor: statusColors.bg }]}
                   accessible
-                  accessibilityLabel={verifiedDetail ? localVerdictText : `Hızlı kontrol. ${localVerdictText}`}
+                  accessibilityRole="text"
+                  accessibilityLabel={verdictA11yLabel}
                 >
                   <Ionicons name={statusIcon} size={iconSize.lg} color={statusColors.fg} />
                   <View style={{ flex: 1 }}>
                     {!verifiedDetail && (
-                      <Text style={[typography.label, { color: statusColors.fg, marginBottom: 2 }]}>HIZLI KONTROL</Text>
+                      <Text style={[typography.label, { color: statusColors.fg, marginBottom: 2 }]}>{QUICK_CHECK_BADGE_TR}</Text>
                     )}
                     <Text style={[styles.verdictText, { color: theme.text }]}>{localVerdictText}</Text>
                   </View>
@@ -825,7 +859,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                   <View style={[styles.box, { backgroundColor: theme.primaryLight }]}>
                     <View style={styles.boxLabelRow}>
                       <Ionicons name="create-outline" size={14} color={theme.primary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-                      <Text style={[styles.boxLabel, { color: theme.primary }]}>Düzeltilmiş hali:</Text>
+                      <Text style={[styles.boxLabel, { color: theme.primary }]}>{correctionLabel(sentence, correctionDisplay.localCorrected)}</Text>
                     </View>
                     <Text style={[styles.boxText, { color: theme.text }]}>{correctionDisplay.localCorrected}</Text>
                   </View>
@@ -912,6 +946,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                     effectiveStatus={effectiveStatus}
                     displayFeedback={displayFeedback}
                     correction={correctionDisplay}
+                    originalSentence={sentence}
                   />
                 )}
 
@@ -992,6 +1027,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
                       effectiveStatus={demo.result.status}
                       displayFeedback={demo.result.shortFeedbackTr}
                       correction={demoCorrection}
+                      originalSentence={demo.sentence}
                     />
                     <Button
                       title="Sonraki örnek"
@@ -1026,7 +1062,7 @@ export const SentenceBuilderScreen: React.FC<Props> = ({ navigation, route, onBa
 // "Örnek analiz" shown to Free users.  Corrections come only through
 // decideCorrectionDisplay (the correction gate).
 
-function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedback, correction }: {
+function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedback, correction, originalSentence }: {
   detailed:        DetailedAnalysisResult;
   /** Header for a verified result (default "AI Analizi"). */
   title?:          string;
@@ -1034,6 +1070,8 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
   effectiveStatus: 'perfect' | 'partial' | 'fail';
   displayFeedback: string;
   correction:      Pick<CorrectionDisplay, 'panelCorrected' | 'alternative' | 'examples'> | null;
+  /** The learner's sentence — the label of a correction depends on what changed. */
+  originalSentence: string;
 }) {
   const scoreColors = toneColors(theme, detailed.score >= 85 ? 'success' : detailed.score >= 65 ? 'warning' : 'error');
   return (
@@ -1091,7 +1129,7 @@ function AnalysisPanel({ detailed, title, theme, effectiveStatus, displayFeedbac
               importantForAccessibility="no-hide-descendants"
             />
             <Text style={[styles.boxLabel, { color: theme.primary }]}>
-              {detailed.correctionType === 'minor_fix' ? 'Küçük düzeltme:' : 'Düzeltilmiş hali:'}
+              {correctionLabel(originalSentence, correction.panelCorrected)}
             </Text>
           </View>
           <Text style={[styles.boxText, { color: theme.text }]}>{correction.panelCorrected}</Text>

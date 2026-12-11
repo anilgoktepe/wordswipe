@@ -20,6 +20,7 @@ import { isValidActiveLesson } from './activeLesson';
 import { isAppliedAwardList, isPendingAttemptList } from './sentenceAwardLedger';
 import { isQuizStats } from './progressStats';
 import { isReminderPrefs } from './reminderPlan';
+import { isThemePreference } from './theme';
 
 export const SCHEMA_VERSION = 2;
 
@@ -91,16 +92,37 @@ export function migratePersistedState(
   keep('streak', isCount);
   keep('lastStudyDate', v => v === null || typeof v === 'string');
   keep('darkMode', v => typeof v === 'boolean');
+  keep('themePreference', isThemePreference);
+  // Before the theme preference existed darkMode defaulted to false, so a
+  // saved true can only be the user's own choice; false or missing → system.
+  if (!('themePreference' in src) && src.darkMode === true) out.themePreference = 'dark';
   keep('lessonSize', v => isCount(v) && v >= 1);
   keep('dailyProgress', isCount);
   keep('todayDate', v => typeof v === 'string');
   keep('isPremium', v => typeof v === 'boolean');
-  keep('dailyAdsShown', isCount);
+  keep('dailyBannersShown', isCount);
+  keep('dailyInterstitialsShown', isCount);
   keep('adsDate', v => typeof v === 'string');
+  keep('lastFullScreenAdAt', v => v === null || (typeof v === 'number' && Number.isFinite(v)));
+  // Before 2026-12-11 banner, interstitial and rewarded shared one count.  It
+  // fills both new caps (conservative: each format starts the upgrade day at
+  // least as used as the shared count).
+  // Kept as read (never drop a valid value); LOAD_STATE no longer uses it.
+  keep('dailyAdsShown', isCount);
+  if (isCount(src.dailyAdsShown)) {
+    if (!('dailyBannersShown' in src)) out.dailyBannersShown = src.dailyAdsShown;
+    if (!('dailyInterstitialsShown' in src)) out.dailyInterstitialsShown = src.dailyAdsShown;
+  }
   keep('hasSeenKnowHint', v => typeof v === 'boolean');
   keep('hasSeenSwipeHint', v => typeof v === 'boolean');
   keep('profileName', v => typeof v === 'string');
   keep('dailyBaseSessionStarted', v => typeof v === 'boolean');
+  keep('dailyFreeLessonsStarted', isCount);
+  keep('dailyLessonsCompleted', isCount);
+  // Sprint A: two free lessons a day.  The old one-lesson flag becomes a
+  // count; LOAD_STATE drops it with the other daily counters on a new day.
+  if (!('dailyFreeLessonsStarted' in out) && out.dailyBaseSessionStarted === true) out.dailyFreeLessonsStarted = 1;
+  keep('firstSessionComplete', v => typeof v === 'boolean');
   keep('dailyLessonBonusClaimed', v => typeof v === 'boolean');
   keep('dailyBonusSessionStarted', v => typeof v === 'boolean');
   // A paused lesson (Sprint 8.5): kept whole or dropped whole — a half-valid
@@ -155,6 +177,13 @@ export function migratePersistedState(
     const learned = Array.isArray(src.learnedWordIds) ? src.learnedWordIds.filter(Number.isInteger) : [];
     const difficult = Array.isArray(src.difficultWords) ? src.difficultWords.filter(Number.isInteger) : [];
     out.wordProgress = migrateFromLegacy(learned as number[], difficult as number[], now);
+  }
+
+  // A save from before the first-session flag: any progress means the user
+  // is past their first session (no ad-free first lesson again).
+  if (!('firstSessionComplete' in out)) {
+    out.firstSessionComplete = (isCount(src.xp) && src.xp > 0)
+      || Object.keys(out.wordProgress as object).length > 0;
   }
 
   out.schemaVersion = SCHEMA_VERSION;

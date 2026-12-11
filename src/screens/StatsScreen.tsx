@@ -15,9 +15,9 @@ import { ProgressBar } from '../components/ProgressBar';
 import { ActionRow } from '../components/ActionRow';
 import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, toneColors } from '../utils/theme';
-import { FREE_SESSION_CAP } from '../utils/monetization';
+import { dailyGoal } from '../utils/dailyAllowance';
 import { groupByStage } from '../utils/reviewQueue';
-import { quizStatsRate } from '../utils/progressStats';
+import { quizStatsRate, countMet, metWords as metWordsOf } from '../utils/progressStats';
 
 const localVocabularyStatic = getLocalWords();
 
@@ -31,16 +31,12 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   // derived from stored wordProgress for these words only.
   const effectiveVocab = getEffectiveVocab(localVocabularyStatic, state.customWords);
   const stageGroups = groupByStage(effectiveVocab, state.wordProgress, Date.now());
-  const metWords = STAGE_ORDER.flatMap(stage => stageGroups[stage]);
-  const metCount = metWords.length;
+  const metWords = metWordsOf(effectiveVocab, state.wordProgress);
+  const metCount = countMet(effectiveVocab, state.wordProgress);
   const difficultCount = stageGroups.difficult.length;
 
   // Daily goal: the same numbers Home shows.
-  const lessonSize = state.lessonSize ?? 20;
-  const goalTotal = state.isPremium
-    ? lessonSize
-    : (state.dailyLessonBonusClaimed ? FREE_SESSION_CAP + 5 : FREE_SESSION_CAP);
-  const goalDone = Math.min(state.dailyProgress, goalTotal);
+  const { done: goalDone, target: goalTotal } = dailyGoal(state);
 
   let usedSum = 0;
   let recallSum = 0;
@@ -67,14 +63,14 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
           </Text>
           <View style={styles.goalHeader}>
             <Text style={[styles.label, { color: theme.textSecondary }]}>Günlük hedef</Text>
-            <Text style={[styles.value, { color: theme.text }]}>{goalDone} / {goalTotal} kelime</Text>
+            <Text style={[styles.value, { color: theme.text }]}>{goalDone} / {goalTotal} ders</Text>
           </View>
           <ProgressBar
             value={goalDone}
             max={goalTotal}
             theme={theme}
             accessibilityLabel="Günlük hedef"
-            valueText={`${goalDone} / ${goalTotal} kelime`}
+            valueText={`${goalDone} / ${goalTotal} ders`}
             height={10}
           />
 
@@ -82,6 +78,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             <View
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
+              accessibilityRole="text"
               accessibilityLabel={`Çalışma serisi: ${state.streak} gün`}
             >
               <Ionicons name="flame" size={20} color={theme.streak} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
@@ -93,7 +90,8 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             <View
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
-              accessibilityLabel={`${state.xp} puan`}
+              accessibilityRole="text"
+              accessibilityLabel={`Toplam puan: ${state.xp}`}
             >
               <Ionicons name="star" size={20} color={theme.xp} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View>
@@ -153,7 +151,10 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
                 const count = stageGroups[stage].length;
                 return (
                   <View key={stage} style={styles.stageRow}>
-                    <View style={styles.stageTop}>
+                    {/* Read once, by the bar: "Öğreniliyor aşaması, 17 / 20 kelime".
+                        The badge and the bare count would repeat it (the count alone
+                        was read without context). */}
+                    <View style={styles.stageTop} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                       <StageBadge stage={stage} theme={theme} />
                       <Text style={[styles.value, { color: theme.text }]}>{count}</Text>
                     </View>
@@ -161,7 +162,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
                       value={count}
                       max={metCount}
                       theme={theme}
-                      accessibilityLabel={STAGE_META[stage].label}
+                      accessibilityLabel={`${STAGE_META[stage].label} aşaması`}
                       valueText={`${count} / ${metCount} kelime`}
                       color={toneColors(theme, STAGE_META[stage].tone).fg}
                       height={6}

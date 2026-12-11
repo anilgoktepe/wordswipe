@@ -39,6 +39,7 @@ import {
   purchaseSubscription,
   refreshEntitlement,
   restoreSubscriptions,
+  restoreResultMessage,
   type SubscriptionProduct,
 } from '../services/subscriptionService';
 import { useApp } from '../context/AppContext';
@@ -293,13 +294,7 @@ export function useSubscription(): UseSubscriptionReturn {
 
       if (!_mounted.current) return;
 
-      if (result.status === 'restored') {
-        setRestoreMessage('Aboneliğiniz başarıyla geri yüklendi!');
-      } else if (result.status === 'none') {
-        setRestoreMessage('Aktif abonelik bulunamadı.');
-      } else {
-        setRestoreMessage('Abonelik şu anda doğrulanamıyor. Lütfen biraz sonra tekrar dene.');
-      }
+      setRestoreMessage(restoreResultMessage(result));
     } finally {
       if (_mounted.current) {
         setIsRestoring(false);

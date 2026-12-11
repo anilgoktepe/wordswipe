@@ -30,6 +30,7 @@ import {
   lessonEarnsStreakBonus, isSavedLessonKind, restoreQuestions, toStoredQuestion,
   type LessonKind, type LessonQuizState,
 } from '../utils/activeLesson';
+import type { SessionFocus } from '../utils/adPolicy';
 
 // Haptics helper — only fires on native
 function haptic(type: 'success' | 'error' | 'light') {
@@ -47,7 +48,7 @@ function haptic(type: 'success' | 'error' | 'light') {
 
 interface Props {
   navigation: any;
-  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords'; kind?: LessonKind } };
+  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords'; kind?: LessonKind; focus?: SessionFocus } };
 }
 
 export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -315,7 +316,9 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       type: 'SET_SESSION_RESULTS',
       results: { correct, incorrect, wrongWordIds, xpBefore: xpBeforeRef.current },
     });
-    navigation.replace('Results');
+    // Results needs the kind and focus: a redo shows no ad and offers no
+    // reminder; Zorlu Kelimeler shows no ad (utils/adPolicy adFreeSession).
+    navigation.replace('Results', { kind: lessonKind, focus: route?.params?.focus });
   };
 
   if (questions.length === 0) {
@@ -528,27 +531,32 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <ModalScroll>
+            <ModalScroll
+              footer={
+                <>
+                  <TouchableOpacity
+                    onPress={() => setShowExitModal(false)}
+                    accessibilityRole="button"
+                    style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
+                  >
+                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={confirmExit}
+                    accessibilityRole="button"
+                    style={styles.modalBtnSecondary}
+                  >
+                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
+                  </TouchableOpacity>
+                </>
+              }
+            >
               <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
               <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 {lessonId
                   ? 'Kaldığın yer kaydedildi; Ana Sayfa\'dan devam edebilirsin.'
                   : 'Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?'}
               </Text>
-              <TouchableOpacity
-                onPress={() => setShowExitModal(false)}
-                accessibilityRole="button"
-                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
-              >
-                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={confirmExit}
-                accessibilityRole="button"
-                style={styles.modalBtnSecondary}
-              >
-                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
-              </TouchableOpacity>
             </ModalScroll>
           </View>
         </View>

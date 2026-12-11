@@ -69,8 +69,8 @@ const BENEFITS = [
   {
     iconLib: 'ion' as const,
     icon: 'trending-up' as const,
-    title: 'Zorlu kelimelerini pekiştir',
-    desc: 'Yanıldığın kelimeleri tekrar et, öğrendiklerini düzenli olarak tazele',
+    title: 'Zorlu kelimelerini tekrar et',
+    desc: 'Yanıldığın kelimeleri yeniden gör, doğru bildiklerini düzenli olarak tazele',
   },
 ];
 
@@ -82,8 +82,8 @@ const HOW_IT_WORKS = [
   },
   {
     num: '2',
-    title: 'Quiz ve tekrar ile pekiştir',
-    desc: 'Öğrendiklerini test et, zorlandığın kelimeleri tekrar gör.',
+    title: 'Quiz ve tekrar ile çalış',
+    desc: 'Kelimeleri test et, zorlandığın kelimeleri tekrar gör.',
   },
   {
     num: '3',

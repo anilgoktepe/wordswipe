@@ -496,6 +496,13 @@ export async function restoreSubscriptions(): Promise<RestoreResult> {
   return isPremium ? { status: 'restored' } : { status: 'none' };
 }
 
+/** The restore result as shown to the user (paywall and Settings). */
+export function restoreResultMessage(result: RestoreResult): string {
+  if (result.status === 'restored') return 'Aboneliğiniz başarıyla geri yüklendi!';
+  if (result.status === 'none') return 'Aktif abonelik bulunamadı.';
+  return 'Abonelik şu anda doğrulanamıyor. Lütfen biraz sonra tekrar dene.';
+}
+
 /**
  * Whether the store lists an active subscription of ours on this Apple ID:
  * true / false, or null when the store could not be asked.

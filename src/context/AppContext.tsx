@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useReducer, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState as RNAppState } from 'react-native';
+import { AppState as RNAppState, useColorScheme } from 'react-native';
 import { Word, getLocalWords, getWords, WordSource, getEffectiveVocab } from '../services/vocabularyService';
 import { DEBUG_FORCE_PREMIUM } from '../utils/monetization';
 import {
@@ -13,8 +13,10 @@ import { type ActiveLesson, type SavedLessonKind, type LessonQuizState } from '.
 import {
   withAppliedAward, withPendingAttempt, withoutPendingAttempts, type PendingSentenceAttempt,
 } from '../utils/sentenceAwardLedger';
-import { startQuizStats, countQuizFirstAnswer, type QuizStats } from '../utils/progressStats';
+import { startQuizStats, countQuizFirstAnswer, isKnownCorrect, type QuizStats } from '../utils/progressStats';
 import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
+import { isThemePreference, resolveDarkMode, type ThemePreference } from '../utils/theme';
+import { type AdFormat } from '../utils/adPolicy';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -40,7 +42,16 @@ export interface AppState {
   difficultWords: number[];
   learnedWordIds: number[];
 
+  /**
+   * The effective appearance every screen reads: themePreference resolved
+   * against the device setting.  Derived — set only through
+   * SET_THEME_PREFERENCE / SET_SYSTEM_DARK / LOAD_STATE.
+   */
   darkMode: boolean;
+  /** Sistem / Açık / Koyu (Settings).  A setting, kept across a progress reset. */
+  themePreference: ThemePreference;
+  /** The device appearance (useColorScheme); not persisted. */
+  systemDark: boolean;
   sessionWords: Word[];
   sessionResults: {
     correct: number;
@@ -63,10 +74,14 @@ export interface AppState {
   // ── Ad system ──────────────────────────────────────────────────────────────
   /** Premium users see no ads */
   isPremium: boolean;
-  /** How many ads have been shown today */
-  dailyAdsShown: number;
-  /** Date string matching dailyAdsShown — resets counter on a new day */
+  /** Results banners shown today (own daily cap, utils/adPolicy AD_FREQUENCY) */
+  dailyBannersShown: number;
+  /** Interstitials shown today (own daily cap, utils/adPolicy AD_FREQUENCY) */
+  dailyInterstitialsShown: number;
+  /** Day of both counts above — they reset on a new day */
   adsDate: string;
+  /** When the last full-screen ad (interstitial or rewarded) closed; not day-bound */
+  lastFullScreenAdAt: number | null;
 
   /**
    * Words manually added by the user via "Kelime Ekle".
@@ -105,20 +120,23 @@ export interface AppState {
 
   // ── Free-tier lesson bonus ─────────────────────────────────────────────────
   /**
-   * True once the FREE base session has been dispatched today (SET_SESSION_WORDS
-   * fired from handleStartLesson for the first daily free lesson).
-   *
-   * This is the gate sentinel for the base lesson.  We cannot use
-   * dailyProgress >= FREE_SESSION_CAP for gating because dailyProgress only
-   * increments on FIRST-ATTEMPT-CORRECT answers (QuizScreen dispatches
-   * MARK_WORD_LEARNED only when isFirstAttempt is true).  A user who answers
-   * any word wrong on first attempt will finish a 5-word session with
-   * dailyProgress < 5, meaning both the repeat-session gate and the rewarded-ad
-   * CTA condition would silently fail for the rest of the day.
-   *
-   * Resets every calendar day alongside dailyProgress.
+   * Free lessons started today (START_LESSON 'free-base'), the gate for the
+   * daily allowance (utils/dailyAllowance.ts, FREE_DAILY_LESSONS).  Counted at
+   * the start, not from dailyProgress: that only counts first-attempt-correct
+   * answers, so a lesson with a wrong answer would never use its right.
+   * Shared by every level (SET_LEVEL leaves it alone).  Resets every calendar
+   * day.  Replaces the one-lesson flag dailyBaseSessionStarted (migrated).
    */
-  dailyBaseSessionStarted: boolean;
+  dailyFreeLessonsStarted: number;
+  /** Saved lessons finished today (FINISH_LESSON) — the daily goal.  Resets every calendar day. */
+  dailyLessonsCompleted: number;
+  /**
+   * False until the user leaves the Results of their first session: until
+   * then no ad, no consent form, no Premium prompt and no reminder prompt.
+   * Kept across a progress reset; an older save with any progress counts as
+   * done (utils/progressMigration.ts).
+   */
+  firstSessionComplete: boolean;
 
   /**
    * True once a free user has watched the rewarded ad to claim the +5 lesson
@@ -180,7 +198,8 @@ export type Action =
   | { type: 'REMOVE_DIFFICULT_WORD'; wordId: number }
   | { type: 'MARK_WORD_LEARNED'; wordId: number; evidence?: Evidence }
   | { type: 'AWARD_QUIZ_XP'; wordId: number; amount: number }
-  | { type: 'TOGGLE_DARK_MODE' }
+  | { type: 'SET_THEME_PREFERENCE'; preference: ThemePreference }
+  | { type: 'SET_SYSTEM_DARK'; dark: boolean }
   | { type: 'SET_SESSION_WORDS'; words: Word[] }
   | { type: 'SET_SESSION_RESULTS'; results: AppState['sessionResults'] }
   | { type: 'SET_LAST_LESSON_WORDS'; wordIds: number[] }
@@ -188,7 +207,9 @@ export type Action =
   | { type: 'SET_LESSON_SIZE'; size: number }
   | { type: 'LOAD_STATE'; state: Partial<AppState> }
   | { type: 'RESET_PROGRESS' }
-  | { type: 'RECORD_AD_SHOWN' }
+  /** A copy from utils/progressSnapshot.ts (undo of a reset). */
+  | { type: 'RESTORE_PROGRESS'; state: unknown }
+  | { type: 'RECORD_AD_SHOWN'; format: AdFormat }
   | { type: 'SET_PREMIUM'; isPremium: boolean }
   | { type: 'SET_PRACTICE_SEEN_IDS'; ids: number[] }
   | { type: 'CLAIM_LESSON_BONUS' }
@@ -206,6 +227,8 @@ export type Action =
   | { type: 'LESSON_QUIZ_START'; id: string; quiz: LessonQuizState }
   | { type: 'LESSON_QUIZ_PROGRESS'; id: string; patch: Partial<LessonQuizState> }
   | { type: 'FINISH_LESSON'; id: string }
+  | { type: 'DISCARD_LESSON'; id: string }
+  | { type: 'COMPLETE_FIRST_SESSION' }
   // Sentence Builder awards (Sprint 8.5, A3)
   | { type: 'APPLY_SENTENCE_AWARD'; awardId: string; xp: number }
   | { type: 'SENTENCE_ATTEMPT_PENDING'; attemptId: string }
@@ -225,6 +248,8 @@ export const initialState: AppState = {
   difficultWords: [],
   learnedWordIds: [],
   darkMode: false,
+  themePreference: 'system',
+  systemDark: false,
   sessionWords: [],
   sessionResults: null,
   lastLessonWordIds: [],
@@ -234,10 +259,14 @@ export const initialState: AppState = {
   todayDate: new Date().toDateString(),
   dailyLearnedIds: [],
   isPremium: DEBUG_FORCE_PREMIUM,
-  dailyAdsShown: 0,
+  dailyBannersShown: 0,
+  dailyInterstitialsShown: 0,
   adsDate: new Date().toDateString(),
+  lastFullScreenAdAt: null,
   practiceSeenIds: [],
-  dailyBaseSessionStarted: false,
+  dailyFreeLessonsStarted: 0,
+  dailyLessonsCompleted: 0,
+  firstSessionComplete: false,
   dailyLessonBonusClaimed: false,
   dailyBonusSessionStarted: false,
   customWords: [],
@@ -264,7 +293,7 @@ function deriveFromProgress(
   const difficultWords: number[] = [];
   for (const key of Object.keys(wp)) {
     const id = Number(key);
-    if (wp[id].isLearned)   learnedWordIds.push(id);
+    if (isKnownCorrect(wp[id])) learnedWordIds.push(id);
     if (wp[id].isDifficult) difficultWords.push(id);
   }
   return { learnedWordIds, difficultWords };
@@ -303,10 +332,12 @@ function rollDay(state: AppState, now: number): AppState {
     todayDate:                today,
     dailyProgress:            0,
     dailyLearnedIds:          [],
-    dailyBaseSessionStarted:  false,
+    dailyFreeLessonsStarted:  0,
+    dailyLessonsCompleted:    0,
     dailyLessonBonusClaimed:  false,
     dailyBonusSessionStarted: false,
-    dailyAdsShown:            0,
+    dailyBannersShown:        0,
+    dailyInterstitialsShown:  0,
     adsDate:                  today,
     lastReviewWordIds:        [],
     quizXpWordIds:            [],
@@ -317,15 +348,11 @@ function rollDay(state: AppState, now: number): AppState {
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     // ── Simple non-progress actions ──────────────────────────────────────────
+    // The daily allowance is shared by every level: a level change opens no
+    // extra free or bonus lesson (P2-2).
     case 'SET_LEVEL':
       if (action.level === state.level) return state;
-      return {
-        ...state,
-        level: action.level,
-        dailyBaseSessionStarted: false,
-        dailyBonusSessionStarted: false,
-        lastLessonWordIds: [],
-      };
+      return { ...state, level: action.level, lastLessonWordIds: [] };
 
     case 'UPDATE_STREAK': {
       // Calendar days, not now − 24 h (wrong on DST nights); see isCurrentDay.
@@ -344,8 +371,13 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...day, xp: day.xp + action.amount, quizXpWordIds: [...day.quizXpWordIds, action.wordId] };
     }
 
-    case 'TOGGLE_DARK_MODE':
-      return { ...state, darkMode: !state.darkMode };
+    case 'SET_THEME_PREFERENCE':
+      if (!isThemePreference(action.preference)) return state;
+      return { ...state, themePreference: action.preference, darkMode: resolveDarkMode(action.preference, state.systemDark) };
+
+    case 'SET_SYSTEM_DARK':
+      if (action.dark === state.systemDark) return state;
+      return { ...state, systemDark: action.dark, darkMode: resolveDarkMode(state.themePreference, action.dark) };
 
     case 'SET_SESSION_WORDS': {
       // Seed every lesson word into wordProgress if not already present.
@@ -436,12 +468,14 @@ export function reducer(state: AppState, action: Action): AppState {
       const today = dayString(now);
       const isNewDay     = !isCurrentDay(loaded.todayDate, now);
       const savedAdsDate = loaded.adsDate ?? '';
-      const isNewAdsDay  = savedAdsDate !== today;
+      const isNewAdsDay  = !isCurrentDay(savedAdsDate, now);
 
       // ── Streak validation on load ────────────────────────────────────────────
       // If the user hasn't studied yesterday or today, the streak is broken.
       const savedLastStudy = loaded.lastStudyDate ?? null;
       const validatedStreak = liveStreak(loaded.streak ?? 0, savedLastStudy, now);
+      // The migration maps an older save's darkMode to a preference.
+      const themePreference = loaded.themePreference ?? 'system';
 
       return {
         ...state,
@@ -449,7 +483,8 @@ export function reducer(state: AppState, action: Action): AppState {
         xp:                loaded.xp                ?? state.xp,
         streak:            validatedStreak,
         lastStudyDate:     savedLastStudy,
-        darkMode:          loaded.darkMode          ?? state.darkMode,
+        themePreference,
+        darkMode:          resolveDarkMode(themePreference, state.systemDark),
         lastLessonWordIds: loaded.lastLessonWordIds ?? state.lastLessonWordIds,
         lessonSize:        loaded.lessonSize        ?? state.lessonSize,
         wordProgress,
@@ -464,14 +499,19 @@ export function reducer(state: AppState, action: Action): AppState {
         schemaVersion:     SCHEMA_VERSION,
         // Ad state
         isPremium:             DEBUG_FORCE_PREMIUM || (loaded.isPremium ?? false),
-        dailyAdsShown:         isNewAdsDay ? 0 : (loaded.dailyAdsShown   ?? 0),
-        adsDate:               today,
+        dailyBannersShown:       isNewAdsDay ? 0 : (loaded.dailyBannersShown       ?? 0),
+        dailyInterstitialsShown: isNewAdsDay ? 0 : (loaded.dailyInterstitialsShown ?? 0),
+        adsDate:               isNewAdsDay ? today : savedAdsDate,
+        lastFullScreenAdAt:    loaded.lastFullScreenAdAt ?? null,
         // Practice cycle — persisted across restarts; never day-reset
         practiceSeenIds:       loaded.practiceSeenIds ?? [],
         // Lesson bonus + session-started flags all reset every calendar day
-        dailyBaseSessionStarted:   isNewDay ? false : (loaded.dailyBaseSessionStarted   ?? false),
+        dailyFreeLessonsStarted:   isNewDay ? 0 : (loaded.dailyFreeLessonsStarted   ?? 0),
+        dailyLessonsCompleted:     isNewDay ? 0 : (loaded.dailyLessonsCompleted     ?? 0),
         dailyLessonBonusClaimed:   isNewDay ? false : (loaded.dailyLessonBonusClaimed   ?? false),
         dailyBonusSessionStarted:  isNewDay ? false : (loaded.dailyBonusSessionStarted  ?? false),
+        // The migration sets it for a save from before the flag (any progress → done).
+        firstSessionComplete: loaded.firstSessionComplete ?? false,
         // Custom words — always restored as-is
         customWords: loaded.customWords ?? [],
         // Know hint — persisted; new installs/missing field defaults to false
@@ -495,14 +535,25 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     // ── Ad impression tracking ────────────────────────────────────────────────
+    // Each format its own count (utils/adPolicy AD_FREQUENCY): a banner counts
+    // only as a banner, an interstitial only as an interstitial, a rewarded ad
+    // in neither.  A full-screen ad (interstitial, rewarded) starts the gap.
     case 'RECORD_AD_SHOWN': {
       // rollDay first: past midnight on a stale state the next answer would
-      // otherwise roll the day and wipe this count.
-      const day = rollDay(state, Date.now());
-      const today = new Date().toDateString();
-      // Reset counter if somehow called on a new day before LOAD_STATE fires
-      const base = day.adsDate === today ? day.dailyAdsShown : 0;
-      return { ...day, dailyAdsShown: base + 1, adsDate: today };
+      // otherwise roll the day and wipe this count.  Same day rule as rollDay
+      // (isCurrentDay), so a zone change cannot open a second daily ad quota.
+      const now = Date.now();
+      const day = rollDay(state, now);
+      const sameDay = isCurrentDay(day.adsDate, now);
+      const banners = sameDay ? day.dailyBannersShown : 0;
+      const interstitials = sameDay ? day.dailyInterstitialsShown : 0;
+      return {
+        ...day,
+        adsDate:                 sameDay ? day.adsDate : dayString(now),
+        dailyBannersShown:       banners + (action.format === 'banner' ? 1 : 0),
+        dailyInterstitialsShown: interstitials + (action.format === 'interstitial' ? 1 : 0),
+        lastFullScreenAdAt:      action.format === 'banner' ? day.lastFullScreenAdAt : now,
+      };
     }
 
     // ── Subscription entitlement ─────────────────────────────────────────────
@@ -534,13 +585,12 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...rollDay(state, Date.now()), dailyBonusSessionStarted: true };
 
     // ── Base session started ──────────────────────────────────────────────────
-    // Fired by handleStartLesson the moment the first daily free lesson is
-    // dispatched. Replaces dailyProgress >= FREE_SESSION_CAP as the gate
-    // sentinel because dailyProgress only increments on first-attempt-correct
-    // answers — any wrong answer in a 5-word session leaves dailyProgress < 5,
-    // which would silently allow re-entry and break the bonus ad CTA condition.
-    case 'MARK_BASE_SESSION_STARTED':
-      return { ...rollDay(state, Date.now()), dailyBaseSessionStarted: true };
+    // Uses one of today's free lessons (START_LESSON does the same for a
+    // lesson started from Home).
+    case 'MARK_BASE_SESSION_STARTED': {
+      const day = rollDay(state, Date.now());
+      return { ...day, dailyFreeLessonsStarted: day.dailyFreeLessonsStarted + 1 };
+    }
 
     // ── Paused lesson (A10, utils/activeLesson.ts) ───────────────────────────
     // Starting a lesson from Home records it and uses the day's free right in
@@ -553,7 +603,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const seeded = reducer(day, { type: 'SET_SESSION_WORDS', words: action.words });
       return {
         ...seeded,
-        ...(action.kind === 'free-base' ? { dailyBaseSessionStarted: true } : {}),
+        ...(action.kind === 'free-base' ? { dailyFreeLessonsStarted: day.dailyFreeLessonsStarted + 1 } : {}),
         ...(action.kind === 'free-bonus' ? { dailyBonusSessionStarted: true } : {}),
         activeLesson: {
           id: action.id,
@@ -588,9 +638,23 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, activeLesson: { ...l, quiz: { ...l.quiz, ...action.patch } } };
     }
 
-    case 'FINISH_LESSON':
+    // A finished lesson counts toward today's goal (utils/dailyAllowance dailyGoal).
+    case 'FINISH_LESSON': {
+      if (state.activeLesson?.id !== action.id) return state;
+      const day = rollDay(state, Date.now());
+      return { ...day, activeLesson: null, dailyLessonsCompleted: day.dailyLessonsCompleted + 1 };
+    }
+
+    // A paused lesson that can no longer run (all its words deleted) is
+    // dropped: it finished nothing, so the daily goal does not move.  The free
+    // lesson it started with stays used.
+    case 'DISCARD_LESSON':
       if (state.activeLesson?.id !== action.id) return state;
       return { ...state, activeLesson: null };
+
+    // Results of the first session left (ResultsScreen).
+    case 'COMPLETE_FIRST_SESSION':
+      return state.firstSessionComplete ? state : { ...state, firstSessionComplete: true };
 
     // ── Sentence Builder awards (A3, utils/sentenceAwardLedger.ts) ───────────
     // The server decided the amount; the app adds each award id once.
@@ -669,26 +733,84 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     // ── Full reset (keeps level + dark mode + premium status) ────────────────
-    case 'RESET_PROGRESS':
+    // Today's lesson rights, bonus, ad counts, ad gap and quiz-XP ledger are not
+    // progress: a reset (or reset + undo) must not open another free lesson
+    // or pay a word twice today.  Kept for the same day only, as in
+    // RESTORE_PROGRESS.
+    case 'RESET_PROGRESS': {
+      const now = Date.now();
+      const day = rollDay(state, now);
+      const adsToday = isCurrentDay(day.adsDate, now);
       return {
         ...initialState,
         level:       state.level,
         darkMode:    state.darkMode,
+        themePreference: state.themePreference,
+        systemDark:  state.systemDark,
         isPremium:   state.isPremium,   // preserve subscription across resets
         customWords: state.customWords, // preserve user's own word list across resets
         profileName: state.profileName, // preserve display name across learning resets
         reminder:    state.reminder,    // a setting, like dark mode
+        // The first-session experience (no ads, no consent form) is not repeated.
+        firstSessionComplete: state.firstSessionComplete,
         // An award applied before the reset must not pay again into the new start.
         appliedSentenceAwards: state.appliedSentenceAwards,
         // initialState.todayDate is computed once at module load and can be
-        // stale if the app runs past midnight. Always use the real current date
-        // so dailyLearnedIds / dailyProgress start clean from the correct day.
-        todayDate:          new Date().toDateString(),
-        adsDate:            new Date().toDateString(),
-        dailyBaseSessionStarted: false,
-        dailyLessonBonusClaimed: false,
-        dailyBonusSessionStarted: false,
+        // stale if the app runs past midnight; rollDay gives the real day.
+        todayDate:               day.todayDate,
+        adsDate:                 adsToday ? day.adsDate : dayString(now),
+        dailyBannersShown:       adsToday ? day.dailyBannersShown : 0,
+        dailyInterstitialsShown: adsToday ? day.dailyInterstitialsShown : 0,
+        lastFullScreenAdAt:      day.lastFullScreenAdAt,
+        dailyFreeLessonsStarted: day.dailyFreeLessonsStarted,
+        dailyLessonsCompleted:   day.dailyLessonsCompleted,
+        dailyLessonBonusClaimed: day.dailyLessonBonusClaimed,
+        dailyBonusSessionStarted: day.dailyBonusSessionStarted,
+        quizXpWordIds:           day.quizXpWordIds,
       };
+    }
+
+    // ── Undo a reset (Settings, utils/progressSnapshot.ts) ───────────────────
+    // The copy goes through LOAD_STATE (the cold-start migration), so it is
+    // never trusted raw.  What RESET_PROGRESS keeps stays as it is now, and
+    // today's quiz-XP ledger and free-lesson gates stay used: an undo must not
+    // pay a word twice in a day or hand out a second free lesson.
+    case 'RESTORE_PROGRESS': {
+      const snap = action.state;
+      if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return state;
+      const now = Date.now();
+      const cur = rollDay(state, now);
+      const restored = reducer(cur, { type: 'LOAD_STATE', state: snap as Partial<AppState> });
+      const keptCustomIds = new Set(cur.customWords.map(w => w.id));
+      const goneCustomIds = new Set(restored.customWords.map(w => w.id).filter(id => !keptCustomIds.has(id)));
+      const wordProgress = goneCustomIds.size === 0
+        ? restored.wordProgress
+        : Object.fromEntries(Object.entries(restored.wordProgress).filter(([id]) => !goneCustomIds.has(Number(id))));
+      return {
+        ...restored,
+        wordProgress,
+        ...deriveFromProgress(wordProgress),
+        level:                 cur.level,
+        themePreference:       cur.themePreference,
+        darkMode:              cur.darkMode,
+        isPremium:             cur.isPremium,
+        customWords:           cur.customWords,
+        profileName:           cur.profileName,
+        reminder:              cur.reminder,
+        appliedSentenceAwards: cur.appliedSentenceAwards,
+        pendingSentenceAttempts: cur.pendingSentenceAttempts,
+        activeLesson:          cur.activeLesson ?? restored.activeLesson,
+        quizXpWordIds:         [...new Set([...restored.quizXpWordIds, ...cur.quizXpWordIds])],
+        dailyFreeLessonsStarted:  Math.max(restored.dailyFreeLessonsStarted, cur.dailyFreeLessonsStarted),
+        dailyLessonsCompleted:    Math.max(restored.dailyLessonsCompleted, cur.dailyLessonsCompleted),
+        firstSessionComplete:     restored.firstSessionComplete || cur.firstSessionComplete,
+        dailyLessonBonusClaimed:  restored.dailyLessonBonusClaimed  || cur.dailyLessonBonusClaimed,
+        dailyBonusSessionStarted: restored.dailyBonusSessionStarted || cur.dailyBonusSessionStarted,
+        dailyBannersShown:       Math.max(restored.dailyBannersShown, cur.dailyBannersShown),
+        dailyInterstitialsShown: Math.max(restored.dailyInterstitialsShown, cur.dailyInterstitialsShown),
+        lastFullScreenAdAt:      Math.max(restored.lastFullScreenAdAt ?? 0, cur.lastFullScreenAdAt ?? 0) || null,
+      };
+    }
 
     default:
       return state;
@@ -725,7 +847,7 @@ export const CORRUPT_KEY_PREFIX = '@wordswipe_state_corrupt_';
  * (learnedWordIds / difficultWords), which LOAD_STATE recomputes.
  */
 export function persistableState(state: AppState) {
-  const { sessionWords, sessionResults, learnedWordIds, difficultWords, ...persistable } = state;
+  const { sessionWords, sessionResults, learnedWordIds, difficultWords, systemDark, ...persistable } = state;
   return persistable;
 }
 
@@ -762,8 +884,15 @@ export async function readSavedState(now: number): Promise<unknown> {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  // The first render already has the device appearance, so a system-dark
+  // phone never flashes the light theme.
+  const systemDark = useColorScheme() === 'dark';
+  const [state, dispatch] = useReducer(reducer, initialState, s => reducer(s, { type: 'SET_SYSTEM_DARK', dark: systemDark }));
   const [isLoaded, setIsLoaded] = useState(false);
+
+  useEffect(() => {
+    dispatch({ type: 'SET_SYSTEM_DARK', dark: systemDark });
+  }, [systemDark]);
 
   // ── Vocabulary source ──────────────────────────────────────────────────────
   // Preserved for future use. Does NOT affect the main lesson/quiz/progress

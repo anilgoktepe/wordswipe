@@ -21,7 +21,6 @@ import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
-import { useInterstitialAd } from '../hooks/useInterstitialAd';
 import { Word, PartOfSpeech } from '../data/vocabulary';
 import { getTheme, toneColors, brand, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
 import { BrandSurface } from '../components/BrandSurface';
@@ -31,6 +30,7 @@ import { ProgressBar } from '../components/ProgressBar';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { prefetchEnrichments } from '../services/wordEnrichment';
 import { SoundService } from '../utils/sound';
+import type { SessionFocus } from '../utils/adPolicy';
 
 function haptic(type: 'light' | 'medium' | 'success' | 'warning') {
   if (Platform.OS === 'web') return;
@@ -184,7 +184,7 @@ const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; 
 interface Props {
   navigation: any;
   /** Set for sessions that use no daily right and are not saved (A1 / A10). */
-  route?: { params?: { kind?: 'redo' | 'practice' } };
+  route?: { params?: { kind?: 'redo' | 'practice'; focus?: SessionFocus } };
 }
 
 const FlashCard: React.FC<{
@@ -505,7 +505,6 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   const [showSwipeHint, setShowSwipeHint] = useState(!state.hasSeenSwipeHint);
   const swipeHintAnim = useRef(new Animated.Value(0)).current;
   const knowHintFromSwipeRef = useRef(false);
-  const { showInterstitial } = useInterstitialAd();
 
   const words = state.sessionWords.length > 0 ? state.sessionWords : getDailyWords();
 
@@ -567,8 +566,9 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
       selfRatings: selfRatingsRef.current,
       source: 'lesson',
       kind: transientKind ?? lessonRef.current?.kind,
+      focus: route?.params?.focus,
     });
-  }, [words, dispatch, navigation, transientKind]);
+  }, [words, dispatch, navigation, transientKind, route?.params?.focus]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < words.length - 1) {
@@ -579,10 +579,11 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, [currentIndex, words.length, finishLesson, dispatch]);
 
-  const handleFinish = useCallback(async () => {
-    await showInterstitial();
+  // No ad between the flashcards and the quiz: the interstitial comes after
+  // Results (ResultsScreen), at a natural break.
+  const handleFinish = useCallback(() => {
     finishLesson(currentIndex);
-  }, [currentIndex, finishLesson, showInterstitial]);
+  }, [currentIndex, finishLesson]);
 
   const handleSwipeRight = useCallback(() => {
     setShowSwipeHint(false);
@@ -809,29 +810,34 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <ModalScroll>
+            <ModalScroll
+              footer={
+                <>
+                  <TouchableOpacity
+                    onPress={() => setShowExitModal(false)}
+                    accessibilityRole="button"
+                    style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
+                  >
+                    <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye Devam</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowExitModal(false);
+                      navigation.navigate('Main');
+                    }}
+                    accessibilityRole="button"
+                    style={styles.modalBtnSecondary}
+                  >
+                    <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
+                  </TouchableOpacity>
+                </>
+              }
+            >
               <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Dersten çıkılsın mı?</Text>
               <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 Bu derste {words.length - currentIndex} kelime kaldı.
                 {lessonRef.current ? ' Ana Sayfa\'dan kaldığın yerden devam edebilirsin.' : ''}
               </Text>
-              <TouchableOpacity
-                onPress={() => setShowExitModal(false)}
-                accessibilityRole="button"
-                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
-              >
-                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye Devam</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowExitModal(false);
-                  navigation.navigate('Main');
-                }}
-                accessibilityRole="button"
-                style={styles.modalBtnSecondary}
-              >
-                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
-              </TouchableOpacity>
             </ModalScroll>
           </View>
         </View>
@@ -846,61 +852,66 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
-            <ModalScroll>
+            <ModalScroll
+              footer={
+                <>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowKnowHintModal(false);
+                      markKnowHintSeen();
+                      haptic('success');
+                      if (knowHintFromSwipeRef.current) {
+                        knowHintFromSwipeRef.current = false;
+                        handleNext(); // card already flew off; just advance
+                      } else {
+                        setSwipeCommand('left');
+                      }
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.modalBtnPrimary, { backgroundColor: toneColors(theme, 'success').bg, borderColor: theme.correct, borderWidth: 1.5 }]}
+                  >
+                    <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.modalBtnPrimaryText, { color: toneColors(theme, 'success').fg }]}>Evet, bu kelimeyi iyi biliyorum</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowKnowHintModal(false);
+                      markKnowHintSeen();
+                      haptic('warning');
+                      if (knowHintFromSwipeRef.current) {
+                        knowHintFromSwipeRef.current = false;
+                        selfRatingsRef.current[words[currentIndex].id] = 'dont_know';
+                        handleNext();
+                      } else {
+                        setSwipeCommand('right');
+                      }
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill, marginTop: spacing.sm }]}
+                  >
+                    <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye başla</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowKnowHintModal(false);
+                      if (knowHintFromSwipeRef.current) {
+                        // Card already gone — must advance regardless
+                        knowHintFromSwipeRef.current = false;
+                        handleNext();
+                      }
+                    }}
+                    accessibilityRole="button"
+                    style={styles.modalBtnSecondary}
+                  >
+                    <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>İptal</Text>
+                  </TouchableOpacity>
+                </>
+              }
+            >
               <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Biliyor musun?</Text>
               <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 Bu kelimeyi bildiğin için, testlerde ve tekrarlarda daha az karşına çıkaracağız.{'\n\n'}
                 Pratik yapmak istiyorsan sağdaki "Öğren" butonunu kullanabilirsin.
               </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowKnowHintModal(false);
-                  markKnowHintSeen();
-                  haptic('success');
-                  if (knowHintFromSwipeRef.current) {
-                    knowHintFromSwipeRef.current = false;
-                    handleNext(); // card already flew off; just advance
-                  } else {
-                    setSwipeCommand('left');
-                  }
-                }}
-                accessibilityRole="button"
-                style={[styles.modalBtnPrimary, { backgroundColor: toneColors(theme, 'success').bg, borderColor: theme.correct, borderWidth: 1.5 }]}
-              >
-                <Text style={[styles.modalBtnPrimaryText, { color: toneColors(theme, 'success').fg }]}>Evet, bu kelimeyi iyi biliyorum</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowKnowHintModal(false);
-                  markKnowHintSeen();
-                  haptic('warning');
-                  if (knowHintFromSwipeRef.current) {
-                    knowHintFromSwipeRef.current = false;
-                    selfRatingsRef.current[words[currentIndex].id] = 'dont_know';
-                    handleNext();
-                  } else {
-                    setSwipeCommand('right');
-                  }
-                }}
-                accessibilityRole="button"
-                style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill, marginTop: spacing.sm }]}
-              >
-                <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye başla</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  setShowKnowHintModal(false);
-                  if (knowHintFromSwipeRef.current) {
-                    // Card already gone — must advance regardless
-                    knowHintFromSwipeRef.current = false;
-                    handleNext();
-                  }
-                }}
-                accessibilityRole="button"
-                style={styles.modalBtnSecondary}
-              >
-                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>İptal</Text>
-              </TouchableOpacity>
             </ModalScroll>
           </View>
         </View>

@@ -21,7 +21,8 @@ import { ProgressBar } from '../components/ProgressBar';
 import { Notice } from '../components/Notice';
 import { BrandSurface } from '../components/BrandSurface';
 import { useReduceMotion } from '../hooks/useReduceMotion';
-import { getLocalWords } from '../services/vocabularyService';
+import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
+import { countMet, countKnownCorrect } from '../utils/progressStats';
 import { getTheme, toneColors, brand, spacing, radius, typography, minTouch, motion } from '../utils/theme';
 import {
   ALL_LESSON_SIZES,
@@ -32,10 +33,18 @@ import {
 } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
 import { REWARDED_UNIT_ID } from '../config/adConfig';
-import { rewardedAvailability, rewardedChoice } from '../utils/adPolicy';
+import { rewardedAvailability, rewardedChoice, rewardedLabel } from '../utils/adPolicy';
 import { adConsent, useConsentStatus } from '../services/adConsent';
 import { reviewSubtitle } from '../utils/reviewQueue';
 import { newLessonId, type SavedLessonKind } from '../utils/activeLesson';
+import {
+  bonusWordsActive as bonusWordsActiveFor,
+  lessonLocked as lessonLockedFor,
+  canOfferLessonBonus,
+  premiumPromptsAllowed,
+  dailyGoal,
+  homePrimary,
+} from '../utils/dailyAllowance';
 
 const { width } = Dimensions.get('window');
 const vocabulary = getLocalWords();
@@ -77,35 +86,20 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   // ── Monetization local state — must be before session-size derivations ───
   const isPremium = state.isPremium;
 
-  // ── Free-tier daily lesson bonus ─────────────────────────────────────────
-  // The rewarded +5 is a one-time daily extension, not a repeatable reset.
-  // All ad-offer UI, tap-handler guards, and reward-callback checks must
-  // derive from a single computed truth so they can never drift apart.
-
-  // bonusWordsActive — the rewarded bonus was claimed today and the bonus
-  //   session has not yet been dispatched.  Drives effectiveCap (+5 words)
-  //   and the handleStartLesson gate bypass.
+  // ── Free-tier daily allowance (utils/dailyAllowance.ts) ──────────────────
+  // FREE_DAILY_LESSONS free lessons a day, shared by every level; the
+  // rewarded +5 is a one-time daily extension offered after both are used
+  // (never in the first session).  All ad-offer UI, tap-handler guards and
+  // reward-callback checks derive from the same rules so they cannot drift.
   //
-  //   Intentionally has NO dailyProgress check: eligibility is based solely
-  //   on whether the session was started, not on how many words were answered
-  //   correctly.  A user who answered all 5 base words wrong still has a valid
-  //   base session behind them and can use their bonus.
-  const bonusWordsActive = !isPremium
-    && state.dailyLessonBonusClaimed
-    && !state.dailyBonusSessionStarted;
-
-  // canOfferLessonBonusAd — the ONLY condition under which it is valid to
-  //   show and play the rewarded lesson-bonus ad.  Both checks must pass:
-  //
-  //   (1) !dailyLessonBonusClaimed  — bonus not yet claimed today
-  //   (2) dailyBaseSessionStarted   — base session has been started (something
-  //                                   to extend); replaces the old
-  //                                   dailyProgress >= FREE_SESSION_CAP check
-  //                                   so that eligibility is not tied to how
-  //                                   many words the user got right first-attempt.
-  const canOfferLessonBonusAd = !isPremium
-    && !state.dailyLessonBonusClaimed
-    && state.dailyBaseSessionStarted;
+  // bonusWordsActive — the +5 was claimed today and its lesson has not
+  //   started yet.  Drives effectiveCap (+5 words) and the lesson gate bypass.
+  const bonusWordsActive = bonusWordsActiveFor(state);
+  // canOfferLessonBonusAd — the ONLY condition under which the rewarded
+  //   lesson-bonus ad may be shown and played.
+  const canOfferLessonBonusAd = canOfferLessonBonus(state);
+  // Premium links / rows: not for Premium, not during the first session.
+  const showPremiumPrompts = premiumPromptsAllowed(state);
   // No ad can come in this launch (ads off in this build, no rewarded unit,
   // or the consent gate decided against ads): the ad-funded bonus is not
   // offered, instead of a "not ready yet" that never resolves.
@@ -143,18 +137,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     ? Infinity
     : bonusWordsActive ? FREE_SESSION_CAP + 5 : FREE_SESSION_CAP;
 
-  // The session size shown in the progress bar.
-  // For premium users: their chosen lessonSize.
-  // For free users: 10 if the bonus has been claimed (shows accurate progress
-  //   toward the full 10-word daily cap), 5 otherwise.
-  //   Intentionally uses dailyLessonBonusClaimed rather than bonusWordsActive
-  //   so the bar stays at /10 even after the bonus session is started
-  //   (bonusWordsActive becomes false then, but the cap is still 10 for the day).
-  const effectiveLessonSize = isPremium
-    ? lessonSize
-    : (state.dailyLessonBonusClaimed ? FREE_SESSION_CAP + 5 : FREE_SESSION_CAP);
-  const todayProgress = Math.min(state.dailyProgress, effectiveLessonSize);
-  const totalToday    = effectiveLessonSize;
+  // Daily goal: finished lessons (a lesson with a mistake still counts).
+  const goal = dailyGoal(state);
 
   // Compute the display word count for the CTA badge, respecting the cap.
   const rawDailyWords = getDailyWords();
@@ -167,7 +151,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   //             • isDifficult flag still set (in active recovery: got some right
   //               but hasn't cleared 3 consecutive yet), OR
   //             • wrongCount > 0 AND correctCount === 0 (wrong, never correct)
-  // seenCount = words answered at least once (not just seeded at session start)
+  // seenCount = words met: graded in a quiz at least once, not just seeded at
+  // session start (progressStats countMet; built-in and custom words).
   const difficultWords = getDifficultWordObjects();
   // Tekrar Et (utils/reviewQueue buildReviewQueue): while any review is due,
   // the session holds due words only — most overdue first, difficult words
@@ -178,10 +163,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const reviewQueue = getReviewQueue(reviewCap);
   const reviewSessionSize = reviewQueue.words.length;
 
-  const seenCount = vocabulary.filter(w => {
-    const p = state.wordProgress[w.id];
-    return p !== undefined && (p.correctCount > 0 || p.wrongCount > 0);
-  }).length;
+  const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
+  const seenCount = countMet(effectiveVocab, state.wordProgress);
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -200,7 +183,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     const words = getActiveLessonWords();
     if (words.length === 0) {
       // Every word of it is gone (deleted custom words): nothing to resume.
-      dispatch({ type: 'FINISH_LESSON', id: activeLesson.id });
+      dispatch({ type: 'DISCARD_LESSON', id: activeLesson.id });
       return;
     }
     dispatch({ type: 'SET_SESSION_WORDS', words });
@@ -214,26 +197,23 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       handleResumeLesson();
       return;
     }
-    // Free-user daily cap: 5 base + optional rewarded +5 = 10 max per day.
-    // Block when dailyProgress has reached or passed the base cap AND the
-    // bonus bypass is no longer active.
-    // bonusWordsActive is false when: bonus not claimed, OR bonus session
-    // already started, OR dailyProgress >= 10 — all three cases should block.
+    // Free-user daily cap: FREE_DAILY_LESSONS lessons + the optional
+    // rewarded bonus lesson.  Home offers no lesson button then (lessonLocked);
+    // this guards a stale tap.
     // TODO: restore gate (remove DEBUG_BYPASS_DAILY_LESSON_GATE) before production
-    if (!isPremium && state.dailyBaseSessionStarted && !bonusWordsActive && !DEBUG_BYPASS_DAILY_LESSON_GATE) {
+    if (lessonLocked) {
       showPremiumModal(
         'Günlük Limit Doldu',
-        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
+        'Bugünkü ücretsiz derslerini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
       );
       return;
     }
     const words = cappedDailyWords;
     if (words.length === 0) return;
-    // START_LESSON records the lesson and marks its right used in one step
-    // (dailyBonusSessionStarted / dailyBaseSessionStarted).  Those flags are
-    // the reliable gate sentinels: dailyProgress only counts first-attempt
-    // correct answers, so a session with any wrong answer would leave it
-    // below FREE_SESSION_CAP and allow re-entry.
+    // START_LESSON records the lesson and uses its right in one step
+    // (dailyBonusSessionStarted / dailyFreeLessonsStarted).  Those are the
+    // reliable gate sentinels: dailyProgress only counts first-attempt
+    // correct answers, so a session with any wrong answer would never use one.
     const kind: SavedLessonKind = isPremium ? 'premium' : bonusWordsActive ? 'free-bonus' : 'free-base';
     dispatch({ type: 'START_LESSON', id: newLessonId(), kind, words });
     navigation.navigate('Flashcard');
@@ -246,7 +226,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       ? difficultWords
       : difficultWords.slice(0, FREE_SESSION_CAP);
     dispatch({ type: 'SET_SESSION_WORDS', words });
-    navigation.navigate('Quiz', { source: 'difficult' });
+    navigation.navigate('Quiz', { source: 'difficult', focus: 'difficult' });
   };
 
   const handleReviewWords = () => {
@@ -258,7 +238,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   // ── Bonus words rewarded ad ───────────────────────────────────────────────
-  // Extends the very next free lesson by +5 words (5 → 10).
+  // Opens one extra 5-word bonus lesson for today (a lesson of its own, after
+  // the free lessons are used — not a longer free lesson).
   //
   // Three layers of eligibility enforcement — all derived from canOfferLessonBonusAd:
   //
@@ -276,7 +257,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       // Ineligible (e.g. stale render): show the gate instead of the ad.
       showPremiumModal(
         'Günlük Limit Doldu',
-        'Bugünkü ücretsiz dersini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
+        'Bugünkü ücretsiz derslerini tamamladın. Yarın yeni kelimeler seni bekliyor ya da Premium\'la günde istediğin kadar ders yap.',
       );
       return;
     }
@@ -295,6 +276,10 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         return;
     }
     setBonusAdLoading(true);
+    // Starts the full-screen gap as the ad is shown — also when it is closed
+    // before the reward.  A rewarded ad has no daily cap here (the bonus is
+    // once a day).
+    dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
     showRewardedAd((rewarded) => {
       setBonusAdLoading(false);
       if (rewarded) {
@@ -302,10 +287,9 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         // Confirm the bonus can still be honored before dispatching.
         // No game interactions are possible while a full-screen ad is shown,
         // but this guard ensures correctness even in unexpected edge cases.
-        // Uses session flags only — not dailyProgress — so eligibility is
+        // Uses session counters only — not dailyProgress — so eligibility is
         // never affected by first-attempt-correct counts.
-        if (!state.dailyLessonBonusClaimed && state.dailyBaseSessionStarted) {
-          dispatch({ type: 'RECORD_AD_SHOWN' });
+        if (canOfferLessonBonus(state)) {
           dispatch({ type: 'CLAIM_LESSON_BONUS' });
         } else {
           // Eligibility was lost while the ad played — show the premium gate
@@ -319,14 +303,11 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     });
   };
 
-  const progressPct  = totalToday > 0 ? (todayProgress / totalToday) * 100 : 0;
-  const goalComplete = progressPct >= 100;
+  const goalComplete = goal.complete;
 
-  // Learned word count for Cümle Kur badge
-  const learnedCount = vocabulary.filter(w => {
-    const wp = state.wordProgress[w.id];
-    return wp ? wp.correctCount >= 1 : false;
-  }).length;
+  // Words known correct (first attempt, at least once) for the Cümle Kur badge:
+  // the same set as the Sentence Builder pool (progressStats).
+  const learnedCount = countKnownCorrect(effectiveVocab, state.wordProgress);
 
 
   // ── Today plan ───────────────────────────────────────────────────────────
@@ -337,26 +318,22 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const isReturning = !isNewUser
     && state.streak === 0
     && state.dailyProgress === 0
-    && !state.dailyBaseSessionStarted
+    && state.dailyFreeLessonsStarted === 0
     && !state.dailyBonusSessionStarted;
 
-  // Mirrors the first check in handleStartLesson: when true, tapping start
-  // opens the "Günlük Limit Doldu" premium gate instead of a lesson.
-  const lessonLocked = !isPremium
-    && state.dailyBaseSessionStarted
-    && !bonusWordsActive
-    && !DEBUG_BYPASS_DAILY_LESSON_GATE;
+  // Today's free lessons (and any claimed bonus lesson) are used: no lesson
+  // button; Home celebrates and foregrounds free practice.
+  const lessonLocked = lessonLockedFor(state) && !DEBUG_BYPASS_DAILY_LESSON_GATE;
   const canStartLesson = cappedDailyWords.length > 0 && !lessonLocked;
 
-  type Primary = 'resume' | 'review' | 'lesson' | 'locked' | 'practice' | 'none';
-  const primary: Primary =
-    activeLesson ? 'resume'
-    : reviewQueue.mode === 'due' ? 'review'
-    : canStartLesson ? 'lesson'
-    : lessonLocked && !goalComplete ? 'locked'
-    : reviewQueue.mode === 'practice' ? 'practice'
-    : lessonLocked ? 'locked'
-    : 'none';
+  // Always a learning action — never Premium (H3).
+  const primary = homePrimary({
+    hasActiveLesson: !!activeLesson,
+    reviewMode: reviewQueue.mode,
+    canStartLesson,
+    difficultCount: difficultWords.length,
+    learnedCount,
+  });
 
   const lockedGateDescription =
     '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun derslerle bir oturumda daha çok kelime çalışırsın.';
@@ -370,19 +347,24 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     : primary === 'review' ? 'Tekrara Başla'
     : primary === 'lesson' ? 'Derse Başla'
     : primary === 'practice' ? 'Ekstra Pratik'
-    : 'Premium ile Devam Et';
+    : primary === 'difficult' ? 'Zorlu Kelimeleri Çalış'
+    : 'Cümle Kur';
   const ctaSubtitle =
     primary === 'resume' ? resumeSubtitle
     : primary === 'lesson' ? `${cappedDailyWords.length} yeni kelime`
-    : primary === 'locked' ? 'Bugünkü ücretsiz dersin tamamlandı.'
+    : primary === 'difficult' ? `${difficultWords.length} zorlu kelime`
+    : primary === 'sentence' ? 'Doğru bildiğin kelimelerle cümle kur'
     : reviewSubtitle(reviewQueue);
   const ctaIcon: React.ComponentProps<typeof Ionicons>['name'] =
     primary === 'lesson' || primary === 'resume' ? 'play'
-    : primary === 'locked' ? 'star'
+    : primary === 'difficult' ? 'barbell-outline'
+    : primary === 'sentence' ? 'create-outline'
     : 'refresh';
   const ctaPress =
     primary === 'resume' ? handleResumeLesson
     : primary === 'review' || primary === 'practice' ? handleReviewWords
+    : primary === 'difficult' ? handleDifficultWords
+    : primary === 'sentence' ? () => navigation.navigate('SentenceBuilder')
     : handleStartLesson;
 
   return (
@@ -422,17 +404,17 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   </View>
                 </View>
 
-                {isNewUser ? (
+                {isNewUser && goal.done === 0 ? (
                   <Text style={styles.heroWelcome}>
                     Hoş geldin. İlk dersinden sonra günlük hedefin, serin ve puanların burada görünecek.
                   </Text>
                 ) : (
                   <View style={styles.chipRow}>
-                    <View accessible accessibilityLabel={`Çalışma serisi: ${state.streak} gün`} style={styles.chip}>
+                    <View accessible accessibilityRole="text" accessibilityLabel={`Çalışma serisi: ${state.streak} gün`} style={styles.chip}>
                       <Ionicons name="flame" size={16} color={brand.streak} />
                       <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.streak} gün seri</Text>
                     </View>
-                    <View accessible accessibilityLabel={`${state.xp} puan`} style={styles.chip}>
+                    <View accessible accessibilityRole="text" accessibilityLabel={`Toplam puan: ${state.xp}`} style={styles.chip}>
                       <Ionicons name="star" size={16} color={brand.xp} />
                       <Text style={styles.chipText} maxFontSizeMultiplier={1.4}>{state.xp} puan</Text>
                     </View>
@@ -446,23 +428,19 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                       {goalComplete && <Ionicons name="checkmark-circle" size={20} color={brand.onBrand} />}
                       <Text style={styles.goalTitle}>{goalComplete ? 'Bugünkü hedef tamam' : 'Günlük hedef'}</Text>
                     </View>
-                    <Text style={styles.goalValue}>{todayProgress} / {totalToday}</Text>
+                    <Text style={styles.goalValue}>{goal.done} / {goal.target} ders</Text>
                   </View>
                   <ProgressBar
-                    value={todayProgress}
-                    max={totalToday}
+                    value={goal.done}
+                    max={goal.target}
                     theme={theme}
                     color={brand.onBrand}
                     style={{ backgroundColor: brand.tint }}
                     accessibilityLabel="Günlük hedef"
-                    valueText={`${todayProgress} / ${totalToday} kelime${goalComplete ? ', hedef tamam' : ''}`}
+                    valueText={`${goal.done} / ${goal.target} ders${goalComplete ? ', hedef tamam' : ''}`}
                   />
-                  {/* Free sentence checks are local: study activity, never a verified
-                      use, so they never move the goal (A2/A5). */}
                   <Text style={styles.goalNote}>
-                    {isPremium
-                      ? 'Testte ilk denemede doğru bildiğin ya da cümlede doğru kullandığın kelimeler sayılır.'
-                      : 'Testte ilk denemede doğru bildiğin kelimeler sayılır.'}
+                    Bitirdiğin her ders sayılır, yanlışların olsa bile.
                   </Text>
                 </View>
               </BrandSurface>
@@ -477,6 +455,19 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   message={dueCount > 0
                     ? `Yeniden hoş geldin — ${dueCount} kelimenin tekrarı birikti`
                     : 'Yeniden hoş geldin'}
+                />
+              )}
+
+              {/* ── Today's free lessons done: celebrate, then practise ── */}
+              {lessonLocked && (
+                <Notice
+                  tone="success"
+                  icon="checkmark-circle-outline"
+                  theme={theme}
+                  style={{ marginTop: spacing.md }}
+                  message={primary === 'none'
+                    ? 'Bugünkü derslerin tamam! Yarın yeni kelimeler seni bekliyor.'
+                    : 'Bugünkü derslerin tamam! Şimdi pratikle tekrar edebilirsin.'}
                 />
               )}
 
@@ -500,10 +491,10 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   onPress={handleBonusWordsAd}
                   style={styles.textButton}
                   accessibilityRole="button"
-                  accessibilityLabel="Reklam izleyerek 5 bonus kelime kazan"
+                  accessibilityLabel={rewardedLabel('+5 Bonus Kelime', isPremium)}
                 >
                   <Ionicons name="play-circle-outline" size={18} color={theme.primary} />
-                  <Text style={[styles.textButtonText, { color: theme.primary }]}>+5 Bonus Kelime — Reklam İzle</Text>
+                  <Text style={[styles.textButtonText, { color: theme.primary }]}>{rewardedLabel('+5 Bonus Kelime', isPremium)}</Text>
                 </TouchableOpacity>
               )}
               {!isPremium && bonusAdLoading && (
@@ -517,6 +508,21 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   <Ionicons name="checkmark-circle" size={16} color={theme.correct} />
                   <Text style={[styles.bonusActiveText, { color: theme.correct }]}>+5 bonus kelime aktif</Text>
                 </View>
+              )}
+
+              {/* ── Premium: a quiet secondary link once today's lessons are used ── */}
+              {lessonLocked && showPremiumPrompts && (
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('Premium')}
+                  style={styles.textButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="Premium'la günde istediğin kadar ders"
+                >
+                  <Ionicons name="star-outline" size={14} color={theme.textSecondary} />
+                  <Text style={[styles.quietLine, { color: theme.textSecondary }]}>
+                    Premium'la günde istediğin kadar ders
+                  </Text>
+                </TouchableOpacity>
               )}
 
               {/* ── Lesson size ── */}
@@ -549,7 +555,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                     })}
                   </View>
                 </View>
-              ) : (
+              ) : showPremiumPrompts && !lessonLocked && (
                 <TouchableOpacity
                   onPress={openLessonSizeGate}
                   style={styles.textButton}
@@ -565,14 +571,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 
               {/* ── Secondary actions ── */}
               <View style={styles.rows}>
-                {primary !== 'lesson' && primary !== 'locked' && cappedDailyWords.length > 0
+                {primary !== 'lesson' && !lessonLocked && cappedDailyWords.length > 0
                   && !(primary === 'resume' && !isPremium) && (
                   <ActionRow
                     icon="book-outline"
                     title="Derse Başla"
-                    subtitle={lessonLocked
-                      ? 'Bugünkü ücretsiz ders tamamlandı'
-                      : `${cappedDailyWords.length} yeni kelime`}
+                    subtitle={`${cappedDailyWords.length} yeni kelime`}
                     onPress={handleStartLesson}
                     theme={theme}
                   />
@@ -600,7 +604,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                     )
                 )}
 
-                {difficultWords.length > 0 ? (
+                {primary === 'difficult' ? null : difficultWords.length > 0 ? (
                   <ActionRow
                     icon="barbell-outline"
                     title="Zorlu Kelimeler"
@@ -630,19 +634,21 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   />
                 )}
 
+                {primary !== 'sentence' && (
                 <ActionRow
                   icon="create-outline"
                   title="Cümle Kur"
                   subtitle={learnedCount === 0
                     ? 'Önce birkaç kelime öğren, sonra cümle kur'
                     : isPremium
-                      ? 'Öğrendiğin kelimelerle cümle kur, puan kazan'
+                      ? 'Doğru bildiğin kelimelerle cümle kur, puan kazan'
                       // Free gets the local quick check only, which never awards points.
-                      : 'Öğrendiğin kelimelerle cümle kur'}
+                      : 'Doğru bildiğin kelimelerle cümle kur'}
                   badge={learnedCount > 0 ? `${learnedCount} kelime` : undefined}
                   onPress={() => navigation.navigate('SentenceBuilder')}
                   theme={theme}
                 />
+                )}
               </View>
             </View>
           </Animated.View>

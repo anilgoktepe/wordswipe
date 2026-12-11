@@ -62,7 +62,8 @@
         ]
       },
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "RCTAsyncStorageExcludeFromBackup": false
       }
     },
     "android": {
@@ -124,6 +125,7 @@
         {
           "androidAppId": "ca-app-pub-3940256099942544~3347511713",
           "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "delayAppMeasurementInit": true,
           "userTrackingUsageDescription": "İzin verirsen Google'ın reklam SDK'sı reklam tanımlayıcını reklam gösterim sıklığını sınırlamak ve toplu reklam raporlaması için kullanabilir. WordSwipe kişiselleştirilmiş reklam istemez; izin vermesen de uygulamanın tüm özellikleri çalışır."
         }
       ]

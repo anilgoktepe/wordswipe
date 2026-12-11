@@ -18,6 +18,7 @@ import {
   analyzeSentenceLocal,
   assessCorrection,
   isSafeExampleSentence,
+  isSpellingFixPair,
   LocalAnalysisResult,
 } from '../services/sentenceAnalysisService';
 import type { DetailedAnalysisResult } from '../services/detailedAnalysisService';
@@ -93,3 +94,51 @@ export function decideCorrectionDisplay(input: {
 
   return { localCorrected, panelCorrected: panelShown, alternative, examples };
 }
+
+// ─── Labels and copy ──────────────────────────────────────────────────────────
+
+export type CorrectionEditKind = 'cosmetic' | 'spelling' | 'structural';
+
+const _tokens = (s: string): string[] =>
+  s.split(/\s+/).map(t => t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+
+/**
+ * What kind of edit turns the learner's sentence into the shown one.
+ *   cosmetic   — only capitalisation / punctuation / whitespace differ.
+ *   spelling   — same tokens in the same order; every changed token is a small
+ *                spelling fix (isSpellingFixPair: >= 4 letters, edit distance
+ *                <= 2, not an inflection).  Capitalisation may differ as well.
+ *   structural — anything else: words added, removed or reordered, inflection
+ *                or agreement changes (go -> goes), words under 4 letters.
+ * When in doubt the answer is 'structural', the label that claims the most.
+ */
+export function classifyCorrectionEdit(original: string, shown: string): CorrectionEditKind {
+  const a = _tokens(original);
+  const b = _tokens(shown);
+  if (a.length !== b.length) return 'structural';
+  let spelling = false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i].toLowerCase();
+    const y = b[i].toLowerCase();
+    if (x === y) continue;
+    if (!isSpellingFixPair(x, y)) return 'structural';
+    spelling = true;
+  }
+  return spelling ? 'spelling' : 'cosmetic';
+}
+
+/** Label for a correction of the learner's sentence — the same on every card. */
+export function correctionLabel(original: string, shown: string): string {
+  switch (classifyCorrectionEdit(original, shown)) {
+    case 'cosmetic':  return 'Yazım düzeni (büyük harf / noktalama):';
+    case 'spelling':  return 'Yazım düzeltmesi:';
+    default:          return 'Düzeltilmiş hali:';
+  }
+}
+
+export const QUICK_CHECK_BADGE_TR = 'HIZLI DİLBİLGİSİ KONTROLÜ';
+export const QUICK_CHECK_NO_ISSUE_TR =
+  'Belirgin bir dilbilgisi hatası görmedik. Hızlı kontrol anlamı değerlendiremez; cümlenin mantıklı olup olmadığını kendin kontrol et.';
+
+/** Free-card score line for a grammar error: a structural error never earns points. */
+export const FREE_STRUCTURAL_SCORE_TR = '0 puan — önce dilbilgisi hatasını düzelt.';

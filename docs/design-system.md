@@ -5,34 +5,116 @@ Bu belge, ekranları birbirine benzer gösteren kuralları toplar. Kaynak kod he
 Yeni bir ekran ya da değişiklik bu kurallara uymuyorsa ya kod ya bu belge yanlıştır; ikisi
 birlikte güncellenir.
 
-## 1. Görsel dil — "sakin çalışma masası"
+## 1. Görsel dil — "Playful Premium" (UI/UX 2.0)
 
-WordSwipe bir eğitim uygulaması: kullanıcı ekrana bakarken bir şey öğrenmeye çalışıyor.
-Tasarımın işi dikkati kelimeye ve bir sonraki adıma vermek.
+Yön 2026-12-09'da ürün sahibinin onayıyla değişti: "sakin çalışma masası" → **"Playful
+Premium"**. Kişilik: **sıcak, oyunbaz, modern, yetişkin.** Ayrıntılı ekran önerileri, token
+v2 tablosu ve ölçülmüş oranlar: `docs/design-proposals/ui-ux-2.0-home-flashcard-quiz.md`.
+Bu bölüm yön belgesidir; kod henüz bu yöne geçmedi (geçiş planı öneri belgesinin §9'unda).
 
-- **Tek marka rengi.** Düz indigo `#5B52F0`. Eski `#6C63FF` ile aynı aileden; açık zeminde
-  metin olarak da 4.5:1'i geçecek kadar koyulaştırıldı. Marka adı, ikon ve kimlik
-  değişmedi.
-- **Tek bir marka yüzeyi (Sprint 8.1).** `BrandSurface` (`src/components/BrandSurface.tsx`):
-  `brand.gradient` `#4B3FD9 → #6A3FD8`, aynı aileden sessiz bir indigo → mor köşegen; açık ve
-  koyu temada aynıdır. Yalnızca WordSwipe'ın imzasını attığı dört yerde kullanılır:
-  - Home durum alanı (selam, seri, puan, günlük hedef),
-  - flashcard'ın ön yüzü (arka yüz ve destenin arkasındaki kartlar düz yüzeydir; iki yüz
-    böylece ayrışır),
-  - Results özeti (ilk deneme halkası),
-  - paywall hero'su.
+**İlke: "Sakin masa, parlak anlar."**
+- Görev ekranları (flashcard, quiz, Cümle Kur girişi) sakin ve native kalır; dikkat kelimede.
+- Renk ve hareket iki şeye harcanır: **ilerleme olayları** (doğru cevap, seri, ders tamam,
+  günlük hedef tamam, aşama atlama) ve **kavram kimliği** (her özelliğin kendi pastel ailesi).
+- Kutlanan şey gerçekten olmuş olmalı. Retry ile gelen doğru, eşik altı sonuç ya da
+  "yeniden soru" kutlanmaz (Quiz Policy A ile aynı çizgi).
 
-  Bunların dışında buton, başlık, ilerleme çubuğu, liste ve modalda gradyan, dekoratif daire,
-  parıltı ya da cam efekti yoktur. Beşinci bir yer eklemek bu belgeyi değiştirmeyi gerektirir.
-- **Kartlar az ve ince.** Yüzeyler önce ince kenarlıkla (`StyleSheet.hairlineWidth`,
-  `theme.border`), gerekirse `shadows.sm` ile ayrılır. Her şeyi karta sarmak yok.
-- **Ekran başına bir ana eylem.** İkincil eylemler `ActionRow`, outline veya ghost butondur.
-- **Durum hiçbir zaman yalnızca renkle anlatılmaz.** Her zaman ikon ve/veya metin de vardır.
-- **Emoji arayüz glifi değildir.** Arayüzde Ionicons kullanılır. Emoji yalnızca kullanıcı veya
-  sözlük içeriğinde kalır. Ayrıca bu uygulamada emoji, Inter metnin içinde iOS'ta `?` kutusu
-  olarak görünüyordu (Home selamı, Results mesajı, onboarding butonu).
-- **iOS'a yakın.** Tab bar 2–5 bölüm, itilen ekranlarda solda 44 pt geri düğmesi, ayarlar
-  gruplanmış liste. Kenardan kaydırarak geri dönme hiçbir ekranda engellenmez.
+**Marka ve renk**
+- **Mor kimlik korunur.** `primary` `#5B52F0`, marka gradyanı `#4B3FD9 → #6A3FD8`, uygulama
+  ikonu ve adı değişmez.
+- **Tek marka rengi + kavram aileleri.** Aileler süs değil kimliktir: İris (yeni ders),
+  Gök (tekrar), Kayısı (Zorlu), Böğürtlen (Cümle Kur), Deniz yeşili (Kelime Havuzu / Pekişti).
+  Ödül renkleri: Bal (puan), Kor (seri). **Altın** yalnızca Premium ve ödül anında, yalnızca
+  mor zemin üzerinde ve yalnızca grafik olarak (beyaz zeminde altın metin yok).
+- **Doğru yeşili ve yanlış kırmızısı ayrılmıştır;** hiçbir özelliğin kimliği olmaz, Premium
+  da ödünç almaz.
+- **Daha az beyaz/gri ağırlık.** Nötrler mor tonludur (lavanta zemin, mürdüm metin). Ana
+  ekrandaki girişler beyaz satır listesi değil, kendi ailesinin düz pastel kartıdır.
+- **Aile sayısı.** Görev ekranında en fazla iki aile + nötrler + doğru/yanlış. Merkez ekranda
+  (Ana ekran) her giriş kendi ailesini taşıyabilir, ama yalnızca düz pastel dolgu olarak.
+- **Pastel üzerinde beyaz metin yok; pastel üzerinde `textTertiary` yok** (oran 4.5'in altına
+  düşüyor). Pastel kartta metin `text` / `textSecondary` / ailenin mürekkep rengidir.
+
+**Gradyan — anlamı olan yerde, ekran başına en fazla bir tane**
+- İzinli yüzeyler: Ana ekran hero'su, flashcard ön yüzü, Results hero'su, Premium hero'su,
+  **yeni:** günlük hedef tamam / kilometre taşı paneli ("kutlama" gradyanı
+  `#5B3FD9 → #8B2F8F`) ve PremiumGate başlık bandı.
+- Buton, satır, metin, ilerleme çubuğu, liste ve modal gövdesinde gradyan yok. Cam efekti
+  (blur) ve dekoratif parıltı yok. Yeni bir gradyan yeri bu belgeyi değiştirmeyi gerektirir.
+
+**Derinlik ve biçim**
+- Açık modda alçak, mor tonlu gölge; koyu modda gölge yok: derinlik bir üst yüzey tonu + 1 pt
+  kenarla verilir. Koyu modda kart ile zemin arası ayırt edilebilir olmalı (flashcard arka yüzü
+  bugün 1,11:1).
+- Yuvarlak, yumuşak formlar: kart 24, hero/panel 32, buton kapsül.
+
+**Hareket ve dokunsal geri bildirim birinci sınıftır**
+- Hareket durumu anlatır: geri bildirim, geçiş, ilerleme. Öğrenmeyi bekletmez; sonsuz
+  dekoratif döngü yok.
+- Süreler: fast 150, base 220, slow 320, celebrate 600–900 ms. Yalnızca `transform` ve
+  `opacity` canlandırılır (native driver).
+- Reduce Motion açıkken dekoratif hareket atlanır, durum değişikliği anında olur.
+- Haptik yalnızca anlamlı anlarda: doğru (başarı), yanlış (hata), eşik geçişi ve seri
+  (hafif), hedef tamam (başarı).
+- Araçlar kurulu olanlardır: RN `Animated`, `expo-haptics`, `expo-linear-gradient`.
+  Reanimated kurulu ama `src`'de kullanılmıyor; ilk kullanımı ayrı bir karardır.
+
+**Kutlama sırası: kutla → eyle → (sonra) iste**
+- Kutlamanın içinde ya da hemen ardından reklam, satış veya izin isteği olmaz.
+- İlk tam öğrenme oturumunda (ders başlangıcı → flashcard → quiz → Results) reklam yok.
+  Yanlışları yeniden çalışma tamamen reklamsızdır.
+- Günlük dersler bitince ekran kutlar ve **ücretsiz pratiği** öne çıkarır (Tekrar Et, Zorlu
+  Kelimeler, Cümle Kur, ekstra pratik); duvar göstermez.
+
+**Premium'un yeri**
+- Premium hiçbir zaman Ana ekranın ana öğrenme butonu değildir. Ayrı, sakin bir
+  zenginleştirme seçeneğidir; ilk oturumda agresif Premium yönlendirmesi yok.
+- Altın ve taç yalnızca Premium yüzeylerinde.
+
+**Metin ve terim**
+- Yüzeyde tek kısa cümle; teknik ayrıntı ("ne sayılır, neden") bir dokunuş arkasında.
+- Terimler: **Tanıştığın** (gösterilen kelime), **Doğru bildiğin** (en az bir kez ilk denemede
+  doğru), aşamalar yalnızca **Öğreniliyor / Tekrarda / Pekişti**. Tek başına "öğrenilen" yok.
+
+**Değişmeyenler**
+- Ekran başına bir ana eylem; ikincil eylemler daha sessizdir.
+- Durum hiçbir zaman yalnızca renkle anlatılmaz: her zaman ikon ve/veya metin.
+- Emoji arayüz glifi değildir; arayüzde Ionicons (ve zaten kullanılan
+  MaterialCommunityIcons) kullanılır. Emoji, Inter metnin içinde iOS'ta `?` kutusu olarak
+  görünüyordu.
+- iOS'a yakın: tab bar 2–5 bölüm, itilen ekranlarda solda 44 pt geri, kenardan geri kaydırma
+  hiçbir ekranda engellenmez.
+- Açık **ve** koyu mod; Dynamic Type en büyük boyuta kadar; metinde ≥ 4.5:1; 44 pt dokunma
+  alanı; her etkileşimli öğede Türkçe VoiceOver etiketi.
+
+**Yapılmayacaklar (çocuksulaşmasın, kalabalıklaşmasın)**
+- Maskot, karikatür yüz, zıplayan metin, gökkuşağı gradyanı, ünlem zinciri.
+- Rakip uygulamalardan yerleşim, karakter, renk ya da isim kopyası; ilham yalnızca ilke
+  düzeyinde.
+- Yeni font, yeni animasyon kütüphanesi, yeni bağımlılık (her biri onay kapısında).
+- Olmayan olayı kutlamak; sahte sayı ya da sahte ilerleme.
+
+**Sonraki adımda güncellenecek** — §2–§9 bu yönle çelişen yerlerde henüz eski kuralı
+anlatıyor; kod geçişiyle birlikte güncellenecek:
+- **§2 Renk token'ları:** ölçülmüş tablo eski nötrleri (`#F4F4F8`, `#1A1A2E`, koyu
+  `#0D0D1B` / `#18182C`) anlatıyor; kavram aileleri, `surfaceRaised`, kutlama gradyanı ve
+  altın tabloda yok. "Ekranlarda yeni hex yazılmaz" kuralı aynen kalır.
+- **§3 Tipografi/köşe/gölge:** `display` (40/44) ve `tabular-nums` yok; `h4` 18 → 17,
+  `label` 11 → 12 önerisi; köşe ölçeğinde çip 10 yok; "**Mor gölge yok**" kuralı yeni mor
+  tonlu gölgeyle çelişiyor.
+- **§4 Dokunma, ikon, hareket:** `motion.slow` 300 (öneri 320), `celebrate` token'ı yok;
+  haptik maddesi "buton basışında" diyor, yeni tablo anlamlı anlarla sınırlıyor. İkon
+  metaforları (Zorlu → `flag`, seri → `fire`) yazılı değil.
+- **§5 Ortak bileşenler:** `GoalRing`, `WeekStrip`, `StreakFlame`, `MilestoneSheet` ve
+  pastel aile kartı yok; `ActionRow` "ana ekrandaki ikincil girişler" olarak geçiyor.
+- **§6 SRS aşamaları:** tabloda `Yeni` ve `Zorlu` da aşama olarak listeleniyor (karar:
+  yalnızca üç aşama); `mastered` tonu `success` (yeşil) — yeni kuralda yeşil yalnızca doğru
+  cevaba ayrılmış, Pekişti deniz yeşili ailesine geçer; `learning` → İris, `reviewing` → Gök.
+- **§7 Metin:** "Tanıştığın / Doğru bildiğin" terimleri ve "tek başına öğrenilen yok" kuralı
+  yok.
+- **§8 Erişilebilirlik:** koyu modun sistemi izlemesi (Sprint A'da `ThemePreference`
+  `'system' | 'light' | 'dark'` olarak ekleniyor) yazılı değil; §2'deki "durum çubuğu uygulama
+  temasını izler" maddesi bu tercihle birlikte yeniden yazılmalı.
 
 ## 2. Renk token'ları
 

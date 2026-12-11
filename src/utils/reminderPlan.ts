@@ -4,8 +4,9 @@
 // notification service and the test suites share it.
 //
 // Rules:
-//   - Off until the user turns it on: after the first lesson (Results asks
-//     once) or in Settings.  The permission is never requested at launch.
+//   - Off until the user turns it on: Results asks once, from the second
+//     session on (never on the first lesson's Results or after a redo), or in
+//     Settings.  The permission is never requested at launch.
 //   - At most one reminder a day, at the chosen local time, for the next
 //     REMINDER_DAYS days.  Each day has its own identifier, so a day can never
 //     hold two, and re-planning replaces instead of adding.
@@ -77,6 +78,14 @@ export function isReminderPrefs(v: unknown): v is ReminderPrefs {
 /** Results offers the reminder once: never after an answer, never when already on. */
 export function shouldOfferReminder(prefs: ReminderPrefs): boolean {
   return !prefs.prompted && !prefs.enabled;
+}
+
+/** Results: not on the first session's Results (nothing stacks on a new user's first lesson), not after a redo. */
+export function shouldOfferReminderAfterSession(
+  prefs: ReminderPrefs,
+  s: { firstSessionComplete: boolean; redo: boolean },
+): boolean {
+  return s.firstSessionComplete && !s.redo && shouldOfferReminder(prefs);
 }
 
 /** Review times of the graded words still in the vocabulary (a deleted custom word's progress is ignored). */

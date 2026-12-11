@@ -54,11 +54,11 @@ function ThemedStatusBar() {
   return <StatusBar style={state.darkMode ? 'light' : 'dark'} />;
 }
 
-// Ads start only for a free user, after the first subscription answer and
-// consent (hooks/useAdBootstrap.ts).
+// Ads start only for a free user, after the first subscription answer, the
+// first session and consent (hooks/useAdBootstrap.ts).
 function AdBootstrap() {
   const { state, isLoaded } = useApp();
-  useAdBootstrap(isLoaded, state.isPremium, useEntitlementChecked());
+  useAdBootstrap(isLoaded, state.isPremium, useEntitlementChecked(), state.firstSessionComplete);
   return null;
 }
 

@@ -18,6 +18,7 @@ import { getTheme, spacing, radius, typography, minTouch, toneColors } from '../
 import { FREE_SESSION_CAP } from '../utils/monetization';
 import { masteryOf } from '../utils/srs';
 import { groupByStage } from '../utils/reviewQueue';
+import { isMet, metWords, quizCorrectCount } from '../utils/progressStats';
 
 const vocabulary = getLocalWords();
 
@@ -26,19 +27,18 @@ interface Props {
   route?: any;
 }
 
-type FilterTab = 'difficult' | 'learning' | 'reviewing' | 'mastered' | 'new' | 'all' | 'custom';
+type FilterTab = 'difficult' | 'learning' | 'reviewing' | 'mastered' | 'all' | 'custom';
 
 const FILTER_LABEL: Record<FilterTab, string> = {
   difficult: 'Zorlu',
   learning:  'Öğreniliyor',
   reviewing: 'Tekrarda',
   mastered:  'Pekişti',
-  new:       'Yeni',
   all:       'Tümü',
   custom:    'Kendi kelimelerim',
 };
 
-const FILTER_ORDER: FilterTab[] = ['difficult', 'learning', 'reviewing', 'mastered', 'new', 'all', 'custom'];
+const FILTER_ORDER: FilterTab[] = ['difficult', 'learning', 'reviewing', 'mastered', 'all', 'custom'];
 
 const EMPTY_COPY: Record<FilterTab, { icon: React.ComponentProps<typeof Ionicons>['name']; title: string; sub: string }> = {
   difficult: {
@@ -61,14 +61,9 @@ const EMPTY_COPY: Record<FilterTab, { icon: React.ComponentProps<typeof Ionicons
     title: 'Henüz pekişen kelime yok.',
     sub: 'Aralıklı tekrarlarda doğru bildikçe kelimeler buraya gelir. Bu zaman alır; acelesi yok.',
   },
-  new: {
-    icon: 'add-circle-outline',
-    title: 'Yeni aşamada kelime yok.',
-    sub: 'Kartta gördüğün ama henüz testte cevaplamadığın kelimeler burada görünür.',
-  },
   all: {
     icon: 'library-outline',
-    title: 'Henüz kelime görmedin.',
+    title: 'Henüz kelimeyle tanışmadın.',
     sub: 'Derslerini tamamlayınca kelimeler aşamalarıyla burada görünür.',
   },
   custom: {
@@ -119,16 +114,16 @@ const WordCard: React.FC<{
           </Text>
         </View>
 
-        {/* ✓ / ✗ counters — first-attempt answers; hidden for words not yet practiced */}
-        {progress ? (
+        {/* ✓ / ✗ counters — first-attempt quiz answers; hidden for words not yet answered */}
+        {isMet(progress) ? (
           <View
             style={styles.statsRow}
             accessible
-            accessibilityLabel={`İlk denemede doğru ${progress.correctCount}, yanlış ${progress.wrongCount}`}
+            accessibilityLabel={`İlk denemede doğru ${quizCorrectCount(progress)}, yanlış ${progress.wrongCount}`}
           >
             <View style={styles.statChip}>
               <Ionicons name="checkmark" size={12} color={ok} />
-              <Text style={[styles.statNum, { color: ok }]} maxFontSizeMultiplier={1.4}>{progress.correctCount}</Text>
+              <Text style={[styles.statNum, { color: ok }]} maxFontSizeMultiplier={1.4}>{quizCorrectCount(progress)}</Text>
             </View>
             <View style={styles.statChip}>
               <Ionicons name="close" size={12} color={bad} />
@@ -141,7 +136,7 @@ const WordCard: React.FC<{
       {/* Stage badge + recovery pill + expand toggle (only if example exists) */}
       <View style={styles.wordCardFooter}>
         <View style={styles.badgeRow}>
-          {progress ? <StageBadge stage={masteryOf(progress, now)} theme={theme} /> : null}
+          {isMet(progress) ? <StageBadge stage={masteryOf(progress, now)} theme={theme} /> : null}
           {isCustom ? (
             <View style={[styles.pill, { backgroundColor: theme.primaryLight }]}>
               <Text style={[styles.pillText, { color: theme.primary }]} maxFontSizeMultiplier={1.4}>
@@ -207,10 +202,10 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
   const theme = getTheme(state.darkMode);
   const now = Date.now();
 
-  // All words that have ever been encountered in a quiz session.
+  // All words met: graded in a quiz at least once (progressStats isMet).
   // Custom words shadow built-in duplicates (same normalized English text).
   const allVocab      = getEffectiveVocab(vocabulary, state.customWords);
-  const seenWords     = allVocab.filter(w => w.id in state.wordProgress);
+  const seenWords     = metWords(allVocab, state.wordProgress);
   const stageGroups   = groupByStage(allVocab, state.wordProgress, now);
   const difficultList = stageGroups.difficult;
   const customList    = state.customWords;
@@ -275,8 +270,9 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
 
     dispatch({ type: 'SET_PRACTICE_SEEN_IDS', ids: newSeenIds });
     dispatch({ type: 'SET_SESSION_WORDS', words: batch });
-    // Practice: no daily right, not saved, no streak bonus (A1 / A10).
-    navigation.navigate('Flashcard', { kind: 'practice' });
+    // Practice: no daily right, not saved, no streak bonus (A1 / A10).  From
+    // the "Zorlu" filter it is a Zorlu Kelimeler session: no ad (adFreeSession).
+    navigation.navigate('Flashcard', { kind: 'practice', focus: activeTab === 'difficult' ? 'difficult' : undefined });
   };
 
   const practiceCount = isPremium ? displayWords.length : Math.min(displayWords.length, FREE_SESSION_CAP);
@@ -320,8 +316,8 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
         title="Kelime Havuzu"
         subtitle={
           seenWords.length > 0
-            ? `${seenWords.length} kelime görüldü · ${difficultList.length} zorlu`
-            : 'Henüz kelime görülmedi'
+            ? `${seenWords.length} kelimeyle tanıştın · ${difficultList.length} zorlu`
+            : 'Henüz kelimeyle tanışmadın'
         }
         theme={theme}
         onBack={() => navigation.goBack()}

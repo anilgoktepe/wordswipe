@@ -1150,6 +1150,21 @@ async function salesScenarios(kit: Kit): Promise<void> {
       const rr = await svc.restoreSubscriptions();
       check('S62 client: restore works while Premium is not for sale', rr.status === 'restored', JSON.stringify(rr));
       check('S62 client: restore does not ask the sales policy', !requested.some(u => u.endsWith('/api/entitlement/policy')), requested.join(' '));
+      // Settings and the paywall show the same restore result (Sprint A, P1-10).
+      const msg = svc.restoreResultMessage as undefined | ((r: { status: string }) => string);
+      check('S62 client: one restore message per result, shared by Settings and the paywall',
+        msg?.(rr) === 'Aboneliğiniz başarıyla geri yüklendi!'
+        && msg?.({ status: 'none' }) === 'Aktif abonelik bulunamadı.'
+        && msg?.({ status: 'unavailable' }) === 'Abonelik şu anda doğrulanamıyor. Lütfen biraz sonra tekrar dene.',
+        typeof msg);
+      // A reinstalled subscriber is free until restored: Settings offers the
+      // restore to everyone, not only inside the Premium branch.
+      const settingsSrc = fs.readFileSync(path.join(ROOT, 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+      const subGroup = settingsSrc.slice(settingsSrc.indexOf('title="ABONELİK"'), settingsSrc.indexOf('</SettingsGroup>', settingsSrc.indexOf('title="ABONELİK"')));
+      check('S62 client: Settings shows "Satın Alımları Geri Yükle" to free users too (outside the isPremium branch)',
+        /\{isPremium \? \([\s\S]*?\) : \([\s\S]*?\)\}\s*<Divider theme=\{theme\} \/>\s*<SettingRow[\s\S]{0,200}?title="Satın Alımları Geri Yükle"[\s\S]{0,120}?onPress=\{handleRestorePurchases\}/.test(subGroup)
+        && (subGroup.match(/Satın Alımları Geri Yükle/g) ?? []).length === 1
+        && /title="WordSwipe Premium"/.test(subGroup));
       store.state.purchases = [];
     } finally { await off.stop(); }
 

@@ -15,6 +15,8 @@ import { hapticLight } from '../utils/haptics';
 interface ButtonProps {
   title: string;
   onPress: () => void;
+  /** Called when the finger comes down, before onPress. */
+  onPressIn?: () => void;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
   theme: Theme;
@@ -34,6 +36,7 @@ interface ButtonProps {
 export const Button: React.FC<ButtonProps> = ({
   title,
   onPress,
+  onPressIn,
   variant = 'primary',
   size = 'md',
   theme,
@@ -49,6 +52,7 @@ export const Button: React.FC<ButtonProps> = ({
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
   const handlePressIn = () => {
+    onPressIn?.();
     hapticLight();
     Animated.spring(scaleAnim, {
       toValue: 0.96,

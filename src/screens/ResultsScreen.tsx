@@ -18,14 +18,16 @@ import { Button } from '../components/Button';
 import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
 import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
-import { BANNER_UNIT_ID, MAX_DAILY_ADS, REWARDED_UNIT_ID } from '../config/adConfig';
-import { canRequestAd, rewardedAvailability, rewardedChoice } from '../utils/adPolicy';
+import { BANNER_UNIT_ID, REWARDED_UNIT_ID } from '../config/adConfig';
+import { adBreakAllowed, adFreeSession, bannerAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, resultsExitEndsFirstSession, rewardedChoice, rewardedLabel, type SessionFocus } from '../utils/adPolicy';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
 import { showRewardedAd, isRewardedAdReady } from '../utils/monetization';
 import { adConsent, useConsentStatus } from '../services/adConsent';
-import { shouldOfferReminder } from '../utils/reminderPlan';
+import { shouldOfferReminderAfterSession } from '../utils/reminderPlan';
+import { useInterstitialAd } from '../hooks/useInterstitialAd';
+import type { LessonKind } from '../utils/activeLesson';
 import { requestReminderPermission } from '../services/streakNotification';
 
 const { width } = Dimensions.get('window');
@@ -95,9 +97,10 @@ const ringStyles = StyleSheet.create({
 
 interface Props {
   navigation: any;
+  route?: { params?: { kind?: LessonKind; focus?: SessionFocus } };
 }
 
-export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
+export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   const { state, dispatch } = useApp();
   const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
   const theme = getTheme(state.darkMode);
@@ -114,15 +117,32 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
 
   // ── Ad eligibility ──────────────────────────────────────────────────────────
   // Frozen in a ref at mount so the banner stays visible for the entire screen
-  // visit even after RECORD_AD_SHOWN increments dailyAdsShown and triggers a
+  // visit even after RECORD_AD_SHOWN increments dailyBannersShown and triggers a
   // re-render (which would otherwise recompute the condition to false, causing
   // the banner to flash and disappear on the 2nd eligible visit of the day).
   // No consent, no banner unit or ads off in this build → no banner and no
-  // counted impression.
+  // counted impression.  The first session's Results and an ad-free session's
+  // Results (a redo, Zorlu Kelimeler) are not an ad break (utils/adPolicy).
+  const isRedo = route?.params?.kind === 'redo';
+  const adFree = adFreeSession(route?.params);
+  const firstSessionAtMount = useRef(state.firstSessionComplete).current;
+  const adBreak = useRef(
+    adBreakAllowed({ isPremium: state.isPremium, firstSessionComplete: firstSessionAtMount, redo: adFree }),
+  ).current;
   const shouldShowAd = useRef(
-    state.dailyAdsShown < MAX_DAILY_ADS
+    bannerAllowed({ adBreak, bannersShownToday: state.dailyBannersShown })
       && canRequestAd({ unitId: BANNER_UNIT_ID, isPremium: state.isPremium, adsAllowed: adConsent.allowed() }),
   ).current;
+  // The interstitial comes when Results is left for Home — not inside a lesson.
+  const { showInterstitial } = useInterstitialAd(adBreak);
+
+  // Leaving the first session's Results ends the first session — unless it is
+  // left into a redo: from then on ads, the consent form and Premium prompts
+  // may appear.
+  const exitRef = useRef<'home' | 'redo'>('home');
+  useEffect(() => {
+    return () => { if (resultsExitEndsFirstSession(exitRef.current)) dispatch({ type: 'COMPLETE_FIRST_SESSION' }); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const adRecorded = useRef(false);
 
@@ -163,18 +183,20 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Record the ad impression exactly once per screen visit
+  // Record the banner impression exactly once per screen visit (banner cap only)
   useEffect(() => {
     if (shouldShowAd && !adRecorded.current) {
       adRecorded.current = true;
-      dispatch({ type: 'RECORD_AD_SHOWN' });
+      dispatch({ type: 'RECORD_AD_SHOWN', format: 'banner' });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // §5: the daily reminder is offered once, here, after the first finished
-  // quiz — not at launch.  Either answer is final; Settings can change it.
+  // §5: the daily reminder is offered once, here — from the second session
+  // on, never on the first Results or after a redo, never at launch.  Either
+  // answer is final; Settings can change it.
   useEffect(() => {
-    if (Platform.OS === 'web' || total === 0 || !shouldOfferReminder(state.reminder)) return;
+    if (Platform.OS === 'web' || total === 0
+      || !shouldOfferReminderAfterSession(state.reminder, { firstSessionComplete: firstSessionAtMount, redo: isRedo })) return;
     const timer = setTimeout(() => {
       const time = `${String(state.reminder.hour).padStart(2, '0')}:${String(state.reminder.minute).padStart(2, '0')}`;
       Alert.alert(
@@ -208,8 +230,14 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
   // button, both redo buttons disabled while the ad plays.
   const [adLoading, setAdLoading] = useState<'retry' | null>(null);
   const consentStatus = useConsentStatus();
-  // No ad will come in this launch: the ad-funded full redo is not offered.
-  const redoUnavailable = rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: consentStatus, ready: false }) === 'unavailable';
+  // Not in the first session, not inside an ad-free session (a redo, Zorlu
+  // Kelimeler), and not when no ad will come in this launch; Premium always (no ad).
+  const offerFullRedo = fullRedoOffer({
+    isPremium,
+    firstSessionComplete: firstSessionAtMount,
+    redo: adFree,
+    availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: consentStatus, ready: false }),
+  });
 
   // ── Navigation helpers ──────────────────────────────────────────────────────
   // Extracted so the ad callback and the premium (ad-free) path share identical logic.
@@ -218,6 +246,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     dispatch({ type: 'SET_SESSION_WORDS', words: state.sessionWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
     // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    exitRef.current = 'redo';
     navigation.replace('Flashcard', { kind: 'redo' });
   };
 
@@ -228,13 +257,14 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
     dispatch({ type: 'SET_SESSION_WORDS', words: wrongWords });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
     // A redo session: no daily right, not saved, no streak bonus (A1 / A10).
+    exitRef.current = 'redo';
     navigation.replace('Flashcard', { kind: 'redo' });
   };
 
   // ── Ad-gate helper (full redo only) ─────────────────────────────────────────
   //   • Premium users      → execute immediately, no ad.
   //   • No ad can come     → (ads off in this build, no rewarded unit, or
-  //     consent against ads) not offered: the button is hidden (redoUnavailable).
+  //     consent against ads) not offered: the button is hidden (offerFullRedo).
   //   • Ad loading / retry → Alert, do nothing (don't silently grant access).
   //   • Ad plays           → grant only on confirmed reward; ignore skipped/failed.
   //   The wrong-words redo never goes through here (product decision
@@ -258,10 +288,12 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
         return;
     }
     setAdLoading(key);
+    // Starts the full-screen gap as the ad is shown — also when it is closed
+    // before the reward (no interstitial right after it).
+    dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
     showRewardedAd((rewarded) => {
       setAdLoading(null);
       if (rewarded) {
-        dispatch({ type: 'RECORD_AD_SHOWN' });
         onGranted();
       }
       // rewarded=false: ad skipped or failed → do nothing (access not granted).
@@ -272,8 +304,13 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleRetry = () => _withRewardedAd('retry', _execRetry);
 
-  // Ana Sayfaya Dön: clean exit — no ad, no gate, always works.
-  const handleNewLesson = () => {
+  // Devam Et: the natural break for the interstitial (only at an ad break,
+  // see adBreak); Home opens when it is closed.  No gate — always works.
+  const leavingRef = useRef(false);
+  const handleNewLesson = async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    await showInterstitial();
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
     navigation.replace('Main');
   };
@@ -305,6 +342,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
             <BrandSurface style={styles.summary}>
               <View
                 accessible
+                accessibilityRole="text"
                 accessibilityLabel={`İlk denemede doğru: yüzde ${successRate}. ${correct} doğru, ${incorrect} yanlış.`}
                 style={styles.summaryInner}
               >
@@ -333,6 +371,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
                 <View
                   style={[styles.xpRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
                   accessible
+                  accessibilityRole="text"
                   accessibilityLabel={`Bu testte kazanılan: ${sessionXp} puan`}
                 >
                   <Ionicons name="star" size={22} color={theme.xp} />
@@ -407,9 +446,10 @@ export const ResultsScreen: React.FC<Props> = ({ navigation }) => {
                 size="md"
               />
               {/* Extra practice — monetized for free users via rewarded ad */}
-              {!redoUnavailable && (
+              {offerFullRedo && (
                 <Button
-                  title="Dersi Yeniden Çalış"
+                  title={rewardedLabel('Dersi Yeniden Çalış', isPremium)}
+                  accessibilityLabel={rewardedLabel('Dersi Yeniden Çalış', isPremium)}
                   onPress={handleRetry}
                   variant="ghost"
                   theme={theme}

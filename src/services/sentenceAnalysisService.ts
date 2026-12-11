@@ -1443,6 +1443,47 @@ function levenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
+/**
+ * Real words learners swap for each other: changing one into another is a word
+ * choice (grammar), never a spelling fix, however close the letters are.
+ * Display labelling only.
+ */
+const _CONFUSABLE_GROUPS: ReadonlyArray<ReadonlySet<string>> = [
+  ['then', 'than'], ['their', 'there', "they're"], ['your', "you're"], ['its', "it's"],
+  ['whose', "who's"], ['to', 'too', 'two'], ['lose', 'loose'], ['affect', 'effect'],
+  ['accept', 'except'], ['quite', 'quiet'], ['were', 'where', "we're"],
+  ['weather', 'whether'], ['advice', 'advise'],
+].map(g => new Set(g));
+
+/**
+ * The lexeme of a word for display labelling: irregular forms go to their base
+ * first, then regular endings are cut, on BOTH sides — so "write" and "wrote"
+ * (or "fall" and "fell") meet.  Unlike _stemForm, a doubled final letter is
+ * folded only after an ending was cut ("stopped" → "stop"), so a doubled-letter
+ * typo ("beautifull") keeps its own lexeme.
+ */
+function _displayLexeme(w: string): string {
+  const base = _IRREGULAR_FORM_TO_BASE[w] ?? w;
+  const cut = base.replace(/(?:ies|ied|ier|iest)$/, 'y').replace(/(?:es|ed|ing|er|est|s|d)$/, '');
+  return (cut !== base ? cut.replace(/(.)\1$/, '$1') : cut).replace(/e$/, '');
+}
+
+/**
+ * True when `r` → `x` looks like a spelling fix of one word: not an inflection,
+ * irregular form, agreement, adjective/adverb change or a confusable pair.
+ * Display labelling only (classifyCorrectionEdit); the correction gate keeps
+ * its own test and no verdict depends on this.  When unsure it answers false,
+ * which labels the edit as grammar.
+ */
+export function isSpellingFixPair(r: string, x: string): boolean {
+  const a = r.replace(/[‘’]/g, "'");
+  const b = x.replace(/[‘’]/g, "'");
+  if (_CONFUSABLE_GROUPS.some(g => g.has(a) && g.has(b))) return false;
+  if (a === b + 'ly' || b === a + 'ly') return false;
+  return Math.min(a.length, b.length) >= 4 && levenshtein(a, b) <= 2 && !_isAgreementChange(a, b) &&
+    _displayLexeme(a) !== _displayLexeme(b);
+}
+
 // ─── Grammar orchestrator ─────────────────────────────────────────────────────
 
 // ─── Rule 14 — invalid "require + to-infinitive" argument structure ──────────

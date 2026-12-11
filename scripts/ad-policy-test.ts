@@ -154,17 +154,32 @@ async function main(): Promise<void> {
 
   // ── B  when an ad may be requested ─────────────────────────────────────────
   check('B1 Premium is never asked for consent and never gets ads',
-    !P.shouldStartAds({ mode: 'production', isLoaded: true, isPremium: true, entitlementChecked: true })
+    !P.shouldStartAds({ mode: 'production', isLoaded: true, isPremium: true, entitlementChecked: true, firstSessionComplete: true })
     && !P.canRequestAd({ unitId: REAL_UNIT, isPremium: true, adsAllowed: true }));
   check('B2 nothing starts before saved progress (and Premium) is loaded',
-    !P.shouldStartAds({ mode: 'test', isLoaded: false, isPremium: false, entitlementChecked: true }));
-  check('B3 mode off → consent is not even asked', !P.shouldStartAds({ mode: 'off', isLoaded: true, isPremium: false, entitlementChecked: true }));
-  check('B4 free + loaded + ads on → start', P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: true }));
+    !P.shouldStartAds({ mode: 'test', isLoaded: false, isPremium: false, entitlementChecked: true, firstSessionComplete: true }));
+  check('B3 mode off → consent is not even asked', !P.shouldStartAds({ mode: 'off', isLoaded: true, isPremium: false, entitlementChecked: true, firstSessionComplete: true }));
+  check('B4 free + loaded + ads on → start', P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: true, firstSessionComplete: true }));
   check('B8 nothing starts before the first subscription answer (a reinstalled Premium user is never asked)',
-    !P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: false }));
+    !P.shouldStartAds({ mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: false, firstSessionComplete: true }));
   check('B5 no request before consent allows it', !P.canRequestAd({ unitId: REAL_UNIT, isPremium: false, adsAllowed: false }));
   check('B6 no request for a missing unit', !P.canRequestAd({ unitId: null, isPremium: false, adsAllowed: true }));
   check('B7 free + unit + consent → request', P.canRequestAd({ unitId: REAL_UNIT, isPremium: false, adsAllowed: true }));
+
+  // Settings privacy entry (Sprint A, P1-10): every free user of an ad-serving
+  // build can reach it, not only where UMP requires it (EEA/UK).
+  const entry = (P as any).privacyEntry as undefined | ((s: { mode: string; isPremium: boolean; privacyOptionsRequired: boolean }) => string | null);
+  check('B9 privacy entry: UMP requires options → the UMP privacy form',
+    entry?.({ mode: 'production', isPremium: false, privacyOptionsRequired: true }) === 'ump-form');
+  check('B10 privacy entry: not required (e.g. Turkey) → the iOS app settings (Tracking toggle)',
+    entry?.({ mode: 'production', isPremium: false, privacyOptionsRequired: false }) === 'app-settings'
+    && entry?.({ mode: 'test', isPremium: false, privacyOptionsRequired: false }) === 'app-settings');
+  check('B11 privacy entry: no row in a build without ads or for Premium',
+    entry !== undefined
+    && entry({ mode: 'off', isPremium: false, privacyOptionsRequired: true }) === null
+    && entry({ mode: 'production', isPremium: true, privacyOptionsRequired: true }) === null);
+  check('B12 Settings decides the privacy row with the build\'s AD_MODE',
+    /privacyEntry\(\{[^}]*mode:\s*AD_MODE/.test(readText('src/screens/SettingsScreen.tsx')));
 
   // ── C  consent gate ────────────────────────────────────────────────────────
   type Info = { canRequestAds: boolean; privacyOptionsRequirementStatus: string };
@@ -337,6 +352,157 @@ async function main(): Promise<void> {
       ch({ isPremium: false, availability: 'unavailable' }) === 'unavailable');
   } catch (e) {
     failures.push(`H rewarded availability — ${(e as Error).message.slice(0, 100)}`);
+  }
+
+  // ── S  Sprint A placement: first session, redo, natural breaks ─────────────
+  // The first full lesson (until its Results is left) sees no ad and no
+  // consent form; a wrong-words redo never sees an ad; the interstitial comes
+  // after Results, not between flashcards and the quiz.
+  try {
+    const Q = P as any;
+    const free = { mode: 'test', isLoaded: true, isPremium: false, entitlementChecked: true };
+    check('S1 the consent gate (UMP / ATT) does not start during the first session',
+      Q.shouldStartAds({ ...free, firstSessionComplete: false }) === false
+      && Q.shouldStartAds({ ...free, firstSessionComplete: true }) === true);
+
+    // The bootstrap effect itself (hooks/useAdBootstrap.ts runs exactly this).
+    const fakeGate = (allowNow: boolean) => {
+      const calls = { ensure: 0 };
+      let allowed = false;
+      const listeners = new Set<(a: boolean) => void>();
+      return {
+        calls,
+        decide() { allowed = allowNow; for (const l of listeners) l(allowed); },
+        gate: {
+          ensure() { calls.ensure++; return Promise.resolve(allowed); },
+          allowed: () => allowed,
+          subscribe(l: (a: boolean) => void) { listeners.add(l); return () => { listeners.delete(l); }; },
+        },
+      };
+    };
+    const fakeRewarded = () => {
+      const r = { preloads: 0, stops: 0, preload() { r.preloads++; }, stop() { r.stops++; } };
+      return r;
+    };
+    {
+      const g = fakeGate(true); const r = fakeRewarded();
+      Q.startAds(Q.shouldStartAds({ ...free, firstSessionComplete: false }), g.gate, r);
+      g.decide();
+      check('S2 before the first session is complete: ensure() is never called and nothing preloads',
+        g.calls.ensure === 0 && r.preloads === 0 && r.stops === 1, JSON.stringify({ ...g.calls, ...r }));
+    }
+    {
+      const g = fakeGate(false); const r = fakeRewarded();
+      Q.startAds(Q.shouldStartAds({ ...free, firstSessionComplete: true }), g.gate, r);
+      g.decide();
+      check('S3 after it: ensure() once; consent not allowed → no rewarded preload (no ad request)',
+        g.calls.ensure === 1 && r.preloads === 0, JSON.stringify({ ...g.calls, ...r }));
+    }
+    {
+      const g = fakeGate(true); const r = fakeRewarded();
+      const unsubscribe = Q.startAds(true, g.gate, r);
+      check('S4 nothing preloads before the gate decides', r.preloads === 0);
+      g.decide();
+      check('S5 consent allows ads → rewarded preload starts; the effect cleans up its listener',
+        r.preloads === 1 && typeof unsubscribe === 'function');
+    }
+
+    const brk = (p: Record<string, unknown>) => Q.adBreakAllowed({ isPremium: false, firstSessionComplete: true, redo: false, ...p });
+    check('S6 ad breaks (Results banner, interstitial after Results): free user after the first session',
+      brk({}) === true);
+    check('S7 no ad break in the first session, in a redo, or for Premium',
+      brk({ firstSessionComplete: false }) === false && brk({ redo: true }) === false && brk({ isPremium: true }) === false);
+
+    const redo = (p: Record<string, unknown>) => Q.fullRedoOffer({ isPremium: false, firstSessionComplete: true, redo: false, availability: 'ready', ...p });
+    check('S8 the ad-funded full redo is offered after the first session when an ad can come',
+      redo({}) === true && redo({ availability: 'loading' }) === true);
+    check('S9 …not in the first session (also not for Premium), not inside a redo, not when no ad can come',
+      redo({ firstSessionComplete: false }) === false && redo({ firstSessionComplete: false, isPremium: true }) === false
+      && redo({ redo: true }) === false && redo({ availability: 'unavailable' }) === false);
+    check('S10 Premium (no ad) keeps the full redo, also after a redo and with ads off',
+      redo({ isPremium: true, redo: true, availability: 'unavailable' }) === true);
+    // Owner decision 2026-12-11: Zorlu Kelimeler and the redos carry no ad,
+    // whichever screen starts them.
+    check('S10b a redo or a Zorlu Kelimeler session is ad-free from any entry; lessons, review and other practice are not',
+      Q.adFreeSession({ kind: 'redo' }) === true && Q.adFreeSession({ focus: 'difficult' }) === true
+      && Q.adFreeSession({ kind: 'practice', focus: 'difficult' }) === true
+      && Q.adFreeSession({ kind: 'practice' }) === false && Q.adFreeSession({ kind: 'free-base' }) === false
+      && Q.adFreeSession({}) === false && Q.adFreeSession(undefined) === false);
+
+    check('S11 a rewarded entry says it shows an ad (free); Premium sees the plain title',
+      Q.rewardedLabel('Dersi Yeniden Çalış', false) === 'Dersi Yeniden Çalış · Reklam izle'
+      && Q.rewardedLabel('Dersi Yeniden Çalış', true) === 'Dersi Yeniden Çalış');
+    check('S12 leaving Results for Home ends the first session; leaving it into a redo does not (no UMP / ATT on the redo\'s flashcards)',
+      Q.resultsExitEndsFirstSession('home') === true && Q.resultsExitEndsFirstSession('redo') === false);
+
+    // The interstitial show: one at a time, and never an endless wait on Results.
+    {
+      const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+      const fakeTimers = {
+        setTimeout: (fn: () => void, ms: number) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+        clearTimeout: (t: any) => { if (t) t.cleared = true; },
+      };
+      const flush = () => new Promise<void>(r => setImmediate(r));
+      const gate = Q.createAdShowGate(fakeTimers);
+      let shows = 0;
+      let done: (() => void) | null = null;
+      let resolved = 0;
+      const show = (d: () => void) => { shows++; done = d; };
+      const p1 = gate(show).then(() => { resolved++; });
+      const p2 = gate(show).then(() => { resolved++; });
+      await flush();
+      check('S13 a second tap while the ad is up shows no second ad and gets the same wait',
+        shows === 1 && resolved === 0 && timers.length === 1, JSON.stringify({ shows, resolved, timers: timers.length }));
+      done!();
+      await Promise.all([p1, p2]);
+      check('S14 CLOSED / ERROR ends the wait for both taps and cancels the timeout',
+        resolved === 2 && timers[0].cleared === true);
+      const p4 = gate(show);
+      check('S15 after it ends, the next show is a new one', shows === 2);
+      done!();
+      await p4;
+      let late = 0;
+      const p3 = gate(() => { shows++; }).then(() => { late++; });
+      await flush();
+      const t = timers[timers.length - 1];
+      check('S16 no CLOSED / ERROR → the wait ends after INTERSTITIAL_TIMEOUT_MS (60 s)',
+        late === 0 && Q.INTERSTITIAL_TIMEOUT_MS === 60_000 && t.ms === Q.INTERSTITIAL_TIMEOUT_MS);
+      t.fn();
+      await p3;
+      check('S17 …and then it resolves', late === 1);
+      await gate(() => { throw new Error('show failed'); });
+      check('S18 a show that throws ends the wait at once', true);
+    }
+  } catch (e) {
+    failures.push(`S first session / redo placement — ${(e as Error).message.slice(0, 100)}`);
+  }
+
+  // ── T  ad frequency: each format its own cap (Sprint A final, 2026-12-11) ──
+  // Device QA 2026-12-10: the Results banner used up the one shared daily
+  // count, so the interstitial almost never came.  Now each format has its own
+  // daily cap, and a full-screen ad never follows another one within the gap.
+  try {
+    const F = (P as any).AD_FREQUENCY;
+    check('T1 caps: banners 2 a day and interstitials 2 a day, counted apart; 5 min between full-screen ads',
+      F?.bannersPerDay === 2 && F?.interstitialsPerDay === 2 && F?.minFullScreenGapMs === 5 * 60_000, JSON.stringify(F));
+    const NOW = Date.parse('2026-12-11T12:00:00Z');
+    const GAP = 5 * 60_000;
+    const ban = (p: Record<string, unknown>) => (P as any).bannerAllowed({ adBreak: true, bannersShownToday: 0, ...p });
+    check('T2 a banner needs an ad break and room under its own daily cap',
+      ban({}) === true && ban({ bannersShownToday: 1 }) === true && ban({ bannersShownToday: 2 }) === false && ban({ adBreak: false }) === false);
+    const int = (p: Record<string, unknown>) => (P as any).interstitialAllowed({ adBreak: true, interstitialsShownToday: 0, lastFullScreenAdAt: null, now: NOW, ...p });
+    check('T3 an interstitial needs an ad break and room under its own daily cap (2 a day)',
+      int({}) === true && int({ interstitialsShownToday: 1 }) === true && int({ interstitialsShownToday: 2 }) === false && int({ adBreak: false }) === false);
+    check('T4 no interstitial within 5 min of the last full-screen ad (interstitial or rewarded)',
+      int({ lastFullScreenAdAt: NOW - 60_000 }) === false && int({ lastFullScreenAdAt: NOW - (GAP - 1) }) === false
+      && int({ lastFullScreenAdAt: NOW - GAP }) === true);
+    check('T5 a clock set back a little keeps the gap; a jump of hours either way does not lock ads out (the daily cap still holds)',
+      int({ lastFullScreenAdAt: NOW + 60_000 }) === false && int({ lastFullScreenAdAt: NOW + 3_600_000 }) === true
+      && int({ lastFullScreenAdAt: NOW - 86_400_000 }) === true);
+    check('T6 a malformed gap time is ignored, never a crash',
+      int({ lastFullScreenAdAt: Number.NaN }) === true && int({ lastFullScreenAdAt: undefined }) === true);
+  } catch (e) {
+    failures.push(`T ad frequency — ${(e as Error).message.slice(0, 100)}`);
   }
 
   } // if (P)
@@ -518,6 +684,10 @@ async function main(): Promise<void> {
     /^\/ios$/m.test(readText('.gitignore')) && (easIgnore === null || /^\/?ios\/?$/m.test(easIgnore)));
   check('F16 privacy policy does not promise deletion when the subscription ends (entitlements are not pruned)',
     !/kept while the subscription is in use/.test(readText('privacy.html')));
+  check('F22 privacy policy matches the backup scope: device backups (iCloud / computer) include the local data; no live sync; no "never leaves the device" claim',
+    /iCloud/.test(privacy) && /device backup/i.test(privacy) && /no live (cloud )?sync/i.test(privacy)
+    && !/does not currently offer cloud backup/.test(privacy) && !/never leaves your device/.test(privacy)
+    && !/stored exclusively on your device/.test(privacy) && !/locally on your device only/.test(privacy));
 
   // ── G  where ads are actually requested (static wiring) ────────────────────
   const src = (f: string) => readText(f).replace(/\/\/.*$/gm, '');
@@ -533,7 +703,7 @@ async function main(): Promise<void> {
     /canRequestAd\(\{\s*unitId:\s*BANNER_UNIT_ID,\s*isPremium:\s*state\.isPremium,\s*adsAllowed:\s*adConsent\.allowed\(\)/.test(src('src/screens/ResultsScreen.tsx')));
   check('G5 ad bootstrap waits for the first subscription answer',
     /shouldStartAds\(\{[^}]*entitlementChecked/.test(src('src/hooks/useAdBootstrap.ts'))
-    && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\)\)/.test(src('App.js')));
+    && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\)[,)]/.test(src('App.js')));
   check('G6 the first subscription answer (or no store) is signalled',
     /\.finally\(markEntitlementChecked\)/.test(src('src/hooks/useSubscription.ts')));
   const adFiles = ['src/components/AdBanner.native.tsx', 'src/hooks/useInterstitialAd.native.ts', 'src/services/rewardedAdService.native.ts'];
@@ -552,14 +722,105 @@ async function main(): Promise<void> {
     && /\{wrongCount > 0 && \(\s*<Button\s+title=\{`Yanlışlarını Yeniden Çalış/.test(results)
     && /_withRewardedAd\('retry',\s*_execRetry\)/.test(results)
     && !/freeWhenNoAds/.test(results + home + src('src/utils/adPolicy.ts'))
-    && /!redoUnavailable\s*&&\s*\(\s*<Button\s+title="Dersi Yeniden Çalış"/.test(results)
+    && /offerFullRedo\s*&&\s*\(\s*<Button\s+title=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
     && /consent:\s*adConsent\.status\(\)/.test(results) && /consent:\s*adConsent\.status\(\)/.test(home));
   check('G11 Home bonus goes through rewardedChoice without a free path and is hidden when ads cannot come',
     /rewardedChoice\(\{[\s\S]{0,300}?\}\)\)\s*\{\s*case 'unavailable':\s*return;/.test(home) && /canOfferLessonBonusAd\s*&&\s*!bonusUnavailable/.test(home));
   check('G12 "Reklam Hazır Değil" is only shown for the temporary state',
     [results, home].every(t => (t.match(/Reklam Hazır Değil/g) ?? []).length === 1 && /case 'wait'[\s\S]{0,200}Reklam Hazır Değil/.test(t)));
+  // Sprint A: the row's condition moved into privacyEntry (null for Premium, B11).
   check('G7 the ad privacy row is never shown to Premium',
-    /!state\.isPremium\s*&&\s*adPrivacyOptionsRequired\s*&&/.test(src('src/screens/SettingsScreen.tsx')));
+    /privacyEntry\(\{[^}]*isPremium:\s*state\.isPremium[^}]*\}\)/.test(src('src/screens/SettingsScreen.tsx'))
+    && /\{privacyRow && \(/.test(src('src/screens/SettingsScreen.tsx'))
+    && !/adConsent\.showPrivacyOptions\(\)/.test(src('src/screens/SettingsScreen.tsx').replace(/\{privacyRow && \([\s\S]*?\n {12}\)\}/, '')));
+
+  // Sprint A (C2/C4/C5/C6): the wiring around the S-section rules.
+  const flash = src('src/screens/FlashcardScreen.tsx');
+  const quiz = src('src/screens/QuizScreen.tsx');
+  check('G13 no interstitial between flashcards and the quiz (or inside the quiz)',
+    !/useInterstitialAd|showInterstitial/.test(flash + quiz));
+  check('G14 the interstitial comes when Results is left for Home, only for an ad break, and Home waits for it to close',
+    /useInterstitialAd\(\s*adBreak\s*\)/.test(results)
+    && /const adBreak = useRef\(\s*adBreakAllowed\(\{[^}]*firstSessionComplete:\s*firstSessionAtMount[^}]*redo:\s*adFree/.test(results)
+    && /const handleNewLesson = async \(\) => \{\s*if \(leavingRef\.current\) return;\s*leavingRef\.current = true;\s*await showInterstitial\(\);[\s\S]{0,200}navigation\.replace\('Main'\)/.test(results));
+  check('G15 the interstitial hook neither preloads nor shows outside an ad break',
+    (inter.match(/if \(!eligible\) return/g) ?? []).length === 2);
+  check('G16 the Results banner needs an ad break as well as consent; the ad bootstrap waits for the first session',
+    /bannerAllowed\(\{\s*adBreak,\s*bannersShownToday:\s*state\.dailyBannersShown\s*\}\)\s*&&\s*canRequestAd\(/.test(results)
+    && /startAds\(\s*shouldStartAds\(\{[^}]*firstSessionComplete[^}]*\}\)/.test(src('src/hooks/useAdBootstrap.ts'))
+    && !/adConsent\.ensure\(\)/.test(src('src/hooks/useAdBootstrap.ts'))
+    && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\),\s*state\.firstSessionComplete\)/.test(src('App.js')));
+  check('G17 every rewarded entry says it shows an ad (title and accessibility label)',
+    /title=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
+    && /accessibilityLabel=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
+    && /rewardedLabel\('\+5 Bonus Kelime',\s*isPremium\)/.test(home)
+    && (home.match(/rewardedLabel\(/g) ?? []).length >= 2);
+  check('G18 leaving the first Results ends the first session; Home hides Premium entries until then',
+    /return \(\) => \{\s*if \(resultsExitEndsFirstSession\(exitRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(results)
+    && /premiumPromptsAllowed\(state\)/.test(home)
+    && !/'Premium ile Devam Et'/.test(home));
+  // Sprint A final (2026-12-11): banner and interstitial counted apart.
+  const adConfigs = src('src/config/adConfig.native.ts') + src('src/config/adConfig.ts');
+  check('G19 the interstitial shows only through interstitialAllowed (its own count, the full-screen gap); no shared or per-launch count is left',
+    /interstitialAllowed\(\{\s*adBreak:\s*eligible,\s*interstitialsShownToday:\s*state\.dailyInterstitialsShown,\s*lastFullScreenAdAt:\s*state\.lastFullScreenAdAt,\s*now:\s*Date\.now\(\)\s*\}\)/.test(inter)
+    && /state\.dailyInterstitialsShown >= AD_FREQUENCY\.interstitialsPerDay/.test(inter)
+    && !/MAX_DAILY_ADS|MAX_SESSION_INTERSTITIALS|sessionInterstitialsShown|dailyAdsShown/.test(inter + results + home + adConfigs));
+  const recorded = (t: string, f: string) => (t.match(new RegExp(`type: 'RECORD_AD_SHOWN', format: '${f}'`, 'g')) ?? []).length;
+  check('G20 every impression names its format: Results banner, the interstitial, both rewarded entries',
+    recorded(results, 'banner') === 1 && recorded(inter, 'interstitial') === 1
+    && recorded(results, 'rewarded') === 1 && recorded(home, 'rewarded') === 1
+    && !/type: 'RECORD_AD_SHOWN' \}/.test(results + home + inter));
+  // Review 2026-12-11: counted on CLOSED, an interstitial left open past the
+  // 60 s wait (Results gone, listener removed) or a killed app was never
+  // counted; a rewarded ad closed before its reward started no gap.
+  check('G22 a full-screen ad counts (and starts the gap) as it is shown, not when it closes or pays out',
+    /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'interstitial' \}\);\s*Promise\.resolve\(ad\.show\(\)\)/.test(inter)
+    && !/AdEventType\.CLOSED, \(\) => \{[^}]*RECORD_AD_SHOWN/.test(inter)
+    && [results, home].every(t => /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'rewarded' \}\);\s*showRewardedAd\(/.test(t)));
+  // Device QA 2026-12-11: Home's Zorlu Kelimeler test showed a banner on its
+  // Results.  Both entries mark the session; Flashcard and Quiz pass it on.
+  check('G23 Zorlu Kelimeler (Home test, Kelime Havuzu "Zorlu" practice) reaches Results as ad-free: no banner, interstitial or ad-funded redo',
+    /const adFree = adFreeSession\(route\?\.params\);/.test(results)
+    && /fullRedoOffer\(\{[^}]*redo:\s*adFree/.test(results)
+    && /navigation\.navigate\('Quiz', \{ source: 'difficult', focus: 'difficult' \}\)/.test(home)
+    && /navigation\.navigate\('Flashcard', \{ kind: 'practice', focus: activeTab === 'difficult' \? 'difficult' : undefined \}\)/.test(src('src/screens/DifficultWordsScreen.tsx'))
+    && /navigation\.navigate\('Quiz', \{[^}]*focus: route\?\.params\?\.focus,?[^}]*\}\)/.test(src('src/screens/FlashcardScreen.tsx'))
+    && /navigation\.replace\('Results', \{ kind: lessonKind, focus: route\?\.params\?\.focus \}\)/.test(src('src/screens/QuizScreen.tsx')));
+  check('G21 flashcards and the quiz carry no ad of any format',
+    !/AdBanner|showRewardedAd|RECORD_AD_SHOWN|useInterstitialAd/.test(flash + quiz));
+
+  // Sprint A (D2): the in-lesson confirm modals keep their buttons reachable at the
+  // largest text sizes.  The title and message scroll inside ModalScroll; the action
+  // buttons are its pinned `footer`, so they never sit below the fold.  (Before, the
+  // buttons were scrollable content and the quiz exit dialog was reported as a dead end.)
+  const pinnedFooterModal = (code: string, title: string, buttons: string[]): boolean => {
+    const at = code.indexOf(title);
+    if (at < 0) return false;
+    const opens = [...code.slice(0, at).matchAll(/<Modal\s/g)];
+    const block = code.slice(opens.length ? opens[opens.length - 1].index : at, code.indexOf('</Modal>', at));
+    const footerAt = block.indexOf('footer={');
+    return /<ModalScroll[\s>]/.test(block) && /onRequestClose=\{/.test(block) && /accessibilityViewIsModal/.test(block)
+      && footerAt >= 0 && footerAt < block.indexOf(title)
+      && buttons.every(b => block.indexOf(b) > footerAt && block.indexOf(b) < block.indexOf(title))
+      && (block.match(/accessibilityRole="button"/g) ?? []).length >= buttons.length;
+  };
+  check('G19 the quiz exit confirmation: message scrolls in ModalScroll, both buttons are its pinned footer (the prop that precedes the title), back gesture dismisses',
+    pinnedFooterModal(quiz, 'Testten çıkılsın mı?', ['Teste Devam Et', 'Yine de çık']));
+  check('G20 the flashcard exit confirmation and the "Biliyor musun?" hint modal use the same pinned footer',
+    pinnedFooterModal(flash, 'Dersten çıkılsın mı?', ['Öğrenmeye Devam', 'Yine de çık'])
+    && pinnedFooterModal(flash, 'Biliyor musun?', ['Evet, bu kelimeyi iyi biliyorum', 'Öğrenmeye başla', 'İptal']));
+  check('G21 ModalScroll renders its footer outside the ScrollView, so it never scrolls away; nobody else is affected',
+    /\{scroll\}\s*<View>\s*\{footer\}\s*<\/View>/.test(src('src/components/ModalScroll.tsx'))
+    && /footer\?:\s*React\.ReactNode/.test(src('src/components/ModalScroll.tsx')));
+  check('G23 the interstitial goes through the single-flight, time-limited gate; Results leaves for Home once',
+    /createAdShowGate\(\)/.test(inter)
+    && /return showGateRef\.current\(done => \{/.test(inter)
+    && !/new Promise<void>\(resolve =>/.test(inter)
+    && /const handleNewLesson = async \(\) => \{\s*if \(leavingRef\.current\) return;\s*leavingRef\.current = true;/.test(results));
+  check('G22 both redo paths mark the exit as a redo before replacing Results; nothing else dispatches COMPLETE_FIRST_SESSION',
+    (results.match(/navigation\.replace\('Flashcard'/g) ?? []).length === 2
+    && (results.match(/exitRef\.current = 'redo';\s*navigation\.replace\('Flashcard', \{ kind: 'redo' \}\)/g) ?? []).length === 2
+    && (results.match(/COMPLETE_FIRST_SESSION/g) ?? []).length === 1);
 
   // ── I  device test build without a backend ─────────────────────────────────
   {
@@ -706,7 +967,100 @@ async function main(): Promise<void> {
         JSON.stringify({ mic: plist.NSMicrophoneUsageDescription, bg: plist.UIBackgroundModes }));
       check('J6 bundle id and team are the beta ones',
         intro.ios?.bundleIdentifier === 'com.anilgoktepe.wordswipe' && intro.ios?.appleTeamId === 'YYCVR2LB33');
+      // Both keys must come from the config (app.json), not from a hand-edited
+      // ios/Info.plist: prebuild regenerates that file, and CI has no ios/.
+      check('J10 Google measurement waits for the consent gate (GADDelayAppMeasurementInit from the ads plugin option)',
+        plist.GADDelayAppMeasurementInit === true, String(plist.GADDelayAppMeasurementInit));
+      // AsyncStorage excludes its directory from device backups unless this is
+      // false (RNCAsyncStorage.mm).  Learning progress must survive a device
+      // restore; there is no live cloud sync.
+      check('J11 learning data is included in the iOS device backup (RCTAsyncStorageExcludeFromBackup = false)',
+        plist.RCTAsyncStorageExcludeFromBackup === false, String(plist.RCTAsyncStorageExcludeFromBackup));
     }
+  }
+
+  // ── L  accessibility tree (device QA 2026-12-10, fixed 2026-12-11) ─────────
+  // On iOS React Native gives an accessible View without a role no trait, so
+  // XCUITest (and Mobile MCP's list) shows it as "Other"; a read-only summary
+  // gets the StaticText trait (role text) so the tree says what it is.
+  {
+    // The accessibilityRole → iOS trait table (fromString(…, AccessibilityTraits &)): to its fallback.
+    const rnAll = readText('node_modules/react-native/ReactCommon/react/renderer/components/view/accessibilityPropsConversions.h');
+    const traitsAt = rnAll.indexOf('if (string == "button" || string == "togglebutton")');
+    const rnRoles = rnAll.slice(traitsAt, rnAll.indexOf('  result = AccessibilityTraits::None;\n}', traitsAt));
+    const tabs = src('src/navigation/TabNavigator.tsx');
+    check('L1 the tab bar carries the iOS tab bar trait (RN maps only "tabbar" to it, "tablist" to none), each tab its selected state',
+      /string == "tabbar"\)\s*\{\s*result = AccessibilityTraits::TabBar/.test(rnRoles) && !/string == "tablist"/.test(rnRoles)
+      && /accessibilityRole=\{Platform\.OS === 'ios' \? 'tabbar' : 'tablist'\}/.test(tabs)
+      && /accessibilityRole="tab"\s*accessibilityLabel=\{tab\.label\}\s*accessibilityState=\{\{ selected: focused \}\}/.test(tabs));
+    const textGroup = (code: string, label: string) =>
+      new RegExp(`accessible\\s+accessibilityRole="text"\\s+accessibilityLabel=\\{${label}`).test(code);
+    const homeA = src('src/screens/HomeScreen.tsx');
+    const resA = src('src/screens/ResultsScreen.tsx');
+    const statsA = src('src/screens/StatsScreen.tsx');
+    const sbA = src('src/screens/SentenceBuilderScreen.tsx');
+    check('L2 Home: streak and puan are one text element each; the daily goal is a labelled progress bar',
+      textGroup(homeA, '`Çalışma serisi') && textGroup(homeA, '`Toplam puan')
+      && /<ProgressBar[\s\S]{0,300}accessibilityLabel="Günlük hedef"\s*valueText=/.test(homeA));
+    check('L3 Results: the ring and the earned puan are read as text with their numbers',
+      textGroup(resA, '`İlk denemede doğru: yüzde') && textGroup(resA, '`Bu testte kazanılan'));
+    check('L4 Stats: streak and total puan tiles are text; a stage row is read once — stage, count and total from its bar',
+      textGroup(statsA, '`Çalışma serisi') && textGroup(statsA, '`Toplam puan')
+      && /<View style=\{styles\.stageTop\} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">/.test(statsA)
+      && /accessibilityLabel=\{`\$\{STAGE_META\[stage\]\.label\} aşaması`\}\s*valueText=\{`\$\{count\} \/ \$\{metCount\} kelime`\}/.test(statsA));
+    check('L5 Sentence Builder: the verdict card is text, and the verdict with its puan line is announced when it appears or changes',
+      textGroup(sbA, 'verdictA11yLabel')
+      && /AccessibilityInfo\.announceForAccessibility\(resultAnnouncement\)/.test(sbA)
+      && /const resultAnnouncement = result\s*\?\s*\[verdictA11yLabel, xpNotice\?\.text\]/.test(sbA)
+      && sbA.indexOf('const xpNotice') < sbA.indexOf('if (learnedIds.length === 0)'));
+    // Device QA 2026-12-10: opening the keyboard folds the example button and
+    // the input area moves ~40 pt; "Analiz Et" sat 4 pt above "Bu kelimeyi atla",
+    // which discards the typed sentence.
+    // Device QA 2026-12-11: the guard read the clock when the finger lifted
+    // (onPress), so a tap that came down 346 ms after the move but lifted at
+    // 462 ms skipped the word.  It is judged where the finger comes down.
+    check('L7 Sentence Builder: "Bu kelimeyi atla" sits 16 pt below "Analiz Et" and ignores a tap that began while the keyboard moved the layout',
+      /title="Bu kelimeyi atla"[\s\S]{0,250}style=\{\{ marginTop: spacing\.md \}\}/.test(sbA)
+      && (sbA.match(/skipTapGuard\.keyboardMoved\(Date\.now\(\)\)/g) ?? []).length === 2
+      && /const handleSkipPressIn = useCallback\(\(\) => \{\s*skipTapGuard\.pressIn\(Date\.now\(\)\);/.test(sbA)
+      && /const handleSkipTap = useCallback\(\(\) => \{\s*if \(!skipTapGuard\.pressAllowed\(\)\) return;\s*handleSkip\(\);/.test(sbA)
+      && /title="Bu kelimeyi atla"\s*onPressIn=\{handleSkipPressIn\}\s*onPress=\{handleSkipTap\}/.test(sbA)
+      && !/keyboardMovedAtRef|KEYBOARD_SETTLE_MS/.test(sbA)
+      && /onPressIn\?: \(\) => void;/.test(src('src/components/Button.tsx'))
+      && /const handlePressIn = \(\) => \{\s*onPressIn\?\.\(\);/.test(src('src/components/Button.tsx')));
+    // The same rule replayed on the SBDIAG timestamps (ms) from the device.
+    const KG = await import('../src/utils/keyboardTapGuard').catch((e: Error) => {
+      check('L8 the keyboard tap guard loads', false, e.message);
+      return null;
+    });
+    if (KG) {
+      const replay = (events: Array<['move' | 'in', number]>): boolean => {
+        const g = KG.createKeyboardTapGuard();
+        for (const [kind, at] of events) {
+          if (kind === 'move') g.keyboardMoved(at); else g.pressIn(at);
+        }
+        return g.pressAllowed();
+      };
+      check('L8a a skip tap that came down 346 ms after the keyboard moved the layout is ignored (it lifted at 462 ms)',
+        replay([['move', 862076], ['in', 862422]]) === false);
+      check('L8b a skip tap that came down before the keyboard moved (the tap itself raised it) still skips',
+        replay([['move', 719860], ['in', 720755], ['move', 720865]]) === true);
+      check('L8c a skip tap on a settled layout skips',
+        replay([['move', 833112], ['in', 834035]]) === true);
+      check('L8d the window is 400 ms from the move to the finger coming down',
+        KG.KEYBOARD_SETTLE_MS === 400
+        && replay([['move', 0], ['in', 399]]) === false
+        && replay([['move', 0], ['in', 400]]) === true
+        && replay([['in', 5]]) === true);
+      // RN's Pressability.onClick (an accessibility click, e.g. TalkBack)
+      // calls onPress with no onPressIn: a press-in decides one press only.
+      const g = KG.createKeyboardTapGuard();
+      g.keyboardMoved(0); g.pressIn(100);
+      check('L8e a blocked tap does not block a later press that had no press-in (accessibility click)',
+        g.pressAllowed() === false && g.pressAllowed() === true);
+    }
+    check('L6 a Notice (status message, e.g. the puan line) is one text element',
+      textGroup(src('src/components/Notice.tsx'), 'title \\?'));
   }
 
   // ── K  native modules start on this React Native ───────────────────────────

@@ -6,9 +6,9 @@
  * is unavailable. It exports a safe no-op so web dev / web preview keep working.
  */
 
-export function useInterstitialAd() {
+export function useInterstitialAd(_eligible: boolean) {
   return {
     /** No-op on web — interstitial ads are native-only. */
-    showInterstitial: () => {},
+    showInterstitial: (): Promise<void> => Promise.resolve(),
   };
 }
