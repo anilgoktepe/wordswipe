@@ -23,7 +23,7 @@ const FRAME_WIDTH = 2;
 const FRAME_GAP = 2;
 const FRAME_SPACE = FRAME_WIDTH + FRAME_GAP;
 
-const ENTER = Easing.bezier(0.2, 0.8, 0.2, 1);
+const ENTER = Easing.bezier(...motion.enter);
 
 // The count inside grows with Dynamic Type up to this cap, and the ring grows
 // with it, so the text keeps its default fit (a fixed ring clipped "DERS" at

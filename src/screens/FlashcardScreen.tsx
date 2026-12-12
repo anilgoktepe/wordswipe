@@ -22,7 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
 import { Word, PartOfSpeech } from '../data/vocabulary';
-import { getTheme, toneColors, brand, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
+import { getTheme, toneColors, brand, spacing, radius, typography, elevation, minTouch } from '../utils/theme';
 import { BrandSurface } from '../components/BrandSurface';
 import { Button } from '../components/Button';
 import { ModalScroll } from '../components/ModalScroll';
@@ -321,16 +321,18 @@ const FlashCard: React.FC<{
   const success = toneColors(theme, 'success');
   const learnTone = toneColors(theme, 'primary');
   const posLabel = word.partOfSpeech ? POS_LABEL[word.partOfSpeech] : null;
-  // Front = the brand surface (WordSwipe's signature card); back = a light
-  // study face framed in the brand tint, so the two sides never look alike.
-  const backFace = { backgroundColor: theme.surface, borderColor: theme.cardBorder };
+  // Front = the brand surface (WordSwipe's signature card); back = a raised
+  // study face, so the two sides never look alike.  In dark mode the raised
+  // tone and its 3:1 edge keep the card apart from the page (it was 1.11:1).
+  const backFace = { backgroundColor: theme.surfaceRaised, borderColor: theme.surfaceRaisedBorder };
 
   return (
     <Animated.View
       {...(isTop ? panResponder.panHandlers : {})}
       style={[
         styles.cardWrapper,
-        { backgroundColor: theme.surface },
+        // Seen edge-on mid-flip, so it matches the back face.
+        { backgroundColor: theme.surfaceRaised },
         isTop && {
           transform: [
             { translateX: pan.x },
@@ -809,7 +811,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
         onRequestClose={() => setShowExitModal(false)}
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
-          <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card }, elevation(theme, 'lg')]}>
             <ModalScroll
               footer={
                 <>
@@ -851,7 +853,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
         onRequestClose={() => setShowKnowHintModal(false)}
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
-          <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card }, elevation(theme, 'lg')]}>
             <ModalScroll
               footer={
                 <>
@@ -1170,7 +1172,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     padding: spacing.xl,
     alignItems: 'stretch',
-    ...shadows.lg,
   },
   modalTitle: {
     fontSize: 22,

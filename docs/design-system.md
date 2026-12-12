@@ -10,7 +10,9 @@ birlikte güncellenir.
 Yön 2026-12-09'da ürün sahibinin onayıyla değişti: "sakin çalışma masası" → **"Playful
 Premium"**. Kişilik: **sıcak, oyunbaz, modern, yetişkin.** Ayrıntılı ekran önerileri, token
 v2 tablosu ve ölçülmüş oranlar: `docs/design-proposals/ui-ux-2.0-home-flashcard-quiz.md`.
-Bu bölüm yön belgesidir; kod henüz bu yöne geçmedi (geçiş planı öneri belgesinin §9'unda).
+Bu bölüm yön belgesidir. **Token katmanı Faz 1'de (token v2) bu yöne geçti** (§2–§4).
+Ekranlar fazlarla geçiyor (öneri belgesinin §9'u). Aileler, ödül renkleri, `display` ve
+kutlama gradyanı tanımlı ama henüz hiçbir ekranda kullanılmıyor.
 
 **İlke: "Sakin masa, parlak anlar."**
 - Görev ekranları (flashcard, quiz, Cümle Kur girişi) sakin ve native kalır; dikkat kelimede.
@@ -43,10 +45,14 @@ Bu bölüm yön belgesidir; kod henüz bu yöne geçmedi (geçiş planı öneri 
   (blur) ve dekoratif parıltı yok. Yeni bir gradyan yeri bu belgeyi değiştirmeyi gerektirir.
 
 **Derinlik ve biçim**
-- Açık modda alçak, mor tonlu gölge; koyu modda gölge yok: derinlik bir üst yüzey tonu + 1 pt
-  kenarla verilir. Koyu modda kart ile zemin arası ayırt edilebilir olmalı (flashcard arka yüzü
-  bugün 1,11:1).
-- Yuvarlak, yumuşak formlar: kart 24, hero/panel 32, buton kapsül.
+- Açık modda alçak, mor tonlu gölge; koyu modda gölge yok: derinlik bir üst yüzey tonu
+  (`surfaceRaised`) + kenarla (`surfaceRaisedBorder`) verilir. Koyu modda kart ile zemin arası
+  ayırt edilebilir olmalı. Flashcard arka yüzünde Faz 1'den önce kenar/zemin 1,44:1 ve
+  dolgu/zemin 1,11:1 gözlendi; Faz 1'den sonra kenar **3,60:1**, dolgu 1,35:1 (simulator
+  ekran görüntüsünden piksel ölçümü).
+- Yuvarlak, yumuşak formlar: kart 24, hero/panel 32, buton kapsül. Token'lar var
+  (`radius.lg` / `xl`); ekranlardaki kartlar bugün hâlâ `radius.md` (16) kullanıyor, her ekran
+  kendi fazında geçer.
 
 **Hareket ve dokunsal geri bildirim birinci sınıftır**
 - Hareket durumu anlatır: geri bildirim, geçiş, ilerleme. Öğrenmeyi bekletmez; sonsuz
@@ -94,17 +100,15 @@ Bu bölüm yön belgesidir; kod henüz bu yöne geçmedi (geçiş planı öneri 
 - Yeni font, yeni animasyon kütüphanesi, yeni bağımlılık (her biri onay kapısında).
 - Olmayan olayı kutlamak; sahte sayı ya da sahte ilerleme.
 
-**Sonraki adımda güncellenecek** — §2–§9 bu yönle çelişen yerlerde henüz eski kuralı
-anlatıyor; kod geçişiyle birlikte güncellenecek:
-- **§2 Renk token'ları:** ölçülmüş tablo eski nötrleri (`#F4F4F8`, `#1A1A2E`, koyu
-  `#0D0D1B` / `#18182C`) anlatıyor; kavram aileleri, `surfaceRaised`, kutlama gradyanı ve
-  altın tabloda yok. "Ekranlarda yeni hex yazılmaz" kuralı aynen kalır.
-- **§3 Tipografi/köşe/gölge:** `display` (40/44) ve `tabular-nums` yok; `h4` 18 → 17,
-  `label` 11 → 12 önerisi; köşe ölçeğinde çip 10 yok; "**Mor gölge yok**" kuralı yeni mor
-  tonlu gölgeyle çelişiyor.
-- **§4 Dokunma, ikon, hareket:** `motion.slow` 300 (öneri 320), `celebrate` token'ı yok;
-  haptik maddesi "buton basışında" diyor, yeni tablo anlamlı anlarla sınırlıyor. İkon
-  metaforları (Zorlu → `flag`, seri → `fire`) yazılı değil.
+**Faz 1'de güncellendi (token v2):** §2 renk token'ları (mor tonlu nötrler,
+`surfaceRaised`, aileler, ödül renkleri, kutlama gradyanı, ölçülmüş oranlar), §3 tipografi,
+köşe ve gölge (`display`, `h4` 17/22, `label` 12/16, çip köşesi 10, mor tonlu gölge,
+`elevation`), §4 hareket (`slow` 320, `celebrate`, `enter`, `press`).
+
+**Sonraki adımda güncellenecek:** §4–§9 bu yönle çelişen yerlerde henüz eski kuralı
+anlatıyor. Kod geçişiyle birlikte güncellenecek:
+- **§4 Dokunma, ikon, hareket:** haptik maddesi "buton basışında" diyor, yeni tablo anlamlı
+  anlarla sınırlıyor. İkon metaforları (Zorlu → `flag`, seri → `fire`) yazılı değil.
 - **§5 Ortak bileşenler:** `GoalRing`, `WeekStrip`, `StreakFlame`, `MilestoneSheet` ve
   pastel aile kartı yok; `ActionRow` "ana ekrandaki ikincil girişler" olarak geçiyor.
 - **§6 SRS aşamaları:** tabloda `Yeni` ve `Zorlu` da aşama olarak listeleniyor (karar:
@@ -127,27 +131,72 @@ Kural: beyaz metin yalnızca `primaryFill` üzerinde durur. `correct`, `incorrec
 rozet ve bildirimler için `toneColors(theme, tone)` → `{ fg, bg }` kullanılır. Tonlar:
 `neutral`, `primary`, `success`, `warning`, `error`, `info`.
 
-Ölçülmüş oranlar (WCAG, her çift kendi temasında):
+**Token v2 (UI/UX 2.0 Faz 1).** Nötrler mor tonludur (lavanta zemin, mürdüm metin).
+Yüzey hiyerarşisi: koyu modda `background` < `surface` (= `card`) < `surfaceRaised` (üç
+ayrı ton). Açık modda `surface` ve `surfaceRaised` ikisi de beyazdır; kural olarak
+`surfaceRaised`'i gölge (`elevation(theme, 'md')`) ayırır. Faz 1'de açık mod flashcard arka
+yüzüne gölge eklenmedi (açık mod birebir aynı kaldı); kenar ve gölge Faz 3'te ele alınır.
+- **`surfaceRaised`** öğrenme kartının yüzeyidir (bugün flashcard arka yüzü).
+- Açık modda beyazdır ve gölge taşır.
+- Koyu modda gölge yoktur (`castsShadow: false`). Bir üst ton ile ≥ 3:1 kenar
+  (`surfaceRaisedBorder`) taşır.
+
+Ölçülmüş oranlar (WCAG 2.x, her çift kendi temasında; `npm run test:theme` aynı çiftleri
+hesaplar ve eşiği tutturamayan her değişiklikte başarısız olur):
 
 | Çift | Açık | Oran | Koyu | Oran |
 |---|---|---|---|---|
-| text / background | `#1A1A2E` / `#F4F4F8` | 15.55 | `#F0F0F8` / `#0D0D1B` | 16.99 |
-| textSecondary / surface | `#525868` / `#FFFFFF` | 7.11 | `#B4B4C6` / `#18182C` | 8.53 |
-| textSecondary / background | `#525868` / `#F4F4F8` | 6.48 | `#B4B4C6` / `#0D0D1B` | 9.43 |
-| textTertiary / surface | `#62677A` / `#FFFFFF` | 5.61 | `#9A9AB0` / `#18182C` | 6.32 |
-| textTertiary / surfaceSecondary | `#62677A` / `#EEEEF5` | 4.86 | `#9A9AB0` / `#23233A` | 5.55 |
-| primary / surface | `#5B52F0` / `#FFFFFF` | 5.37 | `#8F89FF` / `#18182C` | 5.96 |
-| primary / primaryLight | `#5B52F0` / `#ECEAFF` | 4.55 | `#8F89FF` / `#252250` | 5.05 |
+| text / background | `#1B1530` / `#F7F5FF` | 16.26 | `#F2F0FA` / `#0F0D1C` | 17.01 |
+| textSecondary / surface | `#554D6B` / `#FFFFFF` | 7.89 | `#BDB7D4` / `#1A1730` | 9.00 |
+| textSecondary / background | `#554D6B` / `#F7F5FF` | 7.32 | `#BDB7D4` / `#0F0D1C` | 9.95 |
+| textSecondary / surfaceRaised | `#554D6B` / `#FFFFFF` | 7.89 | `#BDB7D4` / `#2A2550` | 7.36 |
+| textTertiary / surface | `#6B6385` / `#FFFFFF` | 5.60 | `#9C94B3` / `#1A1730` | 6.04 |
+| textTertiary / surfaceSecondary | `#6B6385` / `#EFECFA` | 4.81 | `#9C94B3` / `#24203F` | 5.39 |
+| textTertiary / surfaceRaised | `#6B6385` / `#FFFFFF` | 5.60 | `#9C94B3` / `#2A2550` | 4.94 |
+| primary / surface | `#5B52F0` / `#FFFFFF` | 5.37 | `#9D95FF` / `#1A1730` | 6.76 |
+| primary / surfaceRaised | `#5B52F0` / `#FFFFFF` | 5.37 | `#9D95FF` / `#2A2550` | 5.53 |
+| primary / primaryLight | `#5B52F0` / `#ECEAFF` | 4.55 | `#9D95FF` / `#252250` | 5.74 |
 | onPrimary / primaryFill | `#FFFFFF` / `#5B52F0` | 5.37 | `#FFFFFF` / `#5B52F0` | 5.37 |
 | correct / correctLight | `#047857` / `#D1FAE5` | 4.84 | `#34D399` / `#0F2A22` | 7.95 |
 | incorrect / incorrectLight | `#B42318` / `#FEE2E2` | 5.38 | `#F87171` / `#3A1418` | 5.87 |
 | warning / warningLight | `#A15C07` / `#FEF3C7` | 4.66 | `#FBBF24` / `#33260A` | 8.84 |
 | info / infoLight | `#1D5FD1` / `#E6EFFD` | 5.02 | `#60A5FA` / `#0F2340` | 6.19 |
-| streak / surface | `#C2410C` / `#FFFFFF` | 5.18 | `#FB923C` / `#18182C` | 7.69 |
-| xp / surface | `#B45309` / `#FFFFFF` | 5.02 | `#FBBF24` / `#18182C` | 10.43 |
+| streak / surface | `#C2410C` / `#FFFFFF` | 5.18 | `#FB923C` / `#1A1730` | 7.67 |
+| xp / surface | `#B45309` / `#FFFFFF` | 5.02 | `#FBBF24` / `#1A1730` | 10.40 |
+
+Yüzey ayrımı (grafik; 3:1 eşiği yalnızca kenar için hedeflenir):
+
+| Çift | Açık | Koyu | Not |
+|---|---|---|---|
+| surfaceRaisedBorder / background | 1.13 | **3.60** | Koyu kartın kenarı; açık modda ayrımı gölge verir |
+| surfaceRaisedBorder / surface | 1.22 | 3.26 | |
+| surfaceRaised / background | 1.08 | 1.35 | |
+| surface / background | 1.08 | 1.10 | Kartlar kenara dayanır (Faz 1 öncesi 1.10 / 1.11) |
+| primaryLight / surfaceRaised | 1.18 | 1.04 | Koyu: çip dolgusu kartta gömük okunur; metni 5.74 |
+| surfaceSecondary / surfaceRaised | 1.16 | 1.09 | Örnek cümle kutusu: gömük kuyu |
+| primaryLight / surface | 1.18 | 1.18 | Plain `GoalRing` izi (Faz 4 açık maddesi) |
+
+Faz 1 öncesi nötrler gri-maviydi:
+- açık: `text` `#1A1A2E`, `background` `#F4F4F8`;
+- koyu: `background` `#0D0D1B`, `surface` `#18182C`, `primary` `#8F89FF`.
 
 Sprint 8 öncesindeki değerler: `correct`/`correctLight` 2.24, `incorrect`/`incorrectLight`
 3.08, `textTertiary`/beyaz 2.54, `warning`/beyaz 2.15, `primary`/beyaz 4.32.
+
+**Kavram aileleri ve ödül renkleri** (`theme.family`, `theme.reward`). Faz 1'de
+tanımlandı; hiçbir ekranda henüz kullanılmıyor, her ekran kendi fazında geçer.
+- `fill` pastel kart dolgusudur, `ink` ailenin metin ve ikon rengidir, `line` kenardır.
+- Doğru yeşili ve yanlış kırmızısı hiçbir ailede ya da ödülde yeniden kullanılmaz (test F5).
+
+| Aile | Açık fill · ink · line | ink/fill · text/fill · textSecondary/fill | Koyu fill · ink · line | ink/fill · text/fill · textSecondary/fill |
+|---|---|---|---|---|
+| İris (yeni ders) | `#E9E5FF` `#4B3FD9` `#D4CCFF` | 5.68 · 14.30 · 6.43 | `#2A2455` `#B7B0FF` `#463E8C` | 7.20 · 12.56 · 7.35 |
+| Gök (tekrar) | `#DDEBFF` `#1A56BF` `#BFD8FF` | 5.56 · 14.54 · 6.54 | `#132A47` `#8DBBFF` `#24497A` | 7.37 · 12.84 · 7.51 |
+| Kayısı (Zorlu) | `#FFE6D1` `#943F09` `#FFD0AA` | 5.88 · 14.62 · 6.58 | `#3A2412` `#FDBA8C` `#6B4220` | 8.73 · 12.92 · 7.56 |
+| Böğürtlen (Cümle Kur) | `#FBDDEE` `#A3247A` `#F6C2DF` | 5.40 · 13.94 · 6.27 | `#3A1631` `#F59ACB` `#6A2A5B` | 7.74 · 13.91 · 8.13 |
+| Deniz yeşili (Havuz / Pekişti) | `#D3F2EE` `#0B6560` `#A9E6DE` | 5.82 · 14.80 · 6.66 | `#0E302D` `#5EEAD4` `#1D5A54` | 9.60 · 12.59 · 7.36 |
+| Bal (puan) | `#FEF3C7` `#92400E` | 6.37 · 15.76 | `#33270B` `#FCD34D` | 10.14 · 12.97 |
+| Kor (seri) | `#FFEDD5` `#9A3412` | 6.38 · 15.32 | `#3A1E0E` `#FDBA74` | 9.08 · 13.57 |
 
 Koyu tema yalnızca renkler değildir:
 - Durum çubuğu sistem temasını değil uygulama temasını izler (`App.js` `ThemedStatusBar`).
@@ -174,6 +223,20 @@ karıştırılarak ölçüldü.
 asla beyaz/açık zeminde. Simulator ekran görüntüsünden okunan değer 4.04 (gradyanın o
 noktasında); tablo zayıf ucu yazar.
 
+**Kutlama gradyanı** (`brand.celebrationGradient`, `#5B3FD9 → #8B2F8F`). Yalnızca günlük
+hedef tamam ve kilometre taşı paneli içindir; Faz 1'de tanımlandı, henüz kullanılmıyor.
+Aynı öğeler iki uçta ölçüldü (min):
+
+| Öğe | Oran | Eşik |
+|---|---|---|
+| onBrand | 6.65 | 4.5 metin |
+| onBrandSecondary | 5.23 | 4.5 metin |
+| onBrand / tint | 4.75 | 4.5 metin |
+| xp / tint | 3.29 | 3 grafik |
+| streak / tint | 3.51 | 3 grafik |
+| gold | 4.08 | 3 grafik |
+| halka dolgusu / iz | 4.19 | 3 grafik |
+
 Ekranlarda yeni hex yazılmaz. Gerekirse önce token eklenir, oranı ölçülür, bu tablo
 güncellenir.
 
@@ -181,9 +244,16 @@ güncellenir.
 
 - **Yazı ailesi.** Inter (lisanslı, uygulamada yüklü). Tek aile; başlık, gövde, etiket ve veri
   aynı ailede. Yeni font onay ister.
-- **Ölçek.** `typography` ön ayarları: `h1` 32/38, `h2` 26/32, `h3` 20/26, `h4` 18/24,
-  `body`/`bodyBold` 16/23, `caption` 13/18, `small` ve `label` 11/15, `word` 36/42,
-  `meaning` 22/28 (boyut / satır yüksekliği, pt). 11 pt alt sınırdır.
+- **Ölçek.** `typography` ön ayarları (boyut / satır yüksekliği, pt). 11 pt alt sınırdır.
+  - Başlıklar: `display` 40/44, `h1` 32/38, `h2` 26/32, `h3` 20/26, `h4` 17/22.
+  - Gövde: `body` / `bodyBold` 16/23, `caption` 13/18, `small` 11/15, `label` 12/16
+    (büyük harf, aralık 1.2).
+  - Öğrenme: `word` 36/42, `meaning` 22/28.
+  - Faz 1'de değişenler: `display` eklendi; `h4` 18/24 → 17/22 (iOS headline); `label`
+    11/15 → 12/16 (11 pt büyük harf etiket koyu zeminde zayıf kalıyordu).
+- **Rakamlar.** `display` büyük sayılar içindir (hedef sayacı, kutlama) ve `tabular-nums`
+  taşır. Yerinde değişen her sayı da `fontVariant: ['tabular-nums']` alır, rakamlar kaymasın.
+  Faz 1'de tanımlandı, henüz hiçbir ekran `display` kullanmıyor.
 - **Satır yüksekliği.** Ön ayarlarda satır yüksekliği var. Bir ön ayarı yayıp yalnızca
   `fontSize`'ı büyütürsen `lineHeight`'ı da büyüt, yoksa glifler kırpılır.
 - **Dynamic Type.** RN metni sistem yazı boyutuyla varsayılan olarak ölçekler.
@@ -210,16 +280,34 @@ güncellenir.
   - Fabric ölçüm önbelleği: `maxFontSizeMultiplier` değişikliği Fast Refresh ile eski kutu
     boyutunu korur. Doğrulamadan önce uygulamayı kapatıp yeniden aç.
 - **Aralık.** `spacing` 4 / 8 / 16 / 24 / 32 / 48.
-- **Köşe.** `radius` 8 / 16 / 24 / 32 / full. Kartlar `radius.md`; butonlar kapsül (`full`).
-- **Gölge.** Nötr ve alçak (`#1A1A2E`): `sm` 1/3, `md` 2/8, `lg` 6/16 (y-ofset / yarıçap).
-  Mor gölge yok.
+- **Köşe.** `radius` sm 8, chip 10, md 16, lg 24, xl 32, full. Hedef: çip 10, satır ve cevap
+  seçeneği 16, kart 24, hero/panel 32, buton kapsül. Bugün kartlar hâlâ `radius.md`; her
+  ekran kendi fazında geçer (Faz 1 köşe değiştirmedi).
+- **Gölge (e1 / e2 / e3).** Alçak ve mor tonlu (`#3E2FB8`), yalnızca açık modda.
+  - `shadows.sm` 2/8 %6, `md` 8/24 %10, `lg` 16/40 %14 (y-ofset / yarıçap / opaklık).
+  - Gölge `elevation(theme, 'sm' | 'md' | 'lg')` ile uygulanır; `shadows` doğrudan yayılmaz.
+  - Koyu temada `elevation` gölgesiz stil döner: koyu zeminde renkli parıltı süs gibi okunur
+    (ve siyah gölge zaten görünmüyordu). Derinlik `surfaceRaised` + kenarla verilir.
+  - Faz 1'de `shadows` token'ları yalnızca modal kartlarında kullanılıyor (Flashcard, Quiz,
+    `MonetizationModals`).
+  - İstisna, Faz 1'de dokunulmadı: `XPPopup` kendi sabit kodlu gölgesini
+    (`#1A1A2E`, iki temada) çiziyor (`src/components/XPPopup.tsx:119-123`). Token'a ve
+    `elevation`'a geçmesi, ödül rengiyle birlikte ileriki bir fazın işi.
+- **`maxFontSizeMultiplier`.** Öneri belgesindeki başlık tavanları (display/h1 1.3, h2–h4
+  1.6) Faz 1'de uygulanmadı. Yukarıdaki ölçülmüş tablo (hero/diyalog 2, chrome 1.5) geçerli.
+  Tavanlar ekran fazlarında, ölçerek değerlendirilir.
 
 ## 4. Dokunma, ikon, hareket
 
 - **`minTouch` = 44.** Her dokunulabilir öğe en az 44×44 pt'dir. Küçük ikonlarda `hitSlop`
   veya iç boşluk kullanılır.
 - **`iconSize`.** 16 / 20 / 24 / 32.
-- **`motion`.** fast 150, base 220, slow 300 ms.
+- **`motion`.** fast 150, base 220, slow 320, celebrate 600 ms (çok adımlı gerçek ilerleme
+  olayı 900'e kadar).
+  - `motion.enter` giriş eğrisidir: `Easing.bezier(...motion.enter)` = (0.2, 0.8, 0.2, 1).
+  - `motion.press` basılan kontrolün `Animated.spring` ayarıdır (stiffness 220, damping 18).
+  - Faz 1'de `slow` 300 → 320 oldu; bunu bugün kullanan tek yer `GoalRing`'dir (Faz 0
+    bileşeni, henüz bağlı değil).
   - Hareket yalnızca durumu anlatır: geri bildirim, geçiş, açılma.
   - Öğrenmeyi bekletmez.
   - Sonsuz dekoratif döngü (ör. seri nabzı) yoktur.
@@ -317,3 +405,9 @@ Ekran görüntüleri simülatörden alınır, tarayıcıdan değil. Önce/sonra 
 cihaz, aynı fixture ve aynı yazı boyutuyla yapılır. Koddan okunan bulgu statik çıkarımdır ve
 cihaz gözleminden ayrı raporlanır. Impeccable bu depoda yalnızca metin olarak kurulu;
 `impeccable detect` native kaynakta çalıştırılmaz, çünkü boş sonucu "temiz" gibi okunur.
+
+Token'lar `npm run test:theme` (`scripts/theme-test.ts`, CI'da "Theme token tests") ile
+doğrulanır. Test §2'deki her metin ve grafik çiftinin oranını hesaplar. Ayrıca şunları
+denetler: mor tonlu nötrler, koyu yüzey sırası, doğru/yanlış renklerinin ailelerde
+kullanılmaması, tip ölçeği, hareket ve gölge ölçekleri. Görsel sonuç bu testle değil, simulator
+ekran görüntüsüyle kanıtlanır.

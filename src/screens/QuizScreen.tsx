@@ -19,7 +19,7 @@ import { useApp } from '../context/AppContext';
 import { Word, vocabulary } from '../data/vocabulary';
 import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
 import { computeAnswerXp, wrongAnswerStreak, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
-import { getTheme, toneColors, spacing, radius, typography, shadows, minTouch } from '../utils/theme';
+import { getTheme, toneColors, spacing, radius, typography, elevation, minTouch } from '../utils/theme';
 import { SoundService } from '../utils/sound';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
 import { ProgressBar } from '../components/ProgressBar';
@@ -530,7 +530,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         onRequestClose={() => setShowExitModal(false)}
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
-          <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card }, elevation(theme, 'lg')]}>
             <ModalScroll
               footer={
                 <>
@@ -721,7 +721,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     padding: spacing.xl,
     alignItems: 'stretch',
-    ...shadows.lg,
   },
   modalTitle: {
     fontSize: 20,
