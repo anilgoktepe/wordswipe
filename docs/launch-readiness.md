@@ -567,3 +567,45 @@ build'iyle.
 3. Aşama 2'den önce mevcut iPad simülatöründe temel akış ve ekran görüntüleri alınır.
 4. iPad düzeni ciddi bozuksa `supportsTablet: false` yalnızca ASC'de iPad'li yayımlanmış
    sürüm **yoksa** ve kullanıcı onaylarsa değerlendirilir.
+
+## 6. Sprint A kapanışı (2026-12-12) — açık riskler ve App Store öncesi QA
+
+PR #13 → #14 → #15 main'e merge commit ile girdi (`61181ca`, `bbec610`, `0cc1d48`). Üç
+merge sonrası main CI'ı da başarılı. Main HEAD'de 10 kapı yeşil. Ayrıntı ve cihaz kanıtı
+PR #15'in açıklamasında.
+
+**Merge kriterleri ile App Store kriterleri ayrıdır.** Aşağıdaki maddeler merge'ü
+engellemedi. Hiçbiri **doğrulanmış davranış değildir**: her biri ya test edilmedi ya da
+bilinen bir sınırdır.
+
+**Kabul edilen ürün kararları** (bu maddeler değiştirilmeden korunur):
+- Zorlu Kelimeler her girişten reklamsızdır: banner, geçiş ve ödüllü reklam yok.
+  `adFreeSession`, `src/utils/adPolicy.ts`.
+- Cümle Kur'da "Bu kelimeyi atla" için 400 ms klavye koruma penceresi var. Dokunuş,
+  parmak indiği anda (`onPressIn`) değerlendirilir. Her press-in yalnızca kendi press'ine
+  karar verir. `src/utils/keyboardTapGuard.ts`.
+- XP, SRS ve Premium davranışı değişmedi.
+
+### 6a. Gerçek cihazda test edilmedi — App Store öncesi yapılacak
+
+| # | Madde | Not |
+|---|---|---|
+| 1 | **VoiceOver ile gerçek geçiş** | § 4 madde 2. Ek olarak Cümle Kur'da "Bu kelimeyi atla" VoiceOver çift dokunuşuyla tek kelime atlamalı. iOS'un sentetik dokunuş yolu kodda okundu, cihazda **gözlenmedi**. |
+| 2 | **Bluetooth / donanım klavye** | Yazılım klavyesi açılmaz, klavye olayları gelmeyebilir. Analiz Et ve Atla normal çalışmalı. |
+| 3 | **Premium gerçek cihazda** | Satın alma yapılmadı. Premium'da reklam olmaması kod ve testlerle doğrulandı (§ 1 Sandbox adımları). |
+| 4 | **Diğer modların reklam politikası** | Normal ders, quiz, SRS: banner/geçiş sayaçları ayrı, tam ekran reklamlar arası 5 dk. Yalnızca test süitiyle doğrulandı. |
+| 5 | **Zorlu Kelimeler'de XP kazanılan oturum** | Cihaz QA'da günlük kelime-başı sınır nedeniyle 0 puan görüldü. Ödüllü hâl gözlenmedi. |
+
+### 6b. Teknik borç ve bilinen sınırlar
+
+| # | Madde | Etki |
+|---|---|---|
+| 1 | **Ad-free giriş noktaları yalnızca kaynak-metin regex'iyle sabitli** (`scripts/ad-policy-test.ts` G14/G22/G23) | `focus: 'difficult'` taşımayan yeni bir Zorlu girişi testleri geçer ama reklam gösterir. Davranışsal (navigasyon düzeyi) test gerekiyor. |
+| 2 | **İptal edilen dokunuştan sonraki erişilebilirlik tıklaması bir kez yutulabilir** | Pencere içinde başlayıp iptal edilen dokunuş bayrağı bırakır. Ardından gelen press-in'siz tıklama (TalkBack `onClick`) bir kez yok sayılır. Yanlış atlama üretmez. |
+| 3 | **Atla'ya hızlı çift dokunuş iki kelime atlar** | Sprint A'dan önce de vardı. Değiştirilmedi. |
+| 4 | **400 ms'den sonra eski koordinata dokunuş** | Klavye düzeni kaydırdıktan 400 ms sonra eski düzene nişan alan dokunuş "Atla"ya düşer. Onaylı pencerenin kendisi. Cihaz ölçümünde MCP ile ~350 ms engellendi, ~400 ms civarı geçti. |
+| 5 | **`test:entitlement` sunucu başlangıç süresi (20 sn) yük altında aşılabiliyor** | 2026-12-12'de main HEAD'de bir kez `server did not start` görüldü. Kod değişmeden yeniden koşu 337/337 geçti. Altyapı flake'i. `startApi` zaman aşımı, `scripts/entitlement-security-test.ts`. |
+
+**Operatör notu:** Cihaz QA için kurulan mobilecli ajan uygulaması telefonda,
+`YYCVR2LB33.*` wildcard geliştirme profili de Mac'te duruyor. Kaldırmak ürün sahibinin
+onayına bağlı. TestFlight'tan önce gözden geçirilmeli.
