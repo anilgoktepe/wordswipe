@@ -562,6 +562,80 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('T5 the tally is never mutated in place', EMPTY_TALLY.incorrect + EMPTY_TALLY.correct + EMPTY_TALLY.wrongWordIds.length, 0);
 }
 
+// ── F: answer feedback — what the screen shows, says and plays (UI 2.0 Faz 2) ─
+//
+// QuizScreen asks utils/quizFeedback what a correct tap may claim.  The
+// feedback is fed by the real computeAnswerXp result, so a retry or a re-ask
+// can never be celebrated or announced as points (Policy A), and a word the
+// reducer already paid today never shows "+N puan".  The render itself needs
+// a component runner (RNTL is not installed); these cases pin the decisions.
+{
+  console.log('\n\x1b[1mF: Answer feedback (Faz 2)\x1b[0m');
+  let Fb: any = null;
+  try { Fb = require('../src/utils/quizFeedback'); } catch {}
+  const missing = 'module missing';
+  const fb = (score: ReturnType<typeof computeAnswerXp>, alreadyPaidToday = false) =>
+    (Fb ? Fb.correctAnswerFeedback({ score, alreadyPaidToday }) : { shownXp: missing, celebrate: missing, haptic: missing, announcement: missing, streakMilestone: missing });
+
+  const first = fb(computeAnswerXp({ isFirstAttempt: true, streak: 0, streakBonusEnabled: true }));
+  expect('F1 first-try correct shows the XP it earns', first.shownXp, BASE_QUIZ_XP);
+  expect('F1 … announces it once', first.announcement, `Doğru, ${BASE_QUIZ_XP} puan`);
+  expect('F1 … is celebrated', first.celebrate, true);
+  expect('F1 … with the success haptic', first.haptic, 'success');
+
+  const third = fb(computeAnswerXp({ isFirstAttempt: true, streak: 2, streakBonusEnabled: true }));
+  expect('F2 the third in a row shows base + streak bonus', third.shownXp, BASE_QUIZ_XP + 3);
+  expect('F2 … and announces that amount', third.announcement, `Doğru, ${BASE_QUIZ_XP + 3} puan`);
+
+  // QuizScreen scores a retry and a re-ask as not-first (isFirstAttempt && graded).
+  const retry = fb(computeAnswerXp({ isFirstAttempt: false, streak: 2, streakBonusEnabled: true }));
+  expect('F3 a retry correct shows no XP', retry.shownXp, 0);
+  expect('F3 … says no points', retry.announcement, 'Doğru');
+  expect('F3 … is not celebrated (no flash)', retry.celebrate, false);
+  expect('F3 … gets a light haptic, not success', retry.haptic, 'light');
+  expect('F3 … is no streak milestone even at a milestone count', retry.streakMilestone, false);
+
+  const paid = fb(computeAnswerXp({ isFirstAttempt: true, streak: 0, streakBonusEnabled: true }), true);
+  expect('F4 a word already paid today shows no XP', paid.shownXp, 0);
+  expect('F4 … announces no points', paid.announcement, 'Doğru');
+  expect('F4 … is still a real first-try correct (celebrated)', paid.celebrate, true);
+
+  const at = (streakBefore: number) => fb(computeAnswerXp({ isFirstAttempt: true, streak: streakBefore, streakBonusEnabled: false })).streakMilestone;
+  expect('F5 streak milestones are 3, 5 and 10', [2, 4, 9].map(at).join(), 'true,true,true');
+  expect('F5 … and nothing in between', [0, 1, 3, 5, 6, 8, 10, 11].map(at).join(), 'false,false,false,false,false,false,false,false');
+
+  expect('F6 a wrong tap is announced with what to do next', Fb ? Fb.WRONG_ANSWER_ANNOUNCEMENT : missing, 'Yanlış. Doğru cevabı seçmeye devam et.');
+
+  // The "+N puan" bubble belongs to the question that earned it: it must be
+  // gone before the 700 ms move to the next question.
+  expect('F7 the move to the next question stays 700 ms', Fb ? Fb.ANSWER_ADVANCE_MS : missing, 700);
+  const t = Fb ? Fb.XP_POPUP_TIMING : null;
+  expect('F7 … and the XP bubble has faded out before it', t ? t.in + t.hold + t.out < Fb.ANSWER_ADVANCE_MS : missing, true);
+
+  // Anchor: the tapped option's onLayout frame, in the options container's
+  // own coordinates (the bubble renders in the same container, so scroll and
+  // header height never enter the maths).  Anything unusable → null, and the
+  // bubble falls back to its legacy position.
+  const anchor = (l: unknown) => (Fb ? Fb.xpPopupAnchor(l) : missing);
+  expect('F8 an option frame becomes the bubble anchor',
+    JSON.stringify(anchor({ x: 24, y: 140, width: 354, height: 62 })), JSON.stringify({ left: 24, top: 140, width: 354 }));
+  expect('F8 no frame yet → fallback', anchor(undefined), null);
+  expect('F8 a zero-width frame → fallback', anchor({ x: 0, y: 0, width: 0, height: 62 }), null);
+  expect('F8 a NaN frame → fallback', anchor({ x: NaN, y: 10, width: 100, height: 62 }), null);
+
+  // Hint after a wrong tap: above the options only when it fits in the free
+  // space between card and options; otherwise below them, as before Faz 2.
+  // Measured on the simulator at AX5: the 286 pt hint in a 16 pt gap pushed
+  // all four options 307 pt down, three of them off-screen.
+  const above = (room: number, hint: number) => (Fb && Fb.hintFitsAbove ? Fb.hintFitsAbove({ room, hintHeight: hint }) : missing);
+  expect('F9 the hint fits in the gap → above the options', above(210, 66), true);
+  expect('F9 exactly fits → above', above(66, 66), true);
+  expect('F9 AX5: 286 pt hint in a 16 pt gap → below, options stay put', above(16, 286), false);
+  expect('F9 gap a little too small → below', above(65, 66), false);
+  expect('F9 hint not measured yet → below (never pushes options down)', above(210, 0), false);
+  expect('F9 gap not measured yet → below', above(NaN, 66), false);
+}
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);

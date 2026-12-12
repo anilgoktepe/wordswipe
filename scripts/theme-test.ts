@@ -211,6 +211,33 @@ for (const k of ['sm', 'md', 'lg'] as const) {
 }
 check('E4 shadows deepen sm < md < lg', shadows.sm.shadowRadius < shadows.md.shadowRadius && shadows.md.shadowRadius < shadows.lg.shadowRadius);
 
+// ─── Q: Quiz 2.0 (Faz 2) — every pair the quiz screen draws ──────────────────
+//
+// Text ≥ 4.5 (the direction label and chips are 12–13 pt); state icons and
+// the state rings that tell correct from wrong without colour alone ≥ 3.
+
+section('Q  Quiz 2.0 pairs');
+for (const [mode, t] of MODES) {
+  const iris = t.family.iris;
+  const ember = t.reward.ember;
+  atLeast(`Q1 ${mode} word (text) on the Iris question card`, t.text, iris.fill, TEXT);
+  atLeast(`Q1 ${mode} instruction (textSecondary) on the Iris card`, t.textSecondary, iris.fill, TEXT);
+  atLeast(`Q1 ${mode} direction label (iris ink) on the Iris card`, iris.ink, iris.fill, TEXT);
+  atLeast(`Q2 ${mode} streak pill text (Kor ink) on Kor fill`, ember.ink, ember.fill, TEXT);
+  for (const [state, ink, fill] of [['correct', t.correct, t.correctLight], ['wrong', t.incorrect, t.incorrectLight]] as const) {
+    atLeast(`Q3 ${mode} ${state} option text and counter on its row`, ink, fill, TEXT);
+    atLeast(`Q3 ${mode} ${state} letter on the surface badge disc`, ink, t.surface, TEXT);
+    atLeast(`Q3 ${mode} ${state} ring / border / icon against its row`, ink, fill, GRAPHIC);
+    atLeast(`Q3 ${mode} ${state} row border against the screen`, ink, t.background, GRAPHIC);
+  }
+  atLeast(`Q4 ${mode} option text on its surface`, t.text, t.surface, TEXT);
+  atLeast(`Q4 ${mode} option letter on the default badge`, t.text, t.surfaceSecondary, TEXT);
+  atLeast(`Q5 ${mode} "Puan yok" chip`, t.textSecondary, t.surfaceSecondary, TEXT);
+  const info = toneColors(t, 'info');
+  atLeast(`Q5 ${mode} "Yeniden soru" chip`, info.fg, info.bg, TEXT);
+  atLeast(`Q6 ${mode} "+N puan" on its pill`, '#FFFFFF', t.primaryFill, TEXT);
+}
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);
