@@ -24,7 +24,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { spacing, radius, typography, minTouch, iconSize, lightTheme, shadows } from '../utils/theme';
+import { spacing, radius, typography, minTouch, iconSize, lightTheme, elevation } from '../utils/theme';
 import { ModalScroll } from './ModalScroll';
 
 // ─── Shared token type (subset of the full theme, avoids circular imports) ────
@@ -40,6 +40,8 @@ export interface ModalTheme {
   /** Solid fill under white text; callers passing the full theme supply it. */
   primaryFill?: string;
   onPrimary?: string;
+  /** False in dark mode: the card then draws no shadow (see `elevation`). */
+  castsShadow?: boolean;
 }
 
 // In dark mode `primary` is a light tint that fails under white text, so
@@ -97,7 +99,7 @@ export const PremiumGateModal: React.FC<PremiumGateModalProps> = ({
       <TouchableOpacity
         activeOpacity={1}
         accessible={false}
-        style={[styles.card, { backgroundColor: theme.surface }]}
+        style={[styles.card, { backgroundColor: theme.surface }, elevation(theme, 'lg')]}
         accessibilityViewIsModal
       >
         <CloseButton theme={theme} onPress={onClose} />
@@ -175,7 +177,7 @@ export const AiConsentModal: React.FC<AiConsentModalProps> = ({
     onRequestClose={onDecline}
   >
     <View style={styles.overlay}>
-      <View style={[styles.card, { backgroundColor: theme.surface }]} accessibilityViewIsModal>
+      <View style={[styles.card, { backgroundColor: theme.surface }, elevation(theme, 'lg')]} accessibilityViewIsModal>
         <CloseButton theme={theme} onPress={onDecline} />
 
         <ModalScroll contentStyle={styles.cardContent}>
@@ -231,7 +233,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xl,
     paddingBottom: spacing.md,
     alignItems: 'center',
-    ...shadows.lg,
   },
   cardContent: {
     alignItems: 'center',
