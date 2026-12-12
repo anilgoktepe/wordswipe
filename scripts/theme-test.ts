@@ -1,0 +1,220 @@
+/**
+ * theme-test.ts
+ *
+ * Design System v2 (UI/UX 2.0 Faz 1) invariants for src/utils/theme.ts:
+ * WCAG contrast of every text / graphic pair the design system promises, the
+ * violet-tinted neutrals, the surface hierarchy, the reserved meaning of the
+ * correct / incorrect colours, and the type / motion / elevation scales.
+ * Runner: tsx scripts/theme-test.ts
+ *
+ * Imports the real tokens — no copy of a colour lives here.  theme.ts has no
+ * react-native import, so it loads under plain Node.  Ratios are computed with
+ * the WCAG 2.x formula; they are calculations, not simulator measurements.
+ */
+
+import {
+  lightTheme, darkTheme, brand, toneColors, typography, motion, radius, shadows, elevation,
+  type Theme, type Tone,
+} from '../src/utils/theme';
+
+// ─── Test runner ──────────────────────────────────────────────────────────────
+
+let passed = 0;
+let failed = 0;
+
+function check(label: string, ok: boolean, detail = '') {
+  if (ok) {
+    console.log(`  \x1b[32m✓\x1b[0m \x1b[2m${label}\x1b[0m`);
+    passed++;
+  } else {
+    console.log(`  \x1b[31m✗ ${label}\x1b[0m${detail ? `\n      ${detail}` : ''}`);
+    failed++;
+  }
+}
+
+function section(title: string) {
+  console.log(`\n\x1b[1m${title}\x1b[0m`);
+}
+
+// ─── Colour maths (WCAG 2.x) ──────────────────────────────────────────────────
+
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+
+function rgb(hex: string): [number, number, number] {
+  return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+}
+
+/** NaN for anything that is not #RRGGBB, so a missing token fails its check instead of crashing. */
+function luminance(hex: string | undefined): number {
+  if (!hex || !HEX.test(hex)) return NaN;
+  const [r, g, b] = rgb(hex).map(c => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** `fg` at `alpha` composited over the opaque `bg`. */
+function over(fg: string, alpha: number, bg: string): string {
+  const f = rgb(fg);
+  const b = rgb(bg);
+  return '#' + f.map((c, i) => Math.round(c * alpha + b[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('');
+}
+
+function atLeast(label: string, fg: string | undefined, bg: string | undefined, min: number) {
+  if (!fg || !bg || !HEX.test(fg) || !HEX.test(bg)) {
+    check(label, false, `not a #RRGGBB pair: ${fg} / ${bg}`);
+    return;
+  }
+  const r = contrast(fg, bg);
+  check(`${label} ${r.toFixed(2)} ≥ ${min}`, r >= min, `${fg} on ${bg} = ${r.toFixed(2)}`);
+}
+
+/** Violet-tinted: blue leads, then red, then green (lavender, plum, aubergine). */
+function violet(hex: string | undefined): boolean {
+  if (!hex || !HEX.test(hex)) return false;
+  const [r, g, b] = rgb(hex);
+  return b > r && r > g;
+}
+
+const MODES: [string, Theme][] = [['light', lightTheme], ['dark', darkTheme]];
+const TEXT = 4.5;
+const GRAPHIC = 3;
+
+// ─── N: neutrals and surfaces ────────────────────────────────────────────────
+
+section('N  Neutrals and surfaces');
+
+for (const [mode, t] of MODES) {
+  const surfaces = { background: t.background, surface: t.surface, surfaceSecondary: t.surfaceSecondary, surfaceRaised: t.surfaceRaised };
+  for (const ink of ['text', 'textSecondary', 'textTertiary'] as const) {
+    for (const [name, bg] of Object.entries(surfaces)) atLeast(`N1 ${mode} ${ink} on ${name}`, t[ink], bg, TEXT);
+  }
+  for (const name of ['background', 'surface', 'surfaceRaised', 'primaryLight'] as const) {
+    atLeast(`N2 ${mode} primary on ${name}`, t.primary, t[name], TEXT);
+  }
+  atLeast(`N3 ${mode} onPrimary on primaryFill`, t.onPrimary, t.primaryFill, TEXT);
+  for (const tone of ['neutral', 'primary', 'success', 'warning', 'error', 'info'] as Tone[]) {
+    const { fg, bg } = toneColors(t, tone);
+    atLeast(`N4 ${mode} toneColors(${tone}) fg on bg`, fg, bg, TEXT);
+  }
+  atLeast(`N5 ${mode} xp on surface`, t.xp, t.surface, TEXT);
+  atLeast(`N5 ${mode} streak on surface`, t.streak, t.surface, TEXT);
+
+  const tinted = ['background', 'surfaceSecondary', 'border', 'text', 'textSecondary', 'textTertiary'] as const;
+  for (const k of tinted) check(`N6 ${mode} ${k} is violet-tinted (${t[k]})`, violet(t[k]));
+  check(`N7 ${mode} card follows surface`, t.card === t.surface, `${t.card} vs ${t.surface}`);
+}
+
+// Surface hierarchy.  Dark mode has no shadow, so depth is a lighter tone plus
+// an edge that holds 3:1 against the page (the flashcard back was 1.11:1).
+check('N8 dark surfaceRaised is lighter than surface, surface lighter than background',
+  luminance(darkTheme.surfaceRaised) > luminance(darkTheme.surface) && luminance(darkTheme.surface) > luminance(darkTheme.background));
+check('N8 dark surfaceRaised is violet-tinted', violet(darkTheme.surfaceRaised));
+atLeast('N9 dark surfaceRaisedBorder on background', darkTheme.surfaceRaisedBorder, darkTheme.background, GRAPHIC);
+atLeast('N9 dark surfaceRaisedBorder on surface', darkTheme.surfaceRaisedBorder, darkTheme.surface, GRAPHIC);
+check('N10 light surfaceRaised stays white (depth comes from the light-mode shadow)', lightTheme.surfaceRaised === '#FFFFFF');
+
+// ─── F: concept families and rewards ─────────────────────────────────────────
+
+section('F  Concept families (fill / ink / line) and rewards');
+
+const FAMILIES = ['iris', 'sky', 'apricot', 'blackberry', 'seaGreen'] as const;
+const REWARDS = ['honey', 'ember'] as const;
+
+for (const [mode, t] of MODES) {
+  for (const k of FAMILIES) {
+    const f = t.family?.[k];
+    atLeast(`F1 ${mode} ${k} ink on fill`, f?.ink, f?.fill, TEXT);
+    atLeast(`F2 ${mode} text on ${k} fill`, t.text, f?.fill, TEXT);
+    atLeast(`F2 ${mode} textSecondary on ${k} fill`, t.textSecondary, f?.fill, TEXT);
+    // A pastel sits 1.1–1.35:1 from the page, so its card needs the line edge.
+    check(`F3 ${mode} ${k} has a line edge distinct from its fill`, !!f?.line && HEX.test(f.line) && f.line !== f.fill);
+  }
+  for (const k of REWARDS) {
+    const f = t.reward?.[k];
+    atLeast(`F4 ${mode} ${k} ink on fill`, f?.ink, f?.fill, TEXT);
+    atLeast(`F4 ${mode} text on ${k} fill`, t.text, f?.fill, TEXT);
+    atLeast(`F4 ${mode} textSecondary on ${k} fill`, t.textSecondary, f?.fill, TEXT);
+  }
+  // Correct green and incorrect red are reserved: no family or reward wears them.
+  const reserved = new Set([t.correct, t.correctLight, t.incorrect, t.incorrectLight].map(c => c.toUpperCase()));
+  const worn = [...FAMILIES.map(k => t.family?.[k]), ...REWARDS.map(k => t.reward?.[k])]
+    .flatMap(f => (f ? Object.values(f) : []))
+    .filter(c => reserved.has(String(c).toUpperCase()));
+  check(`F5 ${mode} no family or reward reuses the correct / incorrect colours`, worn.length === 0, worn.join(', '));
+  atLeast(`F6 ${mode} correct on correctLight`, t.correct, t.correctLight, TEXT);
+  atLeast(`F6 ${mode} incorrect on incorrectLight`, t.incorrect, t.incorrectLight, TEXT);
+}
+
+// ─── B: brand and celebration gradients ──────────────────────────────────────
+
+section('B  Brand and celebration gradients (both stops, weak stop decides)');
+
+const GRADIENTS: [string, readonly string[] | undefined][] = [
+  ['brand', brand.gradient],
+  ['celebration', brand.celebrationGradient],
+];
+
+for (const [name, stops] of GRADIENTS) {
+  check(`B0 ${name} gradient has two stops`, !!stops && stops.length === 2);
+  for (const stop of stops ?? []) {
+    const tint = over('#FFFFFF', 0.16, stop);
+    atLeast(`B1 ${name} ${stop} onBrand`, brand.onBrand, stop, TEXT);
+    atLeast(`B1 ${name} ${stop} onBrandSecondary`, brand.onBrandSecondary, stop, TEXT);
+    atLeast(`B2 ${name} ${stop} onBrand on the 16 % tint chip`, brand.onBrand, tint, TEXT);
+    atLeast(`B3 ${name} ${stop} xp icon on the tint chip`, brand.xp, tint, GRAPHIC);
+    atLeast(`B3 ${name} ${stop} streak icon on the tint chip`, brand.streak, tint, GRAPHIC);
+    atLeast(`B4 ${name} ${stop} gold (graphics only)`, brand.gold, stop, GRAPHIC);
+    atLeast(`B5 ${name} ${stop} GoalRing fill on its ringTrackOpacity track`, brand.onBrand, over('#FFFFFF', brand.ringTrackOpacity, stop), GRAPHIC);
+  }
+}
+check('B6 brand.tint is still 16 % white (B2/B3 assume it)', brand.tint === 'rgba(255,255,255,0.16)');
+
+// ─── T: type scale ───────────────────────────────────────────────────────────
+
+section('T  Type scale');
+
+for (const [name, s] of Object.entries(typography)) {
+  check(`T1 ${name} is at least 11 pt`, s.fontSize >= 11, `${s.fontSize}`);
+  check(`T2 ${name} line height clears its size (no clipped glyphs)`, s.lineHeight > s.fontSize, `${s.fontSize}/${s.lineHeight}`);
+  check(`T3 ${name} uses Inter`, s.fontFamily.startsWith('Inter_'));
+}
+const display = (typography as Record<string, { fontVariant?: readonly string[] }>).display;
+check('T4 display preset exists for big numbers', !!display);
+check('T4 display uses tabular figures', !!display?.fontVariant?.includes('tabular-nums'));
+
+// ─── M / R / E: motion, radius, elevation ────────────────────────────────────
+
+section('M  Motion, R  radius, E  elevation');
+
+const m = motion as typeof motion & { celebrate?: number; enter?: readonly number[] };
+check('M1 fast < base < slow < celebrate', motion.fast < motion.base && motion.base < motion.slow && motion.slow < (m.celebrate ?? 0));
+check('M2 celebrate stays within 600–900 ms', (m.celebrate ?? 0) >= 600 && (m.celebrate ?? 0) <= 900, `${m.celebrate}`);
+check('M3 enter curve is a cubic bezier with x in [0, 1]',
+  Array.isArray(m.enter) && m.enter.length === 4 && [m.enter[0], m.enter[2]].every(x => x >= 0 && x <= 1));
+
+const r = radius as typeof radius & { chip?: number };
+check('R1 radius scale ascends: sm < chip < md < lg < xl < full',
+  radius.sm < (r.chip ?? 0) && (r.chip ?? 0) < radius.md && radius.md < radius.lg && radius.lg < radius.xl && radius.xl < radius.full);
+
+for (const k of ['sm', 'md', 'lg'] as const) {
+  check(`E1 shadows.${k} is violet-tinted (${shadows[k].shadowColor})`, violet(shadows[k].shadowColor));
+  check(`E2 elevation(lightTheme, ${k}) is shadows.${k}`, typeof elevation === 'function' && elevation(lightTheme, k) === shadows[k]);
+  const dark = typeof elevation === 'function' ? elevation(darkTheme, k) : undefined;
+  check(`E3 elevation(darkTheme, ${k}) draws no shadow`, !!dark && dark.shadowOpacity === 0 && dark.elevation === 0);
+}
+check('E4 shadows deepen sm < md < lg', shadows.sm.shadowRadius < shadows.md.shadowRadius && shadows.md.shadowRadius < shadows.lg.shadowRadius);
+
+// ─── Summary ──────────────────────────────────────────────────────────────────
+
+console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);
+console.log(`\x1b[1mTotal: ${passed + failed}\x1b[0m  |  \x1b[32mPass: ${passed}\x1b[0m  |  \x1b[31mFail: ${failed}\x1b[0m`);
+console.log(`\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m\n`);
+
+if (failed > 0) process.exit(1);

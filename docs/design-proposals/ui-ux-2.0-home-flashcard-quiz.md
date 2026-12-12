@@ -514,6 +514,77 @@ Rapor `textTertiary #7A7290` önermişti (zeminde ~4,2); `#6B6385` her yerde ≥
   (Reanimated'ın damping 18 / stiffness 220 değerleri RN `Animated`'da
   `{ stiffness: 220, damping: 18, mass: 1 }` olarak da verilebilir).
 
+### 5.5 Faz 1 sonucu (2026-12-12) — token v2 ve koyu flashcard arka yüzü
+
+Bu bölüm §5.1–5.4'ün **uygulanan** hâlidir; çelişirse bu bölüm geçerlidir. Güncel tablo ve
+oranlar `docs/design-system.md` §2–§4'te.
+
+**Uygulananlar**
+- **`theme.ts`:**
+  - mor tonlu nötrler (§5.1 değerleri);
+  - koyu `primary` `#9D95FF`;
+  - `surfaceRaised`, `surfaceRaisedBorder`, `castsShadow`;
+  - `family` ve `reward`;
+  - `brand.celebrationGradient`;
+  - `display` 40/44 (tabular), `h4` 17/22, `label` 12/16, `radius.chip` 10;
+  - mor tonlu `shadows` (e1–e3) ve `elevation(theme, level)` (koyuda gölgesiz);
+  - `motion` (slow 320, celebrate, enter, press).
+  - `gold` ve `ringTrackOpacity` değişmedi.
+- **Koyu flashcard arka yüzü:** `surfaceRaised` + `surfaceRaisedBorder` (`FlashcardScreen`
+  arka yüz ve sarmalayıcı). Yerleşim, jest, öğrenme mantığı ve reklam akışı değişmedi.
+- **Gölge kullanan üç modal** (Flashcard, Quiz, `MonetizationModals`) `elevation` ile
+  çiziliyor. `GoalRing` giriş eğrisini `motion.enter`'dan alıyor (aynı değer).
+
+**Tanımlı ama kullanılmayanlar** (ekranlar kendi fazında geçer):
+- aileler, ödül renkleri, kutlama gradyanı;
+- `display`, `radius.chip` / `lg` / `xl`;
+- `motion.celebrate` / `press`.
+
+**Ölçülen sonuç**
+- Ortam: iPhone 17 Pro / iOS 26.5 simulator, JS-only lab, aynı fixture, açık/koyu,
+  varsayılan/XXXL/AX5. Önce `c9f8359`, sonra Faz 1; 37 + 37 ekran görüntüsü.
+- **Koyu arka yüz** (piksel ölçümü):
+  - kenar/zemin **1,44 → 3,60:1**;
+  - dolgu/zemin 1,11 → 1,35:1;
+  - kart artık sayfadan açıkça ayrılıyor.
+- **Açık arka yüz:** birebir aynı (`#FFFFFF` dolgu, `#E8E7F5` kenar). Değişen yalnızca
+  zemin (`#F4F4F8` → `#F7F5FF`).
+- **GoalRing:** 0/2, 1/2, tamam; hero ve düz; açık ve koyu sağlam. 12 pt "DERS" 72 pt halkada
+  iz çizgisine değmiyor.
+- **Diğer ekranlar** (Ana ekran ilk/ders sonrası, flashcard ön/arka, quiz soru/doğru/yanlış/
+  yeniden soru, Results, Kelimelerim, Cümle Kur, İstatistik, Ayarlar, Premium): Faz 1'den
+  gelen kırpılma, taşma, yeni satır kırılması ya da doğru/yanlış renk anlamı değişikliği yok.
+- **Test:** `npm run test:theme` 210 kontrol (CI'da "Theme token tests"). Token'lardan önce
+  yazıldı; eski değerlerde 89 kontrol başarısızdı. Mutasyon kontrolüyle kırmızıya
+  düşebildiği doğrulandı.
+
+**Bilerek yapılmayanlar**
+- Açık mod flashcard'a e2 gölgesi (açık mod aynı kalsın diye; Faz 3).
+- Kart köşesi 24'e geçiş (her ekran kendi fazında).
+- §5.4'teki `maxFontSizeMultiplier` tavanları: design-system §3'teki ölçülmüş kurallarla
+  çelişiyor, ekran fazlarında ölçülerek karar verilecek.
+- Örnek cümlede hedef kelime vurgusu (Faz 3).
+- `XPPopup`'ın sabit kodlu gölgesi.
+
+**Açık kalanlar**
+- **Koyu arka yüzde çip ve örnek kutusu gömük okunuyor.**
+  - "isim" çipi (`primaryLight`) karta karşı 1,04; örnek kutusu (`surfaceSecondary`) 1,09.
+  - Metinleri okunuyor (5,74 / 5,39).
+  - Faz 3 flashcard yeniden tasarımında çip dolgusu ya da kenarı ele alınmalı.
+- **AX5'te flashcard arka yüzündeki "pencil · isim" satırı görünmüyor.** Faz 1 öncesi de
+  böyleydi; Faz 3.
+- **AX5'te Ana ekran hero'su "Derse Başla"yı ilk görünümden çıkarıyor.** Faz 1 öncesi de
+  böyleydi; Faz 4 (§6.5).
+- **XXXL'de "Cümle Kur" ve "Kelimelerim" sekme etiketleri birbirine çok yakın.** Faz 1
+  öncesi de böyleydi.
+- **Ölü token'lar ve ölü ekran** (`primaryMid`, `secondary`, `accent`, `cardShadow`,
+  `overlay`; `DiscoverWordsScreen`) silinmedi, yalnızca raporlandı.
+
+**Doğrulanmayanlar**
+- Gerçek cihaz, VoiceOver, haptik ve performans.
+- Reduce Motion açıkken tekrar bakılmadı: `GoalRing`'in o yolu değişmedi, Faz 0'da doğrulandı.
+- Küçük ekran (gerçek iPhone SE @2x ya da 375 pt simulator) Faz 1'de çalıştırılmadı.
+
 ---
 
 ## 6. `GoalRing`
@@ -607,6 +678,34 @@ iOS 26.5 simulator, açık/koyu, varsayılan/XXXL/AX5, 375 pt genişlik, Reduce 
   - Erişilebilirlik boyutlarında hero'da halka selamlamanın altına inmeli.
   - Düz yüzeyde tamam durumu (halka + aynı renk çerçeve) 56 pt'de hedef tahtası gibi
     okunuyor. Çerçeve yalnız hero'da kalabilir.
+  - **Faz 1'de eklenenler.** Koddan okundu, cihazda gözlenmedi. Bağlarken Faz 4 çözer;
+    Faz 1'de `GoalRing` refactor edilmedi.
+    - **Gerçek hedef ile çizilebilir segment ayrı tutulmalı.** `goalRingModel` hedefi
+      `[1, MAX_SEGMENTS = 4]` aralığına kırpıyor (`src/utils/goalRing.ts:29`). Gerçek hedef
+      5 olsa bile 4. derste `complete` olur ve "Hedef tamam" der. Bağlanırken ya hedef ≤ 4
+      garanti edilmeli ya da tamamlanma kırpılmış değere değil gerçek hedefe göre
+      hesaplanmalı.
+    - **Geçersiz hedef sahte tamamlanma üretmemeli.** 0, negatif ya da `NaN` hedef 1'e
+      kırpılıyor; tek bir ders halkayı "tamam" yapıyor ve altın çerçeveyi açıyor. Geçersiz
+      hedefte halka tamamlanma göstermemeli.
+    - **Hedef üstü gerçek sayı korunmalı.** Model bugün koruyor: `extra = finished - done`,
+      tamam durumunda erişilebilirlik değeri gerçek sayıyı söylüyor ("Hedef tamam, 3 ders
+      tamamlandı"). Bağlarken bu sayı kırpılmamalı; "+1 çipi" hâlâ çizilmedi (yukarıda).
+    - **Kutlamayı yalnızca gerçek ve görülen olay tetiklemeli.** `GoalRing.tsx:86`
+      "büyüdü" kararını yalnızca önceki ve şimdiki değeri karşılaştırarak veriyor.
+      - `RESTORE_PROGRESS` (yedekten geri yükleme) bağlıyken değeri artırırsa dolma ve
+        kutlama oynar.
+      - Ana ekran tab yığınında bağlı kaldığı için, başka ekranda biten ders kutlamayı
+        görünmeden oynatır.
+      - Bağlarken ekran odağı ve olay kaynağı (gerçek ders bitişi) kontrol edilmeli.
+    - **Erişilebilirlik boyutlarında hero yerleşimi.** Faz 1 baseline'ında Ana ekran
+      hero'su AX5'te tüm görünümü kaplıyor ve "Derse Başla" ilk ekranda görünmüyor (Faz 1
+      öncesi de böyleydi, simulator'da gözlendi). Halka eklenince bu daha da sıkışır.
+    - **Boş iz ile zemin ayrımı yeniden değerlendirilmeli.** Düz iz (`primaryLight`) /
+      `surface` iki temada da 1,18:1 (hesap). İzin kendisi dekoratif; dolgu/iz oranı
+      açıkta 4,55, koyuda Faz 1'den sonra **5,74** (eski 5,05). Boş halkanın kartta
+      seçilebilir olup olmadığı bağlandığı yüzeyde ölçülmeli.
+    - **Premium hedefi 1 ile 2 çelişkisi** açık (yukarıda). Faz 1 hedefi değiştirmedi.
 
 ---
 

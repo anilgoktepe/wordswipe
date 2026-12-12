@@ -1,13 +1,29 @@
-// Sprint 8 palette: every text/background pair below is at least 4.5:1 (WCAG
-// AA) in its own mode — see docs/design-system.md for the measured ratios.
+// Design System v2 (UI/UX 2.0 Faz 1, "Playful Premium"): violet-tinted
+// neutrals (lavender page, plum text).  Every text/background pair is at least
+// 4.5:1 (WCAG AA) in its own mode; scripts/theme-test.ts computes them from
+// these values and docs/design-system.md §2 lists them.
 // `primary` is the brand colour for text, icons and tints; `primaryFill` is the
 // solid colour behind white (`onPrimary`) text.  They are the same in light
 // mode but not in dark, where no single indigo is legible both as text on the
 // dark surface and as a fill under white text.
+// `surfaceRaised` is a card lifted off the page (the flashcard back face).  In
+// light mode it is white and the depth comes from `elevation`; dark mode has no
+// shadow, so it is a lighter tone with a `surfaceRaisedBorder` edge (3:1 on the
+// page; the old flashcard back was 1.11:1 and nearly vanished).
+// `family` holds the concept colours (Iris = lesson, Sky = review, Apricot =
+// Zorlu, Blackberry = Cümle Kur, Sea green = word pool / Pekişti) and `reward`
+// the points (honey) and streak (ember) colours.  On a `fill` write `ink`,
+// `text` or `textSecondary`, never `textTertiary` or white; a pastel is only
+// 1.1–1.35:1 from the page, so a pastel card also carries its `line` edge.
+// Correct green and incorrect red are reserved for answers: no family, reward
+// or Premium surface borrows them.
 export const lightTheme = {
-  background: '#F4F4F8',
+  background: '#F7F5FF',
   surface: '#FFFFFF',
-  surfaceSecondary: '#EEEEF5',
+  surfaceSecondary: '#EFECFA',
+  surfaceRaised: '#FFFFFF',
+  surfaceRaisedBorder: '#E8E7F5',
+  castsShadow: true,
   primary: '#5B52F0',
   primaryFill: '#5B52F0',
   onPrimary: '#FFFFFF',
@@ -16,10 +32,10 @@ export const lightTheme = {
   cardBorder: '#E8E7F5',
   secondary: '#FF6584',
   accent: '#43D99D',
-  text: '#1A1A2E',
-  textSecondary: '#525868',
-  textTertiary: '#62677A',
-  border: '#E5E7EB',
+  text: '#1B1530',
+  textSecondary: '#554D6B',
+  textTertiary: '#6B6385',
+  border: '#E4DEFF',
   correct: '#047857',
   correctLight: '#D1FAE5',
   incorrect: '#B42318',
@@ -33,13 +49,29 @@ export const lightTheme = {
   streak: '#C2410C',
   xp: '#B45309',
   overlay: 'rgba(0,0,0,0.4)',
+  family: {
+    iris:       { fill: '#E9E5FF', ink: '#4B3FD9', line: '#D4CCFF' },
+    sky:        { fill: '#DDEBFF', ink: '#1A56BF', line: '#BFD8FF' },
+    apricot:    { fill: '#FFE6D1', ink: '#943F09', line: '#FFD0AA' },
+    blackberry: { fill: '#FBDDEE', ink: '#A3247A', line: '#F6C2DF' },
+    seaGreen:   { fill: '#D3F2EE', ink: '#0B6560', line: '#A9E6DE' },
+  },
+  // Text inks for points and streak on their pastel.  `xp` / `streak` above
+  // stay the icon colours: on these fills they reach only 4.51 / 4.52.
+  reward: {
+    honey: { fill: '#FEF3C7', ink: '#92400E' },
+    ember: { fill: '#FFEDD5', ink: '#9A3412' },
+  },
 };
 
 export const darkTheme = {
-  background: '#0D0D1B',
-  surface: '#18182C',
-  surfaceSecondary: '#23233A',
-  primary: '#8F89FF',
+  background: '#0F0D1C',
+  surface: '#1A1730',
+  surfaceSecondary: '#24203F',
+  surfaceRaised: '#2A2550',
+  surfaceRaisedBorder: '#6A5FB8',
+  castsShadow: false,
+  primary: '#9D95FF',
   primaryFill: '#5B52F0',
   onPrimary: '#FFFFFF',
   primaryMid: '#9590FF',
@@ -47,10 +79,10 @@ export const darkTheme = {
   cardBorder: '#2A2860',
   secondary: '#FF6584',
   accent: '#43D99D',
-  text: '#F0F0F8',
-  textSecondary: '#B4B4C6',
-  textTertiary: '#9A9AB0',
-  border: '#2E2E45',
+  text: '#F2F0FA',
+  textSecondary: '#BDB7D4',
+  textTertiary: '#9C94B3',
+  border: '#3A3466',
   correct: '#34D399',
   correctLight: '#0F2A22',
   incorrect: '#F87171',
@@ -59,11 +91,22 @@ export const darkTheme = {
   warningLight: '#33260A',
   info: '#60A5FA',
   infoLight: '#0F2340',
-  card: '#18182C',
+  card: '#1A1730',
   cardShadow: 'rgba(0,0,0,0.35)',
   streak: '#FB923C',
   xp: '#FBBF24',
   overlay: 'rgba(0,0,0,0.6)',
+  family: {
+    iris:       { fill: '#2A2455', ink: '#B7B0FF', line: '#463E8C' },
+    sky:        { fill: '#132A47', ink: '#8DBBFF', line: '#24497A' },
+    apricot:    { fill: '#3A2412', ink: '#FDBA8C', line: '#6B4220' },
+    blackberry: { fill: '#3A1631', ink: '#F59ACB', line: '#6A2A5B' },
+    seaGreen:   { fill: '#0E302D', ink: '#5EEAD4', line: '#1D5A54' },
+  },
+  reward: {
+    honey: { fill: '#33270B', ink: '#FCD34D' },
+    ember: { fill: '#3A1E0E', ink: '#FDBA74' },
+  },
 };
 
 export type Theme = typeof lightTheme;
@@ -90,6 +133,11 @@ export const brand = {
   // 4.34 (#4B3FD9); the track itself is ≥ 1.57 against the field (`tint`'s
   // 16 % gave 1.39 and read as disabled on the simulator).
   ringTrackOpacity: 0.22,
+  // The second permitted gradient: only the daily-goal / milestone
+  // celebration panel.  Everything above is measured on its stops too: white
+  // ≥ 6.65, onBrandSecondary ≥ 5.23, white on `tint` ≥ 4.75, gold ≥ 4.08,
+  // xp / streak icons on `tint` ≥ 3.29 / 3.51.
+  celebrationGradient: ['#5B3FD9', '#8B2F8F'] as const,
 };
 
 export const getTheme = (darkMode: boolean): Theme =>
@@ -124,10 +172,36 @@ export const minTouch = 44;
 
 export const iconSize = { sm: 16, md: 20, lg: 24, xl: 32 };
 
-/** Functional motion only: state changes, feedback, reveal. */
-export const motion = { fast: 150, base: 220, slow: 300 };
+/**
+ * Functional motion only: state changes, feedback, reveal (ms).  `celebrate`
+ * is the floor for a real progress event; a multi-step one may run to 900.
+ * `enter` is the cubic-bezier control points for entrances
+ * (`Easing.bezier(...motion.enter)`), `press` the RN `Animated.spring` config
+ * for a pressed control.  Reduce Motion skips decoration, never state.
+ */
+export const motion = {
+  fast: 150,
+  base: 220,
+  slow: 320,
+  celebrate: 600,
+  enter: [0.2, 0.8, 0.2, 1] as const,
+  press: { stiffness: 220, damping: 18, mass: 1 },
+};
 
+/**
+ * Type scale.  `display` is for big numbers (goal count, celebration) and uses
+ * tabular figures so digits do not shift as they change; any other number
+ * that updates in place takes `fontVariant: ['tabular-nums']` too.
+ */
 export const typography = {
+  display: {
+    fontSize: 40,
+    fontWeight: '800' as const,
+    letterSpacing: -0.8,
+    fontFamily: 'Inter_800ExtraBold',
+    lineHeight: 44,
+    fontVariant: ['tabular-nums' as const],
+  },
   h1: {
     fontSize: 32,
     fontWeight: '800' as const,
@@ -149,10 +223,10 @@ export const typography = {
     lineHeight: 26,
   },
   h4: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '600' as const,
     fontFamily: 'Inter_600SemiBold',
-    lineHeight: 24,
+    lineHeight: 22,
   },
   body: {
     fontSize: 16,
@@ -179,11 +253,11 @@ export const typography = {
     lineHeight: 15,
   },
   label: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700' as const,
     letterSpacing: 1.2,
     fontFamily: 'Inter_700Bold',
-    lineHeight: 15,
+    lineHeight: 16,
   },
   word: {
     fontSize: 36,
@@ -209,35 +283,46 @@ export const spacing = {
   xxl: 48,
 };
 
+/** Corners: chip 10, row / answer option 16 (md), card 24 (lg), hero / panel 32 (xl), pill. */
 export const radius = {
   sm: 8,
+  chip: 10,
   md: 16,
   lg: 24,
   xl: 32,
   full: 999,
 };
 
-// Neutral, low shadows: surfaces are separated mostly by hairline borders.
+// Light-mode depth, low and violet-tinted: sm / md / lg are the design
+// system's e1 / e2 / e3.  Dark mode draws no shadow (a coloured glow on a dark
+// page reads as decoration); depth there is `surfaceRaised` + its border.
+// Apply them through `elevation(theme, level)`, not by spreading `shadows`.
+const SHADOW = '#3E2FB8';
 export const shadows = {
   sm: {
-    shadowColor: '#1A1A2E',
-    shadowOffset: { width: 0, height: 1 },
+    shadowColor: SHADOW,
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
-    shadowRadius: 3,
+    shadowRadius: 8,
     elevation: 1,
   },
   md: {
-    shadowColor: '#1A1A2E',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
+    shadowColor: SHADOW,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 24,
     elevation: 3,
   },
   lg: {
-    shadowColor: '#1A1A2E',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
+    shadowColor: SHADOW,
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.14,
+    shadowRadius: 40,
     elevation: 6,
   },
 };
+
+const NO_SHADOW = { ...shadows.sm, shadowOpacity: 0, elevation: 0 };
+
+export const elevation = (theme: { castsShadow?: boolean }, level: keyof typeof shadows) =>
+  theme.castsShadow === false ? NO_SHADOW : shadows[level];
