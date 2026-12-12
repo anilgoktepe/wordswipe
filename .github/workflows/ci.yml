@@ -117,3 +117,11 @@ jobs:
       - name: Ads and launch configuration tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:ads
+
+      # Design System v2 tokens (src/utils/theme.ts): WCAG contrast of every
+      # promised text / graphic pair in both modes, violet-tinted neutrals,
+      # surface hierarchy, reserved correct / incorrect colours, type, motion
+      # and elevation scales. Pure calculation, no device.
+      - name: Theme token tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:theme
