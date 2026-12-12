@@ -82,6 +82,14 @@ export const brand = {
   tint: 'rgba(255,255,255,0.16)',
   xp: '#FCD34D',
   streak: '#FED7AA',
+  // Reward gold, graphics only and only on this field (GoalRing's complete
+  // frame): ≥ 3.89 on #6A3FD8, 4.29 on #4B3FD9.  Never text, never on white.
+  gold: '#F5C451',
+  // GoalRing's empty track: white at this opacity, drawn as ONE faded layer so
+  // overlapping pieces don't double it.  White fill on it ≥ 4.03 (#6A3FD8) /
+  // 4.34 (#4B3FD9); the track itself is ≥ 1.57 against the field (`tint`'s
+  // 16 % gave 1.39 and read as disabled on the simulator).
+  ringTrackOpacity: 0.22,
 };
 
 export const getTheme = (darkMode: boolean): Theme =>

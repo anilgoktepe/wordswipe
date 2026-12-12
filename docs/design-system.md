@@ -164,9 +164,15 @@ karıştırılarak ölçüldü.
 | onBrand / `tint` çip | `#FFFFFF` | 4.56 | 4.5 metin |
 | `xp` ikon / `tint` çip | `#FCD34D` | 3.16 | 3 grafik |
 | `streak` ikon / `tint` çip | `#FED7AA` | 3.37 | 3 grafik |
+| `gold` çerçeve / gradyan | `#F5C451` | 3.89 | 3 grafik |
+| onBrand halka dolgusu / `ringTrackOpacity` izi (%22 beyaz) | `#FFFFFF` | 4.03 | 3 grafik |
 
 `streak` ilk hâliyle `#FDBA74` idi: zeminde 3.76 ama ikonun gerçekten durduğu `tint` çipinde
 **2.70**. Ölçüm, öğenin durduğu yüzeyde yapılır.
+
+`gold` yalnızca `GoalRing`'in hedef-tamam çerçevesidir (UI/UX 2.0 Faz 0): grafik, asla metin,
+asla beyaz/açık zeminde. Simulator ekran görüntüsünden okunan değer 4.04 (gradyanın o
+noktasında); tablo zayıf ucu yazar.
 
 Ekranlarda yeni hex yazılmaz. Gerekirse önce token eklenir, oranı ölçülür, bu tablo
 güncellenir.
