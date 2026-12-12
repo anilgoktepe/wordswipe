@@ -605,7 +605,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('F4 … announces no points', paid.announcement, 'Doğru');
   expect('F4 … gets no reward flash (no XP was earned)', paid.rewardFlash, false);
   expect('F4 … and only the confirming light haptic', paid.haptic, 'light');
-  expect('F4 … but it still counts for the streak', paid.streakMilestone, false);
+  expect('F4 … and no streak milestone at streak 1 (F4b covers a milestone)', paid.streakMilestone, false);
 
   // Already paid today, yet a real first-try correct that reaches 3 in a row:
   // the streak is celebrated by its own Kor pill, the XP is not.

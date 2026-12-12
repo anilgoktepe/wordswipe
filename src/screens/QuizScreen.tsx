@@ -112,9 +112,14 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   // open, dropped on exit and unmount (utils/quizFeedback createAnswerAdvance).
   const [advance] = useState(() => createAnswerAdvance(ANSWER_ADVANCE_MS));
   useEffect(() => () => advance.cancel(), []);
+  // Paused in the same tap that opens the dialog: an effect would leave one
+  // frame in which a due step could still navigate under the opening dialog.
+  const openExitModal = () => {
+    advance.pause();
+    setShowExitModal(true);
+  };
   useEffect(() => {
-    if (showExitModal) advance.pause();
-    else advance.resume();
+    if (!showExitModal) advance.resume();
   }, [showExitModal]);
   const shakeAnim  = useRef(new Animated.Value(0)).current;
   const checkScale = useRef(new Animated.Value(1)).current;  // ✓ on the correct option
@@ -175,7 +180,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   // Hardware back button — show modal instead of immediate exit
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setShowExitModal(true);
+      openExitModal();
       return true;
     });
     return () => sub.remove();
@@ -186,7 +191,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     const unsub = navigation.addListener('beforeRemove', (e: any) => {
       if (e.data.action.type !== 'GO_BACK') return;
       e.preventDefault();
-      setShowExitModal(true);
+      openExitModal();
     });
     return unsub;
   }, [navigation]);
@@ -395,7 +400,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             like the flashcard deck's (1.5). */}
         <View style={styles.header}>
           <TouchableOpacity
-            onPress={() => setShowExitModal(true)}
+            onPress={openExitModal}
             style={styles.backBtn}
             accessibilityRole="button"
             accessibilityLabel="Testten çık"

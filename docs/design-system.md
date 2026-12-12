@@ -381,7 +381,8 @@ sunum kararıdır. Puan ve seri kuralı `src/utils/quizScoring.ts`'te kalır (Po
   - Reduce Motion'da sallama, nabız ve yükselme olmaz; balon yerinde belirip söner.
 - **700 ms geçiş.** Cevap dokunuşta kaydedilir (`answered: true`). Gecikmeli adım, yani
   sonraki soru ya da Sonuçlar, yalnızca ekranı ilerletir (`createAnswerAdvance`).
-  - Çıkış diyaloğu açıkken durur.
+  - Çıkış diyaloğu açıkken durur. Diyaloğu açan aynı dokunuşta durdurulur; bir effect'e
+    bırakılsaydı açılış karesinde adım hâlâ gezinebilirdi.
   - İptalde tam 700 ms ile yeniden kurulur.
   - Onaylanan çıkışta ve unmount'ta düşer.
   - Son soruda çıkılan ders, devam edildiğinde mevcut sözleşmeyle Sonuçlar'a geçer.
