@@ -575,12 +575,17 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   try { Fb = require('../src/utils/quizFeedback'); } catch {}
   const missing = 'module missing';
   const fb = (score: ReturnType<typeof computeAnswerXp>, alreadyPaidToday = false) =>
-    (Fb ? Fb.correctAnswerFeedback({ score, alreadyPaidToday }) : { shownXp: missing, celebrate: missing, haptic: missing, announcement: missing, streakMilestone: missing });
+    (Fb ? Fb.correctAnswerFeedback({ score, alreadyPaidToday }) : { shownXp: missing, rewardFlash: missing, haptic: missing, announcement: missing, streakMilestone: missing });
+
+  // Contract (Faz 2 follow-up): every correct answer gets the ✓; the "+N
+  // puan" bubble, the points announcement and the full-screen reward flash
+  // only come with XP this tap really earned; a real streak milestone gets
+  // the Kor pill pulse on its own, whether or not XP was paid.
 
   const first = fb(computeAnswerXp({ isFirstAttempt: true, streak: 0, streakBonusEnabled: true }));
   expect('F1 first-try correct shows the XP it earns', first.shownXp, BASE_QUIZ_XP);
   expect('F1 … announces it once', first.announcement, `Doğru, ${BASE_QUIZ_XP} puan`);
-  expect('F1 … is celebrated', first.celebrate, true);
+  expect('F1 … with the reward flash', first.rewardFlash, true);
   expect('F1 … with the success haptic', first.haptic, 'success');
 
   const third = fb(computeAnswerXp({ isFirstAttempt: true, streak: 2, streakBonusEnabled: true }));
@@ -591,14 +596,25 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   const retry = fb(computeAnswerXp({ isFirstAttempt: false, streak: 2, streakBonusEnabled: true }));
   expect('F3 a retry correct shows no XP', retry.shownXp, 0);
   expect('F3 … says no points', retry.announcement, 'Doğru');
-  expect('F3 … is not celebrated (no flash)', retry.celebrate, false);
+  expect('F3 … gets no reward flash', retry.rewardFlash, false);
   expect('F3 … gets a light haptic, not success', retry.haptic, 'light');
   expect('F3 … is no streak milestone even at a milestone count', retry.streakMilestone, false);
 
   const paid = fb(computeAnswerXp({ isFirstAttempt: true, streak: 0, streakBonusEnabled: true }), true);
   expect('F4 a word already paid today shows no XP', paid.shownXp, 0);
   expect('F4 … announces no points', paid.announcement, 'Doğru');
-  expect('F4 … is still a real first-try correct (celebrated)', paid.celebrate, true);
+  expect('F4 … gets no reward flash (no XP was earned)', paid.rewardFlash, false);
+  expect('F4 … and only the confirming light haptic', paid.haptic, 'light');
+  expect('F4 … but it still counts for the streak', paid.streakMilestone, false);
+
+  // Already paid today, yet a real first-try correct that reaches 3 in a row:
+  // the streak is celebrated by its own Kor pill, the XP is not.
+  const paidMilestone = fb(computeAnswerXp({ isFirstAttempt: true, streak: 2, streakBonusEnabled: true }), true);
+  expect('F4b paid word at a streak milestone shows no XP', paidMilestone.shownXp, 0);
+  expect('F4b … no reward flash', paidMilestone.rewardFlash, false);
+  expect('F4b … says no points', paidMilestone.announcement, 'Doğru');
+  expect('F4b … pulses the streak pill', paidMilestone.streakMilestone, true);
+  expect('F4b … with the success haptic for the milestone', paidMilestone.haptic, 'success');
 
   const at = (streakBefore: number) => fb(computeAnswerXp({ isFirstAttempt: true, streak: streakBefore, streakBonusEnabled: false })).streakMilestone;
   expect('F5 streak milestones are 3, 5 and 10', [2, 4, 9].map(at).join(), 'true,true,true');
@@ -634,6 +650,60 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('F9 gap a little too small → below', above(65, 66), false);
   expect('F9 hint not measured yet → below (never pushes options down)', above(210, 0), false);
   expect('F9 gap not measured yet → below', above(NaN, 66), false);
+}
+
+// ── G: the 700 ms advance after a correct answer — lifecycle ────────────────
+//
+// The answer is saved at the tap (answered: true; a resumed lesson continues
+// from the next question or finishes), so the delayed step only moves the
+// screen on.  It must never run for a screen that is gone (exit, unmount),
+// never move to Results under the open exit dialog, and must come back when
+// the dialog is cancelled.  A fake clock drives utils/quizFeedback's timer.
+{
+  console.log('\n\x1b[1mG: Answer advance lifecycle (Faz 2)\x1b[0m');
+  let Fb: any = null;
+  try { Fb = require('../src/utils/quizFeedback'); } catch {}
+  let now = 0;
+  let timers: { id: number; at: number; fn: () => void }[] = [];
+  let nextId = 1;
+  const clock = {
+    set: (fn: () => void, ms: number) => { const id = nextId++; timers.push({ id, at: now + ms, fn }); return id; },
+    clear: (id: unknown) => { timers = timers.filter(t => t.id !== id); },
+  };
+  const tick = (ms: number) => {
+    now += ms;
+    for (const t of timers.filter(x => x.at <= now)) { timers = timers.filter(x => x !== t); t.fn(); }
+  };
+  const fresh = () => {
+    now = 0; timers = []; nextId = 1;
+    return Fb && Fb.createAnswerAdvance ? Fb.createAnswerAdvance(700, clock) : null;
+  };
+  const runs: string[] = [];
+  const step = (name: string) => () => { runs.push(name); };
+  const scenario = (body: (a: any) => void) => {
+    runs.length = 0;
+    const a = fresh();
+    if (!a) return 'module missing';
+    body(a);
+    return runs.join() || 'none';
+  };
+
+  expect('G1 a scheduled step runs once, after 700 ms',
+    scenario(a => { a.schedule(step('next')); tick(699); runs.push('|'); tick(1); tick(5000); }), '|,next');
+  expect('G2 exit (cancel) within 700 ms: the old step never runs',
+    scenario(a => { a.schedule(step('finish')); tick(300); a.cancel(); tick(5000); }), 'none');
+  expect('G3 exit dialog open (pause): nothing runs, however long it stays open',
+    scenario(a => { a.schedule(step('finish')); tick(300); a.pause(); tick(10000); }), 'none');
+  expect('G4 dialog cancelled (resume): the step runs after a full 700 ms, once',
+    scenario(a => { a.schedule(step('next')); tick(300); a.pause(); tick(10000); a.resume(); tick(699); runs.push('|'); tick(1); tick(5000); }), '|,next');
+  expect('G5 confirmed exit after the dialog (pause → cancel): never runs',
+    scenario(a => { a.schedule(step('finish')); a.pause(); a.cancel(); a.resume(); tick(5000); }), 'none');
+  expect('G6 resume with nothing pending does nothing',
+    scenario(a => { a.resume(); tick(5000); a.schedule(step('next')); tick(700); a.resume(); tick(5000); }), 'next');
+  expect('G7 a second schedule replaces the first (no double advance)',
+    scenario(a => { a.schedule(step('old')); tick(100); a.schedule(step('new')); tick(5000); }), 'new');
+  expect('G8 pause twice / resume twice still runs once',
+    scenario(a => { a.schedule(step('next')); a.pause(); a.pause(); a.resume(); a.resume(); tick(5000); }), 'next');
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────

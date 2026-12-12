@@ -22,20 +22,23 @@ const STREAK_MILESTONES: ReadonlySet<number> = new Set([3, 5, 10]);
 export const WRONG_ANSWER_ANNOUNCEMENT = 'Yanlış. Doğru cevabı seçmeye devam et.';
 
 export interface CorrectAnswerFeedback {
-  /** XP to show and announce; 0 = say nothing about points. */
+  /** XP this tap really earned: the "+N puan" bubble and the points announcement.  0 = say nothing about points. */
   shownXp: number;
-  /** A real first-try correct: success flash and haptic.  A retry or re-ask only confirms. */
-  celebrate: boolean;
+  /** The full-screen reward flash: only together with shownXp > 0. */
+  rewardFlash: boolean;
+  /** A real streak reached 3 / 5 / 10: the Kor pill pulses, with or without XP. */
+  streakMilestone: boolean;
+  /** success for a reward or a streak milestone; light just confirms the answer. */
   haptic: 'success' | 'light';
   announcement: string;
-  streakMilestone: boolean;
 }
 
 /**
- * Feedback for a correct tap.  `score` is computeAnswerXp's result for it:
- * Policy A gives a retry and a re-ask newStreak null and no XP.
- * `alreadyPaidToday`: the reducer pays a word once per day, so its XP is not
- * shown again (Results retry, re-quiz, reopened lesson).
+ * Feedback for a correct tap; the ✓ on the option is always shown.  `score`
+ * is computeAnswerXp's result for it: Policy A gives a retry and a re-ask
+ * newStreak null and no XP.  `alreadyPaidToday`: the reducer pays a word once
+ * per day, so its XP is neither shown nor celebrated again (Results retry,
+ * re-quiz, reopened lesson) — the streak still moves and may be celebrated.
  */
 export function correctAnswerFeedback({ score, alreadyPaidToday }: {
   score: AnswerScore;
@@ -43,13 +46,13 @@ export function correctAnswerFeedback({ score, alreadyPaidToday }: {
 }): CorrectAnswerFeedback {
   const earned = score.baseXp + score.bonusXp;
   const shownXp = earned > 0 && !alreadyPaidToday ? earned : 0;
-  const celebrate = score.newStreak !== null;
+  const streakMilestone = score.newStreak !== null && STREAK_MILESTONES.has(score.newStreak);
   return {
     shownXp,
-    celebrate,
-    haptic: celebrate ? 'success' : 'light',
+    rewardFlash: shownXp > 0,
+    streakMilestone,
+    haptic: shownXp > 0 || streakMilestone ? 'success' : 'light',
     announcement: shownXp > 0 ? `Doğru, ${shownXp} puan` : 'Doğru',
-    streakMilestone: score.newStreak !== null && STREAK_MILESTONES.has(score.newStreak),
   };
 }
 
@@ -83,4 +86,50 @@ export function xpPopupAnchor(frame: unknown): XPPopupAnchor | null {
 export function hintFitsAbove({ room, hintHeight }: { room: number; hintHeight: number }): boolean {
   if (!Number.isFinite(room) || !Number.isFinite(hintHeight) || hintHeight <= 0) return false;
   return hintHeight <= room;
+}
+
+/**
+ * The delayed step after a correct answer (next question or Results).  The
+ * answer itself is already saved at the tap, so this step only moves the
+ * screen on, and it is the one thing that can outlive the screen:
+ * - pause() while the exit dialog is open (no Results under the dialog);
+ * - resume() when the dialog is cancelled: a full delay again, then once;
+ * - cancel() on a confirmed exit and on unmount: never runs.
+ * A second schedule() replaces the first.  `clock` is injectable for tests.
+ */
+export interface AnswerAdvance {
+  schedule(step: () => void): void;
+  pause(): void;
+  resume(): void;
+  cancel(): void;
+}
+
+export function createAnswerAdvance(
+  delayMs: number,
+  clock: { set: (fn: () => void, ms: number) => unknown; clear: (id: unknown) => void } = {
+    set: (fn, ms) => setTimeout(fn, ms),
+    clear: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+  },
+): AnswerAdvance {
+  let pending: (() => void) | null = null;
+  let timer: unknown = null;
+  const stop = () => {
+    if (timer !== null) clock.clear(timer);
+    timer = null;
+  };
+  const start = () => {
+    stop();
+    timer = clock.set(() => {
+      const step = pending;
+      timer = null;
+      pending = null;
+      step?.();
+    }, delayMs);
+  };
+  return {
+    schedule(step) { pending = step; start(); },
+    pause() { stop(); },
+    resume() { if (pending && timer === null) start(); },
+    cancel() { stop(); pending = null; },
+  };
 }

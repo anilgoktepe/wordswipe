@@ -22,7 +22,7 @@ import { Word, vocabulary } from '../data/vocabulary';
 import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
 import { computeAnswerXp, wrongAnswerStreak, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
 import {
-  correctAnswerFeedback, xpPopupAnchor, hintFitsAbove, ANSWER_ADVANCE_MS, WRONG_ANSWER_ANNOUNCEMENT,
+  correctAnswerFeedback, xpPopupAnchor, hintFitsAbove, createAnswerAdvance, ANSWER_ADVANCE_MS, WRONG_ANSWER_ANNOUNCEMENT,
 } from '../utils/quizFeedback';
 import { getTheme, toneColors, spacing, radius, typography, elevation, minTouch, motion } from '../utils/theme';
 import { SoundService } from '../utils/sound';
@@ -107,6 +107,15 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const xpBeforeRef = useRef(restored?.xpBefore ?? state.xp);
   const [streak, setStreak] = useState(() => restored?.streak ?? 0);
   const [showExitModal, setShowExitModal] = useState(false);
+  // The 700 ms step after a correct answer.  The answer is saved at the tap,
+  // so the step only moves the screen on: paused while the exit dialog is
+  // open, dropped on exit and unmount (utils/quizFeedback createAnswerAdvance).
+  const [advance] = useState(() => createAnswerAdvance(ANSWER_ADVANCE_MS));
+  useEffect(() => () => advance.cancel(), []);
+  useEffect(() => {
+    if (showExitModal) advance.pause();
+    else advance.resume();
+  }, [showExitModal]);
   const shakeAnim  = useRef(new Animated.Value(0)).current;
   const checkScale = useRef(new Animated.Value(1)).current;  // ✓ on the correct option
   const streakPulse = useRef(new Animated.Value(1)).current; // Kor pill at 3 / 5 / 10
@@ -125,6 +134,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const streakBonusEnabled = route?.params?.source === 'lesson' && lessonEarnsStreakBonus(lessonKind);
 
   const confirmExit = () => {
+    advance.cancel();
     setShowExitModal(false);
     if (exitTarget === 'myWords') {
       navigation.replace('Main', { initialTab: 'myWords' });
@@ -223,7 +233,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     ]).start();
   };
 
-  /** Brief translucent green flash — only for a real (first-try) correct */
+  /** Brief translucent green flash — only with XP this tap really earned */
   const flashCorrect = () => {
     if (reduceMotion) return;
     Animated.sequence([
@@ -266,7 +276,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       // is not shown again (Results retry, re-quiz, reopen).
       const feedback = correctAnswerFeedback({ score, alreadyPaidToday: state.quizXpWordIds.includes(q.word.id) });
       popCheck();
-      if (feedback.celebrate) flashCorrect();
+      if (feedback.rewardFlash) flashCorrect();
       if (feedback.streakMilestone) pulseStreak();
       haptic(feedback.haptic);
       SoundService.playCorrect();
@@ -296,14 +306,14 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         ...(score.newStreak !== null ? { streak: score.newStreak } : {}),
       });
 
-      setTimeout(() => {
+      advance.schedule(() => {
         if (currentQ + 1 >= questionsRef.current.length) {
           finishQuiz(tallyRef.current);
         } else {
           setCurrentQ(prev => prev + 1);
           saveLesson({ currentQ: currentQ + 1, tried: [], answered: false });
         }
-      }, ANSWER_ADVANCE_MS);
+      });
     } else {
       // ❌ Wrong answer selected — only increment incorrect on FIRST wrong attempt
       attempt.tried.add(index);

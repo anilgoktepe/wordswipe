@@ -355,7 +355,8 @@ sunum kararıdır. Puan ve seri kuralı `src/utils/quizScoring.ts`'te kalır (Po
 - **Yeniden soru.** Kartın üstünde iki çip: "Yeniden soru" (`info`) ve "Puan yok"
   (`surfaceSecondary`). Açıklama VoiceOver ipucundadır.
 - **Seri.** 3 ve üstünde kartta Kor hapı (`reward.ember`). 3 / 5 / 10'da tek bir nabız
-  (1 → 1,15 → 1), sonsuz döngü yok.
+  (1 → 1,15 → 1), sonsuz döngü yok. Nabız gerçek seriyi kutlar, XP'den bağımsızdır: günün
+  puanı alınmış bir kelimede de seri ilerler (Policy A) ve nabız atabilir.
 - **"+N puan" balonu.** Yalnızca o dokunuşta gerçekten kazanılan puanda görünür.
   - Retry, yeniden soru ve günün ikinci ödemesi balon göstermez.
   - Dokunulan şıkkın sağ ucuna demirlenir: `show(amount, anchor)`.
@@ -365,16 +366,25 @@ sunum kararıdır. Puan ve seri kuralı `src/utils/quizScoring.ts`'te kalır (Po
   - Süre: 150 giriş + 300 bekleme + 200 çıkış. Bu, soru geçişi olan 700 ms'den kısadır;
     soru değişince `hide()` de çağrılır, balon yeni soruya taşınmaz.
   - Erişilebilirlik ağacının dışındadır.
-- **Geri bildirim.** Doğru cevapta ✓ küçük bir yayla belirir.
-  - %10 yeşil parlama yalnızca puanlı ilk deneme doğrusunda çıkar.
+- **Geri bildirim.** Karar alanları ayrıdır (`correctAnswerFeedback`): `shownXp`,
+  `rewardFlash`, `streakMilestone`, `haptic`, `announcement`.
+  - Her doğru cevapta ✓ küçük bir yayla belirir.
+  - "+N puan" balonu, puan duyurusu ve %10 yeşil parlama yalnızca o dokunuşta gerçekten
+    kazanılan XP ile gelir. Retry, yeniden soru ve günün puanı alınmış kelime bunları almaz.
   - Yanlışta 6 pt sallama olur.
-  - Her cevapta tek haptik çalar: kutlanan doğruda `success`, retry/yeniden soru doğrusunda
-    `light`.
+  - Her cevapta tek haptik çalar: XP ya da seri eşiği varsa `success`, yalnızca onaylanan
+    doğruda `light`.
   - Duyuruyu ekran yapar, balon yapmaz:
     - kazanılan puanda "Doğru, N puan";
     - diğer doğru cevaplarda "Doğru";
     - yanlışta "Yanlış. Doğru cevabı seçmeye devam et."
   - Reduce Motion'da sallama, nabız ve yükselme olmaz; balon yerinde belirip söner.
+- **700 ms geçiş.** Cevap dokunuşta kaydedilir (`answered: true`). Gecikmeli adım, yani
+  sonraki soru ya da Sonuçlar, yalnızca ekranı ilerletir (`createAnswerAdvance`).
+  - Çıkış diyaloğu açıkken durur.
+  - İptalde tam 700 ms ile yeniden kurulur.
+  - Onaylanan çıkışta ve unmount'ta düşer.
+  - Son soruda çıkılan ders, devam edildiğinde mevcut sözleşmeyle Sonuçlar'a geçer.
 
 ## 6. SRS aşamaları — uygulamanın kimlik öğesi
 
