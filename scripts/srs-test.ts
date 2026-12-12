@@ -2589,6 +2589,76 @@ test('FL8 [C3, H3]: Home\'s main button is always a learning action — never Pr
     }
 });
 
+// ─── GR: GoalRing — the daily lesson goal as ring segments (UI/UX 2.0 Faz 0) ──
+//
+// Owner decision 2026-12-10: the ring counts FINISHED lessons (0/2, 1/2, 2/2);
+// first-attempt-correct words stay a separate metric.  utils/goalRing turns the
+// raw count into what the ring draws and what VoiceOver reads.
+
+function goalRingModule(): any {
+  try { return require('../src/utils/goalRing'); }
+  catch (e) { throw new Error(`src/utils/goalRing loads: ${String(e).slice(0, 120)}`); }
+}
+const ring = (completed: number, target: number) => {
+  const m = goalRingModule().goalRingModel({ completed, target });
+  return `${m.done}/${m.target}/${m.extra}/${m.complete}`;
+};
+
+test('GR1: a segment fills per finished lesson; the goal completes at the target', () => {
+  eq(ring(0, 2), '0/2/0/false', 'no lesson finished');
+  eq(ring(1, 2), '1/2/0/false', 'one of two');
+  eq(ring(2, 2), '2/2/0/true', 'both → complete');
+  eq(ring(0, 1), '0/1/0/false', 'a one-lesson goal');
+  eq(ring(1, 1), '1/1/0/true', 'its lesson finished → complete');
+});
+
+test('GR2: lessons past the target fill no extra segment and are kept as extra', () => {
+  eq(ring(3, 2), '2/2/1/true', 'a bonus lesson after both free lessons');
+  eq(ring(4, 1), '1/1/3/true', 'more lessons than a one-lesson goal');
+});
+
+test('GR3: invalid input draws a safe ring, never a broken one', () => {
+  eq(ring(-1, 2), '0/2/0/false', 'negative count → nothing finished');
+  eq(ring(NaN, 2), '0/2/0/false', 'NaN count');
+  eq(ring(Infinity, 2), '0/2/0/false', 'infinite count is not a real count');
+  eq(ring(1.7, 2), '1/2/0/false', 'a part lesson is not a lesson');
+  eq(ring(1, 0), '1/1/0/true', 'zero target → one segment');
+  eq(ring(0, -3), '0/1/0/false', 'negative target → one segment');
+  eq(ring(0, NaN), '0/1/0/false', 'NaN target → one segment');
+  eq(ring(2, 2.5), '2/2/0/true', 'fractional target rounds down');
+  eq(ring(1, 9), '1/4/0/false', 'at most four segments are drawn');
+});
+
+test('GR4: VoiceOver reads the lesson count in Turkish, with no colour needed', () => {
+  const G = goalRingModule();
+  const v = (completed: number, target: number) => G.goalRingModel({ completed, target }).accessibilityValue;
+  eq(G.GOAL_RING_LABEL, 'Günlük ders hedefi', 'label');
+  eq(v(0, 2), '2 dersten hiçbiri henüz tamamlanmadı', '0/2');
+  eq(v(1, 2), '2 dersten 1 tanesi tamamlandı', '1/2');
+  eq(v(2, 2), 'Hedef tamam, 2 ders tamamlandı', '2/2');
+  eq(v(3, 2), 'Hedef tamam, 3 ders tamamlandı', 'past the target: the real count');
+  eq(v(0, 1), 'Bugünkü ders henüz tamamlanmadı', '0/1');
+  eq(v(1, 1), 'Hedef tamam, 1 ders tamamlandı', '1/1');
+});
+
+test('GR5: fed from AppState, a started lesson is not a finished one', () => {
+  const A = allowanceModule();
+  const fromState = (s: AppState) => ring((s as any).dailyLessonsCompleted, A.dailyGoal(s).target);
+  let s = run(fresh(), startLesson('free-base', [1, 2]));
+  eq(fromState(s), '0/2/0/false', 'started, not finished');
+  s = run(s, learn(1), wrong(2), finishLesson());
+  eq(fromState(s), '1/2/0/false', 'finished with a mistake → one segment');
+  s = run(s, finishLesson());
+  eq(fromState(s), '1/2/0/false', 'the same lesson finished twice counts once');
+  s = run(s, startLesson('free-base', [3], 'L2'), finishLesson('L2'));
+  eq(fromState(s), '2/2/0/true', 'second lesson → complete');
+  s = run(s, { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [4], 'L3'), finishLesson('L3'));
+  eq(fromState(s), '2/2/1/true', 'the bonus lesson is extra, not a third segment');
+  eq(fromState(reloadState(s)), '2/2/1/true', 'kept across a restart');
+  advance(DAY);
+  eq(fromState(run(s, { type: 'CHECK_NEW_DAY' })), '0/2/0/false', 'a new day starts empty');
+});
+
 // ─── FS: the first full learning session (Sprint A, C2) ──────────────────────
 //
 // Until the user leaves the Results of their first lesson: no ad, no consent
