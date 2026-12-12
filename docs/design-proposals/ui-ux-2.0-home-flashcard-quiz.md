@@ -569,6 +569,45 @@ Hiçbiri olmazsa `react-native-svg` yeni bağımlılık olarak onaya gelir (§7)
 Merkez metin: `display` sayı ("1/2", tabular) + `label` "DERS". XXL: 1,3 ile sınırlı;
 halka 56'ya iner. Erişilebilirlik §2.3. Reduce Motion: segment anında dolu.
 
+### 6.5 Faz 0 sonucu (2026-12-12) — simulator'da doğrulandı
+
+Bu bölüm §6.3–6.4'ün **ölçülen** hâlidir; çelişirse bu bölüm geçerlidir. Kanıt: iPhone 17 Pro /
+iOS 26.5 simulator, açık/koyu, varsayılan/XXXL/AX5, 375 pt genişlik, Reduce Motion açık/kapalı.
+
+- **Kod:** `src/utils/goalRing.ts` (saf model; `scripts/srs-test.ts` GR1–GR5 gerçek reducer
+  akışıyla) + `src/components/GoalRing.tsx` (sunum). Henüz hiçbir ekrana bağlı değil (Faz 4).
+- **§6.3/1 reddedildi.** `borderTop` + `borderRight` + `rotate(-45deg)` sağ yarıyı değil **üst
+  yarıyı** boyadı; kenar rengi segmentler arasında boşluk üretemediği için 0/2 düz bir halka
+  gibi görünüyor; saat 12'deki renk birleşiminde saç teli dikiş var.
+- **Seçilen teknik:** §6.3/2'nin yarım-pencere döndürmesi, segment başına bir yay, yuvarlak
+  uçlar, `View` + `Animated` (native driver). Boşluk = çizgi × 0,5. Boş segment hiç çizilmez
+  (uç noktası bile; aksi hâlde sahte ilerleme gibi okunuyor). Hero izi opak beyaz, tek katmanda
+  `brand.ringTrackOpacity` (%22) ile soluklaştırılır; parça parça yarı saydam çizim uç
+  bindirmelerinde koyu lekeler bıraktı.
+- **Ölçü düzeltmeleri:**
+  - Sayı `display` 40/44 değil, boyut × 0,36 (72'de 26 pt). `/2` boyut × 0,2, `label` "DERS".
+    56'nın içi 44 pt, 40'lık sayı sığmaz.
+  - 64 pt altında "DERS" çizgiye değdi; 56'lık düz halkada yalnızca sayı var. Birimi yanındaki
+    metin söylemeli.
+  - **XXL'de halka küçülmez, büyür:** metinle aynı 1,3 sınırına kadar (72 → 94 pt). Belgedeki
+    "56'ya iner" XXXL'de "DERS"i dolguya bindirdi.
+  - Düz iz `border` değil, `primaryLight`. Dolgu/iz oranı açıkta 4.55, koyuda 5.05; gri
+    `border` mor dolgunun yanında kopuk duruyor.
+  - Altın çerçevenin yeri her durumda ayrılır (kutu = boyut + 8), tamamlanınca düzen kaymaz.
+- **Hareket:** dolma 300 ms, boşluk kapanması, sayı söner, onay + çerçeve gelir. Toplam ≈ 850 ms,
+  yalnızca bağlıyken gerçekten artan değerde. Gün sıfırlanması, hedef değişimi ve hedef üstü
+  (2 → 3) anında ve kutlamasız. Reduce Motion: tek karede.
+- **Erişilebilirlik:** tek öğe, etiket "Günlük ders hedefi", değer Türkçe cümle ("2 dersten 1
+  tanesi tamamlandı"); rakam, "DERS" ve ikon ayrı okunmuyor. RN `progressbar` iOS'ta
+  `UpdatesFrequently` özelliğine eşlenir, iOS'ta ayrıca "ilerleme çubuğu" denmez.
+- **Açık kalanlar (Faz 4):**
+  - Premium hedefi kodda **1** (`dailyGoal`, FL7 testi), bu belge 2 diyor (§2.3, §8.1). Ürün
+    kararı gerekiyor.
+  - Hedef üstü (`extra`) için "+1 çipi" çizilmedi.
+  - Erişilebilirlik boyutlarında hero'da halka selamlamanın altına inmeli.
+  - Düz yüzeyde tamam durumu (halka + aynı renk çerçeve) 56 pt'de hedef tahtası gibi
+    okunuyor. Çerçeve yalnız hero'da kalabilir.
+
 ---
 
 ## 7. `WeekStrip`
