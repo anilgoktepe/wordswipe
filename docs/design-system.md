@@ -290,9 +290,9 @@ güncellenir.
     (ve siyah gölge zaten görünmüyordu). Derinlik `surfaceRaised` + kenarla verilir.
   - Faz 1'de `shadows` token'ları yalnızca modal kartlarında kullanılıyor (Flashcard, Quiz,
     `MonetizationModals`).
-  - İstisna, Faz 1'de dokunulmadı: `XPPopup` kendi sabit kodlu gölgesini
-    (`#1A1A2E`, iki temada) çiziyor (`src/components/XPPopup.tsx:119-123`). Token'a ve
-    `elevation`'a geçmesi, ödül rengiyle birlikte ileriki bir fazın işi.
+  - Faz 2'de `XPPopup` da `elevation(theme, 'md')`'ye geçti; eski sabit kodlu `#1A1A2E`
+    gölgesi kalktı, koyu temada gölge yok. Balonun rengi (`#5B52F0`, yıldız `#FDE68A`) hâlâ
+    bileşende sabit; ödül ailesine bağlanması ileriki bir fazın işi.
 - **`maxFontSizeMultiplier`.** Öneri belgesindeki başlık tavanları (display/h1 1.3, h2–h4
   1.6) Faz 1'de uygulanmadı. Yukarıdaki ölçülmüş tablo (hero/diyalog 2, chrome 1.5) geçerli.
   Tavanlar ekran fazlarında, ölçerek değerlendirilir.
@@ -329,6 +329,63 @@ güncellenir.
 
 Aynı amaçlı öğe her yerde aynı görünür. Bir ekranda farklı bir "kaydet" butonu varsa biri
 yanlıştır.
+
+### Quiz (UI/UX 2.0 Faz 2)
+
+Ne gösterilir, ne duyurulur, hangi haptik çalar: `src/utils/quizFeedback.ts`. Kural değil,
+sunum kararıdır. Puan ve seri kuralı `src/utils/quizScoring.ts`'te kalır (Policy A).
+
+- **Soru kartı.** Iris ailesi, iki temada da (`family.iris.fill` / `line`).
+  - Sıra: yön etiketi ("EN → TR", `iris.ink`), kelime, kısa talimat ("Türkçesi hangisi?" /
+    "İngilizcesi hangisi?").
+  - Tam cümle ("Bu kelimenin Türkçe anlamı nedir?") yalnızca VoiceOver etiketindedir.
+  - Koyu temada `surfaceRaised` yerine Iris seçildi: soru ile şıklar iki ayrı sınıf olarak
+    okunur.
+- **Şıklar.** Kısa içerikte başparmak bölgesinde, alttadır. Yanlış cevaptan sonra şıklar
+  parmağın altında kımıldamaz; ipucunun yeri buna göre seçilir (`hintFitsAbove`):
+  - Kart ile şıklar arasındaki ölçülen boşluğa sığıyorsa şıkların üstündedir.
+  - Sığmıyorsa (büyük yazı, küçük ekran) şıkların altındadır ve boşluk yüksekliğini korur.
+  - Ölçüldü: önceden AX5'te 286 pt'lik ipucu şıkları 307 pt aşağı itiyordu; şimdi varsayılan
+    boyut, XXXL ve AX5'te kayma 0.
+  - Uzun içerik ve büyük yazı boyutunda gövde kayar; her soruda başa döner.
+  - A–D rozeti her durumda görünür. Doğru/yanlışta rozet, durum rengiyle halkalı bir
+    `surface` diskidir; durum yalnızca renkle anlatılmaz (✓ / ✕ ikonu da var).
+- **Sayaçlar.** İki ayrı hap: `correctLight` + ✓ ve `incorrectLight` + ✕. Rakamlar
+  `tabular-nums`.
+- **Yeniden soru.** Kartın üstünde iki çip: "Yeniden soru" (`info`) ve "Puan yok"
+  (`surfaceSecondary`). Açıklama VoiceOver ipucundadır.
+- **Seri.** 3 ve üstünde kartta Kor hapı (`reward.ember`). 3 / 5 / 10'da tek bir nabız
+  (1 → 1,15 → 1), sonsuz döngü yok. Nabız gerçek seriyi kutlar, XP'den bağımsızdır: günün
+  puanı alınmış bir kelimede de seri ilerler (Policy A) ve nabız atabilir.
+- **"+N puan" balonu.** Yalnızca o dokunuşta gerçekten kazanılan puanda görünür.
+  - Retry, yeniden soru ve günün ikinci ödemesi balon göstermez.
+  - Dokunulan şıkkın sağ ucuna demirlenir: `show(amount, anchor)`.
+  - Çapa, şıkkın `onLayout` çerçevesidir; balon aynı kaydırma içeriğinde çizildiği için
+    kaydırma ofseti gerekmez.
+  - Ölçüm yoksa eski ortalanmış konuma düşer.
+  - Süre: 150 giriş + 300 bekleme + 200 çıkış. Bu, soru geçişi olan 700 ms'den kısadır;
+    soru değişince `hide()` de çağrılır, balon yeni soruya taşınmaz.
+  - Erişilebilirlik ağacının dışındadır.
+- **Geri bildirim.** Karar alanları ayrıdır (`correctAnswerFeedback`): `shownXp`,
+  `rewardFlash`, `streakMilestone`, `haptic`, `announcement`.
+  - Her doğru cevapta ✓ küçük bir yayla belirir.
+  - "+N puan" balonu, puan duyurusu ve %10 yeşil parlama yalnızca o dokunuşta gerçekten
+    kazanılan XP ile gelir. Retry, yeniden soru ve günün puanı alınmış kelime bunları almaz.
+  - Yanlışta 6 pt sallama olur.
+  - Her cevapta tek haptik çalar: XP ya da seri eşiği varsa `success`, yalnızca onaylanan
+    doğruda `light`.
+  - Duyuruyu ekran yapar, balon yapmaz:
+    - kazanılan puanda "Doğru, N puan";
+    - diğer doğru cevaplarda "Doğru";
+    - yanlışta "Yanlış. Doğru cevabı seçmeye devam et."
+  - Reduce Motion'da sallama, nabız ve yükselme olmaz; balon yerinde belirip söner.
+- **700 ms geçiş.** Cevap dokunuşta kaydedilir (`answered: true`). Gecikmeli adım, yani
+  sonraki soru ya da Sonuçlar, yalnızca ekranı ilerletir (`createAnswerAdvance`).
+  - Çıkış diyaloğu açıkken durur. Diyaloğu açan aynı dokunuşta durdurulur; bir effect'e
+    bırakılsaydı açılış karesinde adım hâlâ gezinebilirdi.
+  - İptalde tam 700 ms ile yeniden kurulur.
+  - Onaylanan çıkışta ve unmount'ta düşer.
+  - Son soruda çıkılan ders, devam edildiğinde mevcut sözleşmeyle Sonuçlar'a geçer.
 
 ## 6. SRS aşamaları — uygulamanın kimlik öğesi
 
@@ -409,5 +466,7 @@ cihaz gözleminden ayrı raporlanır. Impeccable bu depoda yalnızca metin olara
 Token'lar `npm run test:theme` (`scripts/theme-test.ts`, CI'da "Theme token tests") ile
 doğrulanır. Test §2'deki her metin ve grafik çiftinin oranını hesaplar. Ayrıca şunları
 denetler: mor tonlu nötrler, koyu yüzey sırası, doğru/yanlış renklerinin ailelerde
-kullanılmaması, tip ölçeği, hareket ve gölge ölçekleri. Görsel sonuç bu testle değil, simulator
-ekran görüntüsüyle kanıtlanır.
+kullanılmaması, tip ölçeği, hareket ve gölge ölçekleri. Faz 2'den beri Quiz çiftlerini de
+denetler (Q bölümü). Bunlar Iris kart üstündeki metin, Kor seri hapı, doğru/yanlış
+satırları ile rozet halkası, "Puan yok" çipi ve "Yeniden soru" çipidir. Görsel sonuç bu
+testle değil, simulator ekran görüntüsüyle kanıtlanır.

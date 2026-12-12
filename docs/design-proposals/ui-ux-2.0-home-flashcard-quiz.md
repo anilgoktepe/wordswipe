@@ -441,6 +441,75 @@ verildiyse (Policy A: retry ve yeniden soruda puan sözü yok).
 `XPPopup` konumu ölçüme bağlanırsa ilk karede yanlış yer → ölçüm yoksa eski konum. Sprint
 A'nın çıkış penceresi düzeltmesiyle aynı dosya; sıraya konmalı.
 
+### 4.6 Faz 2 sonucu (2026-12-12) — Quiz 2.0
+
+Bu bölüm §4.3'ün **uygulanan** hâlidir; çelişirse bu bölüm geçerlidir. Kalıcı kurallar
+`docs/design-system.md` §5 "Quiz"te.
+
+**Uygulananlar** (`QuizScreen`, `XPPopup`, yeni `src/utils/quizFeedback.ts`):
+- **Soru kartı:** Iris kartı; içinde yön etiketi, kelime ve kısa talimat. Koyu temada da Iris
+  (`surfaceRaised` değil).
+- **Şıklar:** alta yaslı. İpucu sığıyorsa şıkların üstünde, sığmıyorsa altında. Rozet
+  halkası, iki sayaç hapı, "Yeniden soru" / "Puan yok" çipleri ve Kor seri hapı eklendi.
+- **Puan balonu:** dokunulan şıkka demirli `XPPopup.show(amount, anchor)`; animasyon
+  150 + 300 + 200 ms; soru değişince `hide()`.
+- **Geri bildirim:** parlama %18 → %10 ve yalnızca o dokunuşta kazanılan XP ile; sallama
+  12 → 6 pt; her cevapta tek haptik; duyuruyu ekran yapıyor.
+- **Değişmeyenler:** `handleSelect`'in puan, seri, SRS ve dispatch mantığı ile 700 ms geçiş.
+
+**§4.3'ten sapmalar**
+- Kart sıçraması kaldırıldı; yerine ✓ ikonu küçük bir yayla beliriyor. Böylece hareket
+  cevabın üstünde, sorunun üstünde değil.
+- Seri haptiği eklenmedi: cevap haptiğiyle üst üste binerdi.
+- `XPPopup` balonunun rengi hâlâ sabit kodlu; yalnızca gölgesi `elevation`'a geçti.
+
+**Ölçülen**
+- `test:quiz` 89 → 118. Yeni F bölümü önce 23 başarısızla kırmızıydı (F1–F8). F9 sonradan
+  6 başarısızla kırmızıydı. Mutasyon kontrolünde
+  (retry'ı kutlamak, balon süresini 700 ms'yi aşacak kadar uzatmak) 3 test kırmızıya döndü.
+- `test:theme` 210 → 244 (Q bölümü). En düşük yeni çift: açık `correct` / `correctLight`
+  4,84.
+- Simulator (iPhone 17 Pro, iOS 26.5, JS-only lab, aynı fixture), önce/sonra:
+  - eski "+N puan"ın yeni soruda kalması ve doğru cevabı örtmesi giderildi;
+  - retry doğrusunda parlama yok;
+  - açık/koyu, XXXL ve AX5'te dört şık kırpılmadan erişilebilir;
+  - Reduce Motion'da balon yerinde beliriyor.
+  - Bağımsız QA'nın bulduğu P1 düzeltildi: AX5'te yanlış cevap sonrası ipucu şıkları 307 pt
+    aşağı itiyordu ve B–D ekran dışına çıkıyordu. Şimdi kayma 0; ipucu altta ve kaydırmayla
+    erişilebilir.
+- Impeccable critique (Assessment A, native yol): 26/40 → 30/40.
+
+**Merge öncesi düzeltmeler (2026-12-13, PR #19'a eklendi)**
+- **Geri bildirim sözleşmesi.** İlk raporun "parlama yalnızca puanlı ilk denemede" ifadesi
+  koda uymuyordu: `celebrate = newStreak !== null` günün puanı alınmış kelimede de
+  parlatıyor ve `success` haptiği çalıyordu (F4 bunu bekliyordu).
+  - Kararlar artık ayrı alanlarda: `shownXp` → balon ve puan duyurusu, `rewardFlash` →
+    parlama (yalnızca `shownXp > 0`), `streakMilestone` → Kor nabzı (XP'den bağımsız).
+  - Haptik: XP ya da seri eşiği varsa `success`, yoksa `light`.
+  - F1/F3/F4 güncellendi, F4b eklendi. Kırmızıda 5 başarısız vardı, şimdi yeşil.
+- **700 ms adımının yaşam döngüsü.** Önceden var olan bir hataydı: zamanlayıcı hiç iptal
+  edilmiyordu.
+  - Son soruda doğru cevaptan sonra 700 ms içinde çıkış diyaloğu açılırsa Sonuçlar'a
+    diyaloğun altından geçiliyordu.
+  - Onaylanan çıkıştan sonra kaldırılmış ekran `FINISH_LESSON`, `SET_SESSION_RESULTS` ve
+    `replace('Results')` çalıştırabiliyordu.
+  - Şimdi `createAnswerAdvance` kullanılıyor: diyalog açıkken duruyor, iptalde tam 700 ms ile
+    yeniden kuruluyor, onaylanan çıkışta ve unmount'ta düşüyor.
+  - Cevap dokunuşta kaydedildiği için (`answered: true`) hiçbir XP, SRS ya da tally verisi
+    kaybolmuyor. Son soruda çıkılan ders, devam edildiğinde Sonuçlar'a geçiyor.
+  - G1–G8 sahte saatle yazıldı. Kırmızıda 8 başarısız vardı, şimdi yeşil.
+- `test:quiz` 118 → 133.
+
+**Açık kalanlar (P3, uygulanmadı)**
+- Seri hapı ilk belirdiğinde kart içeriği ~12 pt yukarı kayıyor.
+- AX5'te balon, üstteki şıkkın son kelimesini ~0,5 s kısmen örtüyor.
+- Uzun ekranda kart ile şıklar arasında boşluk kalıyor (başparmak bölgesi için bilinçli
+  takas).
+
+**Test edilmeyenler**
+- Gerçek cihazda haptik ve VoiceOver konuşması: NOT TESTED.
+- En küçük ekran (iPhone SE 375 pt): bu fazda simulator'da ölçülmedi.
+
 ---
 
 ## 5. Token v2
