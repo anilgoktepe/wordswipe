@@ -26,6 +26,8 @@ import {
 } from '../utils/quizFeedback';
 import { getTheme, toneColors, spacing, radius, typography, elevation, minTouch, motion } from '../utils/theme';
 import { SoundService } from '../utils/sound';
+import { markLessonFinished } from '../utils/goalFeedback';
+import { dayString } from '../utils/srs';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
 import { ProgressBar } from '../components/ProgressBar';
 import { Notice } from '../components/Notice';
@@ -352,7 +354,12 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     //   reinforce → Home → Quiz directly (only call, would otherwise be missed)
     //   difficult → Home → Quiz directly (same as above)
     SoundService.playComplete();
-    if (lessonId) dispatch({ type: 'FINISH_LESSON', id: lessonId });
+    if (lessonId) {
+      // Home animates its goal ring for this finish when the user returns
+      // (utils/goalFeedback); FINISH_LESSON counts only the active lesson.
+      if (state.activeLesson?.id === lessonId) markLessonFinished(dayString(Date.now()));
+      dispatch({ type: 'FINISH_LESSON', id: lessonId });
+    }
     dispatch({ type: 'UPDATE_STREAK' });
     dispatch({
       type: 'SET_SESSION_RESULTS',

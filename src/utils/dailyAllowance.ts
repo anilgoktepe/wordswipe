@@ -33,6 +33,15 @@ export function lessonLocked(s: AllowanceState): boolean {
   return !s.isPremium && s.dailyFreeLessonsStarted >= FREE_DAILY_LESSONS && !bonusWordsActive(s);
 }
 
+/**
+ * Today's free lessons are finished, not just started: lessonLocked counts
+ * starts, so a paused last lesson locks the gate before it is done.  Home says
+ * "Bugünkü derslerin tamam" only on this.
+ */
+export function freeLessonsDone(s: AllowanceState & { activeLesson: unknown }): boolean {
+  return lessonLocked(s) && !s.activeLesson;
+}
+
 export function canOfferLessonBonus(s: AllowanceState & { firstSessionComplete: boolean }): boolean {
   return !s.isPremium
     && s.firstSessionComplete

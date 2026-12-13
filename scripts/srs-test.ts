@@ -1535,7 +1535,11 @@ test('RS14: no Settings alert falls back to the English system "OK" button', () 
 
 test('RS15: Home never says "after your first lesson" once a lesson is done today', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'HomeScreen.tsx'), 'utf8');
-  eq(/\{isNewUser && goal\.done === 0 \? \(\s*<Text style=\{styles\.heroWelcome\}>/.test(src), true, 'welcome text gated on no lesson done today');
+  // Faz 4: the gate reads the real count (dailyLessonsCompleted), not the
+  // clamped goal.done; the same condition while the goal is valid.
+  eq(/const showWelcome = isNewUser && lessonsToday === 0;/.test(src), true, 'welcome gate: new user, no lesson done today');
+  eq(/const lessonsToday = state\.dailyLessonsCompleted;/.test(src), true, 'lessonsToday is today\'s finished-lesson count');
+  eq(/\{showWelcome \? \(\s*<Text style=\{\[styles\.heroWelcome/.test(src), true, 'welcome text drawn only through that gate');
 });
 
 // ═══ P. Paused lesson — resume (Sprint 8.5, A10) ═════════════════════════════
@@ -2764,11 +2768,43 @@ test('GR3: invalid input draws a safe ring, never a broken one', () => {
   eq(ring(NaN, 2), '0/2/0/false', 'NaN count');
   eq(ring(Infinity, 2), '0/2/0/false', 'infinite count is not a real count');
   eq(ring(1.7, 2), '1/2/0/false', 'a part lesson is not a lesson');
-  eq(ring(1, 0), '1/1/0/true', 'zero target → one segment');
-  eq(ring(0, -3), '0/1/0/false', 'negative target → one segment');
-  eq(ring(0, NaN), '0/1/0/false', 'NaN target → one segment');
-  eq(ring(2, 2.5), '2/2/0/true', 'fractional target rounds down');
-  eq(ring(1, 9), '1/4/0/false', 'at most four segments are drawn');
+  // Faz 4: an invalid goal never completes (it used to be clamped to 1, so one
+  // lesson showed "tamam" and the gold frame), and a goal past four segments
+  // keeps its real size (it used to complete at the fourth lesson).
+  eq(ring(1, 0), '1/0/0/false', 'zero target → no goal, never complete');
+  eq(ring(0, -3), '0/0/0/false', 'negative target → no goal');
+  eq(ring(3, NaN), '3/0/0/false', 'NaN target → no goal, the real count kept');
+  eq(ring(2, 2.5), '2/0/0/false', 'a fractional target is not a lesson goal');
+  eq(ring(1, 9), '1/9/0/false', 'a goal past four segments keeps its real size');
+});
+
+// Faz 4: the real goal and the segments drawn are separate.
+const drawn = (completed: number, target: number) => {
+  const m = goalRingModule().goalRingModel({ completed, target });
+  return `${m.filled}/${m.segments}`;
+};
+
+test('GR6: the drawn segments never claim more than the real goal', () => {
+  eq(drawn(1, 2), '1/2', 'one segment per lesson up to four');
+  eq(drawn(4, 4), '4/4', 'four of four');
+  eq(drawn(4, 5), '3/4', 'four of five: three of four segments, not a full ring');
+  eq(ring(4, 5), '4/5/0/false', 'four of five is not complete');
+  eq(ring(5, 5), '5/5/0/true', 'five of five completes');
+  eq(drawn(5, 5), '4/4', 'complete fills every segment');
+  eq(drawn(8, 9), '3/4', 'eight of nine still leaves a segment open');
+  eq(drawn(1, 0), '0/1', 'no goal → one empty segment');
+  eq(drawn(3, 2), '2/2', 'past the goal: every segment, nothing extra drawn');
+});
+
+test('GR7: past the goal the real count is kept and read out', () => {
+  const G = goalRingModule();
+  const m = G.goalRingModel({ completed: 3, target: 1 });
+  eq(`${m.extra}/${m.extraLabel}`, '2/+2', 'Premium 3 of 1 → +2');
+  eq(G.goalRingModel({ completed: 2, target: 2 }).extraLabel, null, 'at the goal: no +N');
+  eq(m.accessibilityValue, 'Hedef tamam, 3 ders tamamlandı', 'VoiceOver says the real count');
+  eq(G.goalRingModel({ completed: 1, target: 0 }).accessibilityValue,
+    'Günlük hedef bilinmiyor, bugün 1 ders tamamlandı', 'no goal → no "tamam", the real count');
+  eq(G.goalRingModel({ completed: 4, target: 5 }).accessibilityValue, '5 dersten 4 tanesi tamamlandı', 'goal past four segments');
 });
 
 test('GR4: VoiceOver reads the lesson count in Turkish, with no colour needed', () => {
@@ -2799,6 +2835,166 @@ test('GR5: fed from AppState, a started lesson is not a finished one', () => {
   eq(fromState(reloadState(s)), '2/2/1/true', 'kept across a restart');
   advance(DAY);
   eq(fromState(run(s, { type: 'CHECK_NEW_DAY' })), '0/2/0/false', 'a new day starts empty');
+});
+
+test('GR8: Home feeds the ring the real count — Premium 0/1, 1/1, over; free 0/2, 1/2, 2/2, over', () => {
+  const A = allowanceModule();
+  const home = (s: AppState) => {
+    const m = goalRingModule().goalRingModel({ completed: (s as any).dailyLessonsCompleted, target: A.dailyGoal(s).target });
+    return `${m.done}/${m.target}/${m.extraLabel ?? '-'}/${m.complete}`;
+  };
+  let p = run(fresh(), act({ type: 'SET_PREMIUM', isPremium: true }));
+  eq(home(p), '0/1/-/false', 'Premium 0/1');
+  p = run(p, startLesson('premium', [1]), finishLesson());
+  eq(home(p), '1/1/-/true', 'Premium 1/1');
+  p = run(p, startLesson('premium', [2], 'L2'), finishLesson('L2'), startLesson('premium', [3], 'L3'), finishLesson('L3'));
+  eq(home(p), '1/1/+2/true', 'Premium three lessons → 1/1 +2 (dailyGoal() alone says 1/1)');
+  let f = fresh();
+  eq(home(f), '0/2/-/false', 'free 0/2');
+  f = run(f, startLesson('free-base', [1]), finishLesson());
+  eq(home(f), '1/2/-/false', 'free 1/2');
+  f = run(f, startLesson('free-base', [2], 'L2'), finishLesson('L2'));
+  eq(home(f), '2/2/-/true', 'free 2/2');
+  f = run(f, { type: 'CLAIM_LESSON_BONUS' }, startLesson('free-bonus', [3], 'L3'), finishLesson('L3'));
+  eq(home(f), '2/2/+1/true', 'free + bonus → 2/2 +1');
+});
+
+// ─── WS: WeekStrip v1 — the last seven days from streak + lastStudyDate ─────
+//
+// No new field (studyDays is Faz 5).  The run lastStudyDate − (streak − 1) …
+// lastStudyDate was studied for sure; every other day is unknown, never
+// "missed": a backup restore can move lastStudyDate back, so a gap is no proof.
+
+function weekModule(): any {
+  try { return require('../src/utils/weekStrip'); }
+  catch (e) { throw new Error(`src/utils/weekStrip loads: ${String(e).slice(0, 120)}`); }
+}
+const studyDay = (off: number) => require('../src/utils/srs').dayString(now(), off);
+const weekOf = (streak: number, last: unknown) =>
+  weekModule().weekStripModel({ now: now(), streak, lastStudyDate: last });
+const week = (streak: number, last: unknown) => weekOf(streak, last).days.map((d: any) => d.state[0]).join('');
+
+test('WS1: the study run is done, today is pending or done, every other day is unknown', () => {
+  setNow(T0);
+  eq(week(0, null), 'uuuuuut', 'new user: six unknown days, today pending');
+  eq(week(3, studyDay(-1)), 'uuudddt', '3-day run ending yesterday');
+  eq(week(4, studyDay(0)), 'uuudddd', 'run of four ending today: today done');
+  eq(week(0, studyDay(-3)), 'uuuduut', 'a lapsed streak: its last study day is still known');
+  eq(week(12, studyDay(0)), 'ddddddd', 'a run longer than the strip fills it');
+  eq(week(0, studyDay(-10)), 'uuuuuut', 'last study day before the strip: nothing known inside it');
+  eq(week(2, studyDay(1)), 'uuuuudd', 'one day ahead (zone tolerance) counts as today');
+  eq(week(5, 'not a date'), 'uuuuuut', 'an unreadable date claims nothing');
+  eq(week(3, null), 'uuuuuut', 'a streak with no study day claims nothing');
+  eq(week(NaN, studyDay(0)), 'uuuuuud', 'a broken streak number still knows today');
+});
+
+test('WS2: labels are Turkish weekdays in order, today last', () => {
+  setNow(new Date(2026, 11, 13, 10).getTime()); // a Sunday
+  const m = weekOf(0, null);
+  eq(m.days.map((d: any) => d.label).join(' '), 'Pt Sa Ça Pe Cu Ct Pz', 'Mon … Sun');
+  eq(m.days.length, 7, 'seven days');
+  eq(m.days[6].isToday && m.days.filter((d: any) => d.isToday).length === 1, true, 'only the last day is today');
+  setNow(T0);
+});
+
+test('WS3: VoiceOver reads one Turkish summary, not seven days', () => {
+  setNow(T0);
+  const a11y = (streak: number, last: unknown) => weekOf(streak, last).accessibilityValue;
+  eq(a11y(3, studyDay(-1)), 'Son 7 günde 3 gün çalıştığın biliniyor. Bugün henüz çalışmadın.', 'run ending yesterday');
+  eq(a11y(4, studyDay(0)), 'Son 7 günde 4 gün çalıştığın biliniyor. Bugün çalıştın.', 'run ending today');
+  eq(a11y(0, null), 'Son 7 gün için çalışma kaydı yok. Bugün henüz çalışmadın.', 'nothing known');
+  eq(a11y(12, studyDay(0)), 'Son 7 günün hepsinde çalıştın.', 'all seven');
+});
+
+test('WS4: fed from AppState — a finished quiz marks today, a lapsed streak keeps its last day', () => {
+  setNow(T0);
+  const fromState = (s: AppState) => week(s.streak, s.lastStudyDate);
+  let s = run(fresh(), act({ type: 'UPDATE_STREAK' }));
+  eq(fromState(s), 'uuuuuud', 'studied today');
+  advance(DAY); s = run(s, act({ type: 'UPDATE_STREAK' }));
+  eq(fromState(s), 'uuuuudd', 'two days in a row');
+  advance(3 * DAY); s = run(s, { type: 'CHECK_NEW_DAY' });
+  eq(s.streak, 0, 'the streak lapsed');
+  eq(fromState(s), 'uuuduut', 'lapsed: the last study day is known, the run length is not');
+  eq(fromState(reloadState(s)), 'uuuduut', 'the same after a restart');
+  setNow(T0);
+});
+
+// ─── GF: goal feedback on Home — only a real, seen lesson finish animates ───
+//
+// In session only (no goalCelebratedDay, Faz 5).  Home remembers what it
+// showed when it lost focus; QuizScreen marks a real lesson finish; on focus
+// the ring animates from the shown value only if exactly that one finish
+// happened, and celebrates only when it crossed the real goal.
+
+function feedbackModule(): any {
+  try { return require('../src/utils/goalFeedback'); }
+  catch (e) { throw new Error(`src/utils/goalFeedback loads: ${String(e).slice(0, 120)}`); }
+}
+const decide = (shown: { day: string; count: number } | null, focus: { day: string; count: number; target: number }, finishedDay: string | null) => {
+  const r = feedbackModule().goalFeedback({ shown, focus, finishedDay });
+  return `${r.animateFrom ?? '-'}/${r.celebrate}`;
+};
+
+test('GF1: a real lesson finish animates from what Home showed; crossing the goal celebrates', () => {
+  const D = 'Sun Dec 13 2026';
+  eq(decide({ day: D, count: 0 }, { day: D, count: 1, target: 2 }, D), '0/false', 'free 0 → 1: a segment fills, no celebration');
+  eq(decide({ day: D, count: 1 }, { day: D, count: 2, target: 2 }, D), '1/true', 'free 1 → 2: goal reached');
+  eq(decide({ day: D, count: 0 }, { day: D, count: 1, target: 1 }, D), '0/true', 'Premium 0 → 1');
+  eq(decide({ day: D, count: 2 }, { day: D, count: 3, target: 2 }, D), '2/false', 'bonus past the goal: no second celebration');
+});
+
+test('GF2: no fake feedback — restore, day change, first mount, stale or double changes', () => {
+  const D = 'Sun Dec 13 2026', Y = 'Sat Dec 12 2026';
+  eq(decide({ day: D, count: 1 }, { day: D, count: 2, target: 2 }, null), '-/false', 'count rose with no lesson finish (backup restore)');
+  eq(decide({ day: D, count: 0 }, { day: D, count: 2, target: 2 }, D), '-/false', 'rose by two: not one seen finish');
+  eq(decide({ day: Y, count: 1 }, { day: D, count: 1, target: 2 }, D), '-/false', 'the day changed while away');
+  eq(decide({ day: D, count: 1 }, { day: D, count: 2, target: 2 }, Y), '-/false', 'a finish marked on another day');
+  eq(decide(null, { day: D, count: 2, target: 2 }, D), '-/false', 'Home never showed a value');
+  eq(decide({ day: D, count: 2 }, { day: D, count: 2, target: 2 }, null), '-/false', 'refocus with nothing new');
+  eq(decide({ day: D, count: 1 }, { day: D, count: 2, target: 0 }, D), '1/false', 'no valid goal: the fill may move, never a celebration');
+});
+
+test('GF3: a lesson finish is taken once', () => {
+  const F = feedbackModule();
+  F.takeLessonFinished();
+  eq(F.takeLessonFinished(), null, 'nothing pending');
+  F.markLessonFinished('Sun Dec 13 2026');
+  eq(F.takeLessonFinished(), 'Sun Dec 13 2026', 'taken');
+  eq(F.takeLessonFinished(), null, 'gone after one take: remount or refocus cannot replay it');
+});
+
+// Results' "Devam Et" replaces the route with a new Main, so Home comes back
+// as a NEW mount: what it showed must outlive the component (in memory only).
+test('GF4: what Home showed survives a remount; a peek does not use up the finish', () => {
+  const F = feedbackModule();
+  const D = 'Sun Dec 13 2026';
+  F.takeLessonFinished();
+  F.rememberShownGoal({ day: D, count: 0 });
+  F.markLessonFinished(D);
+  const focus = { day: D, count: 1, target: 2 };
+  // The new mount draws its first frame from a peek, then decides with a take.
+  const first = F.goalFeedback({ shown: F.lastShownGoal(), focus, finishedDay: F.peekLessonFinished() });
+  eq(String(first.animateFrom), '0', 'the new mount starts the ring at what the old Home showed');
+  const taken = F.goalFeedback({ shown: F.lastShownGoal(), focus, finishedDay: F.takeLessonFinished() });
+  eq(`${taken.animateFrom}/${taken.celebrate}`, '0/false', 'the peek left the finish for the decision');
+  F.rememberShownGoal({ day: D, count: 1 });
+  const again = F.goalFeedback({ shown: F.lastShownGoal(), focus, finishedDay: F.peekLessonFinished() });
+  eq(String(again.animateFrom), 'null', 'a second remount: nothing to replay');
+});
+
+// Home's plan card said "Bugünkü derslerin tamam" as soon as the gate locked,
+// but the gate counts STARTED lessons: with the last free lesson paused it
+// claimed a finish that had not happened.
+test('HP1: today\'s free lessons are "done" only when none is left half-way', () => {
+  const A = allowanceModule();
+  const first = run(fresh(), startLesson('free-base', [1], 'L1'), finishLesson('L1'));
+  const paused = run(first, startLesson('free-base', [2], 'L2'));
+  eq(A.lessonLocked(paused), true, 'precondition: the second start locks the gate');
+  eq(A.freeLessonsDone(paused), false, 'the second lesson is paused: not done');
+  eq(A.freeLessonsDone(run(paused, finishLesson('L2'))), true, 'finished: done');
+  eq(A.freeLessonsDone(first), false, 'one of two: not done');
+  eq(A.freeLessonsDone({ ...run(paused, finishLesson('L2')), isPremium: true }), false, 'Premium has no free-lesson limit');
 });
 
 // ─── FS: the first full learning session (Sprint A, C2) ──────────────────────
