@@ -999,9 +999,13 @@ async function main(): Promise<void> {
     const resA = src('src/screens/ResultsScreen.tsx');
     const statsA = src('src/screens/StatsScreen.tsx');
     const sbA = src('src/screens/SentenceBuilderScreen.tsx');
+    // Home 2.0 (Phase 4): the daily goal is the GoalRing, one progressbar
+    // element with a label and a spoken value (utils/goalRing).
+    const ringA = src('src/components/GoalRing.tsx');
     check('L2 Home: streak and puan are one text element each; the daily goal is a labelled progress bar',
       textGroup(homeA, '`Çalışma serisi') && textGroup(homeA, '`Toplam puan')
-      && /<ProgressBar[\s\S]{0,300}accessibilityLabel="Günlük hedef"\s*valueText=/.test(homeA));
+      && /<GoalRing\s+completed=\{ring\.count\}\s+target=\{goal\.target\}/.test(homeA)
+      && /accessible\s+accessibilityRole="progressbar"\s+accessibilityLabel=\{GOAL_RING_LABEL\}\s+accessibilityValue=\{\{ text: model\.accessibilityValue \}\}/.test(ringA));
     check('L3 Results: the ring and the earned puan are read as text with their numbers',
       textGroup(resA, '`İlk denemede doğru: yüzde') && textGroup(resA, '`Bu testte kazanılan'));
     check('L4 Stats: streak and total puan tiles are text; a stage row is read once — stage, count and total from its bar',
