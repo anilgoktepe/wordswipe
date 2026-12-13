@@ -387,6 +387,64 @@ sunum kararıdır. Puan ve seri kuralı `src/utils/quizScoring.ts`'te kalır (Po
   - Onaylanan çıkışta ve unmount'ta düşer.
   - Son soruda çıkılan ders, devam edildiğinde mevcut sözleşmeyle Sonuçlar'a geçer.
 
+### Flashcard (UI/UX 2.0 Faz 3)
+
+Sunum kararlarıdır; öğrenme kuralı, XP, SRS, Premium, günlük hedef ve reklam davranışı
+değişmedi. Vurgu kuralı `src/utils/exampleHighlight.ts`'te, eşik ve karar kilidi
+`src/utils/flashcardGesture.ts`'te; ikisi de `react-native` import etmez ve
+`npm run test:quiz` H/I bölümlerinde test edilir.
+
+- **Ön yüz.** `BrandSurface` (mor marka) aynen. Kelime tek satırda küçülür; boşluk içeren
+  ifadeler (phrase) en çok iki satıra iner.
+- **Arka yüz.** `surfaceRaised` + kenar (Faz 1) korunur. Marka bandı **yok**; marka Iris
+  yapısıyla taşınır:
+  - Kaynak kelime satırı **her yazı boyutunda görünür** (eski `fontScale <= 1.4` gizlemesi
+    kaldırıldı). Renk `exampleWell(theme).ink`; yanında aynı kuyunun dolgu/kenarıyla tür
+    çipi.
+  - Örnek kutusu `exampleWell(theme)`: açıkta `family.iris.fill`, koyuda `background` (kart
+    yüzeyinden içe gömülü bir kuyu), iki temada `family.iris.line` 1 pt kenar.
+  - Ölçülen kontrast (test:theme C bölümü): kuyu dolgusu/kart açık 1,23 · koyu 1,35;
+    kenar/kart açık 1,51 · koyu 1,57. Bunlar **dekoratif ayrım** için tasarım eşiğidir
+    (≥ 1,2 dolgu, ≥ 1,5 kenar), WCAG 1.4.11 eşiği değildir: kutu etkileşimli değil ve
+    içeriği metinle taşınır. Metin kuyu üstünde `text` açık 14,30 · koyu 17,01;
+    `textSecondary` açık 6,43 · koyu 9,95; hedef kelime mürekkebi kuyu üstünde açık 5,68 / koyu 9,75;
+    kaynak kelime kart yüzeyinde açık 6,97 / koyu 7,21.
+  - Çevirme ipucu akışın içinde (üstte), kaydırılabilir arka yüzde içerikle birlikte kayar.
+- **Hedef kelime vurgusu.** Örnek cümlede hedef kelime `Inter_800ExtraBold` + `iris.ink`
+  ile iç içe `<Text>` olarak işaretlenir; cümle her zaman segmentlerden birebir yeniden
+  kurulur.
+  - Önce tam kelime (büyük/küçük harf duyarsız, noktalama ve tire güvenli, çok kelimeli
+    ifadeler boşluk esnek).
+  - Tam eşleşme yoksa yalnızca **düzenli** çekimler ve yalnızca POS'a göre: isim -s/-es/-ies;
+    fiil ayrıca -ed/-d/-ied/-ing/e düşmesi/ünsüz ikilemesi. Tek heceli CVC fiil yalnızca
+    ikilenmiş biçimi alır ("hop" → "hopped", "hoping" değil).
+  - Sıfat, zarf, phrase ve POS'suz kelime: yalnızca tam eşleşme. Eşleşme yoksa düz cümle —
+    yanlış vurgu, vurgusuzluktan kötüdür.
+- **Kararlar.** Sola = Biliyorum, sağa = Öğren; butonlar da aynı sırada.
+  - Eşik ve bırakma davranışı değişmedi (`SWIPE_THRESHOLD`). Karar hapı kaydırmanın **arka**
+    köşesinde durur (sola kaydırmada sağ üst): ön köşede eşik anında ekrandan çıkıyordu
+    (simulator video karesiyle ölçüldü). Eşik geçilince **bir** hafif
+    haptik; eşik çizgisinde titreme yeniden titreştirmez, `threshold − 8` altına dönüp
+    yeniden geçmek titreştirir.
+  - Her kart tek karar alır: butonlar, kaydırma bırakışı, VoiceOver eylemleri, "Teste geç"
+    ve ilk "Biliyorum" modalı aynı karar kilidini talep eder; kilit kart değişince ve ekran
+    yeniden odaklanınca serbest kalır.
+  - Yatay hâkim sürükleme kartı alır; kaydırılamayan arka yüzde dikey sürükleme de kartta
+    kalır, böylece dikey sürükleme kartı çevirmez.
+- **Erken çıkış.** Alt "Bitir ve Teste Geç" kaldırıldı. Başlıktaki "Atla" → "Teste geç"
+  (aynı `handleFinish`, 44 pt hedef, `primary`; zemine karşı açık 4,98 · koyu 7,47).
+  VoiceOver ipucu gerçek davranışı söyler: "Kalan kartları atlar ve dersin testine geçer"
+  — test, görülmeyenler dahil dersin tüm kelimelerini sorar (bkz. öneri §3.6).
+- **Destenin sonu.** Ek çip veya bekleme yok; son karttan sonra doğrudan teste geçilir.
+  Sahte sayaç gösterilmez.
+- **VoiceOver.** Kart öğesinde özel eylemler: "Biliyorum", "Öğren", "Kartı çevir" / "Kartı
+  geri çevir". Butonlar ve etiketleri aynen kalır.
+- **Büyük yazı.** Kart yüksekliği ölçülen alana göre `MIN`/`MAX` arasında sıkıştırılır;
+  ipucu satırının yeri soluklaşınca da korunur (kart kaymaz). Biliyorum/Öğren AX5'te yan
+  yana sığar (ölçüldü), alt alta düzen eklenmedi.
+- **Reduce Motion.** Kart dönmesi, etiket büyümesi ve dinle butonu sekmesi kapanır; geri
+  yaylanma 150 ms düz geçişe iner.
+
 ## 6. SRS aşamaları — uygulamanın kimlik öğesi
 
 Aşama `masteryOf`'tan türetilir, saklanmaz (`docs/learning-engine.md` §3). Görünür adları

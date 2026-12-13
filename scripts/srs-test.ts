@@ -1934,6 +1934,148 @@ test('SB16 [A2]: the activity a meaningful attempt records is the daily study da
   eq(s.xp, 0, 'activity is not XP');
 });
 
+// ═══ PE. Early "Teste geç" — the quiz asks only the cards the user met (Faz 4 §1.1) ═
+//
+// Product decision 2026-12-13: an early "Teste geç" quizzes the cards the user
+// has actually met (every card up to the one on screen).  The unseen words get
+// no answer, XP or SRS step and stay new for later lessons.  No card shown →
+// no quiz.  The lesson counts toward the daily goal once, when its quiz ends.
+// FlashcardScreen sends FINISH_CARDS with cardsSeen(...) — these cases drive
+// the real reducer with that action and the quiz answers QuizScreen sends.
+
+const { lessonLocked } = require('../src/utils/dailyAllowance') as typeof import('../src/utils/dailyAllowance');
+const finishCards = (ids: number[], id: string | null = 'L1') =>
+  act({ type: 'FINISH_CARDS', ...(id ? { id } : {}), words: ids.map(i => word(i)) });
+const ids = (ws: { id: number }[]) => ws.map(w => w.id).join();
+/** What QuizScreen dispatches for a first-attempt answer on each word. */
+function answerQuiz(s: AppState, right: number[], wrongIds: number[] = []): AppState {
+  for (const i of right) s = run(s, quizXp(i), learn(i));
+  for (const i of wrongIds) s = run(s, wrong(i));
+  return s;
+}
+const nextLesson = (s: AppState, pool: number[]) =>
+  Queue.selectNewLessonWords(words(...pool), { level: 'easy', wordProgress: s.wordProgress, lastLessonWordIds: s.lastLessonWordIds, lessonSize: 20 });
+
+test('PE1: cardsSeen — every card up to the one on screen; none before a card is shown', () => {
+  const { cardsSeen } = lessonModule();
+  assert(typeof cardsSeen === 'function', 'activeLesson exports cardsSeen');
+  const ws = words(1, 2, 3, 4, 5);
+  eq(ids(cardsSeen(ws, 0, true)), '1', 'first card only');
+  eq(ids(cardsSeen(ws, 1, true)), '1,2', 'two cards');
+  eq(ids(cardsSeen(ws, 4, true)), '1,2,3,4,5', 'whole deck');
+  eq(cardsSeen(ws, 0, false).length, 0, 'no card drawn yet');
+  eq(cardsSeen([], 0, true).length, 0, 'empty deck');
+  eq(ids(cardsSeen(ws, 9, true)), '1,2,3,4,5', 'an index past the end is clamped');
+});
+
+test('PE2: "Teste geç" after the first of five cards — quiz, last lesson and saved lesson hold that one word', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), finishCards([1]));
+  eq(ids(s.sessionWords), '1', 'quiz words (QuizScreen reads sessionWords)');
+  eq(s.lastLessonWordIds.join(), '1', 'last lesson');
+  eq(lessonOf(s).wordIds.join(), '1', 'saved lesson words (resume reads these)');
+  eq(lessonOf(s).cardIndex, 0, 'card index inside the kept words');
+});
+
+test('PE3: after two cards — unseen words get no answer, XP or SRS step and stay in the next lesson pool', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), lessonCard(1), finishCards([1, 2]));
+  eq(ids(s.sessionWords), '1,2', 'quiz words');
+  s = answerQuiz(s, [1], [2]);
+  s = run(s, finishLesson());
+  for (const i of [3, 4, 5]) {
+    eq(Srs.isNewWord(s.wordProgress[i]), true, `word ${i} still new`);
+    eq(s.wordProgress[i]?.isDifficult ?? false, false, `word ${i} not difficult`);
+    eq(s.quizXpWordIds?.includes(i) ?? false, false, `word ${i} earned no XP`);
+  }
+  eq(ids(nextLesson(s, [1, 2, 3, 4, 5])), '3,4,5', 'next lesson offers exactly the unseen words');
+  eq(s.dailyLessonsCompleted, 1, 'the short lesson counts once, at the quiz end');
+});
+
+test('PE4: the whole deck — the same as before (all five words)', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), lessonCard(4), finishCards([1, 2, 3, 4, 5]));
+  eq(ids(s.sessionWords), '1,2,3,4,5', 'quiz words');
+  eq(s.lastLessonWordIds.join(), '1,2,3,4,5', 'last lesson');
+  eq(lessonOf(s).wordIds.join(), '1,2,3,4,5', 'saved words');
+  eq(lessonOf(s).cardIndex, 4, 'card index kept');
+});
+
+test('PE5: no card shown — nothing changes and no quiz can start', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3]));
+  sameJSON(run(s, finishCards([])), s, 'state after an empty FINISH_CARDS');
+});
+
+test('PE6: leave the early quiz and restart — it resumes with the same question set; a half quiz adds no goal', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), lessonCard(1), finishCards([1, 2]),
+    lessonQuizStart(storedQuiz([1, 2])));
+  s = answerQuiz(s, [1]);
+  s = run(s, lessonQuizProgress({ currentQ: 0, answered: true }));
+  advance(HOUR);
+  const n = reloadState(s);
+  eq(lessonOf(n).wordIds.join(), '1,2', 'resume words after restart');
+  eq(lessonOf(n).quiz.questions.map((q: any) => q.wordId).join(), '1,2', 'same saved questions');
+  eq(lessonModule().resumeQuizPoint(lessonOf(n).quiz).currentQ, 1, 'continues at question 2');
+  eq(n.dailyLessonsCompleted, 0, 'a half quiz does not move the daily goal');
+  eq(n.dailyFreeLessonsStarted, 1, 'no right given back or taken again');
+});
+
+test('PE7: killed between "Teste geç" and the quiz start — the lesson resumes on the kept cards only', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), lessonCard(2), finishCards([1, 2, 3]));
+  const n = reloadState(s);
+  eq(lessonOf(n).wordIds.join(), '1,2,3', 'kept words');
+  eq(lessonOf(n).quiz, null, 'quiz not started');
+  eq(lessonOf(n).cardIndex, 2, 'on the last seen card');
+});
+
+test('PE8: an old saved quiz keeps its questions; a lesson whose quiz runs is never trimmed', () => {
+  const s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), lessonQuizStart(storedQuiz([1, 2, 3, 4, 5])));
+  const n = reloadState(s);
+  eq(lessonOf(n).wordIds.join(), '1,2,3,4,5', 'old record words kept');
+  eq(lessonOf(n).quiz.questions.length, 5, 'old record questions kept');
+  eq(lessonOf(run(n, finishCards([1]))).wordIds.join(), '1,2,3,4,5', 'running quiz not trimmed');
+});
+
+test('PE9: daily rights and the goal are not doubled — no extra lesson from an early finish', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3]), finishCards([1]));
+  s = answerQuiz(s, [1]);
+  s = run(s, finishLesson(), finishLesson());
+  eq(s.dailyLessonsCompleted, 1, 'FINISH_LESSON twice counts once');
+  s = run(s, startLesson('free-base', [4, 5, 6], 'L2'), finishCards([4], 'L2'));
+  s = answerQuiz(s, [4]);
+  s = run(s, finishLesson('L2'));
+  eq(s.dailyFreeLessonsStarted, 2, 'two free rights used');
+  eq(s.dailyLessonsCompleted, 2, 'two short lessons = 2/2');
+  eq(lessonLocked(s), true, 'no third free lesson from early finishes');
+  let b = run(s, startLesson('free-bonus', [7, 8, 9], 'L3'), finishCards([7], 'L3'));
+  eq(b.dailyBonusSessionStarted, true, 'the bonus right is used once');
+  b = run(b, startLesson('free-bonus', [10], 'L4'));
+  eq(lessonOf(b).id, 'L3', 'a second bonus lesson cannot start over the first');
+});
+
+test('PE10: a redo session (not saved) trims its own words and leaves a paused lesson alone', () => {
+  const s = run({ ...fresh(), isPremium: true }, startLesson('premium', [1, 2, 3]),
+    { type: 'SET_SESSION_WORDS', words: words(7, 8, 9) }, finishCards([7, 8], null));
+  eq(ids(s.sessionWords), '7,8', 'redo quiz words');
+  eq(lessonOf(s).wordIds.join(), '1,2,3', 'paused lesson untouched');
+});
+
+test('PE12: Results after a short lesson — "Tekrar Et" redo, Sentence Builder and Son ders use the met words', () => {
+  let s = run(fresh(), startLesson('free-base', [1, 2, 3, 4, 5]), lessonCard(1), finishCards([1, 2]));
+  s = answerQuiz(s, [1, 2]);
+  s = run(s, finishLesson());
+  eq(ids(s.sessionWords), '1,2', 'Results reads sessionWords (redo / Sentence Builder)');
+  const redo = run(s, { type: 'SET_SESSION_WORDS', words: s.sessionWords }, finishCards([1], null));
+  eq(ids(redo.sessionWords), '1', 'an early redo narrows again to what it met');
+  eq(s.lastLessonWordIds.join(), '1,2', 'Son ders list');
+  eq(lessonOf(s), null, 'lesson finished');
+});
+
+test('PE11: Premium short lesson — goal 1/1 after its quiz, words stay new for the next lesson', () => {
+  let s = run({ ...fresh(), isPremium: true }, startLesson('premium', [1, 2, 3, 4]), finishCards([1]));
+  s = answerQuiz(s, [1]);
+  s = run(s, finishLesson());
+  eq(s.dailyLessonsCompleted, 1, 'goal');
+  eq(ids(nextLesson(s, [1, 2, 3, 4])), '2,3,4', 'unseen words next');
+});
+
 // ═══ QS. First-attempt rate from reliable data only (Sprint 8.5, A9) ══════════
 //
 // Records migrated from the pre-Sprint 7 format carry made-up counts, and the

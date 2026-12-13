@@ -59,6 +59,17 @@ export const isSavedLessonKind = (k: unknown): k is SavedLessonKind =>
   typeof k === 'string' && SAVED_KINDS.has(k);
 
 /**
+ * The cards the user has met in a flashcard deck: every card up to and
+ * including the one on screen.  None until a card has been drawn.  An early
+ * "Teste geç" quizzes only these (product decision 2026-12-13); the rest stay
+ * new for later lessons.
+ */
+export function cardsSeen<W>(words: readonly W[], currentIndex: number, cardShown: boolean): W[] {
+  if (!cardShown || words.length === 0) return [];
+  return words.slice(0, Math.min(Math.max(currentIndex, 0), words.length - 1) + 1);
+}
+
+/**
  * A1: the in-quiz streak bonus belongs to new-word lessons.  A redo session
  * and a Zorlandıklarım practice pay at most the plain per-word quiz XP.
  */

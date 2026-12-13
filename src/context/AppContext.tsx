@@ -202,7 +202,6 @@ export type Action =
   | { type: 'SET_SYSTEM_DARK'; dark: boolean }
   | { type: 'SET_SESSION_WORDS'; words: Word[] }
   | { type: 'SET_SESSION_RESULTS'; results: AppState['sessionResults'] }
-  | { type: 'SET_LAST_LESSON_WORDS'; wordIds: number[] }
   | { type: 'SET_LAST_REVIEW_WORDS'; wordIds: number[] }
   | { type: 'SET_LESSON_SIZE'; size: number }
   | { type: 'LOAD_STATE'; state: Partial<AppState> }
@@ -227,6 +226,7 @@ export type Action =
   | { type: 'LESSON_QUIZ_START'; id: string; quiz: LessonQuizState }
   | { type: 'LESSON_QUIZ_PROGRESS'; id: string; patch: Partial<LessonQuizState> }
   | { type: 'FINISH_LESSON'; id: string }
+  | { type: 'FINISH_CARDS'; id?: string; words: Word[] }
   | { type: 'DISCARD_LESSON'; id: string }
   | { type: 'COMPLETE_FIRST_SESSION' }
   // Sentence Builder awards (Sprint 8.5, A3)
@@ -404,9 +404,6 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'SET_SESSION_RESULTS':
       return { ...state, sessionResults: action.results };
-
-    case 'SET_LAST_LESSON_WORDS':
-      return { ...state, lastLessonWordIds: action.wordIds };
 
     case 'SET_LAST_REVIEW_WORDS':
       return { ...state, lastReviewWordIds: action.wordIds };
@@ -636,6 +633,25 @@ export function reducer(state: AppState, action: Action): AppState {
       const l = state.activeLesson;
       if (!l || l.id !== action.id || !l.quiz) return state;
       return { ...state, activeLesson: { ...l, quiz: { ...l.quiz, ...action.patch } } };
+    }
+
+    // The flashcards end (last card or "Teste geç"): the quiz, the last-lesson
+    // list and the saved lesson all hold the cards the user met (cardsSeen,
+    // utils/activeLesson.ts), in one step so a restart never sees a mix.  The
+    // unseen words are left untouched — still new for later lessons.  A lesson
+    // whose quiz already runs keeps its words (its questions are saved).
+    case 'FINISH_CARDS': {
+      if (action.words.length === 0) return state;
+      const seen = reducer(state, { type: 'SET_SESSION_WORDS', words: action.words });
+      const wordIds = action.words.map(w => w.id);
+      const l = state.activeLesson;
+      return {
+        ...seen,
+        lastLessonWordIds: wordIds,
+        ...(l && l.id === action.id && !l.quiz
+          ? { activeLesson: { ...l, wordIds, cardIndex: Math.min(l.cardIndex, wordIds.length - 1) } }
+          : {}),
+      };
     }
 
     // A finished lesson counts toward today's goal (utils/dailyAllowance dailyGoal).
