@@ -2983,6 +2983,65 @@ test('GF4: what Home showed survives a remount; a peek does not use up the finis
   eq(String(again.animateFrom), 'null', 'a second remount: nothing to replay');
 });
 
+// Home's goal feedback as a pure step (homeGoalStep): focus / blur / data /
+// inView (the stack's entrance fade ended).  HomeScreen only applies the
+// outputs: `remember` → rememberShownGoal, `cheer` → haptic + announcement.
+const GD = 'Sun Dec 13 2026', GN = 'Mon Dec 14 2026';
+function homeVisit(start: any, events: any[]) {
+  const F = feedbackModule();
+  let state = start, cheers = 0, shown: any = null;
+  for (const e of events) {
+    const r = F.homeGoalStep(state, e);
+    state = r.state;
+    if (r.cheer) cheers++;
+    if (r.remember) shown = r.remember;
+  }
+  return { state, cheers, shown };
+}
+const homeStart = (shown: any, count: number, target: number, finishedDay: string | null) =>
+  feedbackModule().homeGoalInit({ shown, day: GD, count, target, finishedDay });
+const homeFocus = (shown: any, count: number, target: number, finishedDay: string | null, reduceMotion = false) =>
+  ({ type: 'focus', day: GD, count, target, finishedDay, shown, reduceMotion });
+
+test('GF5: a day change while the panel shows ends the celebration', () => {
+  const shown = { day: GD, count: 1 };
+  const v = homeVisit(homeStart(shown, 2, 2, GD), [homeFocus(shown, 2, 2, GD), { type: 'inView', day: GD, count: 2 }]);
+  eq(v.state.celebrating, true, 'precondition: the goal was just reached');
+  eq(homeVisit(v.state, [{ type: 'data', day: GD, count: 2 }]).state.celebrating, true, 'same day: the panel stays');
+  const midnight = homeVisit(v.state, [{ type: 'data', day: GN, count: 0 }]);
+  eq(midnight.state.celebrating, false, 'new day at 0/2: no panel saying today\'s goal is done');
+});
+
+test('GF6: the haptic fires once, when the panel can be seen', () => {
+  const shown = { day: GD, count: 1 };
+  const start = homeStart(shown, 2, 2, GD);
+  const atFocus = homeVisit(start, [homeFocus(shown, 2, 2, GD)]);
+  eq(atFocus.cheers, 0, 'focus during the entrance fade: the panel is not visible yet');
+  const seen = homeVisit(atFocus.state, [{ type: 'inView', day: GD, count: 2 }, { type: 'inView', day: GD, count: 2 }]);
+  eq(seen.cheers, 1, 'fade ends (transitionEnd, then the backup timer): exactly one');
+  const left = homeVisit(atFocus.state, [{ type: 'blur' }, { type: 'inView', day: GD, count: 2 }]);
+  eq(left.cheers, 0, 'left before the panel was seen: no haptic for nothing');
+});
+
+test('GF7: leaving before the fill is seen keeps the next real goal crossing', () => {
+  // Free 0 → 1, the user leaves during the fade; then lesson 2 finishes.
+  const s0 = { day: GD, count: 0 };
+  const away = homeVisit(homeStart(s0, 1, 2, GD), [homeFocus(s0, 1, 2, GD), { type: 'blur' }]);
+  eq(JSON.stringify(away.shown), JSON.stringify({ day: GD, count: 1 }), 'the baseline is the real count, not the unshown 0');
+  const back = homeVisit(away.state, [homeFocus(away.shown, 2, 2, GD), { type: 'inView', day: GD, count: 2 }]);
+  eq(back.state.celebrating, true, 'lesson 2 crosses the goal: celebrated');
+  eq(back.cheers, 1, 'one haptic');
+});
+
+test('GF8: Reduce Motion shows the reached goal at once, not 1.2 s later', () => {
+  const shown = { day: GD, count: 1 };
+  const v = homeVisit(homeStart(shown, 2, 2, GD), [homeFocus(shown, 2, 2, GD, true)]);
+  eq(v.state.ring.count, 2, 'the ring is full next to the static panel');
+  eq(v.state.celebrating, true, 'the panel shows');
+  eq(v.cheers, 1, 'the panel is in place: the haptic fires now');
+  eq(homeVisit(v.state, [{ type: 'inView', day: GD, count: 2 }]).cheers, 0, 'the fade ending later does not repeat it');
+});
+
 // Home's plan card said "Bugünkü derslerin tamam" as soon as the gate locked,
 // but the gate counts STARTED lessons: with the last free lesson paused it
 // claimed a finish that had not happened.

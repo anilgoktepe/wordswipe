@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   Alert,
   useWindowDimensions,
+  AccessibilityInfo,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -28,7 +29,7 @@ import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService'
 import { countMet, countKnownCorrect } from '../utils/progressStats';
 import { Theme, getTheme, toneColors, brand, spacing, radius, typography, minTouch, motion, elevation } from '../utils/theme';
 import { goalRingModel } from '../utils/goalRing';
-import { goalFeedback, lastShownGoal, peekLessonFinished, rememberShownGoal, takeLessonFinished } from '../utils/goalFeedback';
+import { homeGoalInit, homeGoalStep, type HomeGoalEvent, lastShownGoal, peekLessonFinished, rememberShownGoal, takeLessonFinished } from '../utils/goalFeedback';
 import { hapticSuccess } from '../utils/haptics';
 import {
   ALL_LESSON_SIZES,
@@ -237,67 +238,68 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   // animates only for one real lesson finish seen on return, and celebrates
   // only when that finish crossed the goal.  A backup restore, a day change, a
   // Premium switch or a remount shows the new state as it is.  In memory only.
-  const [ring, setRing] = useState(() => {
-    const first = goalFeedback({
-      shown: lastShownGoal(),
-      focus: { day: today, count: lessonsToday, target: goal.target },
-      finishedDay: peekLessonFinished(),
-    });
-    return { day: today, count: first.animateFrom ?? lessonsToday, animate: false };
-  });
-  const [celebrating, setCelebrating] = useState(false);
-  const wasFocused = useRef(false);
+  const [goalView, setGoalView] = useState(() => homeGoalInit({
+    shown: lastShownGoal(),
+    day: today,
+    count: lessonsToday,
+    target: goal.target,
+    finishedDay: peekLessonFinished(),
+  }));
+  const goalRef = useRef(goalView);
+  const latestGoal = useRef({ day: today, count: lessonsToday });
+  latestGoal.current = { day: today, count: lessonsToday };
+  // One step of homeGoalStep: the screen draws the state; the next return's
+  // baseline and the cheer (haptic + VoiceOver announcement) happen here, once.
+  const applyGoal = useCallback((e: HomeGoalEvent) => {
+    const r = homeGoalStep(goalRef.current, e);
+    goalRef.current = r.state;
+    setGoalView(r.state);
+    if (r.remember) rememberShownGoal(r.remember);
+    if (r.cheer) {
+      hapticSuccess();
+      AccessibilityInfo.announceForAccessibility('Bugünkü hedefin tamam');
+    }
+  }, []);
+  const { ring, celebrating, inView } = goalView;
+
   // Home is focused as the stack's entrance fade starts; feedback waits for
   // the fade to end so it is seen, not hidden behind it.  `navigation` is the
   // stack's Main route (TabNavigator is a plain view).  The timer covers a
   // mount with no stack transition (a tab switch remounts Home) or a
   // transition that never reports its end; the measured fade ends ~0.56 s.
-  const [inView, setInView] = useState(false);
-  const pendingFill = useRef(false);
   useEffect(() => {
-    const show = () => setInView(true);
+    const show = () => applyGoal({ type: 'inView', ...latestGoal.current });
     const offEnd = navigation.addListener('transitionEnd', show);
     const fallback = setTimeout(show, 2 * motion.celebrate);
     return () => { offEnd(); clearTimeout(fallback); };
-  }, [navigation]);
+  }, [navigation, applyGoal]);
+  // Reduce Motion: nothing moves, so there is nothing to wait for.  The
+  // setting arrives after the first render, hence an event, not only `focus`.
+  useEffect(() => {
+    if (reduceMotion) applyGoal({ type: 'inView', ...latestGoal.current });
+  }, [reduceMotion, applyGoal]);
 
   useEffect(() => {
     if (!isFocused) {
-      if (wasFocused.current) setCelebrating(false);
-      wasFocused.current = false;
-      pendingFill.current = false;
+      if (goalRef.current.focused) applyGoal({ type: 'blur' });
       return;
     }
-    if (!wasFocused.current) {
-      wasFocused.current = true;
-      const fb = goalFeedback({
-        shown: lastShownGoal(),
-        focus: { day: today, count: lessonsToday, target: goal.target },
+    if (!goalRef.current.focused) {
+      applyGoal({
+        type: 'focus',
+        day: today,
+        count: lessonsToday,
+        target: goal.target,
         finishedDay: takeLessonFinished(),
+        shown: lastShownGoal(),
+        reduceMotion,
       });
-      if (fb.animateFrom !== null && !inView) pendingFill.current = true;
-      else setRing({ day: today, count: lessonsToday, animate: fb.animateFrom !== null });
-      if (fb.celebrate) {
-        setCelebrating(true);
-        hapticSuccess();
-      }
       return;
     }
-    setRing({ day: today, count: lessonsToday, animate: false });
-  }, [isFocused, today, lessonsToday, goal.target]);
-
-  useEffect(() => {
-    if (!inView || !pendingFill.current) return;
-    pendingFill.current = false;
-    setRing({ day: today, count: lessonsToday, animate: true });
-    // Runs once the screen is in view; today and lessonsToday are read then.
+    applyGoal({ type: 'data', day: today, count: lessonsToday });
+    // Reduce Motion is read when focus begins; its change is the effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inView]);
-
-  // What the focused Home shows is the baseline for the next return.
-  useEffect(() => {
-    if (isFocused) rememberShownGoal({ day: ring.day, count: ring.count });
-  }, [isFocused, ring.day, ring.count]);
+  }, [isFocused, today, lessonsToday, goal.target, applyGoal]);
 
   const ringModel = goalRingModel({ completed: ring.count, target: goal.target });
 
@@ -597,7 +599,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 
   const heroBody = (
     <>
-      <View style={compact ? styles.heroTopCompact : styles.heroTop}>
+      <View style={styles.heroTop}>
         {compact && ringBlock}
         <View style={styles.heroTitleBlock}>
           {/* One line, shrunk at large text sizes (same rule as ScreenHeader). */}
@@ -748,6 +750,20 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                     ) : (
                       <Text style={styles.celebrationNext}>Yarın yeni kelimeler seni bekliyor.</Text>
                     )}
+                    {/* The plan card is hidden while the panel shows: keep its lesson option. */}
+                    {showSecondaryLesson && (
+                      <TouchableOpacity
+                        onPress={handleStartLesson}
+                        style={styles.textButton}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Derse Başla, ${cappedDailyWords.length} yeni kelime`}
+                      >
+                        <Ionicons name="book-outline" size={18} color={brand.onBrand} />
+                        <Text style={[styles.textButtonText, { color: brand.onBrand }]} maxFontSizeMultiplier={PLAN_TEXT_MAX}>
+                          Derse Başla · {cappedDailyWords.length} yeni kelime
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                   </LinearGradient>
                 </Animated.View>
               )}
@@ -764,7 +780,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={HEADING_MAX}>Bugünün planı</Text>
 
                   {planStatus && (
-                    <View style={styles.planStatus} accessible accessibilityRole="text">
+                    <View style={styles.planStatus} accessible accessibilityRole="text" accessibilityLabel={planStatus.text}>
                       <Ionicons name={planStatus.icon} size={18} color={planStatus.color} />
                       <Text style={[styles.planStatusText, { color: theme.text }]} maxFontSizeMultiplier={PLAN_TEXT_MAX}>{planStatus.text}</Text>
                     </View>
@@ -996,13 +1012,6 @@ const styles = StyleSheet.create({
   },
   heroOnBrand: { overflow: 'hidden' },
   heroTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  // Large text: the ring sits beside the greeting at 56 pt and the chips take
-  // the full width below, instead of a tall column of wrapped words.
-  heroTopCompact: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,

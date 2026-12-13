@@ -243,7 +243,11 @@ Premium fiyat/ödeme/yetki ve kalıcı veri şeması değişmedi; yeni bağıml�
   Yeniden mount (Sonuçlar `replace('Main')`), sekme değişimi, yedekten dönüş, gün ve
   Premium değişimi yeni durumu animasyonsuz gösterir. Halka dolumu ve panel yığının
   `transitionEnd` olayını bekler (ölçülen fade ~0,56 s; 1,2 s yedek zamanlayıcı), yani
-  fade arkasında kaybolmaz. Reduce Motion: panel yerinde, halka tek adımda.
+  fade arkasında kaybolmaz; haptik ve VoiceOver duyurusu da panel görünür olunca bir kez.
+  Bağımsız incelemenin üç bulgusu (gün değişiminde kalan kutlama, fade bitmeden çıkınca
+  boşa çalan haptik ve kaybolan sonraki kutlama, test edilmemiş ekran durumu) saf
+  `homeGoalStep` adımına taşındı ve GF5–GF8 önce kırmızı görülerek düzeltildi. Reduce
+  Motion: beklenecek hareket yok; halka dolu, panel yerinde.
 - **Bugünün planı:** nötr kart (açıkta e1, koyuda kenar). `homePrimary` sırası ve CTA'lar
   aynen; ikincil "Derse Başla · N yeni kelime", bonus satırı yalnızca politika izin verirse,
   ders büyüklüğü (Premium) / kilit satırı (free). "Bugünkü derslerin tamam" yalnızca free
@@ -256,7 +260,8 @@ Premium fiyat/ödeme/yetki ve kalıcı veri şeması değişmedi; yeni bağıml�
   (`lessonLocked && premiumPromptsAllowed`) + kutlama sırasında gizli. Ayarlar satırı
   değişmedi.
 - **Kutlama paneli:** `celebrationGradient`, "Bugünkü hedefin tamam", ilk denemede doğru
-  sayısı, içinde öğrenme CTA'sı (beyaz buton). Ekranda tek gradyan (hero düzleşir). Reklam,
+  sayısı, içinde öğrenme CTA'sı (beyaz buton) ve gizlenen plan kartının ikincil ders
+  bağlantısı. Ekranda tek gradyan (hero düzleşir). Reklam,
   Premium, izin istemi yok; öğrenmeyi bekletmez.
 - **Dynamic Type sınırları:** başlıklar 1,5, plan metni 1,6, CTA 2; AX5'te birincil buton
   5 durumda ilk ekranda.

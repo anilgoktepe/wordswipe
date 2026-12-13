@@ -474,9 +474,13 @@ bölümlerinde test edilir: `src/utils/goalRing.ts`, `src/utils/weekStrip.ts`,
   modül belleğinde (oturum içi) tutulur; yeniden mount, sekme değişimi, yedekten dönüş,
   gün ve Premium değişimi yeni durumu animasyonsuz gösterir. Kalıcı alan yok
   (`goalCelebratedDay`, `studyDays` eklenmedi).
-- **Zamanlama.** Ana ekran yığın fade'i başlarken odaklanır; halka dolumu ve panel
-  `transitionEnd`'i bekler (simulator'da ölçülen fade sonu ~0,56 s; olay gelmezse 1,2 s
-  yedek). Reduce Motion: panel yerinde, halka tek adımda.
+- **Zamanlama (`homeGoalStep`, saf; testler GF5–GF8).** Ana ekran yığın fade'i başlarken
+  odaklanır; halka dolumu, panel girişi, `hapticSuccess` ve VoiceOver duyurusu ("Bugünkü
+  hedefin tamam") `transitionEnd`'i bekler (simulator'da ölçülen fade sonu ~0,56 s; olay
+  gelmezse 1,2 s yedek). Haptik ve duyuru bir kez, yalnızca panel görünür olunca; fade
+  bitmeden çıkılırsa hiç çalmaz. Bir sonraki dönüşün tabanı her zaman gerçek sayıdır, yani
+  erken çıkış sonraki gerçek hedef geçişini gizlemez. Gün değişince ekrandaki kutlama
+  kapanır. Reduce Motion: beklenecek hareket yok; halka dolu, panel yerinde, haptik hemen.
 - **`WeekStrip`.** Bugün + önceki 6 gün; yalnızca `streak` + `lastStudyDate`. Durumlar:
   yapıldı (dolu disk + `checkmark` 16), bugün (2 pt halka, kalın etiket), bilinmiyor (6 pt
   nokta). "Yapılmadı" durumu yok. Etiketler 1,3 sınırlı. Hero'da `onBrand` tonları; düz
@@ -492,8 +496,9 @@ bölümlerinde test edilir: `src/utils/goalRing.ts`, `src/utils/weekStrip.ts`,
   `fontScale ≥ 1,35`, genişlik < 350 pt veya tek kart (yeni kullanıcıda yalnızca Cümle Kur,
   tam genişlik).
 - **Kutlama paneli.** `celebrationGradient`, "Bugünkü hedefin tamam", bugünkü ilk denemede
-  doğru sayısı, içinde öğrenme CTA'sı (beyaz buton, indigo yazı 6,97:1, test:theme H2). `motion.celebrate`
-  ile bir kez yükselir. Reklam, Premium, izin istemi yok.
+  doğru sayısı, içinde öğrenme CTA'sı (beyaz buton, indigo yazı 6,97:1, test:theme H2) ve
+  plan kartı gizli olduğu için onun ikincil "Derse Başla · N yeni kelime" bağlantısı (beyaz,
+  test:theme B1). `motion.celebrate` ile bir kez yükselir. Reklam, Premium, izin istemi yok.
 - **Premium satırı.** Sakin `ActionRow` (`sparkles`), yalnızca `lessonLocked &&
   premiumPromptsAllowed` ve kutlama yokken.
 - **Dynamic Type.** Başlık 1,5 · plan metni 1,6 · CTA 2 · çipler 1,4 · şerit etiketleri 1,3
