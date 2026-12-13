@@ -3042,6 +3042,14 @@ test('GF8: Reduce Motion shows the reached goal at once, not 1.2 s later', () =>
   eq(homeVisit(v.state, [{ type: 'inView', day: GD, count: 2 }]).cheers, 0, 'the fade ending later does not repeat it');
 });
 
+test('GF9: a data update during the fade keeps the waiting fill', () => {
+  const shown = { day: GD, count: 1 };
+  const v = homeVisit(homeStart(shown, 2, 2, GD), [homeFocus(shown, 2, 2, GD), { type: 'data', day: GD, count: 2 }]);
+  eq(v.state.ring.count, 1, 'still drawing what Home showed, so the fill has somewhere to start');
+  const seen = homeVisit(v.state, [{ type: 'inView', day: GD, count: 2 }]);
+  eq(`${seen.state.ring.count}/${seen.state.ring.animate}`, '2/true', 'the fade ends: 1 → 2 fills');
+});
+
 // Home's plan card said "Bugünkü derslerin tamam" as soon as the gate locked,
 // but the gate counts STARTED lessons: with the last free lesson paused it
 // claimed a finish that had not happened.

@@ -141,7 +141,8 @@ export function homeGoalStep(s: HomeGoal, e: HomeGoalEvent): HomeGoalStep {
       const newDay = e.day !== s.ring.day;
       const state: HomeGoal = {
         ...s,
-        ring: { day: e.day, count: e.count, animate: false },
+        // A fill waiting for the fade keeps its start; `inView` brings the latest count.
+        ring: s.pending && !newDay ? s.ring : { day: e.day, count: e.count, animate: false },
         ...(newDay ? { celebrating: false, pending: false, cheerPending: false } : null),
       };
       return { state, remember: { day: e.day, count: e.count }, cheer: false };
