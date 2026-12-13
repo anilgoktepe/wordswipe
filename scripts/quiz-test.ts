@@ -16,6 +16,8 @@ import {
 import { computeAnswerXp, wrongAnswerStreak, BASE_QUIZ_XP, tallyAnswer, EMPTY_TALLY } from '../src/utils/quizScoring';
 import { vocabulary, getWordsByLevel, type Word } from '../src/data/vocabulary';
 import { emptyProgress, type WordProgress } from '../src/utils/srs';
+import { highlightTarget, type HighlightSegment } from '../src/utils/exampleHighlight';
+import { createCrossingTracker, createDecisionLatch } from '../src/utils/flashcardGesture';
 
 // ─── Test runner ──────────────────────────────────────────────────────────────
 
@@ -704,6 +706,150 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
     scenario(a => { a.schedule(step('old')); tick(100); a.schedule(step('new')); tick(5000); }), 'new');
   expect('G8 pause twice / resume twice still runs once',
     scenario(a => { a.schedule(step('next')); a.pause(); a.pause(); a.resume(); a.resume(); tick(5000); }), 'next');
+}
+
+// ─── H: Flashcard example highlight (UI/UX 2.0 Faz 3) ────────────────────────
+//
+// The flashcard back marks the target word inside the example sentence.  The
+// helper may only split the sentence: the segments must rebuild it exactly,
+// and a doubtful match must stay plain (a wrong highlight teaches the wrong
+// word).
+
+/** Target segments as one string, '|'-joined; '' when nothing is marked. */
+function marked(segs: HighlightSegment[]): string {
+  return segs.filter(s => s.target).map(s => s.text).join('|');
+}
+
+{
+  console.log('\n\x1b[1mH: Flashcard example highlight\x1b[0m');
+
+  // H1 — every vocabulary example: rebuilt exactly, and the word is found.
+  let rebuiltBad = 0;
+  let unmatched: string[] = [];
+  let badMark: string[] = [];
+  for (const v of vocabulary) {
+    const segs = highlightTarget(v.example, v.word, v.partOfSpeech);
+    if (segs.map(s => s.text).join('') !== v.example) rebuiltBad++;
+    const hits = segs.filter(s => s.target);
+    if (hits.length === 0) unmatched.push(v.word);
+    // A marked span must start with the word's stem (no "pen" inside "pencil",
+    // no unrelated word): its first letters equal the word minus a final e/y.
+    const stem = v.word.toLowerCase().replace(/[ey]$/, '');
+    if (hits.some(h => !h.text.toLowerCase().startsWith(stem))) badMark.push(v.word);
+  }
+  expect(`H1a all ${vocabulary.length} examples rebuild exactly from the segments`, rebuiltBad, 0);
+  expect('H1b every vocabulary word is marked in its own example', unmatched.slice(0, 5).join(','), '');
+  expect('H1c every marked span starts with the word stem', badMark.slice(0, 5).join(','), '');
+
+  const h = (sentence: string, target: string, pos?: Word['partOfSpeech']) => marked(highlightTarget(sentence, target, pos));
+
+  expect('H2 case-insensitive, sentence-initial capital kept',
+    h('Pencil first. A pencil is enough.', 'pencil', 'noun'), 'Pencil|pencil');
+  expect('H3 punctuation around the word is not part of the mark',
+    h('Take the pencil, please. (pencil)', 'pencil', 'noun'), 'pencil|pencil');
+  expect('H4 no substring match ("pen" in "pencil")',
+    h('I use a pencil.', 'pen', 'noun'), '');
+  expect('H5 "new" does not mark "news"',
+    h('The news was new to me.', 'new', 'adjective'), 'new');
+  expect('H6 irregular past is not guessed ("go" vs "went") → plain',
+    h('She went home early.', 'go', 'verb'), '');
+  expect('H7 no match returns exactly one plain segment',
+    JSON.stringify(highlightTarget('She went home early.', 'go', 'verb')),
+    JSON.stringify([{ text: 'She went home early.', target: false }]));
+  expect('H8 multi-word target, case and spacing tolerant',
+    h('Look  forward to the trip, we look forward to it.', 'look forward to', 'phrase'), 'Look  forward to|look forward to');
+  expect('H9 phrases are exact only ("looking forward to" stays plain)',
+    h('I am looking forward to it.', 'look forward to', 'phrase'), '');
+  expect('H10 every occurrence is marked',
+    h('This method is better than the old method.', 'method', 'noun'), 'method|method');
+  expect('H11 regular noun plural (-s, -es, consonant+y → -ies)',
+    h('Two boxes, three cities and four cats.', 'box', 'noun') + '/' +
+    h('Two boxes, three cities and four cats.', 'city', 'noun') + '/' +
+    h('Two boxes, three cities and four cats.', 'cat', 'noun'), 'boxes/cities/cats');
+  expect('H12 regular verb forms (-ed, doubled consonant, -ied, -ing, e-drop)',
+    [h('He regretted it.', 'regret', 'verb'),
+     h('She envied him.', 'envy', 'verb'),
+     h('They are contemplating it.', 'contemplate', 'verb'),
+     h('He avoided it.', 'avoid', 'verb'),
+     h('She is avoiding it.', 'avoid', 'verb'),
+     h('It arrived late.', 'arrive', 'verb')].join('/'),
+    'regretted/envied/contemplating/avoided/avoiding/arrived');
+  expect('H12b a short CVC verb only takes its doubled forms ("hoping" is hope, "scared" is scare)',
+    [h('She is hoping to win.', 'hop', 'verb'),
+     h('He was scared of it.', 'scar', 'verb'),
+     h('She was pining for home.', 'pin', 'verb'),
+     h('They dined late.', 'din', 'verb'),
+     h('He hopped and stopped.', 'hop', 'verb')].join('/'),
+    '////hopped');
+  expect('H12c a two-syllable verb keeps its plain -ed/-ing ("opened", "visiting")',
+    [h('She opened the door.', 'open', 'verb'),
+     h('We are visiting Rome.', 'visit', 'verb')].join('/'),
+    'opened/visiting');
+  expect('H13 nouns are not given verb endings ("farmed" for farm → plain)',
+    h('They farmed the land.', 'farm', 'noun'), '');
+  expect('H14 no -er/-est/-ly derivation ("farmer" is not "farm")',
+    h('The farmer is kind.', 'farm', 'noun') + '/' + h('She spoke kindly.', 'kind', 'adjective'), '/');
+  expect('H15 exact form wins over an inflection in the same sentence',
+    h('She regrets it, but regret is natural.', 'regret', 'verb'), 'regret');
+  expect('H16 adjectives / adverbs / unknown POS are exact only',
+    h('The kinds of help.', 'kind', 'adjective') + '/' + h('Two pencils.', 'pencil', undefined), '/');
+  expect('H17 a hyphenated compound is not a match ("self-control")',
+    h('It takes self-control.', 'control', 'noun'), '');
+  expect('H18 possessive keeps the word marked, not the ending',
+    h("My friend's car.", 'friend', 'noun'), 'friend');
+  expect('H19 regex characters in a custom word are literal',
+    h('I code in C++ and C.', 'C++', undefined) + '/' + h('a.b and axb', 'a.b', undefined), 'C++/a.b');
+  expect('H20 empty or blank target → plain sentence',
+    marked(highlightTarget('Some text.', '  ', 'noun')) + '/' + highlightTarget('Some text.', '', 'noun').length, '/1');
+  expect('H21 accented letters are word letters ("café" not inside "cafés"-like joins)',
+    h('The café opens. Cafébar too.', 'café', 'noun'), 'café');
+}
+
+// ─── I: Flashcard swipe threshold and decision latch (UI/UX 2.0 Faz 3) ───────
+//
+// These cover the two pure primitives only — createCrossingTracker and
+// createDecisionLatch — not their wiring inside FlashcardScreen. Crossing the
+// threshold reports once per crossing (jitter on the line stays silent, backing
+// off and crossing again reports again); the latch grants one claim until it is
+// released. Whether the screen claims it on every decision path (buttons, swipe
+// release, VoiceOver actions, "Teste geç", the first-time "Biliyorum" modal) is
+// verified on the simulator, not here.
+
+{
+  console.log('\n\x1b[1mI: Flashcard threshold crossing and decision latch\x1b[0m');
+  const T = 100;
+  const run = (xs: number[]) => {
+    const t = createCrossingTracker(T, 8);
+    return xs.map(x => t.update(x) ?? '-').join(' ');
+  };
+  expect('I1 at the threshold nothing (release needs dx > T too); past it one "right"; beyond it nothing more',
+    run([10, 60, 100, 101, 140, 200]), '- - - right - -');
+  expect('I2 jitter on the line (within hysteresis) does not fire again',
+    run([0, 101, 95, 102, 94, 101]), '- right - - - -');
+  expect('I3 backing off past the hysteresis and crossing again fires again',
+    run([0, 101, 91, 101]), '- right - right');
+  expect('I4 left side mirrors the right side',
+    run([0, -50, -101, -95, -120, -80, -101]), '- - left - - - left');
+  expect('I5 a jump from the right zone straight into the left zone fires "left"',
+    run([0, 120, -120]), '- right left');
+  {
+    const t = createCrossingTracker(T, 8);
+    const a = [t.update(0), t.update(120)];
+    t.reset();
+    const b = t.update(120);
+    expect('I6 reset() (a new gesture) re-arms even if the finger starts beyond the line',
+      `${a.map(String).join(',')}|${b}`, 'null,right|right');
+  }
+  {
+    const l = createDecisionLatch();
+    const first = l.claim();
+    const second = l.claim();
+    expect('I7 the first decision claims the card, a second claim is refused',
+      `${first},${second},${l.held}`, 'true,false,true');
+    l.release();
+    expect('I8 the next card (release) can be decided again',
+      `${l.held},${l.claim()}`, 'false,true');
+  }
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────

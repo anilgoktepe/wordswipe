@@ -13,7 +13,7 @@
  */
 
 import {
-  lightTheme, darkTheme, brand, toneColors, typography, motion, radius, shadows, elevation,
+  lightTheme, darkTheme, brand, toneColors, exampleWell, typography, motion, radius, shadows, elevation,
   type Theme, type Tone,
 } from '../src/utils/theme';
 
@@ -236,6 +236,23 @@ for (const [mode, t] of MODES) {
   const info = toneColors(t, 'info');
   atLeast(`Q5 ${mode} "Yeniden soru" chip`, info.fg, info.bg, TEXT);
   atLeast(`Q6 ${mode} "+N puan" on its pill`, '#FFFFFF', t.primaryFill, TEXT);
+}
+
+section('C  Flashcard 2.0 back face');
+// The back face is surfaceRaised.  Its inset well (example box and POS chip)
+// must read as a separate area: the old dark chip / box sat 1.04–1.07:1 from
+// the card and vanished.  1.2:1 fill or a 1.5:1 edge is this design system's
+// separation floor for a non-interactive container — a design threshold, not
+// a WCAG rule (WCAG 1.4.11 covers controls, not containers).
+for (const [mode, t] of MODES) {
+  const w = exampleWell(t);
+  atLeast(`C1 ${mode} example sentence (text) in the well`, t.text, w.bg, TEXT);
+  atLeast(`C1 ${mode} Turkish example (textSecondary) in the well`, t.textSecondary, w.bg, TEXT);
+  atLeast(`C1 ${mode} highlighted target word / POS chip text (well ink) in the well`, w.ink, w.bg, TEXT);
+  atLeast(`C2 ${mode} source word (well ink) on the back face`, w.ink, t.surfaceRaised, TEXT);
+  atLeast(`C3 ${mode} well fill apart from the back face`, w.bg, t.surfaceRaised, 1.2);
+  atLeast(`C3 ${mode} well edge apart from the back face`, w.line, t.surfaceRaised, 1.5);
+  atLeast(`C4 ${mode} "Teste geç" (primary) on the page`, t.primary, t.background, TEXT);
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────

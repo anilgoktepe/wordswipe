@@ -213,6 +213,11 @@ düşük, görsel regresyon riski orta (mobile-qa turu gerekir).
 
 ### 3.1 Bugünkü durum
 
+> **Faz 3 notu (2026-12-13):** bu bölüm öneri anının (b6cb33d öncesi) kodunu anlatır; satır
+> numaraları artık geçerli değil. `await showInterstitial()` main'de zaten yoktu —
+> flashcard → quiz arası reklamsızdı (`FlashcardScreen` yorumu: interstitial Sonuçlar'dan
+> sonra). Uygulanan hâl §3.6'da.
+
 - Ön yüz `BrandSurface` (`FlashcardScreen.tsx:387`), kelime 40 pt, tek satır, küçülür
   (`:401-410`); dinle butonu; tür + seviye tint çipleri (`:412-423`).
 - Arka yüz `surface` + `cardBorder` (`:326`), anlam, örnek cümle `surfaceSecondary` kutuda
@@ -325,6 +330,45 @@ yan yana kalır; `fontScale >= 1.6` ise alt alta (her biri tam genişlik, 56 pt)
 onaylı. Risk: `PanResponder` dokunuşunu değiştirmek kaydırmayı bozabilir → yalnızca
 interpolasyon eklenir, `onPanResponderRelease` mantığı değişmez. Arka yüzdeki
 kaydırma-dokunma ayrımı (`:461-464`) korunmalı.
+
+### 3.6 Faz 3 sonucu (2026-12-13) — Flashcard 2.0
+
+Bu bölüm §3.3'ün **uygulanan** hâlidir; çelişirse bu bölüm geçerlidir. Kalıcı kurallar
+`docs/design-system.md` §5 "Flashcard"ta.
+
+**Uygulananlar** (`FlashcardScreen`, yeni `src/utils/exampleHighlight.ts`,
+`src/utils/flashcardGesture.ts`, `theme.ts` → `exampleWell`):
+- Alt "Bitir ve Teste Geç" kaldırıldı; başlıkta "Teste geç" (aynı `handleFinish`, 44 pt).
+- AX5'te kaynak kelime artık gizlenmiyor; arka yüz Iris kuyu + kenarlı tür çipi, koyu temada
+  kart yüzeyinden içe gömülü kuyu.
+- Hedef kelime vurgusu: tam kelime, yoksa POS'a bağlı düzenli çekim; 1000 kelimenin 1000'i
+  işaretli (938 tam, 62 çekimli), hepsi kökle başlıyor (test:quiz H1a–c).
+- Eşik geçişinde tek haptik, kart başına tek karar kilidi, VoiceOver özel eylemleri,
+  Reduce Motion, ölçülen alana göre kart yüksekliği, ipucu satırının yeri korunuyor.
+
+**§3.3'ten sapmalar**
+- **Marka bandı yok** (§3.4'teki seçenek B): marka Iris kaynak kelime, Iris kuyu ve Iris
+  vurgu ile taşınıyor. Bant yuvarlak kartta kırpma ve yeni bir gradyan kullanımı
+  gerektirirdi; ekran görüntülerinde arka yüz B ile jenerik okunmuyor.
+- **Kenar tonu yok:** eşik geri bildirimi mevcut köşe etiketlerinin opaklığı/ölçeği + tek
+  haptik. Yeni animasyon katmanı eklenmedi.
+- **Destenin sonunda çip yok:** 600 ms bekleme "zorunlu bekleme yok" kuralını, sayaç ise
+  erken çıkışta sahte sayıyı ihlal ederdi.
+- **Çevirme haptiği eklenmedi:** kapsam dışı (öneri tablosunda "yeni"ydi, onaylanmadı).
+- **`fontScale >= 1.6` alt alta düzen eklenmedi:** AX5'te butonlar yan yana sığdı (ölçüldü).
+- **Koyu örnek kutusu `#2A2455` değil `background`:** kart yüzeyi zaten Iris tonlu olduğu
+  için Iris dolgu (`#2A2455`) kartla (`#2A2550`) 1,00:1 — ölçüldü — kutu kayboluyordu; içe gömülü kuyu 1,35 dolgu + 1,57 kenar
+  ayrım verir (dekoratif eşik, WCAG 1.4.11 değil — kutu etkileşimli değil).
+
+**Açık ürün kararı — erken "Teste geç"**
+"Teste geç" görülmeyen kartları da test eder: `QuizScreen` `state.sessionWords`'ün
+tamamını soruyor, `finishLesson` yalnızca görülen alt kümeyi `lastLessonWordIds`'e yazıyor.
+Görülmeyen kelimeler normal XP, SRS planlaması ve yanlışta zorlanılan listesi alıyor;
+`FINISH_LESSON` kaç kart görüldüğünden bağımsız olarak günlük ders sayısını +1 artırıyor.
+Bu davranış ilk commit'ten beri var; eski "Şimdiye kadar gördüğün kelimelerle teste geçer"
+ipucu bunun tersini vaat ediyordu. Faz 3'te kural değiştirilmedi, yalnızca ipucu gerçek
+davranışa uyduruldu ("Kalan kartları atlar ve dersin testine geçer"). Seçenekler ve öneri
+Faz 3 PR açıklamasında; karar ürün sahibinde.
 
 ---
 

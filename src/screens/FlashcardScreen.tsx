@@ -15,22 +15,22 @@ import {
   Image,
   ScrollView,
   type ScrollViewInstance,
-  useWindowDimensions,
 } from 'react-native';
 import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
 import { Word, PartOfSpeech } from '../data/vocabulary';
-import { getTheme, toneColors, brand, spacing, radius, typography, elevation, minTouch } from '../utils/theme';
+import { getTheme, toneColors, exampleWell, brand, spacing, radius, typography, elevation, minTouch } from '../utils/theme';
 import { BrandSurface } from '../components/BrandSurface';
-import { Button } from '../components/Button';
 import { ModalScroll } from '../components/ModalScroll';
 import { ProgressBar } from '../components/ProgressBar';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { prefetchEnrichments } from '../services/wordEnrichment';
 import { SoundService } from '../utils/sound';
 import type { SessionFocus } from '../utils/adPolicy';
+import { highlightTarget } from '../utils/exampleHighlight';
+import { createCrossingTracker, createDecisionLatch, type DecisionLatch } from '../utils/flashcardGesture';
 
 function haptic(type: 'light' | 'medium' | 'success' | 'warning') {
   if (Platform.OS === 'web') return;
@@ -50,8 +50,12 @@ function haptic(type: 'light' | 'medium' | 'success' | 'warning') {
 const { width, height } = Dimensions.get('window');
 const CARD_WIDTH = width - spacing.lg * 2;
 const SWIPE_THRESHOLD = width * 0.25;
+// The swipe label "arms" over the last 6 % before the threshold: it jumps from
+// a preview to full strength (and, with motion, grows) exactly where a release
+// starts to count, so the line is visible as well as felt (one haptic).
+const ARM_START = SWIPE_THRESHOLD * 0.94;
 const CARD_RADIUS = radius.lg;
-// The deck is a fixed-height surface (CARD_HEIGHT is a share of the window), so
+// The deck is a bounded surface (its height is capped, see MAX_CARD_HEIGHT), so
 // the text around it is capped like the card text (1.3).  Uncapped, at the
 // largest accessibility size the hints covered the word and the button labels
 // broke mid-word (measured on iPhone SE).
@@ -109,8 +113,8 @@ const SpeakButton: React.FC<{ word: string; theme: ReturnType<typeof getTheme>; 
     cooldown.current = true;
     setTimeout(() => { cooldown.current = false; }, 400);
 
-    // Press-down scale
-    Animated.sequence([
+    // Press-down scale (a bounce, so not with Reduce Motion)
+    if (!reduceMotion) Animated.sequence([
       Animated.spring(scaleAnim, { toValue: 0.82, useNativeDriver: true, speed: 60, bounciness: 0 }),
       Animated.spring(scaleAnim, { toValue: 1,    useNativeDriver: true, speed: 40, bounciness: 8 }),
     ]).start();
@@ -187,26 +191,40 @@ interface Props {
   route?: { params?: { kind?: 'redo' | 'practice'; focus?: SessionFocus } };
 }
 
+// VoiceOver custom actions on the flip control: the same decisions as the
+// buttons and the swipe, without the gesture.
+const FRONT_A11Y_ACTIONS = [
+  { name: 'know', label: 'Biliyorum' },
+  { name: 'learn', label: 'Öğren' },
+  { name: 'flip', label: 'Kartı çevir' },
+];
+const BACK_A11Y_ACTIONS = [
+  { name: 'know', label: 'Biliyorum' },
+  { name: 'learn', label: 'Öğren' },
+  { name: 'flip', label: 'Kartı geri çevir' },
+];
+
 const FlashCard: React.FC<{
   word: Word;
   theme: ReturnType<typeof getTheme>;
   isTop: boolean;
+  cardHeight: number;
   onSwipeLeft: () => void;
   onSwipeRight: () => void;
+  onKnow: () => void;
+  onLearn: () => void;
+  /** One decision per card, shared with the buttons and "Teste geç". */
+  decisionLatch: DecisionLatch;
   swipeCommand: 'left' | 'right' | null;
   onSwipeCommandDone: () => void;
   reduceMotion: boolean;
-}> = ({ word, theme, isTop, onSwipeLeft, onSwipeRight, swipeCommand, onSwipeCommandDone, reduceMotion }) => {
+}> = ({ word, theme, isTop, cardHeight, onSwipeLeft, onSwipeRight, onKnow, onLearn, decisionLatch, swipeCommand, onSwipeCommandDone, reduceMotion }) => {
   const [flipped, setFlipped] = useState(false);
-  // The back face is a fixed-height card: at accessibility text sizes the word
-  // row no longer fits above the meaning and example (it covered the flip hint
-  // on iPhone SE), so it is shown only up to the largest standard size.  The
-  // word is still on the front.
-  const showBackWord = useWindowDimensions().fontScale <= 1.4;
   // Long examples (vocabulary median is ~145 characters with the translation)
-  // can still exceed the card at large text sizes, so the back face scrolls —
-  // but only when its content really overflows; otherwise the card behaves
-  // exactly as before.
+  // can exceed the card at large text sizes, so the back face scrolls — but
+  // only when its content really overflows; otherwise the card behaves exactly
+  // as before.  The source word always stays on the back (it used to be hidden
+  // above fontScale 1.4); at accessibility sizes the back scrolls instead.
   const backScrollRef = useRef<ScrollViewInstance>(null);
   const [backViewportH, setBackViewportH] = useState(0);
   const [backContentH, setBackContentH] = useState(0);
@@ -217,6 +235,14 @@ const FlashCard: React.FC<{
   const flipAnim = useRef(new Animated.Value(0)).current;
   const pan = useRef(new Animated.ValueXY()).current;
 
+  // The PanResponder is created once per card, so it reads the latest props
+  // through refs (it used to keep the first render's handlers).
+  const latest = useRef({ onSwipeLeft, onSwipeRight, onSwipeCommandDone, reduceMotion, verticalScrolls: false });
+  latest.current = { onSwipeLeft, onSwipeRight, onSwipeCommandDone, reduceMotion, verticalScrolls: flipped && backScrolls };
+  const crossing = useRef(createCrossingTracker(SWIPE_THRESHOLD)).current;
+
+  // Runs only when a command arrives.  Re-running on a new handler identity
+  // restarted the animation, and the interrupted one still advanced the deck.
   useEffect(() => {
     if (!swipeCommand || !isTop) return;
     const toX = swipeCommand === 'left' ? -width * 1.5 : width * 1.5;
@@ -225,11 +251,12 @@ const FlashCard: React.FC<{
       duration: 300,
       useNativeDriver: true,
     }).start(() => {
-      onSwipeCommandDone();
-      if (swipeCommand === 'left') onSwipeLeft();
-      else onSwipeRight();
+      const h = latest.current;
+      h.onSwipeCommandDone();
+      if (swipeCommand === 'left') h.onSwipeLeft();
+      else h.onSwipeRight();
     });
-  }, [swipeCommand, isTop, pan, onSwipeCommandDone, onSwipeLeft, onSwipeRight]);
+  }, [swipeCommand, isTop, pan]);
 
   const flipCard = () => {
     if (!isTop) return;
@@ -248,42 +275,78 @@ const FlashCard: React.FC<{
     setFlipped(!flipped);
   };
 
+  const onA11yAction = (e: { nativeEvent: { actionName: string } }) => {
+    switch (e.nativeEvent.actionName) {
+      case 'know': onKnow(); break;
+      case 'learn': onLearn(); break;
+      case 'flip': flipCard(); break;
+    }
+  };
+
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => isTop,
-      onMoveShouldSetPanResponder: (_, gs) => isTop && Math.abs(gs.dx) > 5,
+      // A decided card (flying off, or a button's command running) takes no
+      // new gesture.  A mostly horizontal move claims the card.  A vertical
+      // move stays a scroll on a back face that scrolls; anywhere else the
+      // card claims it too (it springs back, nothing is decided), so a drag
+      // never ends as a tap that flips the card.
+      onStartShouldSetPanResponder: () => isTop && !decisionLatch.held,
+      onMoveShouldSetPanResponder: (_, gs) => {
+        if (!isTop || decisionLatch.held) return false;
+        if (Math.abs(gs.dx) > 5 && Math.abs(gs.dx) > Math.abs(gs.dy)) return true;
+        return !latest.current.verticalScrolls && Math.abs(gs.dy) > 8;
+      },
+      onPanResponderGrant: () => crossing.reset(),
       onPanResponderMove: (_, gs) => {
+        // Decided elsewhere mid-drag (a button, VoiceOver): that command owns
+        // the card now; moving it would cut its animation short.
+        if (decisionLatch.held) return;
         pan.setValue({ x: gs.dx, y: gs.dy * 0.2 });
+        if (crossing.update(gs.dx)) haptic('light');
       },
       onPanResponderRelease: (_, gs) => {
-        if (gs.dx > SWIPE_THRESHOLD) {
+        if (decisionLatch.held) return;
+        const side = gs.dx > SWIPE_THRESHOLD ? 'right' : gs.dx < -SWIPE_THRESHOLD ? 'left' : null;
+        if (side) {
+          decisionLatch.claim();
           Speech.stop();
-          haptic('light');
+          if (side === 'right') {
+            haptic('light');
+          } else {
+            haptic('success');
+            SoundService.playCorrect();
+          }
           Animated.timing(pan, {
-            toValue: { x: width * 1.5, y: gs.dy },
+            toValue: { x: (side === 'right' ? 1 : -1) * width * 1.5, y: gs.dy },
             duration: 280,
             useNativeDriver: true,
-          }).start(onSwipeRight);
-        } else if (gs.dx < -SWIPE_THRESHOLD) {
-          Speech.stop();
-          haptic('success');
-          SoundService.playCorrect();
-          Animated.timing(pan, {
-            toValue: { x: -width * 1.5, y: gs.dy },
-            duration: 280,
-            useNativeDriver: true,
-          }).start(onSwipeLeft);
+          }).start(() => {
+            if (side === 'right') latest.current.onSwipeRight();
+            else latest.current.onSwipeLeft();
+          });
         } else {
-          Animated.spring(pan, {
-            toValue: { x: 0, y: 0 },
-            useNativeDriver: true,
-            tension: 100,
-            friction: 8,
-          }).start();
+          springBack();
         }
+      },
+      // Taken away mid-drag (system gesture, scroll): go back, decide nothing.
+      onPanResponderTerminate: () => {
+        if (!decisionLatch.held) springBack();
       },
     })
   ).current;
+
+  function springBack() {
+    if (latest.current.reduceMotion) {
+      Animated.timing(pan, { toValue: { x: 0, y: 0 }, duration: 150, useNativeDriver: true }).start();
+    } else {
+      Animated.spring(pan, {
+        toValue: { x: 0, y: 0 },
+        useNativeDriver: true,
+        tension: 100,
+        friction: 8,
+      }).start();
+    }
+  }
 
   const rotate = pan.x.interpolate({
     inputRange: [-width / 2, 0, width / 2],
@@ -308,19 +371,31 @@ const FlashCard: React.FC<{
   });
 
   const leftIndicatorOpacity = pan.x.interpolate({
-    inputRange: [-SWIPE_THRESHOLD, 0],
-    outputRange: [1, 0],
+    inputRange: [-SWIPE_THRESHOLD, -ARM_START, 0],
+    outputRange: [1, 0.55, 0],
     extrapolate: 'clamp',
   });
   const rightIndicatorOpacity = pan.x.interpolate({
-    inputRange: [0, SWIPE_THRESHOLD],
-    outputRange: [0, 1],
+    inputRange: [0, ARM_START, SWIPE_THRESHOLD],
+    outputRange: [0, 0.55, 1],
+    extrapolate: 'clamp',
+  });
+  const leftIndicatorScale = pan.x.interpolate({
+    inputRange: [-SWIPE_THRESHOLD, -ARM_START],
+    outputRange: [1.12, 1],
+    extrapolate: 'clamp',
+  });
+  const rightIndicatorScale = pan.x.interpolate({
+    inputRange: [ARM_START, SWIPE_THRESHOLD],
+    outputRange: [1, 1.12],
     extrapolate: 'clamp',
   });
 
   const success = toneColors(theme, 'success');
   const learnTone = toneColors(theme, 'primary');
+  const well = exampleWell(theme);
   const posLabel = word.partOfSpeech ? POS_LABEL[word.partOfSpeech] : null;
+  const exampleSegments = highlightTarget(word.example, word.word, word.partOfSpeech);
   // Front = the brand surface (WordSwipe's signature card); back = a raised
   // study face, so the two sides never look alike.  In dark mode the raised
   // tone and its 3:1 edge keep the card apart from the page (it was 1.11:1).
@@ -331,26 +406,36 @@ const FlashCard: React.FC<{
       {...(isTop ? panResponder.panHandlers : {})}
       style={[
         styles.cardWrapper,
+        { height: cardHeight },
         // Seen edge-on mid-flip, so it matches the back face.
         { backgroundColor: theme.surfaceRaised },
         isTop && {
           transform: [
             { translateX: pan.x },
             { translateY: pan.y },
-            { rotate },
+            // The tilt is decoration: none with Reduce Motion.
+            ...(reduceMotion ? [] : [{ rotate }]),
           ],
         },
       ]}
     >
       {isTop && (
         <>
+          {/* Each pill sits on the trailing corner of its swipe (left swipe →
+              top-right), so it stays on screen while the threshold emphasis
+              plays; on the leading corner it left the screen first. */}
           <Animated.View
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             style={[
               styles.swipeLabel,
-              styles.swipeLabelLeft,
-              { backgroundColor: success.bg, borderColor: success.fg, opacity: leftIndicatorOpacity },
+              styles.swipeLabelRight,
+              {
+                backgroundColor: success.bg,
+                borderColor: success.fg,
+                opacity: leftIndicatorOpacity,
+                transform: reduceMotion ? [] : [{ scale: leftIndicatorScale }],
+              },
             ]}
           >
             <Ionicons name="checkmark" size={14} color={success.fg} />
@@ -361,8 +446,13 @@ const FlashCard: React.FC<{
             importantForAccessibility="no-hide-descendants"
             style={[
               styles.swipeLabel,
-              styles.swipeLabelRight,
-              { backgroundColor: learnTone.bg, borderColor: learnTone.fg, opacity: rightIndicatorOpacity },
+              styles.swipeLabelLeft,
+              {
+                backgroundColor: learnTone.bg,
+                borderColor: learnTone.fg,
+                opacity: rightIndicatorOpacity,
+                transform: reduceMotion ? [] : [{ scale: rightIndicatorScale }],
+              },
             ]}
           >
             <Ionicons name="book-outline" size={14} color={learnTone.fg} />
@@ -392,6 +482,8 @@ const FlashCard: React.FC<{
             accessibilityRole="button"
             accessibilityLabel="Kartı çevir"
             accessibilityHint="Kelimenin Türkçe anlamını ve örnek cümleyi gösterir"
+            accessibilityActions={FRONT_A11Y_ACTIONS}
+            onAccessibilityAction={onA11yAction}
             hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}
             style={styles.tapHintRow}
           >
@@ -399,11 +491,12 @@ const FlashCard: React.FC<{
             <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.tapHint, { color: brand.onBrandSecondary }]}>Çevirmek için dokun</Text>
           </Pressable>
           {/* Vocabulary entries are single words (longest 14 letters): one line,
-              shrunk to fit, so "infrastructure" never breaks mid-word on an SE. */}
+              shrunk to fit, so "infrastructure" never breaks mid-word on an SE.
+              A custom phrase may wrap between its words. */}
           <Text
             accessibilityRole="header"
             maxFontSizeMultiplier={1.3}
-            numberOfLines={1}
+            numberOfLines={/\s/.test(word.word.trim()) ? 2 : 1}
             adjustsFontSizeToFit
             minimumFontScale={0.5}
             style={[styles.wordText, styles.frontWord]}
@@ -440,12 +533,16 @@ const FlashCard: React.FC<{
             },
           ]}
         >
+          {/* In the flow (not absolute) on the back, so the word below can
+              never slide under it at large text sizes. */}
           <Pressable
             onPress={flipCard}
             accessibilityRole="button"
             accessibilityLabel="Kartı geri çevir"
+            accessibilityActions={BACK_A11Y_ACTIONS}
+            onAccessibilityAction={onA11yAction}
             hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}
-            style={styles.tapHintRow}
+            style={[styles.tapHintRow, styles.tapHintRowBack]}
           >
             <Ionicons name="sync-outline" size={14} color={theme.textSecondary} />
             <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.tapHint, { color: theme.textSecondary }]}>Geri dönmek için dokun</Text>
@@ -464,19 +561,21 @@ const FlashCard: React.FC<{
                 content claims the touch.  It does so only when it overflows, so
                 short cards still flip on a tap anywhere. */}
             <View style={styles.backScrollInner} onStartShouldSetResponder={() => backScrolls}>
-              {showBackWord && (
-                <View style={styles.backWordRow}>
-                  <Text maxFontSizeMultiplier={1.3} style={[styles.backWord, { color: theme.primary }]}>{word.word}</Text>
-                  {posLabel ? (
-                    <View style={[styles.chip, { backgroundColor: theme.primaryLight }]}>
-                      <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: theme.primary }]}>{posLabel}</Text>
-                    </View>
-                  ) : null}
-                </View>
-              )}
+              <View style={styles.backWordRow}>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.backWord, { color: well.ink }]}>{word.word}</Text>
+                {posLabel ? (
+                  <View style={[styles.chip, styles.backChip, { backgroundColor: well.bg, borderColor: well.line }]}>
+                    <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: well.ink }]}>{posLabel}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text maxFontSizeMultiplier={1.3} style={[styles.meaningText, { color: theme.text }]}>{word.translation}</Text>
-              <View style={[styles.sentenceBg, { backgroundColor: theme.surfaceSecondary }]}>
-                <Text maxFontSizeMultiplier={1.3} style={[styles.sentenceText, { color: theme.text }]}>"{word.example}"</Text>
+              <View style={[styles.sentenceBg, { backgroundColor: well.bg, borderColor: well.line }]}>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.sentenceText, { color: theme.text }]}>
+                  "{exampleSegments.map((seg, i) => (
+                    <Text key={i} style={seg.target ? [styles.sentenceTarget, { color: well.ink }] : undefined}>{seg.text}</Text>
+                  ))}"
+                </Text>
                 {word.exampleTr ? (
                   <Text maxFontSizeMultiplier={1.3} style={[styles.exampleTrText, { color: theme.textSecondary }]}>"{word.exampleTr}"</Text>
                 ) : null}
@@ -507,6 +606,22 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   const [showSwipeHint, setShowSwipeHint] = useState(!state.hasSeenSwipeHint);
   const swipeHintAnim = useRef(new Animated.Value(0)).current;
   const knowHintFromSwipeRef = useRef(false);
+  // One decision per card: the first of a button, a swipe release, a
+  // VoiceOver action or "Teste geç" wins, so a fast double tap or a tap during
+  // the fly-off cannot advance (or open the quiz) twice.  Released when the
+  // next card is on top, and when this screen is shown again (the stack can
+  // keep it under a later screen), so its buttons never stay dead.
+  const decisionLatch = useRef(createDecisionLatch()).current;
+  useEffect(() => { decisionLatch.release(); }, [currentIndex, decisionLatch]);
+  useEffect(() => navigation.addListener('focus', () => decisionLatch.release()), [navigation, decisionLatch]);
+  // The card takes the room the card area really has (it is measured: large
+  // text grows the chrome around it), capped so a tall phone gets no poster.
+  const [cardAreaH, setCardAreaH] = useState(0);
+  const cardHeight = Math.max(MIN_CARD_HEIGHT, Math.min(cardAreaH - CARD_STACK_ROOM, MAX_CARD_HEIGHT));
+  // The first-time swipe hint and the helper line share one slot.  Its height
+  // is kept after the hint fades, so the card and the buttons do not jump
+  // under the finger (they moved ~42 pt before).
+  const [hintSlotH, setHintSlotH] = useState(0);
 
   const words = state.sessionWords.length > 0 ? state.sessionWords : getDailyWords();
 
@@ -583,9 +698,11 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // No ad between the flashcards and the quiz: the interstitial comes after
   // Results (ResultsScreen), at a natural break.
+  // "Teste geç" (header) — the same path as the end of the deck.
   const handleFinish = useCallback(() => {
+    if (!decisionLatch.claim()) return;
     finishLesson(currentIndex);
-  }, [currentIndex, finishLesson]);
+  }, [currentIndex, finishLesson, decisionLatch]);
 
   const handleSwipeRight = useCallback(() => {
     setShowSwipeHint(false);
@@ -612,22 +729,34 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [showSwipeHint, dispatch]);
 
   const handleKnow = () => {
-    if (swipeCommand) return;
+    if (decisionLatch.held) return;
     dismissSwipeHint();
     if (!state.hasSeenKnowHint) {
+      // The modal decides (and claims the card) when the user answers it.
       knowHintFromSwipeRef.current = false;
       setShowKnowHintModal(true);
       return;
     }
+    decisionLatch.claim();
     haptic('success');
     setSwipeCommand('left');
   };
 
   const handleDontKnow = () => {
-    if (swipeCommand) return;
+    if (!decisionLatch.claim()) return;
     dismissSwipeHint();
     haptic('light');
     setSwipeCommand('right');
+  };
+
+  // "İptal" and the Android back button take the same path: after a swipe the
+  // card has already flown off (and holds the latch), so the deck must advance.
+  const cancelKnowHint = () => {
+    setShowKnowHintModal(false);
+    if (knowHintFromSwipeRef.current) {
+      knowHintFromSwipeRef.current = false;
+      handleNext();
+    }
   };
 
   const handleSwipeCommandDone = () => {
@@ -683,15 +812,17 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
             onPress={handleFinish}
             style={styles.skipBtn}
             accessibilityRole="button"
-            accessibilityLabel="Atla"
-            accessibilityHint="Şimdiye kadar gördüğün kelimelerle teste geçer"
+            accessibilityLabel="Teste geç"
+            // The quiz asks the whole lesson (QuizScreen reads sessionWords),
+            // not only the cards seen so far — the hint says what happens.
+            accessibilityHint="Kalan kartları atlar ve dersin testine geçer"
           >
-            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.skipText, { color: theme.primary }]}>Atla</Text>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.skipText, { color: theme.primary }]}>Teste geç</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.cardArea}>
-          {[2, 1].map(offset => {
+        <View style={styles.cardArea} onLayout={e => setCardAreaH(e.nativeEvent.layout.height)}>
+          {cardAreaH > 0 && [2, 1].map(offset => {
             const idx = currentIndex + offset;
             if (idx >= words.length) return null;
             return (
@@ -699,7 +830,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                 key={idx}
                 style={[
                   styles.cardWrapper,
-                  { transform: [{ scale: 1 - offset * 0.04 }, { translateY: offset * 12 }], zIndex: -offset },
+                  { height: cardHeight, transform: [{ scale: 1 - offset * 0.04 }, { translateY: offset * 12 }], zIndex: -offset },
                 ]}
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
@@ -715,14 +846,18 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
             );
           })}
 
-          {currentIndex < words.length && (
+          {cardAreaH > 0 && currentIndex < words.length && (
             <FlashCard
               key={currentIndex}
               word={words[currentIndex]}
               theme={theme}
               isTop={true}
+              cardHeight={cardHeight}
               onSwipeLeft={handleSwipeLeft}
               onSwipeRight={handleSwipeRight}
+              onKnow={handleKnow}
+              onLearn={handleDontKnow}
+              decisionLatch={decisionLatch}
               swipeCommand={swipeCommand}
               onSwipeCommandDone={handleSwipeCommandDone}
               reduceMotion={reduceMotion}
@@ -732,37 +867,42 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
         </View>
 
         {/* Swipe hint row — in-flow, between card area and action buttons */}
-        {showSwipeHint && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.swipeHintRow,
-              { opacity: swipeHintAnim, backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
-          >
-            <View style={styles.swipeHintCol}>
-              <Image
-                source={require('../../assets/swipe-left.png')}
-                style={styles.swipeHintIcon}
-                resizeMode="contain"
-                accessible={false}
-              />
-              <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHintLabel, { color: theme.correct }]}>Sola: Biliyorum</Text>
-            </View>
-            <View style={[styles.swipeHintDivider, { backgroundColor: theme.border }]} />
-            <View style={styles.swipeHintCol}>
-              <Image
-                source={require('../../assets/swipe-right.png')}
-                style={styles.swipeHintIcon}
-                resizeMode="contain"
-                accessible={false}
-              />
-              <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHintLabel, { color: theme.primary }]}>Sağa: Öğren</Text>
-            </View>
-          </Animated.View>
-        )}
+        <View
+          style={[styles.hintSlot, hintSlotH > 0 && { minHeight: hintSlotH }]}
+          onLayout={e => { if (showSwipeHint && hintSlotH === 0) setHintSlotH(e.nativeEvent.layout.height); }}
+        >
+          {showSwipeHint && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.swipeHintRow,
+                { opacity: swipeHintAnim, backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <View style={styles.swipeHintCol}>
+                <Image
+                  source={require('../../assets/swipe-left.png')}
+                  style={styles.swipeHintIcon}
+                  resizeMode="contain"
+                  accessible={false}
+                />
+                <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHintLabel, { color: theme.correct }]}>Sola: Biliyorum</Text>
+              </View>
+              <View style={[styles.swipeHintDivider, { backgroundColor: theme.border }]} />
+              <View style={styles.swipeHintCol}>
+                <Image
+                  source={require('../../assets/swipe-right.png')}
+                  style={styles.swipeHintIcon}
+                  resizeMode="contain"
+                  accessible={false}
+                />
+                <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHintLabel, { color: theme.primary }]}>Sağa: Öğren</Text>
+              </View>
+            </Animated.View>
+          )}
 
-        <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHelperText, { color: theme.textSecondary }]}>Kaydır veya butonları kullan</Text>
+          <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.swipeHelperText, { color: theme.textSecondary }]}>Kaydır veya butonları kullan</Text>
+        </View>
 
         <View style={styles.actionRow}>
           <TouchableOpacity
@@ -788,18 +928,6 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
             <Ionicons name="book-outline" size={20} color={theme.primary} />
             <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[styles.actionBtnText, { color: theme.primary }]}>Öğren</Text>
           </TouchableOpacity>
-        </View>
-
-        <View style={styles.footer}>
-          <Button
-            title="Bitir ve Teste Geç"
-            maxFontSizeMultiplier={CHROME_MAX_SCALE}
-            onPress={handleFinish}
-            size="lg"
-            theme={theme}
-            icon={<Ionicons name="chevron-forward" size={18} color={theme.onPrimary} />}
-            accessibilityHint="Şimdiye kadar gördüğün kelimelerle teste geçer"
-          />
         </View>
       </SafeAreaView>
 
@@ -850,7 +978,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
         visible={showKnowHintModal}
         transparent
         animationType="fade"
-        onRequestClose={() => setShowKnowHintModal(false)}
+        onRequestClose={cancelKnowHint}
       >
         <View style={styles.modalOverlay} accessibilityViewIsModal>
           <View style={[styles.modalCard, { backgroundColor: theme.card }, elevation(theme, 'lg')]}>
@@ -865,7 +993,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                       if (knowHintFromSwipeRef.current) {
                         knowHintFromSwipeRef.current = false;
                         handleNext(); // card already flew off; just advance
-                      } else {
+                      } else if (decisionLatch.claim()) {
                         setSwipeCommand('left');
                       }
                     }}
@@ -883,7 +1011,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                         knowHintFromSwipeRef.current = false;
                         selfRatingsRef.current[words[currentIndex].id] = 'dont_know';
                         handleNext();
-                      } else {
+                      } else if (decisionLatch.claim()) {
                         setSwipeCommand('right');
                       }
                     }}
@@ -893,14 +1021,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                     <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Öğrenmeye başla</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => {
-                      setShowKnowHintModal(false);
-                      if (knowHintFromSwipeRef.current) {
-                        // Card already gone — must advance regardless
-                        knowHintFromSwipeRef.current = false;
-                        handleNext();
-                      }
-                    }}
+                    onPress={cancelKnowHint}
                     accessibilityRole="button"
                     style={styles.modalBtnSecondary}
                   >
@@ -922,7 +1043,11 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   );
 };
 
-const CARD_HEIGHT = height * 0.44;
+// The card's height comes from the measured card area (see cardHeight).
+// Below it sit the two cards peeking out of the deck (12 + 12 pt).
+const CARD_STACK_ROOM = 24 + spacing.md;
+const MAX_CARD_HEIGHT = height * 0.56;
+const MIN_CARD_HEIGHT = Math.min(260, height * 0.36);
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
@@ -934,7 +1059,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   backBtn: { width: minTouch, height: minTouch, alignItems: 'center', justifyContent: 'center', marginLeft: -spacing.sm },
-  skipBtn: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center' },
+  skipBtn: { minWidth: minTouch, minHeight: minTouch, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs, marginRight: -spacing.xs },
   progressCount: { fontSize: 12, fontWeight: '600', marginTop: 4, textAlign: 'center' },
   skipText: { fontWeight: '600', fontSize: 14 },
   cardArea: {
@@ -946,7 +1071,6 @@ const styles = StyleSheet.create({
   cardWrapper: {
     position: 'absolute',
     width: CARD_WIDTH,
-    height: CARD_HEIGHT,
     borderRadius: CARD_RADIUS,
   },
   card: {
@@ -962,7 +1086,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0, left: 0, right: 0, bottom: 0,
     borderWidth: 1.5,
-    paddingTop: spacing.xl + spacing.sm, // room for the absolute flip hint
+    paddingTop: spacing.md, // the flip hint is in the flow here, at the front's height
   },
   cardFront: {
     borderWidth: 0,
@@ -1009,6 +1133,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  tapHintRowBack: {
+    position: 'relative',
+    top: 0,
+    alignSelf: 'center',
+    marginBottom: spacing.sm,
+  },
+  backChip: { borderWidth: 1 },
   tapHint: {
     fontSize: 12,
     fontWeight: '600',
@@ -1044,6 +1175,7 @@ const styles = StyleSheet.create({
   },
   sentenceBg: {
     borderRadius: radius.md,
+    borderWidth: 1,
     padding: spacing.md,
     maxWidth: '100%',
   },
@@ -1053,6 +1185,10 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
     textAlign: 'center',
     lineHeight: 22,
+  },
+  sentenceTarget: {
+    fontFamily: 'Inter_800ExtraBold',
+    fontWeight: '800',
   },
   exampleTrText: {
     fontSize: 13,
@@ -1129,6 +1265,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_700Bold',
     textAlign: 'center',
   },
+  hintSlot: { justifyContent: 'flex-end' },
   swipeHelperText: {
     textAlign: 'center',
     fontSize: 12,
@@ -1141,7 +1278,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingHorizontal: spacing.lg,
     gap: spacing.md,
-    paddingBottom: spacing.sm,
+    paddingBottom: spacing.lg,
   },
   actionBtn: {
     flex: 1,
@@ -1155,11 +1292,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   actionBtnText: { fontSize: 16, fontWeight: '700', fontFamily: 'Inter_700Bold', flexShrink: 1 },
-  footer: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
-    paddingTop: spacing.xs,
-  },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',

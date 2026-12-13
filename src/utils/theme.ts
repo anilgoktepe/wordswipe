@@ -167,6 +167,19 @@ export const toneColors = (theme: Theme, tone: Tone): { fg: string; bg: string }
   }
 };
 
+/**
+ * Inset well on the raised flashcard back (example box, back POS chip), in the
+ * Iris (lesson) family.  Where depth comes from a shadow (light) the well is
+ * the Iris fill; where depth comes from tone (dark) the Iris fill equals
+ * surfaceRaised (1.00:1), so the well drops to the page tone instead.  Both
+ * carry the Iris line edge; the ink marks the target word.
+ */
+export const exampleWell = (theme: Theme): { bg: string; line: string; ink: string } => ({
+  bg: theme.castsShadow ? theme.family.iris.fill : theme.background,
+  line: theme.family.iris.line,
+  ink: theme.family.iris.ink,
+});
+
 /** Smallest tappable size (Apple HIG): 44 × 44 pt. */
 export const minTouch = 44;
 
