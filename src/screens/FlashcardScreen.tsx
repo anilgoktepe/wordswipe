@@ -31,6 +31,7 @@ import { SoundService } from '../utils/sound';
 import type { SessionFocus } from '../utils/adPolicy';
 import { highlightTarget } from '../utils/exampleHighlight';
 import { createCrossingTracker, createDecisionLatch, type DecisionLatch } from '../utils/flashcardGesture';
+import { cardsSeen } from '../utils/activeLesson';
 
 function haptic(type: 'light' | 'medium' | 'success' | 'warning') {
   if (Platform.OS === 'web') return;
@@ -675,9 +676,13 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, [state.hasSeenKnowHint, dispatch]);
 
+  // The quiz asks only the cards the user met (product decision 2026-12-13):
+  // FINISH_CARDS narrows the quiz words, the last-lesson list and the saved
+  // lesson to them in one step; the unseen words stay new for later lessons.
   const finishLesson = useCallback((seenUpToIndex: number) => {
-    const seenWords = words.slice(0, seenUpToIndex + 1);
-    dispatch({ type: 'SET_LAST_LESSON_WORDS', wordIds: seenWords.map(w => w.id) });
+    const seenWords = cardsSeen(words, seenUpToIndex, cardAreaH > 0);
+    if (seenWords.length === 0) return;
+    dispatch({ type: 'FINISH_CARDS', id: lessonRef.current?.id, words: seenWords });
     // XP and streak are awarded in QuizScreen after validated learning — not here.
     navigation.navigate('Quiz', {
       selfRatings: selfRatingsRef.current,
@@ -685,7 +690,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
       kind: transientKind ?? lessonRef.current?.kind,
       focus: route?.params?.focus,
     });
-  }, [words, dispatch, navigation, transientKind, route?.params?.focus]);
+  }, [words, cardAreaH, dispatch, navigation, transientKind, route?.params?.focus]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < words.length - 1) {
@@ -700,9 +705,11 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   // Results (ResultsScreen), at a natural break.
   // "Teste geç" (header) — the same path as the end of the deck.
   const handleFinish = useCallback(() => {
-    if (!decisionLatch.claim()) return;
+    // No card drawn yet: nothing was met, so there is nothing to quiz (and the
+    // latch must not be taken, or the deck would stay dead).
+    if (cardAreaH === 0 || !decisionLatch.claim()) return;
     finishLesson(currentIndex);
-  }, [currentIndex, finishLesson, decisionLatch]);
+  }, [currentIndex, cardAreaH, finishLesson, decisionLatch]);
 
   const handleSwipeRight = useCallback(() => {
     setShowSwipeHint(false);
@@ -813,9 +820,8 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
             style={styles.skipBtn}
             accessibilityRole="button"
             accessibilityLabel="Teste geç"
-            // The quiz asks the whole lesson (QuizScreen reads sessionWords),
-            // not only the cards seen so far — the hint says what happens.
-            accessibilityHint="Kalan kartları atlar ve dersin testine geçer"
+            // The quiz asks only the cards met so far (FINISH_CARDS).
+            accessibilityHint="Şimdiye kadar gördüğün kartlarla teste geçer. Kalan kelimeler sonraki derslere kalır."
           >
             <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.skipText, { color: theme.primary }]}>Teste geç</Text>
           </TouchableOpacity>
