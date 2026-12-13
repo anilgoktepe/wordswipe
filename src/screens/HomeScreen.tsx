@@ -682,7 +682,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const planHasContent = primary !== 'none' || !!planStatus || showSecondaryLesson || showBonusOffer
     || (!isPremium && bonusAdLoading) || bonusWordsActive || showLessonSize;
 
-  // White CTA on the celebration panel: indigo label (6.33:1 on white).
+  // White CTA on the celebration panel: indigo label (6.97:1 on white, test:theme H2).
   const panelButtonTheme: Theme = { ...theme, primaryFill: brand.onBrand, onPrimary: brand.gradient[0] };
 
   return (

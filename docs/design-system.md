@@ -108,9 +108,9 @@ köşe ve gölge (`display`, `h4` 17/22, `label` 12/16, çip köşesi 10, mor to
 **Sonraki adımda güncellenecek:** §4–§9 bu yönle çelişen yerlerde henüz eski kuralı
 anlatıyor. Kod geçişiyle birlikte güncellenecek:
 - **§4 Dokunma, ikon, hareket:** haptik maddesi "buton basışında" diyor, yeni tablo anlamlı
-  anlarla sınırlıyor. İkon metaforları (Zorlu → `flag`, seri → `fire`) yazılı değil.
-- **§5 Ortak bileşenler:** `GoalRing`, `WeekStrip`, `StreakFlame`, `MilestoneSheet` ve
-  pastel aile kartı yok; `ActionRow` "ana ekrandaki ikincil girişler" olarak geçiyor.
+  anlarla sınırlıyor. (İkon metaforları Faz 4'te §4'e yazıldı.)
+- **§5 Ortak bileşenler:** `StreakFlame` ve `MilestoneSheet` yok. (`GoalRing`, `WeekStrip`
+  ve aile kartı Faz 4'te §5'e eklendi.)
 - **§6 SRS aşamaları:** tabloda `Yeni` ve `Zorlu` da aşama olarak listeleniyor (karar:
   yalnızca üç aşama); `mastered` tonu `success` (yeşil) — yeni kuralda yeşil yalnızca doğru
   cevaba ayrılmış, Pekişti deniz yeşili ailesine geçer; `learning` → İris, `reviewing` → Gök.
@@ -174,7 +174,7 @@ Yüzey ayrımı (grafik; 3:1 eşiği yalnızca kenar için hedeflenir):
 | surface / background | 1.08 | 1.10 | Kartlar kenara dayanır (Faz 1 öncesi 1.10 / 1.11) |
 | primaryLight / surfaceRaised | 1.18 | 1.04 | Koyu: çip dolgusu kartta gömük okunur; metni 5.74 |
 | surfaceSecondary / surfaceRaised | 1.16 | 1.09 | Örnek cümle kutusu: gömük kuyu |
-| primaryLight / surface | 1.18 | 1.18 | Plain `GoalRing` izi (Faz 4 açık maddesi) |
+| primaryLight / surface | 1.18 | 1.18 | Plain `GoalRing` izi; Faz 4'te düz halka yalnızca hedef tamamken (kutlama) görünür, boş düz iz çizilmez |
 
 Faz 1 öncesi nötrler gri-maviydi:
 - açık: `text` `#1A1A2E`, `background` `#F4F4F8`;
@@ -306,8 +306,8 @@ güncellenir.
   olayı 900'e kadar).
   - `motion.enter` giriş eğrisidir: `Easing.bezier(...motion.enter)` = (0.2, 0.8, 0.2, 1).
   - `motion.press` basılan kontrolün `Animated.spring` ayarıdır (stiffness 220, damping 18).
-  - Faz 1'de `slow` 300 → 320 oldu; bunu bugün kullanan tek yer `GoalRing`'dir (Faz 0
-    bileşeni, henüz bağlı değil).
+  - Faz 1'de `slow` 300 → 320 oldu; `GoalRing` segment dolumu bunu kullanır (Faz 4'te Ana
+    ekrana bağlandı; dolum yığın geçişi bittikten sonra başlar, §5 Ana ekran).
   - Hareket yalnızca durumu anlatır: geri bildirim, geçiş, açılma.
   - Öğrenmeyi bekletmez.
   - Sonsuz dekoratif döngü (ör. seri nabzı) yoktur.
@@ -315,17 +315,23 @@ güncellenir.
   hareket atlanır: giriş kaydırmaları, sallama, parlama, konfeti. Durum değişikliği yine anında
   olur. XP balonu yerinde belirip söner; konfeti hiç çizilmez.
 - **Haptik.** Doğru, yanlış ve buton basışında ölçülü haptik. Yanlış cevap animasyonu utandırmaz.
+  Ana ekranda tek haptik: günlük hedefin gerçekten tamamlandığı kutlama (`hapticSuccess`).
+- **İkon metaforları (Faz 4).** Zorlu kelimeler `flag-outline` (eski `barbell-outline`
+  spor salonu okunuyordu); seri MCI `fire` 18 (Quiz'deki ile aynı); Tekrar `refresh`.
 
 ## 5. Ortak bileşenler
 
 | Bileşen | Ne zaman | Erişilebilirlik |
 |---|---|---|
 | `Button` | Her eylem butonu. Varyantlar: `primary` (düz `primaryFill`), `secondary`, `outline`, `ghost`, `danger`. Boyut: sm 44, md 52, lg 56. | `accessibilityRole="button"`, etiket = başlık, `disabled`/`busy` durumu |
-| `ProgressBar` | Günlük hedef, kart/soru ilerlemesi | `progressbar` rolü, `valueText` ile okunur değer ("3 / 10 kelime") |
+| `ProgressBar` | Kart/soru ilerlemesi (Ana ekran günlük hedefi Faz 4'te `GoalRing`'e geçti) | `progressbar` rolü, `valueText` ile okunur değer ("3 / 10 kelime") |
 | `StageBadge` + `STAGE_META` | SRS aşaması nerede görünürse | İkon + metin; "Aşama: Öğreniliyor" |
 | `Notice` | Satır içi durum, bilgi, hata, kesinti | Ton ikonu + metin, tek erişilebilir öğe; isteğe bağlı eylem butonu |
-| `ActionRow` | Ana ekrandaki ikincil girişler, listeler | `button` rolü; etiket = başlık + sayı + alt başlık |
+| `ActionRow` | Listeler; Ana ekranda yalnızca sakin Premium satırı (pratik girişleri Faz 4'te aile kartı) | `button` rolü; etiket = başlık + sayı + alt başlık |
 | `ScreenHeader` | Tab ekranlarında büyük başlık; itilen ekranlarda satır içi başlık + 44 pt geri/kapat. Büyük başlık tek satırdır, büyük yazı boyutunda küçülür, kelime ortasından bölünmez. | Başlık `header` rolünde; geri "Geri", kapat "Kapat" |
+| `GoalRing` (Faz 0, Faz 4'te bağlı) | Ana ekran günlük hedefi | Tek `progressbar` öğe, etiket "Günlük ders hedefi", değer `goalRingModel().accessibilityValue` (gerçek sayı, hedef üstü dahil) |
+| `WeekStrip` (Faz 4) | Ana ekran hero'su, son 7 gün | Tek `text` öğe: "Son 7 gün. …" özeti; günler tek tek okunmaz |
+| Aile kartı (`HomeScreen` içinde `PracticeCard`, Faz 4) | Ana ekran pratik ızgarası | Etkinse `button`, etiket = başlık + sayı + alt başlık; boş/kilitliyse etkileşimsiz `text` |
 
 Aynı amaçlı öğe her yerde aynı görünür. Bir ekranda farklı bir "kaydet" butonu varsa biri
 yanlıştır.
@@ -433,8 +439,9 @@ değişmedi. Vurgu kuralı `src/utils/exampleHighlight.ts`'te, eşik ve karar ki
     kalır, böylece dikey sürükleme kartı çevirmez.
 - **Erken çıkış.** Alt "Bitir ve Teste Geç" kaldırıldı. Başlıktaki "Atla" → "Teste geç"
   (aynı `handleFinish`, 44 pt hedef, `primary`; zemine karşı açık 4,98 · koyu 7,47).
-  VoiceOver ipucu gerçek davranışı söyler: "Kalan kartları atlar ve dersin testine geçer"
-  — test, görülmeyenler dahil dersin tüm kelimelerini sorar (bkz. öneri §3.6).
+  Test yalnızca görülen kartları sorar (ürün kararı 2026-12-13, `FINISH_CARDS`); görülmeyen
+  kelimeler yeni kalır ve sonraki derslere gider. VoiceOver ipucu: "Şimdiye kadar gördüğün
+  kartlarla teste geçer. Kalan kelimeler sonraki derslere kalır." (bkz. öneri §3.6).
 - **Destenin sonu.** Ek çip veya bekleme yok; son karttan sonra doğrudan teste geçilir.
   Sahte sayaç gösterilmez.
 - **VoiceOver.** Kart öğesinde özel eylemler: "Biliyorum", "Öğren", "Kartı çevir" / "Kartı
@@ -444,6 +451,57 @@ değişmedi. Vurgu kuralı `src/utils/exampleHighlight.ts`'te, eşik ve karar ki
   yana sığar (ölçüldü), alt alta düzen eklenmedi.
 - **Reduce Motion.** Kart dönmesi, etiket büyümesi ve dinle butonu sekmesi kapanır; geri
   yaylanma 150 ms düz geçişe iner.
+
+### Ana ekran (UI/UX 2.0 Faz 4)
+
+Sunum ve geri bildirim kararlarıdır; öğrenme motoru, reklam, Premium ve kalıcı veri şeması
+değişmedi. Veri modelleri `react-native` import etmez ve `npm run test:srs` GR/WS/GF/HP
+bölümlerinde test edilir: `src/utils/goalRing.ts`, `src/utils/weekStrip.ts`,
+`src/utils/goalFeedback.ts`, `freeLessonsDone` (`src/utils/dailyAllowance.ts`).
+
+- **Sıra:** hero (durum) → kutlama paneli (yalnızca o an) → "Bugünün planı" (eylem) →
+  "Pratik" ızgarası → Premium satırı. Premium hiçbir zaman öğrenme eyleminin üstünde değil.
+- **Hero.** `BrandSurface` gradyanı; kutlama sırasında düz `surface` (açıkta e1, koyuda
+  kenar), böylece ekranda tek gradyan kalır. Arka plan katmanı değişir, kap değişmez (aksi
+  `GoalRing`'i yeniden mount edip dolumu siliyordu).
+- **`GoalRing`.** `completed = dailyLessonsCompleted` (kırpılmamış), `target =
+  dailyGoal().target`. En çok 4 segment çizilir; tamamlanma gerçek hedefe göre. Hedef
+  üstü "+N ders" çipi (VoiceOver'dan gizli; halkanın değeri söyler). `/{hedef}` yalnızca
+  geçerli hedefte.
+- **Geri bildirim kuralı.** Quiz yalnızca aktif dersin bitişini işaretler
+  (`markLessonFinished`); ana ekran odaklanınca işareti bir kez tüketir ve yalnızca o
+  bitiş için halkayı doldurur, yalnızca hedefi geçtiyse kutlar. Son gösterilen hedef
+  modül belleğinde (oturum içi) tutulur; yeniden mount, sekme değişimi, yedekten dönüş,
+  gün ve Premium değişimi yeni durumu animasyonsuz gösterir. Kalıcı alan yok
+  (`goalCelebratedDay`, `studyDays` eklenmedi).
+- **Zamanlama.** Ana ekran yığın fade'i başlarken odaklanır; halka dolumu ve panel
+  `transitionEnd`'i bekler (simulator'da ölçülen fade sonu ~0,56 s; olay gelmezse 1,2 s
+  yedek). Reduce Motion: panel yerinde, halka tek adımda.
+- **`WeekStrip`.** Bugün + önceki 6 gün; yalnızca `streak` + `lastStudyDate`. Durumlar:
+  yapıldı (dolu disk + `checkmark` 16), bugün (2 pt halka, kalın etiket), bilinmiyor (6 pt
+  nokta). "Yapılmadı" durumu yok. Etiketler 1,3 sınırlı. Hero'da `onBrand` tonları; düz
+  hero'da disk `reward.ember.ink`.
+- **Plan kartı.** Nötr yüzey, köşe 24. `homePrimary` ve CTA'lar aynen; ikincil "Derse
+  Başla · N yeni kelime"; bonus satırı yalnızca politika izin verirse; Premium'da ders
+  büyüklüğü, free'de kilit satırı. "Bugünkü derslerin tamam" yalnızca `freeLessonsDone`
+  (haklar bitti ve duraklatılmış ders yok).
+- **Pratik ızgarası.** Aile kartı: aile `fill` + `line` kenar, ikon karosu `line` üstünde
+  `ink` ikon, rozet yüzey üstünde `ink`; köşe 24, en az 112 pt; basınca 0,97 ölçek (Reduce
+  Motion: opaklık 0,7). Etkisiz kart nötr yüzey, gri ikon, etkileşimsiz. Gök = Tekrar Et,
+  Kayısı = Zorlu, Böğürtlen = Cümle Kur, Deniz yeşili = Kelime Havuzu. Tek sütun:
+  `fontScale ≥ 1,35`, genişlik < 350 pt veya tek kart (yeni kullanıcıda yalnızca Cümle Kur,
+  tam genişlik).
+- **Kutlama paneli.** `celebrationGradient`, "Bugünkü hedefin tamam", bugünkü ilk denemede
+  doğru sayısı, içinde öğrenme CTA'sı (beyaz buton, indigo yazı 6,97:1, test:theme H2). `motion.celebrate`
+  ile bir kez yükselir. Reklam, Premium, izin istemi yok.
+- **Premium satırı.** Sakin `ActionRow` (`sparkles`), yalnızca `lessonLocked &&
+  premiumPromptsAllowed` ve kutlama yokken.
+- **Dynamic Type.** Başlık 1,5 · plan metni 1,6 · CTA 2 · çipler 1,4 · şerit etiketleri 1,3
+  çarpanla sınırlı; `fontScale ≥ 1,35`'te hero sıkışık (halka 56 pt, solda). AX5'te
+  birincil buton ilk ekranda (5 durumda ölçüldü). Kart başlıkları sınırsız.
+- **Kontrast (`test:theme` H1–H6).** Metin ve grafik çiftleri ayrı ölçülür. Açık modda aile
+  kartı kenarı zemine 1,29–1,42 (dekoratif, 1,5 tasarım eşiğinin altında; kartlar metin ve
+  ikonla tanınır, WCAG 1.4.11 kapsamında değil).
 
 ## 6. SRS aşamaları — uygulamanın kimlik öğesi
 

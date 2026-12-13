@@ -49,6 +49,22 @@ ama `src/` içinde hiç import edilmiyor [Statik]; bu öneriler ona ihtiyaç duy
 
 ### 2.1 Bugünkü durum
 
+> **Faz 4 düzeltmesi (2026-12-13).** Bu alt bölümdeki satır numaraları ve iki madde Sprint A
+> öncesi koda aitti; `origin/main` `ff21167`'de (Faz 4'ün başladığı yer) doğrulandı ve
+> tutmuyordu. Doğru hâli:
+> - Hero `HomeScreen.tsx:380-446`: "Günlük hedef" başlığı `:429`, `ProgressBar` `:439`,
+>   kalıcı not "Bitirdiğin her ders sayılır…" `:443`.
+> - "Premium ile Devam Et" Sprint A'da kalktı; birincil eylem her zaman bir öğrenme eylemi
+>   (`homePrimary`, `src/utils/dailyAllowance.ts`). Zorlu ikonu `barbell-outline` `:360`
+>   (birincil) ve `:609` (satır).
+> - Ödüllü metin butonu `:494-497`, kilit satırı `:567`, `ActionRow` 64 pt
+>   (`ActionRow.tsx:76`).
+> - Hedef `dailyGoal(state)` (`:141`): **bitirilen ders sayısı**
+>   (`dailyLessonsCompleted`, `FINISH_LESSON`), free 2 / Premium 1, `done` hedefe kırpılı.
+>   Aşağıdaki "`dailyProgress` yalnızca ilk denemede doğruyla artar" maddesi Sprint A
+>   öncesine aittir.
+> Faz 4 sonrası Ana ekran: §2.7.
+
 - Hero: `BrandSurface` gradyanı; selam, seviye, seri/puan çipleri, "Günlük hedef" çubuğu ve
   tek cümlelik açıklama (`HomeScreen.tsx:398-468`; not `:462-466`).
 - Ana eylem hero'nun hemen altında: üstte gri alt başlık, altında `Button lg`
@@ -209,6 +225,48 @@ düşük, görsel regresyon riski orta (mobile-qa turu gerekir).
 
 ---
 
+### 2.7 Faz 4 sonucu (2026-12-13) — Ana ekran 2.0
+
+Dal `feat/ui2-phase4-home` (`ff21167` üstüne), ayrı draft PR. Öğrenme motoru, reklam,
+Premium fiyat/ödeme/yetki ve kalıcı veri şeması değişmedi; yeni bağımlılık yok.
+
+- **Hero (durum):** selam, seviye, seri/puan çipleri (MCI `fire` 18 / `star`), `GoalRing`
+  72 pt (sıkışık yazıda 56 pt, solda), "+N ders" çipi ve `WeekStrip`. Kalıcı not "Nasıl
+  sayılır?" uyarısına taşındı (44 pt). Yeni kullanıcıda çipler ve şerit yerine karşılama
+  cümlesi; sahte seri yok.
+- **`GoalRing` verisi:** `dailyLessonsCompleted` (kırpılmamış) + `dailyGoal().target`
+  (free 2, Premium 1). Hak (`lessonLocked`, başlatılan dersler) ve ilk denemede doğru
+  sayısından ayrı.
+- **Kutlama güvenliği (`src/utils/goalFeedback.ts`, oturum içi bellek):** Quiz yalnızca
+  aktif dersin bitişini işaretler; ana ekran odaklandığında bu işareti bir kez tüketir.
+  Halka yalnızca bu bitiş için dolar; kutlama yalnızca bu bitiş hedefi geçtiyse açılır.
+  Yeniden mount (Sonuçlar `replace('Main')`), sekme değişimi, yedekten dönüş, gün ve
+  Premium değişimi yeni durumu animasyonsuz gösterir. Halka dolumu ve panel yığının
+  `transitionEnd` olayını bekler (ölçülen fade ~0,56 s; 1,2 s yedek zamanlayıcı), yani
+  fade arkasında kaybolmaz. Reduce Motion: panel yerinde, halka tek adımda.
+- **Bugünün planı:** nötr kart (açıkta e1, koyuda kenar). `homePrimary` sırası ve CTA'lar
+  aynen; ikincil "Derse Başla · N yeni kelime", bonus satırı yalnızca politika izin verirse,
+  ders büyüklüğü (Premium) / kilit satırı (free). "Bugünkü derslerin tamam" yalnızca free
+  haklar bitti **ve** duraklatılmış ders yokken (önceden duraklatılmış dersle de
+  gösteriliyordu; HP1 testi önce kırmızıydı).
+- **Pratik 2×2:** Gök = Tekrar Et, Kayısı = Zorlu (`flag-outline`), Böğürtlen = Cümle Kur,
+  Deniz yeşili = Kelime Havuzu. Gerçek sayılar; boş/kilitli kart nötr ve etkileşimsiz metin.
+  Sıkışık yazıda, 350 pt altı genişlikte veya tek kartta tek sütun.
+- **Premium satırı:** sakin `ActionRow`, görünürlük kuralı aynen
+  (`lessonLocked && premiumPromptsAllowed`) + kutlama sırasında gizli. Ayarlar satırı
+  değişmedi.
+- **Kutlama paneli:** `celebrationGradient`, "Bugünkü hedefin tamam", ilk denemede doğru
+  sayısı, içinde öğrenme CTA'sı (beyaz buton). Ekranda tek gradyan (hero düzleşir). Reklam,
+  Premium, izin istemi yok; öğrenmeyi bekletmez.
+- **Dynamic Type sınırları:** başlıklar 1,5, plan metni 1,6, CTA 2; AX5'te birincil buton
+  5 durumda ilk ekranda.
+- **Ölçüm:** `test:theme` H1–H6 (yeni çiftler, metin ve grafik ayrı); Impeccable 26/40 →
+  32/40 (`.s8-local/p4/impeccable-critique-after.md`).
+- **Açık kalanlar:** açık modda aile kartı kenarı zemine 1,29–1,42 (tasarım eşiği 1,5,
+  WCAG değil); Tekrar Et kartı birincil CTA ile aynı eylemi gösterebilir (ızgara bilerek
+  sabit); AX5'te kart başlıkları sınırsız büyür; Sonuçlar'ın `replace('Main')` yığına yeni
+  `Main` ekler (önceden var). Gerçek cihazda VoiceOver, haptik ve performans test edilmedi.
+
 ## 3. Flashcard
 
 ### 3.1 Bugünkü durum
@@ -360,8 +418,16 @@ Bu bölüm §3.3'ün **uygulanan** hâlidir; çelişirse bu bölüm geçerlidir.
   için Iris dolgu (`#2A2455`) kartla (`#2A2550`) 1,00:1 — ölçüldü — kutu kayboluyordu; içe gömülü kuyu 1,35 dolgu + 1,57 kenar
   ayrım verir (dekoratif eşik, WCAG 1.4.11 değil — kutu etkileşimli değil).
 
-**Açık ürün kararı — erken "Teste geç"**
-"Teste geç" görülmeyen kartları da test eder: `QuizScreen` `state.sessionWords`'ün
+**Karar verildi (2026-12-13) — erken "Teste geç" yalnızca görülen kartları sorar.**
+Ürün sahibi onayladı; PR #20'de uygulandı ve `ff21167` ile `main`'de. Sözleşme:
+`FlashcardScreen.finishLesson` görülen kartları (`cardsSeen`) `FINISH_CARDS` ile tek adımda
+quiz kelimelerine, `lastLessonWordIds`'e ve kayıtlı derse yazar; görülmeyen kelimeler yeni
+kalır ve sonraki derslere gider (XP, SRS, zorlanılan listesi almaz). Hiç kart çizilmeden
+"Teste geç" hiçbir şey yapmaz. VoiceOver ipucu: "Şimdiye kadar gördüğün kartlarla teste
+geçer. Kalan kelimeler sonraki derslere kalır." `FINISH_LESSON` yine dersi bir kez sayar.
+Aşağıdaki paragraf kararın öncesini anlatır (tarihçe):
+
+~~"Teste geç" görülmeyen kartları da test eder:~~ `QuizScreen` `state.sessionWords`'ün
 tamamını soruyor, `finishLesson` yalnızca görülen alt kümeyi `lastLessonWordIds`'e yazıyor.
 Görülmeyen kelimeler normal XP, SRS planlaması ve yanlışta zorlanılan listesi alıyor;
 `FINISH_LESSON` kaç kart görüldüğünden bağımsız olarak günlük ders sayısını +1 artırıyor.
@@ -819,6 +885,20 @@ iOS 26.5 simulator, açık/koyu, varsayılan/XXXL/AX5, 375 pt genişlik, Reduce 
       açıkta 4,55, koyuda Faz 1'den sonra **5,74** (eski 5,05). Boş halkanın kartta
       seçilebilir olup olmadığı bağlandığı yüzeyde ölçülmeli.
     - **Premium hedefi 1 ile 2 çelişkisi** açık (yukarıda). Faz 1 hedefi değiştirmedi.
+  - **Faz 4'te kapandı (2026-12-13).** Hepsi bağlanırken çözüldü; ayrıntı §2.7.
+    - Hedef: free 2, Premium 1 (ürün kararı; kod zaten böyleydi).
+    - Gerçek hedef ve çizilen segment ayrı: `goalRingModel` en çok 4 segment çizer, ama
+      tamamlanmayı gerçek hedefe göre verir; 4'ten büyük hedef 4. derste "tamam" demez.
+    - Geçersiz hedef (0, negatif, `NaN`): `target 0`, asla tamam değil, "Günlük hedef
+      bilinmiyor" okunur.
+    - "+N ders" çipi çizildi; halkanın erişilebilirlik değeri gerçek sayıyı söyler.
+    - Kutlama yalnızca Quiz'in işaretlediği gerçek ders bitişi ana ekrana dönüşte
+      görüldüğünde (`src/utils/goalFeedback.ts`); yedekten dönüş, gün değişimi, Premium
+      değişimi ve yeniden mount yeni durumu animasyonsuz gösterir.
+    - AX5: hero sıkışık düzende (halka solda, 56 pt), plan kartının birincil butonu ilk
+      ekranda (5 durumda ölçüldü).
+    - Boş iz: düz halka yalnızca kutlama sırasında (hedef tamam) görünür, yani boş düz iz
+      hiç çizilmez; 1,18 oranı pratikte görünmez.
 
 ---
 
@@ -845,6 +925,14 @@ iOS 26.5 simulator, açık/koyu, varsayılan/XXXL/AX5, 375 pt genişlik, Reduce 
 - **Kutlama:** 7 günün hepsi doluysa şerit bir kez Kor parıltısı (opaklık 0 → 1 → 0,
   celebrate 700); Reduce Motion: statik.
 - **Yeniden kullanım:** aynı bileşen İstatistik ekranının tepesine (rapor §5, ayrı iş).
+- **Faz 4'te uygulanan v1 (2026-12-13):** `src/utils/weekStrip.ts` (`weekStripModel`),
+  `src/components/WeekStrip.tsx`. Yukarıdan farkları:
+  - Yalnızca üç durum: yapıldı, bugün, bilinmiyor. Koşunun önceki günü de "bilinmiyor"
+    çizilir (seri bir yedekten dönebilir; "yapılmadı" iddiası yok).
+  - Yapıldı = dolu disk + `checkmark` 16; bugün = 2 pt halka; bilinmiyor = 6 pt nokta.
+  - Tüm şerit tek erişilebilir öğe: "Son 7 gün. Son 7 günde N gün çalıştığın biliniyor.
+    Bugün çalıştın / henüz çalışmadın."
+  - 7/7 parıltısı yapılmadı (kapsam dışı). `studyDays` eklenmedi.
 
 ---
 
@@ -899,3 +987,9 @@ hâlâ faz bazında onay bekler.
 
 Her faz ayrı PR; her görsel adım önce simulator'da, sonra cihazda (haptik yalnızca cihazda
 doğrulanır).
+
+**Durum (2026-12-13):** Faz 0–3 `main`'de (Faz 3: PR #20, `ff21167`). Faz 4 ayrı draft PR
+(`feat/ui2-phase4-home`), sonuç §2.7. Faz 5 (`studyDays`, `goalCelebratedDay`) yapılmadı;
+Faz 4 kutlamayı oturum içi bellekle tekrar etmez, bu yüzden Faz 5 artık zorunlu değil,
+yalnızca uygulama yeniden başlatıldıktan sonraki davranış ve WeekStrip'in "bilinmiyor"
+günleri için gerekir.
