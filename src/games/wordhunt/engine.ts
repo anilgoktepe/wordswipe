@@ -161,6 +161,7 @@ export function generate({ lang, level, seed, pool, prefer = [] }: {
 
 /** Each word spells itself on one straight line inside the grid and appears once. */
 export function validate(p: Puzzle): { ok: boolean; reason: string } {
+  if (new Set(p.words.map(w => w.word)).size !== p.words.length) return { ok: false, reason: 'a word is listed twice' };
   for (const w of p.words) {
     const ls = letters(w.word);
     if (w.cells.length !== ls.length) return { ok: false, reason: `${w.word}: cell count` };

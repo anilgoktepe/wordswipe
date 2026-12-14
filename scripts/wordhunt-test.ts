@@ -215,6 +215,7 @@ test('P2: a saved game keeps its own puzzle and round-trips; anything broken sta
     ['letter outside the alphabet', JSON.stringify({ ...good, puzzle: foreign })],
     ['word cells do not spell it', JSON.stringify({ ...good, puzzle: bent })],
     ['words not an array', JSON.stringify({ ...good, puzzle: { ...puzzle, words: {} } })],
+    ['the same word twice', JSON.stringify({ ...good, puzzle: { ...puzzle, words: [...puzzle.words, puzzle.words[0]] } })],
     ['found not strings', JSON.stringify({ ...good, found: [1] })],
     ['negative score', JSON.stringify({ ...good, score: -1 })],
   ] as const) eq(E.parseSave(raw), null, label);
@@ -297,6 +298,34 @@ test('K5: "in my collection" matches the English word the way Add Word does', ()
   const mine = [custom(9000000000003, 'Pencil ', 'kalem')];
   eq(K.inCollection('pencil', mine), true, 'trim + lower case');
   eq(K.inCollection('pen', mine), false, 'different word');
+});
+
+test('K6: Add is offered only for words that are not yet in the collection or in study', () => {
+  const K = pack();
+  const pk = K.buildPack('en', 1, vocab(), [custom(9000000000004, 'kettle', 'çaydanlık')]);
+  const builtin = Object.values(pk.entries).find((e: any) => !e.custom) as any;
+  const mine = pk.entries.KETTLE;
+  const customs = [custom(9000000000004, 'kettle', 'çaydanlık')];
+  eq(K.collectionStatus(mine, customs, {}), 'mine', 'a collection word is already mine');
+  eq(K.collectionStatus(builtin, customs, {}), 'add', 'an unseen built-in word can be added');
+  eq(K.collectionStatus(builtin, customs, { [builtin.vocabId]: { correctCount: 0, wrongCount: 0 } }), 'studying',
+    'a built-in word with any progress record (seeded, met, learned) is never copied: the copy would hide its progress');
+  eq(K.collectionStatus(builtin, [custom(9000000000005, builtin.en.toUpperCase() + ' ', 'x')], {}), 'mine',
+    'a built-in word already added by hand counts as mine');
+});
+
+test('L1: the UI language follows the first preferred device language, not the app locale', () => {
+  let S: any;
+  try { S = require('../src/games/wordhunt/strings'); }
+  catch (e) { throw new Error(`src/games/wordhunt/strings loads: ${String(e).slice(0, 160)}`); }
+  ok(typeof S.pickUiLang === 'function', 'strings exports pickUiLang');
+  eq(S.pickUiLang(['tr-TR', 'en-US']), 'tr', 'Turkish device');
+  eq(S.pickUiLang(['tr']), 'tr', 'bare tr');
+  eq(S.pickUiLang(['TR-tr']), 'tr', 'any casing');
+  eq(S.pickUiLang(['en-TR']), 'en', 'English speaker in Turkey (what Intl reports on a Turkish phone too, so it cannot be the source)');
+  eq(S.pickUiLang(['de-DE', 'tr-TR']), 'en', 'only the first choice counts');
+  eq(S.pickUiLang([]), 'tr', 'unknown → Turkish, like the rest of the app');
+  eq(S.pickUiLang(undefined), 'tr', 'unreadable → Turkish');
 });
 
 // ─── Summary ─────────────────────────────────────────────────────────────────

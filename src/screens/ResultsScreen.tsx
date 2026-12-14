@@ -201,7 +201,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
       const time = `${String(state.reminder.hour).padStart(2, '0')}:${String(state.reminder.minute).padStart(2, '0')}`;
       Alert.alert(
         'Günlük hatırlatma',
-        `Günde en fazla bir hatırlatma gönderelim mi (saat ${time})? Tekrar zamanı gelen kelimen varsa sayısını söyler; o gün çalıştıysan gelmez. Saati Ayarlar'dan değiştirebilirsin.`,
+        `Günde en fazla bir hatırlatma gönderelim mi (saat ${time})? O gün çalıştıysan gelmez. Saati Ayarlar'dan değiştirebilirsin.`,
         [
           { text: 'Şimdi değil', style: 'cancel', onPress: () => dispatch({ type: 'SET_REMINDER', patch: { prompted: true } }) },
           {

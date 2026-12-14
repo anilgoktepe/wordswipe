@@ -3,14 +3,17 @@
 
 export type UiLang = 'tr' | 'en';
 
-/** Device language: Turkish → Turkish UI, anything else → English. */
-export function deviceUiLang(): UiLang {
-  try {
-    const loc = Intl.DateTimeFormat().resolvedOptions().locale || '';
-    return loc.toLowerCase().startsWith('tr') ? 'tr' : 'en';
-  } catch {
-    return 'tr';
-  }
+/**
+ * UI language from the device's preferred languages, first choice only:
+ * Turkish → Turkish UI, anything else → English, unknown → Turkish like the
+ * rest of the app.  Pass the user's language list, not `Intl`: on iOS the app
+ * locale falls back to the bundle's only localization, so a Turkish phone
+ * reports `en-TR` there.
+ */
+export function pickUiLang(langs: readonly string[] | undefined): UiLang {
+  const first = langs?.[0];
+  if (typeof first !== 'string' || !first) return 'tr';
+  return first.toLowerCase().startsWith('tr') ? 'tr' : 'en';
 }
 
 const TR = {
@@ -32,6 +35,7 @@ const TR = {
   listen: 'Dinle',
   add: 'Kelimelerime ekle',
   added: 'Kelimelerinde',
+  studying: 'Derslerinde',
   close: 'Kapat',
   cell: (ch: string, r: number, c: number) => `${ch}, satır ${r}, sütun ${c}`,
   cellHintStart: 'Kelimenin ilk harfi olarak seçer',
@@ -62,6 +66,7 @@ const EN: typeof TR = {
   listen: 'Listen',
   add: 'Add to my words',
   added: 'In my words',
+  studying: 'In your lessons',
   close: 'Close',
   cell: (ch, r, c) => `${ch}, row ${r}, column ${c}`,
   cellHintStart: 'Chooses the first letter of a word',

@@ -20,8 +20,10 @@ import {
   ActivityIndicator,
   useWindowDimensions,
   GestureResponderEvent,
+  Platform,
+  Settings,
 } from 'react-native';
-import type { HostInstance } from 'react-native';
+import type { HostInstance, ScrollViewInstance } from 'react-native';
 import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -36,12 +38,25 @@ import {
   Cell, COMBO_WINDOW_MS, GameLang, MAX_LEVEL, WordHuntSave,
   generate, lineCells, matchLine, wordPoints,
 } from '../games/wordhunt/engine';
-import { buildPack, inCollection, HuntEntry } from '../games/wordhunt/pack';
+import { buildPack, collectionStatus, HuntEntry } from '../games/wordhunt/pack';
 import { loadGame, saveGame, loadLang, saveLang } from '../games/wordhunt/storage';
-import { STRINGS, deviceUiLang } from '../games/wordhunt/strings';
+import { STRINGS, pickUiLang } from '../games/wordhunt/strings';
 
 const vocabulary = getLocalWords();
-const UI = STRINGS[deviceUiLang()];
+/** The user's preferred languages.  iOS keeps them in AppleLanguages; Intl
+ *  there is clamped to the app's only localization (en). */
+function deviceLangs(): string[] | undefined {
+  try {
+    if (Platform.OS === 'ios') {
+      const v = Settings.get('AppleLanguages');
+      if (Array.isArray(v)) return v;
+    }
+    return [Intl.DateTimeFormat().resolvedOptions().locale];
+  } catch {
+    return undefined;
+  }
+}
+const UI = STRINGS[pickUiLang(deviceLangs())];
 const FAMILIES = ['iris', 'sky', 'apricot', 'blackberry', 'seaGreen'] as const;
 /** Collection words per puzzle: enough to meet your own words, not every puzzle full of them. */
 const PREFER_PER_PUZZLE = 2;
@@ -121,8 +136,15 @@ export const WordHuntScreen: React.FC<Props> = ({ navigation }) => {
   const gridSize = Math.min(windowWidth - spacing.md * 2, 440);
   const cellSize = gridSize / n;
   const gridRef = useRef<HostInstance>(null);
+  // Opening a meaning panel grows the list below the grid; on a full grid
+  // its buttons land under the fold.  Scroll to them once the content grows.
+  const belowRef = useRef<ScrollViewInstance>(null);
+  const revealPanel = useRef(false);
   const origin = useRef({ x: 0, y: 0 });
   const measure = () => gridRef.current?.measureInWindow((x, y) => { origin.current = { x, y }; });
+  // The grid can lay out while the push transition still slides it in; the
+  // position measured then is off by the slide.  Measure again once it ends.
+  useEffect(() => navigation.addListener('transitionEnd', measure), [navigation]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Selection → find ───────────────────────────────────────────────────────
   const commit = (cells: Cell[]) => {
@@ -263,7 +285,7 @@ export const WordHuntScreen: React.FC<Props> = ({ navigation }) => {
   };
   const addToCollection = (e: HuntEntry) => {
     const key = normalizeWordKey(e.en);
-    if (added.current.has(key) || inCollection(e.en, state.customWords)) return;
+    if (added.current.has(key) || collectionStatus(e, state.customWords, state.wordProgress) !== 'add') return;
     added.current.add(key);
     const src = vocabulary.find(w => w.id === e.vocabId);
     const now = Date.now();
@@ -375,9 +397,18 @@ export const WordHuntScreen: React.FC<Props> = ({ navigation }) => {
             ))}
           </Animated.View>
 
-          <ScrollView style={styles.below} contentContainerStyle={styles.belowContent}>
+          <ScrollView
+            ref={belowRef}
+            style={styles.below}
+            contentContainerStyle={styles.belowContent}
+            onContentSizeChange={() => {
+              if (!revealPanel.current) return;
+              revealPanel.current = false;
+              belowRef.current?.scrollToEnd({ animated: !reduceMotion });
+            }}
+          >
             {done ? (
-              <View style={[styles.card, { backgroundColor: theme.surfaceRaised, borderColor: theme.surfaceRaisedBorder }, elevation(theme, 'md')]}>
+              <View style={[styles.card, { backgroundColor: theme.surfaceRaised, borderColor: theme.surfaceRaisedBorder, marginTop: 0, marginBottom: spacing.md }, elevation(theme, 'md')]}>
                 <Text style={[styles.doneTitle, { color: theme.text }]} accessibilityRole="header">{UI.doneTitle}</Text>
                 <Text style={[styles.body, { color: theme.textSecondary }]}>{UI.doneBody(game.score)}</Text>
                 <Button
@@ -409,7 +440,7 @@ export const WordHuntScreen: React.FC<Props> = ({ navigation }) => {
                 return (
                   <TouchableOpacity
                     key={w.word}
-                    onPress={() => { hapticLight(); setOpen(isOpen ? null : w.word); }}
+                    onPress={() => { hapticLight(); revealPanel.current = !isOpen; setOpen(isOpen ? null : w.word); }}
                     style={[styles.chip, { backgroundColor: tone.fill, borderColor: isOpen ? tone.ink : tone.fill }]}
                     accessibilityRole="button"
                     accessibilityLabel={UI.wordDone(w.word)}
@@ -428,7 +459,7 @@ export const WordHuntScreen: React.FC<Props> = ({ navigation }) => {
                 lang={lang}
                 word={open}
                 entry={entry}
-                inMine={!!entry && (entry.custom || inCollection(entry.en, state.customWords))}
+                status={entry ? collectionStatus(entry, state.customWords, state.wordProgress) : 'mine'}
                 onListen={speak}
                 onAdd={addToCollection}
                 onClose={() => setOpen(null)}
@@ -453,9 +484,10 @@ export const WordHuntScreen: React.FC<Props> = ({ navigation }) => {
 };
 
 const MeaningPanel: React.FC<{
-  theme: Theme; lang: GameLang; word: string; entry?: HuntEntry; inMine: boolean;
+  theme: Theme; lang: GameLang; word: string; entry?: HuntEntry; status: 'mine' | 'studying' | 'add';
   onListen: (e: HuntEntry) => void; onAdd: (e: HuntEntry) => void; onClose: () => void;
-}> = ({ theme, lang, word, entry, inMine, onListen, onAdd, onClose }) => {
+}> = ({ theme, lang, word, entry, status, onListen, onAdd, onClose }) => {
+  const inMine = status !== 'add';
   const headword = entry ? (lang === 'en' ? entry.en : entry.tr) : word.toLowerCase();
   const meaning = entry ? (lang === 'en' ? entry.tr : entry.en) : null;
   const example = entry ? (lang === 'en' ? entry.example : entry.exampleTr) : undefined;
@@ -485,13 +517,13 @@ const MeaningPanel: React.FC<{
             icon={<Ionicons name="volume-high" size={16} color={theme.primary} />}
           />
           <Button
-            title={inMine ? UI.added : UI.add}
+            title={status === 'mine' ? UI.added : status === 'studying' ? UI.studying : UI.add}
             variant={inMine ? 'ghost' : 'secondary'}
             size="sm"
             theme={theme}
             disabled={inMine}
             onPress={() => onAdd(entry)}
-            icon={<Ionicons name={inMine ? 'bookmark' : 'bookmark-outline'} size={16} color={theme.primary} />}
+            icon={<Ionicons name={status === 'mine' ? 'bookmark' : status === 'studying' ? 'school-outline' : 'bookmark-outline'} size={16} color={theme.primary} />}
           />
         </View>
       )}

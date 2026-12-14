@@ -63,3 +63,17 @@ export function inCollection(en: string, custom: Word[]): boolean {
   const key = en.toLowerCase().trim();
   return custom.some(w => w.word.toLowerCase().trim() === key);
 }
+
+/**
+ * What "Add to my words" may do for an entry.  A built-in word that already
+ * has a progress record (seeded by a lesson, met, learned or difficult) is
+ * never copied into the collection: getEffectiveVocab would then hide the
+ * built-in entry and, with it, that progress.
+ */
+export function collectionStatus(
+  e: HuntEntry, custom: Word[], progress: Record<number, unknown>,
+): 'mine' | 'studying' | 'add' {
+  if (e.custom || inCollection(e.en, custom)) return 'mine';
+  if (progress[e.vocabId] !== undefined) return 'studying';
+  return 'add';
+}
