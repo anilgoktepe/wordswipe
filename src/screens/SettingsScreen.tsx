@@ -285,7 +285,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Silinir: puan, seri, doğru bildiğin ve zorlandığın kelimeler, tekrar takvimi, istatistikler ve yarım kalan ders. Tekrar Et boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
+      'Silinir: puan, seri, doğru bildiğin ve zorlandığın kelimeler, kelime ilerlemen, istatistikler ve yarım kalan ders. Ders boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
         'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve bugün kullandığın ders hakları.\n\n' +
         'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Kopyaya Dön" ile geri dönebilirsin.\n\n' +
         'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
@@ -485,10 +485,10 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
             <Divider theme={theme} />
 
-            {/* Review session size */}
+            {/* Session size (lessons and the difficult-word quiz) */}
             <SettingRow
-              icon={<MaterialCommunityIcons name="refresh" size={iconSize.md} color={theme.primary} />}
-              title="Tekrar Et Boyutu"
+              icon={<MaterialCommunityIcons name="cards-outline" size={iconSize.md} color={theme.primary} />}
+              title="Ders Boyutu"
               subtitle={`${isPremium ? lessonSize : FREE_SESSION_CAP} kelime`}
               onPress={() => setShowSizePicker(!showSizePicker)}
               accessibilityState={{ expanded: showSizePicker }}
@@ -497,7 +497,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
             {/* Size Picker */}
             {showSizePicker && (
-              <View accessibilityRole="radiogroup" accessibilityLabel="Tekrar et boyutu">
+              <View accessibilityRole="radiogroup" accessibilityLabel="Ders boyutu">
                 {(ALL_LESSON_SIZES as number[]).map(size => {
                   const isLocked = !isPremium && size > FREE_SESSION_CAP;
                   const isSelected = isPremium
@@ -511,8 +511,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                           if (isLocked) {
                             setPremiumModal({
                               visible: true,
-                              featureTitle: 'Daha Uzun Tekrar Seansları',
-                              featureDescription: '8, 10, 15 ve 20 kelimelik tekrar seansları Premium ile açılır.',
+                              featureTitle: 'Daha Uzun Dersler',
+                              featureDescription: '8, 10, 15 ve 20 kelimelik dersler Premium ile açılır.',
                             });
                             return;
                           }
@@ -601,7 +601,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                       ios_backgroundColor={theme.border}
                       accessibilityRole="switch"
                       accessibilityLabel="Günlük hatırlatma"
-                      accessibilityHint="Günde en fazla bir hatırlatma; tekrar zamanı gelen kelime varsa sayısını söyler"
+                      accessibilityHint="Günde en fazla bir hatırlatma; o gün çalıştıysan gelmez"
                       accessibilityState={{ checked: reminder.enabled }}
                     />
                   }

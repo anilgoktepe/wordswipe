@@ -14,6 +14,7 @@ import { SentenceBuilderScreen } from '../screens/SentenceBuilderScreen';
 import { PremiumScreen } from '../screens/PremiumScreen';
 import { MyWordsScreen } from '../screens/MyWordsScreen';
 import { AddWordScreen } from '../screens/AddWordScreen';
+import { WordHuntScreen } from '../screens/WordHuntScreen';
 import { TabNavigator } from './TabNavigator';
 import { useDailyReminder } from '../hooks/useDailyReminder';
 
@@ -21,7 +22,7 @@ const vocabulary = getLocalWords();
 
 export type RootStackParamList = {
   LevelSelection: undefined;
-  Main: { initialTab?: 'home' | 'myWords' | 'sentenceBuilder' | 'stats' | 'settings' } | undefined;
+  Main: { initialTab?: 'home' | 'myWords' | 'stats' | 'settings' } | undefined;
   Flashcard: undefined;
   Quiz: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords' } | undefined;
   Results: undefined;
@@ -32,6 +33,7 @@ export type RootStackParamList = {
   Premium: undefined;
   MyWords: undefined;
   AddWord: undefined;
+  WordHunt: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -209,6 +211,11 @@ export const AppNavigator: React.FC = () => {
           name="AddWord"
           component={AddWordScreen}
           options={{ animation: 'slide_from_bottom' }}
+        />
+        <Stack.Screen
+          name="WordHunt"
+          component={WordHuntScreen}
+          options={{ animation: 'slide_from_right', gestureEnabled: false }}
         />
       </Stack.Navigator>
     </NavigationContainer>

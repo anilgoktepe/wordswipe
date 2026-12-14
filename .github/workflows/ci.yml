@@ -125,3 +125,11 @@ jobs:
       - name: Theme token tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:theme
+
+      # Word Hunt (Global 3.0): the real puzzle generator in both languages —
+      # every word on one straight line and found exactly once, Turkish
+      # casing, selection snapping, save parsing, packs from the app's own
+      # vocabulary.  Pure, no device.
+      - name: Word Hunt engine tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:wordhunt

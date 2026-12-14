@@ -319,12 +319,8 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   // Same redo session as before: no daily right, not saved, no streak bonus.
   const handleRetryWrong = () => _execRetryWrong();
 
-  const handleSentenceBuilder = () => {
-    const wordIds = state.sessionWords?.length
-      ? state.sessionWords.map(w => w.id)
-      : undefined;
-    navigation.navigate('SentenceBuilder', wordIds ? { wordIds } : undefined);
-  };
+  // Global 3.0: the next step after a lesson is a game, not Sentence Builder.
+  const handleWordHunt = () => navigation.navigate('WordHunt');
 
   const wrongCount = results?.wrongWordIds.length ?? 0;
   const wrongWords = effectiveVocab.filter(w => results?.wrongWordIds?.includes(w.id));
@@ -391,7 +387,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
               <View style={styles.noteRow}>
                 <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                 <Text style={[styles.note, styles.noteFlex, { color: theme.textSecondary }]}>
-                  Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz; o kelimeler tekrar listene eklenir.
+                  Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz; o kelimeler zorlu kelimelerine eklenir.
                 </Text>
               </View>
             )}
@@ -439,8 +435,8 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
                 />
               )}
               <Button
-                title="Bu Kelimelerle Cümle Kur"
-                onPress={handleSentenceBuilder}
+                title="Kelime Avı Oyna"
+                onPress={handleWordHunt}
                 variant="ghost"
                 theme={theme}
                 size="md"

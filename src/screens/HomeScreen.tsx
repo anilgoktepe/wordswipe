@@ -26,7 +26,7 @@ import { GoalRing } from '../components/GoalRing';
 import { WeekStrip } from '../components/WeekStrip';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
-import { countMet, countKnownCorrect } from '../utils/progressStats';
+import { countMet } from '../utils/progressStats';
 import { Theme, getTheme, toneColors, brand, spacing, radius, typography, minTouch, motion, elevation } from '../utils/theme';
 import { goalRingModel } from '../utils/goalRing';
 import { homeGoalInit, homeGoalStep, type HomeGoalEvent, lastShownGoal, peekLessonFinished, rememberShownGoal, takeLessonFinished } from '../utils/goalFeedback';
@@ -42,7 +42,6 @@ import { PremiumGateModal } from '../components/MonetizationModals';
 import { REWARDED_UNIT_ID } from '../config/adConfig';
 import { rewardedAvailability, rewardedChoice, rewardedLabel } from '../utils/adPolicy';
 import { adConsent, useConsentStatus } from '../services/adConsent';
-import { reviewSubtitle } from '../utils/reviewQueue';
 import { newLessonId, type SavedLessonKind } from '../utils/activeLesson';
 import {
   bonusWordsActive as bonusWordsActiveFor,
@@ -52,7 +51,6 @@ import {
   homePremiumRow,
   premiumPromptsAllowed,
   dailyGoal,
-  homePrimary,
 } from '../utils/dailyAllowance';
 
 const { width } = Dimensions.get('window');
@@ -154,7 +152,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const compact = fontScale >= COMPACT_FONT_SCALE;
   const oneColumn = compact || windowWidth < 350;
 
-  const { state, dispatch, getDailyWords, getDifficultWordObjects, getReviewQueue, getActiveLessonWords } = useApp();
+  const { state, dispatch, getDailyWords, getDifficultWordObjects, getActiveLessonWords } = useApp();
   // Entrance: one short fade, skipped under Reduce Motion.
   const reduceMotion = useReduceMotion();
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -214,7 +212,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   // If the user was previously premium (or has a stale default of 20), and
   // is now free, quietly reset their lesson size to the free base of 5.
   const lessonSize = state.lessonSize ?? 20;
-  const reviewCap  = isPremium ? lessonSize : FREE_SESSION_CAP;
   useEffect(() => {
     if (!isPremium && lessonSize > FREE_SESSION_CAP) {
       dispatch({ type: 'SET_LESSON_SIZE', size: FREE_SESSION_CAP });
@@ -329,14 +326,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   // seenCount = words met: graded in a quiz at least once, not just seeded at
   // session start (progressStats countMet; built-in and custom words).
   const difficultWords = getDifficultWordObjects();
-  // Tekrar Et (utils/reviewQueue buildReviewQueue): while any review is due,
-  // the session holds due words only — most overdue first, difficult words
-  // capped and interleaved — and words left out by the cap stay due for the
-  // next session.  With nothing due it offers extra practice (closest to due,
-  // skipping the last review session): a success there does not move the
-  // schedule, a wrong answer still does.
-  const reviewQueue = getReviewQueue(reviewCap);
-  const reviewSessionSize = reviewQueue.words.length;
 
   const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
   const seenCount = countMet(effectiveVocab, state.wordProgress);
@@ -402,14 +391,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       : difficultWords.slice(0, FREE_SESSION_CAP);
     dispatch({ type: 'SET_SESSION_WORDS', words });
     navigation.navigate('Quiz', { source: 'difficult', focus: 'difficult' });
-  };
-
-  const handleReviewWords = () => {
-    const words = reviewQueue.words;
-    if (words.length === 0) return;
-    dispatch({ type: 'SET_LAST_REVIEW_WORDS', wordIds: words.map(w => w.id) });
-    dispatch({ type: 'SET_SESSION_WORDS', words });
-    navigation.navigate('Quiz', { source: 'review' });
   };
 
   // ── Bonus words rewarded ad ───────────────────────────────────────────────
@@ -478,15 +459,9 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     });
   };
 
-  // Words known correct (first attempt, at least once) for the Cümle Kur badge:
-  // the same set as the Sentence Builder pool (progressStats).
-  const learnedCount = countKnownCorrect(effectiveVocab, state.wordProgress);
-
-
   // ── Today plan ───────────────────────────────────────────────────────────
   // Everything below is derived per render (no memo), so the midnight
   // CHECK_NEW_DAY state change refreshes goal, due count and lesson gate.
-  const dueCount = reviewQueue.mode === 'due' ? reviewQueue.dueCount : 0;
   const isNewUser = seenCount === 0 && state.xp === 0 && state.streak === 0;
   const isReturning = !isNewUser
     && state.streak === 0
@@ -499,14 +474,10 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const lessonLocked = lessonLockedFor(state) && !DEBUG_BYPASS_DAILY_LESSON_GATE;
   const canStartLesson = cappedDailyWords.length > 0 && !lessonLocked;
 
-  // Always a learning action — never Premium (H3).
-  const primary = homePrimary({
-    hasActiveLesson: !!activeLesson,
-    reviewMode: reviewQueue.mode,
-    canStartLesson,
-    difficultCount: difficultWords.length,
-    learnedCount,
-  });
+  // Global 3.0 (four modes): the lesson (Word Swipe → Word Quiz) while one
+  // can start, otherwise Word Hunt — never a scheduled review or Sentence
+  // Builder, never Premium (H3).
+  const primary: 'resume' | 'lesson' | 'hunt' = activeLesson ? 'resume' : canStartLesson ? 'lesson' : 'hunt';
 
   const lockedGateDescription =
     '8, 10, 15 ve 20 kelimelik dersler Premium üyeler için açık. Daha uzun derslerle bir oturumda daha çok kelime çalışırsın.';
@@ -515,30 +486,21 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const resumeSubtitle = activeLesson && activeLesson.day !== state.todayDate
     ? (isPremium ? 'Önceki günden kalan ders' : 'Önceki günden kalan ders · bugünkü hakkını kullanmaz')
     : 'Kaldığın yerden devam et';
+  const openWordHunt = () => navigation.navigate('WordHunt');
   const ctaTitle =
     primary === 'resume' ? 'Derse Devam Et'
-    : primary === 'review' ? 'Tekrara Başla'
     : primary === 'lesson' ? 'Derse Başla'
-    : primary === 'practice' ? 'Ekstra Pratik'
-    : primary === 'difficult' ? 'Zorlu Kelimeleri Çalış'
-    : 'Cümle Kur';
+    : 'Kelime Avı Oyna';
   const ctaSubtitle =
     primary === 'resume' ? resumeSubtitle
     : primary === 'lesson' ? `${cappedDailyWords.length} yeni kelime`
-    : primary === 'difficult' ? `${difficultWords.length} zorlu kelime`
-    : primary === 'sentence' ? 'Doğru bildiğin kelimelerle cümle kur'
-    : reviewSubtitle(reviewQueue);
+    : 'Harflerin arasında kelime bul · süre yok';
   const ctaIcon: React.ComponentProps<typeof Ionicons>['name'] =
-    primary === 'lesson' || primary === 'resume' ? 'play'
-    : primary === 'difficult' ? 'flag-outline'
-    : primary === 'sentence' ? 'create-outline'
-    : 'refresh';
+    primary === 'hunt' ? 'grid-outline' : 'play';
   const ctaPress =
     primary === 'resume' ? handleResumeLesson
-    : primary === 'review' || primary === 'practice' ? handleReviewWords
-    : primary === 'difficult' ? handleDifficultWords
-    : primary === 'sentence' ? () => navigation.navigate('SentenceBuilder')
-    : handleStartLesson;
+    : primary === 'lesson' ? handleStartLesson
+    : openWordHunt;
 
   // ── Hero colours: the brand field, or flat while the celebration panel
   // holds the screen's one gradient ──
@@ -663,9 +625,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   // "Done" only when the free lessons really finished (freeLessonsDone): the
   // gate counts started lessons, so a paused or discarded lesson locks it too.
   // Rights used without the goal reached get a neutral line, not a "done".
-  const nextStep = primary === 'none'
-    ? 'Yarın yeni kelimeler seni bekliyor.'
-    : 'Şimdi pratikle tekrar edebilirsin.';
+  const nextStep = 'Şimdi Kelime Avı oynayabilirsin.';
   const planStatus = lessonLocked && freeLessonsDone(state)
     ? {
         icon: 'checkmark-circle' as IconName,
@@ -682,15 +642,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       ? {
           icon: 'hand-right-outline' as IconName,
           color: theme.info,
-          text: dueCount > 0 ? `Yeniden hoş geldin — ${dueCount} kelimenin tekrarı birikti` : 'Yeniden hoş geldin',
+          text: 'Yeniden hoş geldin',
         }
       : null;
   const showSecondaryLesson = primary !== 'lesson' && !lessonLocked && cappedDailyWords.length > 0
     && !(primary === 'resume' && !isPremium);
   const showBonusOffer = canOfferLessonBonusAd && !bonusUnavailable && !bonusAdLoading;
   const showLessonSize = cappedDailyWords.length > 0 && (isPremium || (showPremiumPrompts && !lessonLocked));
-  const planHasContent = primary !== 'none' || !!planStatus || showSecondaryLesson || showBonusOffer
-    || (!isPremium && bonusAdLoading) || bonusWordsActive || showLessonSize;
 
   // White CTA on the celebration panel: indigo label (6.97:1 on white, test:theme H2).
   const panelButtonTheme: Theme = { ...theme, primaryFill: brand.onBrand, onPrimary: brand.gradient[0] };
@@ -743,21 +701,17 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                         ? `Bugün ${state.dailyProgress} kelimeyi ilk denemede doğru bildin.`
                         : 'Bitirdiğin her ders sayılır, yanlışların olsa bile.'}
                     </Text>
-                    {primary !== 'none' ? (
-                      <View style={styles.planCta}>
-                        <Text style={styles.celebrationNext} maxFontSizeMultiplier={PLAN_TEXT_MAX}>{ctaSubtitle}</Text>
-                        <Button
-                          title={ctaTitle}
-                          onPress={ctaPress}
-                          theme={panelButtonTheme}
-                          size="lg"
-                          maxFontSizeMultiplier={CTA_TEXT_MAX}
-                          icon={<Ionicons name={ctaIcon} size={20} color={brand.gradient[0]} />}
-                        />
-                      </View>
-                    ) : (
-                      <Text style={styles.celebrationNext}>Yarın yeni kelimeler seni bekliyor.</Text>
-                    )}
+                    <View style={styles.planCta}>
+                      <Text style={styles.celebrationNext} maxFontSizeMultiplier={PLAN_TEXT_MAX}>{ctaSubtitle}</Text>
+                      <Button
+                        title={ctaTitle}
+                        onPress={ctaPress}
+                        theme={panelButtonTheme}
+                        size="lg"
+                        maxFontSizeMultiplier={CTA_TEXT_MAX}
+                        icon={<Ionicons name={ctaIcon} size={20} color={brand.gradient[0]} />}
+                      />
+                    </View>
                     {/* The plan card is hidden while the panel shows: keep its lesson option. */}
                     {showSecondaryLesson && (
                       <TouchableOpacity
@@ -777,7 +731,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               )}
 
               {/* ── Today's plan ── */}
-              {!celebrating && planHasContent && (
+              {!celebrating && (
                 <View
                   style={[
                     styles.plan,
@@ -794,19 +748,17 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                     </View>
                   )}
 
-                  {primary !== 'none' && (
-                    <View style={styles.planCta}>
-                      <Text style={[styles.ctaSubtitle, { color: theme.textSecondary }]} maxFontSizeMultiplier={PLAN_TEXT_MAX}>{ctaSubtitle}</Text>
-                      <Button
-                        title={ctaTitle}
-                        onPress={ctaPress}
-                        theme={theme}
-                        size="lg"
-                        maxFontSizeMultiplier={CTA_TEXT_MAX}
-                        icon={<Ionicons name={ctaIcon} size={20} color={theme.onPrimary} />}
-                      />
-                    </View>
-                  )}
+                  <View style={styles.planCta}>
+                    <Text style={[styles.ctaSubtitle, { color: theme.textSecondary }]} maxFontSizeMultiplier={PLAN_TEXT_MAX}>{ctaSubtitle}</Text>
+                    <Button
+                      title={ctaTitle}
+                      onPress={ctaPress}
+                      theme={theme}
+                      size="lg"
+                      maxFontSizeMultiplier={CTA_TEXT_MAX}
+                      icon={<Ionicons name={ctaIcon} size={20} color={theme.onPrimary} />}
+                    />
+                  </View>
 
                   {showSecondaryLesson && (
                     <TouchableOpacity
@@ -897,19 +849,22 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               <Text accessibilityRole="header" style={[styles.sectionTitle, styles.practiceTitle, { color: theme.text }]} maxFontSizeMultiplier={HEADING_MAX}>Pratik</Text>
               {(() => {
                 const cards: React.ReactElement[] = [];
+                // Global 3.0: Word Hunt is the game; Zorlu Kelimeler is a Word
+                // Quiz content source; Kelime Havuzu is the word library.
+                cards.push(
+                  <PracticeCard
+                    key="hunt"
+                    family="sky"
+                    icon="grid-outline"
+                    title="Kelime Avı"
+                    subtitle="Harflerin arasında kelime bul · süre yok"
+                    onPress={openWordHunt}
+                    theme={theme}
+                    reduceMotion={reduceMotion}
+                  />,
+                );
                 if (!isNewUser) {
                   cards.push(
-                    <PracticeCard
-                      key="review"
-                      family="sky"
-                      icon="refresh"
-                      title="Tekrar Et"
-                      subtitle={reviewSubtitle(reviewQueue)}
-                      badge={dueCount > 0 ? dueCount : undefined}
-                      onPress={reviewQueue.mode === 'none' ? undefined : handleReviewWords}
-                      theme={theme}
-                      reduceMotion={reduceMotion}
-                    />,
                     <PracticeCard
                       key="difficult"
                       family="apricot"
@@ -923,28 +878,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                       theme={theme}
                       reduceMotion={reduceMotion}
                     />,
-                  );
-                }
-                cards.push(
-                  <PracticeCard
-                    key="sentence"
-                    family="blackberry"
-                    icon="create-outline"
-                    title="Cümle Kur"
-                    subtitle={learnedCount === 0
-                      ? 'Önce birkaç kelime öğren, sonra cümle kur'
-                      : isPremium
-                        ? 'Doğru bildiğin kelimelerle cümle kur, puan kazan'
-                        // Free gets the local quick check only, which never awards points.
-                        : 'Doğru bildiğin kelimelerle cümle kur'}
-                    badge={learnedCount > 0 ? `${learnedCount} kelime` : undefined}
-                    onPress={() => navigation.navigate('SentenceBuilder')}
-                    theme={theme}
-                    reduceMotion={reduceMotion}
-                  />,
-                );
-                if (!isNewUser) {
-                  cards.push(
                     <PracticeCard
                       key="pool"
                       family="seaGreen"
@@ -957,7 +890,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                     />,
                   );
                 }
-                // A lone card (new user: Cümle Kur only) takes the full width.
+                // A lone card (new user: Kelime Avı only) takes the full width.
                 const perRow = oneColumn || cards.length === 1 ? 1 : 2;
                 const rows: React.ReactElement[][] = [];
                 for (let i = 0; i < cards.length; i += perRow) rows.push(cards.slice(i, i + perRow));
@@ -978,7 +911,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                 <ActionRow
                   icon="sparkles"
                   title="Premium'la günde istediğin kadar ders"
-                  subtitle="Daha uzun dersler, AI cümle analizi"
+                  subtitle="Daha uzun dersler, günlük ders sınırı yok"
                   tone="neutral"
                   onPress={() => navigation.navigate('Premium')}
                   theme={theme}

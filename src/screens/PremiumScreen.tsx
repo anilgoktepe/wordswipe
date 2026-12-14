@@ -45,15 +45,6 @@ type Plan = 'monthly' | 'yearly';
 
 const BENEFITS = [
   {
-    icon: 'sparkles' as const,
-    iconLib: 'ion' as const,
-    title: 'Ayrıntılı yapay zekâ analizi',
-    desc: 'Cümlelerin için dilbilgisi, anlam ve doğallık geri bildirimi; Türkçe öğretici açıklamalar ve doğrulanmış, güvenli düzeltmeler.',
-    // The number comes from the server (GET /api/entitlement/policy); without
-    // an answer the line states that a limit exists but quotes none.
-    quotaNote: true,
-  },
-  {
     icon: 'book-open-variant' as const,
     iconLib: 'mci' as const,
     title: 'Daha uzun dersler',
@@ -68,8 +59,8 @@ const BENEFITS = [
   {
     icon: 'dumbbell' as const,
     iconLib: 'mci' as const,
-    title: 'Daha uzun tekrar ve pratik oturumları',
-    desc: 'Tekrar, zorlu kelimeler ve cümle kurma oturumları 5 kelimeyle sınırlı değil',
+    title: 'Daha uzun pratik oturumları',
+    desc: 'Zorlu kelime quizleri 5 kelimeyle sınırlı değil',
   },
   {
     icon: 'ban' as const,
@@ -98,10 +89,8 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   } = useSubscription();
 
   const [selectedPlan, setSelectedPlan] = useState<Plan>('yearly');
-  // Server sales policy: may a purchase start, and the daily analysis limit
-  // the server enforces.  null while it loads.
+  // Server sales policy: may a purchase start.  null while it loads.
   const [policy, setPolicy] = useState<PremiumPolicyAnswer | null>(null);
-  const dailyAnalysisLimit = policy?.dailyLimit ?? null;
   const policyRequest = useRef(0);
 
   const loadPolicy = useCallback(() => {
@@ -302,7 +291,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               Kelime ezberleme, İngilizceyi kullan
             </Text>
             <Text style={styles.heroDesc} maxFontSizeMultiplier={2}>
-              Ayrıntılı yapay zekâ analizi, daha uzun dersler ve reklamsız deneyimle daha doğru cümleler kur.
+              Daha uzun dersler, günlük ders sınırı olmadan ve reklamsız deneyimle daha çok kelime öğren.
             </Text>
           </BrandSurface>
 
@@ -344,11 +333,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.benefitTitle, { color: theme.text }]}>{item.title}</Text>
                   <Text style={[styles.benefitDesc, { color: theme.textSecondary }]}>
-                    {'quotaNote' in item
-                      ? `${item.desc} ${dailyAnalysisLimit !== null
-                          ? `Ayrıntılı analiz: günde ${dailyAnalysisLimit} cümleye kadar (adil kullanım)`
-                          : 'Ayrıntılı analiz günlük adil kullanım sınırına tabidir.'}`
-                      : item.desc}
+                    {item.desc}
                   </Text>
                 </View>
               </View>
@@ -409,7 +394,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                   message={BACKEND_CONFIGURED
                     ? 'Premium şu anda satışta değil. Mevcut aboneliğini aşağıdan geri yükleyebilir, App Store hesap ayarlarından yönetebilirsin.'
                     // Device test build: no backend to verify a purchase or a restore.
-                    : 'Bu test sürümünde Premium satın alma ve geri yükleme kullanılamıyor: uygulama sunucuya bağlı değil. Ücretsiz dersler, quiz, tekrar ve yerel cümle değerlendirmesi çalışır.'}
+                    : 'Bu test sürümünde Premium satın alma ve geri yükleme kullanılamıyor: uygulama sunucuya bağlı değil. Ücretsiz dersler, quiz ve kelime oyunları çalışır.'}
                   theme={theme}
                   style={styles.notice}
                 />

@@ -33,3 +33,7 @@ export const hapticError = () =>
 /** Warning notification — swipe "don't know" */
 export const hapticWarning = () =>
   run(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning));
+
+/** Selection tick — a drag moving onto another cell or option */
+export const hapticSelection = () =>
+  run(() => Haptics.selectionAsync());

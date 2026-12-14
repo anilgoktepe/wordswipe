@@ -38,13 +38,8 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   // Daily goal: the same numbers Home shows.
   const { done: goalDone, target: goalTotal } = dailyGoal(state);
 
-  let usedSum = 0;
   let recallSum = 0;
-  for (const w of metWords) {
-    const p = state.wordProgress[w.id];
-    usedSum += p.usedCorrect;
-    recallSum += p.recallCorrect;
-  }
+  for (const w of metWords) recallSum += state.wordProgress[w.id].recallCorrect;
   // Only answers counted since this version: earlier counts may be made up by
   // the pre-Sprint 7 migration (A9, utils/progressStats.ts).
   const quizRate = quizStatsRate(state.quizStats);
@@ -101,7 +96,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             </View>
           </View>
           <Text style={[styles.note, { color: theme.textSecondary }]}>
-            Çalışma serisi, çalıştığın günleri sayar. Puan yalnızca testteki ilk denemede doğru cevaplardan ve doğrulanmış cümlelerden gelir; İngilizce seviyeni göstermez.
+            Çalışma serisi, çalıştığın günleri sayar. Puan testteki ilk denemede doğru cevaplardan gelir; oyun puanları buna dahil değildir. İngilizce seviyeni göstermez.
           </Text>
         </View>
 
@@ -134,7 +129,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
               </View>
               <Text style={[styles.note, { color: theme.textSecondary }]}>
                 {quizRate.percent !== null
-                  ? 'Testlerde her sorunun yalnızca ilk cevabı sayılır; tekrar denemeler ve cümleler dahil değildir.'
+                  ? 'Testlerde her sorunun yalnızca ilk cevabı sayılır; tekrar denemeler dahil değildir.'
                   : `Oran, en az ${quizRate.needed} test cevabından sonra görünür (şu an ${quizRate.answered}).`}
                 {state.quizStats.since
                   ? ' Eski kayıtlarda bu ayrım olmadığı için yalnızca bu sürümden sonraki cevaplar sayılır.'
@@ -194,12 +189,6 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
               <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
                 Kullanım kanıtı
               </Text>
-              <View style={styles.statRow}>
-                <Text style={[styles.label, { color: theme.textSecondary, flex: 1 }]}>
-                  Cümlede doğru kullanım (doğrulanmış)
-                </Text>
-                <Text style={[styles.value, { color: theme.text }]}>{usedSum}</Text>
-              </View>
               <View style={styles.statRow}>
                 <Text style={[styles.label, { color: theme.textSecondary, flex: 1 }]}>
                   Türkçeden İngilizceye doğru seçim

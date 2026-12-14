@@ -1499,7 +1499,9 @@ test('WM7: the screens read these metrics from progressStats, not from their own
   const src = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').replace(/\/\/.*$/gm, '');
   const home = src('screens/HomeScreen.tsx');
   const settings = src('screens/SettingsScreen.tsx');
-  eq(/countKnownCorrect\(/.test(home) && /countMet\(/.test(home), true, 'Home uses countKnownCorrect and countMet');
+  // Global 3.0: Home no longer shows a known-correct count (it only fed the
+  // removed Cümle Kur card); it still counts met words through progressStats.
+  eq(/countMet\(/.test(home), true, 'Home uses countMet');
   eq(/p\.correctCount > 0 \|\| p\.wrongCount > 0|wp\.correctCount >= 1/.test(home), false, 'Home has no private filter');
   eq(/countKnownCorrect\(/.test(settings), true, 'Settings uses countKnownCorrect');
   eq(/p\.isLearned === true/.test(settings), false, 'Settings has no private filter');

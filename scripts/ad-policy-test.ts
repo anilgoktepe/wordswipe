@@ -649,9 +649,12 @@ async function main(): Promise<void> {
   }
   const eas = readJson('eas.json');
   check('F6 EAS production profile asks for production ads', eas.build?.production?.env?.EXPO_PUBLIC_AD_MODE === 'production');
-  check('F7 EAS testflight profile: store build with test ads',
-    eas.build?.testflight?.env?.EXPO_PUBLIC_AD_MODE === 'test' && eas.build?.testflight?.distribution === 'store');
-  check('F8 EAS preview profile: test ads', eas.build?.preview?.env?.EXPO_PUBLIC_AD_MODE === 'test');
+  // Global 3.0 (2026-12-14): the prototype is ad-free — every non-production
+  // profile builds with ads off; production keeps its own decision (F6).
+  check('F7 EAS testflight profile: store build with ads off (ad-free prototype)',
+    eas.build?.testflight?.env?.EXPO_PUBLIC_AD_MODE === 'off' && eas.build?.testflight?.distribution === 'store');
+  check('F8 EAS preview and development profiles: ads off (ad-free prototype)',
+    eas.build?.preview?.env?.EXPO_PUBLIC_AD_MODE === 'off' && eas.build?.development?.env?.EXPO_PUBLIC_AD_MODE === 'off');
   const pkg = readJson('package.json');
   check('F9 package.json engines: Node ≥ 22.13 (node:sqlite)', pkg.engines?.node === '>=22.13.0', String(pkg.engines?.node));
   check('F10 this suite is wired as test:ads', /ad-policy-test\.ts/.test(pkg.scripts?.['test:ads'] ?? ''));
