@@ -90,7 +90,7 @@ export interface HomeGoal {
 
 export type HomeGoalEvent =
   | { type: 'focus'; day: string; count: number; target: number; finishedDay: string | null; shown: ShownGoal | null; reduceMotion: boolean }
-  | { type: 'data'; day: string; count: number }
+  | { type: 'data'; day: string; count: number; target: number }
   | { type: 'blur' }
   | { type: 'inView'; day: string; count: number };
 
@@ -139,11 +139,15 @@ export function homeGoalStep(s: HomeGoal, e: HomeGoalEvent): HomeGoalStep {
     case 'data': {
       if (!s.focused) return { state: s, remember: null, cheer: false };
       const newDay = e.day !== s.ring.day;
+      // A new day, or a goal now above today's count (Premium ended), ends the
+      // celebration and any cheer still waiting for the fade.
+      const unmet = !(e.target > 0 && e.count >= e.target);
       const state: HomeGoal = {
         ...s,
         // A fill waiting for the fade keeps its start; `inView` brings the latest count.
         ring: s.pending && !newDay ? s.ring : { day: e.day, count: e.count, animate: false },
         ...(newDay ? { celebrating: false, pending: false, cheerPending: false } : null),
+        ...(unmet ? { celebrating: false, cheerPending: false } : null),
       };
       return { state, remember: { day: e.day, count: e.count }, cheer: false };
     }

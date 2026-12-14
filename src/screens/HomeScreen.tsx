@@ -49,6 +49,7 @@ import {
   lessonLocked as lessonLockedFor,
   canOfferLessonBonus,
   freeLessonsDone,
+  homePremiumRow,
   premiumPromptsAllowed,
   dailyGoal,
   homePrimary,
@@ -296,7 +297,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       });
       return;
     }
-    applyGoal({ type: 'data', day: today, count: lessonsToday });
+    applyGoal({ type: 'data', day: today, count: lessonsToday, target: goal.target });
     // Reduce Motion is read when focus begins; its change is the effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFocused, today, lessonsToday, goal.target, applyGoal]);
@@ -628,25 +629,24 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         </Text>
       ) : chips}
 
-      <View>
-        <View style={styles.weekHead}>
-          {!showWelcome && (
+      {/* Nothing to count yet on the welcome hero: no strip, no "Nasıl sayılır?". */}
+      {!showWelcome && (
+        <View>
+          <View style={styles.weekHead}>
             <Text style={[styles.weekTitle, { color: hc.sub }]} maxFontSizeMultiplier={1.3} importantForAccessibility="no" accessibilityElementsHidden>
               SON 7 GÜN
             </Text>
-          )}
-          <TouchableOpacity
-            onPress={() => Alert.alert('Nasıl sayılır?', HOW_COUNTED, [{ text: 'Tamam' }])}
-            style={styles.howLink}
-            accessibilityRole="button"
-            accessibilityLabel="Nasıl sayılır?"
-            accessibilityHint="Günlük hedefin ve son 7 günün nasıl sayıldığını açıklar"
-          >
-            <Ionicons name="information-circle-outline" size={16} color={hc.sub} />
-            <Text style={[styles.howText, { color: hc.sub }]} maxFontSizeMultiplier={1.5}>Nasıl sayılır?</Text>
-          </TouchableOpacity>
-        </View>
-        {!showWelcome && (
+            <TouchableOpacity
+              onPress={() => Alert.alert('Nasıl sayılır?', HOW_COUNTED, [{ text: 'Tamam' }])}
+              style={styles.howLink}
+              accessibilityRole="button"
+              accessibilityLabel="Nasıl sayılır?"
+              accessibilityHint="Günlük hedefin ve son 7 günün nasıl sayıldığını açıklar"
+            >
+              <Ionicons name="information-circle-outline" size={16} color={hc.sub} />
+              <Text style={[styles.howText, { color: hc.sub }]} maxFontSizeMultiplier={1.5}>Nasıl sayılır?</Text>
+            </TouchableOpacity>
+          </View>
           <WeekStrip
             now={Date.now()}
             streak={state.streak}
@@ -654,21 +654,29 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
             surface={flatHero ? 'plain' : 'brand'}
             theme={theme}
           />
-        )}
-      </View>
+        </View>
+      )}
     </>
   );
 
   // ── Today's plan: the one learning action, never Premium ──
-  // "Done" only when nothing is left half-way (freeLessonsDone): the gate
-  // counts started lessons, so a paused last lesson locks it before it ends.
+  // "Done" only when the free lessons really finished (freeLessonsDone): the
+  // gate counts started lessons, so a paused or discarded lesson locks it too.
+  // Rights used without the goal reached get a neutral line, not a "done".
+  const nextStep = primary === 'none'
+    ? 'Yarın yeni kelimeler seni bekliyor.'
+    : 'Şimdi pratikle tekrar edebilirsin.';
   const planStatus = lessonLocked && freeLessonsDone(state)
     ? {
         icon: 'checkmark-circle' as IconName,
         color: theme.correct,
-        text: primary === 'none'
-          ? 'Bugünkü derslerin tamam. Yarın yeni kelimeler seni bekliyor.'
-          : 'Bugünkü derslerin tamam. Şimdi pratikle tekrar edebilirsin.',
+        text: `Bugünkü derslerin tamam. ${nextStep}`,
+      }
+    : lessonLocked && !state.activeLesson
+    ? {
+        icon: 'information-circle-outline' as IconName,
+        color: theme.info,
+        text: `Bugünkü ders hakların kullanıldı. ${nextStep}`,
       }
     : isReturning
       ? {
@@ -965,8 +973,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                 );
               })()}
 
-              {/* ── Premium: a calm secondary row once today's free lessons are used ── */}
-              {lessonLocked && showPremiumPrompts && !celebrating && (
+              {/* ── Premium: a calm secondary row once today's free goal is finished ── */}
+              {homePremiumRow(state) && !DEBUG_BYPASS_DAILY_LESSON_GATE && !celebrating && (
                 <ActionRow
                   icon="sparkles"
                   title="Premium'la günde istediğin kadar ders"

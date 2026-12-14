@@ -3007,8 +3007,8 @@ test('GF5: a day change while the panel shows ends the celebration', () => {
   const shown = { day: GD, count: 1 };
   const v = homeVisit(homeStart(shown, 2, 2, GD), [homeFocus(shown, 2, 2, GD), { type: 'inView', day: GD, count: 2 }]);
   eq(v.state.celebrating, true, 'precondition: the goal was just reached');
-  eq(homeVisit(v.state, [{ type: 'data', day: GD, count: 2 }]).state.celebrating, true, 'same day: the panel stays');
-  const midnight = homeVisit(v.state, [{ type: 'data', day: GN, count: 0 }]);
+  eq(homeVisit(v.state, [{ type: 'data', day: GD, count: 2, target: 2 }]).state.celebrating, true, 'same day: the panel stays');
+  const midnight = homeVisit(v.state, [{ type: 'data', day: GN, count: 0, target: 2 }]);
   eq(midnight.state.celebrating, false, 'new day at 0/2: no panel saying today\'s goal is done');
 });
 
@@ -3042,9 +3042,26 @@ test('GF8: Reduce Motion shows the reached goal at once, not 1.2 s later', () =>
   eq(homeVisit(v.state, [{ type: 'inView', day: GD, count: 2 }]).cheers, 0, 'the fade ending later does not repeat it');
 });
 
+test('GF10: a goal that rises past today\'s count ends the celebration', () => {
+  // Premium 0 → 1 celebrates; Premium then ends and the goal is 2 lessons.
+  const shown = { day: GD, count: 0 };
+  const v = homeVisit(homeStart(shown, 1, 1, GD), [homeFocus(shown, 1, 1, GD), { type: 'inView', day: GD, count: 1 }]);
+  eq(v.state.celebrating, true, 'precondition: Premium goal reached');
+  const risen = homeVisit(v.state, [{ type: 'data', day: GD, count: 1, target: 2 }]);
+  eq(risen.state.celebrating, false, '1/2: no "Bugünkü hedefin tamam"');
+  eq(risen.state.ring.count, 1, 'the ring shows the real count');
+  // The same change while the cheer still waits for the fade: no late cheer.
+  const waiting = homeVisit(homeStart(shown, 1, 1, GD), [homeFocus(shown, 1, 1, GD), { type: 'data', day: GD, count: 1, target: 2 }, { type: 'inView', day: GD, count: 1 }]);
+  eq(`${waiting.state.celebrating}/${waiting.cheers}`, 'false/0', 'the waiting cheer is cancelled');
+  // The other way (becoming Premium at 1/2 → 1/1) is a data change, not a finish.
+  const s1 = { day: GD, count: 1 };
+  const upgraded = homeVisit(homeStart(s1, 1, 2, null), [homeFocus(s1, 1, 2, null), { type: 'inView', day: GD, count: 1 }, { type: 'data', day: GD, count: 1, target: 1 }]);
+  eq(`${upgraded.state.celebrating}/${upgraded.cheers}`, 'false/0', 'a Premium switch alone never celebrates');
+});
+
 test('GF9: a data update during the fade keeps the waiting fill', () => {
   const shown = { day: GD, count: 1 };
-  const v = homeVisit(homeStart(shown, 2, 2, GD), [homeFocus(shown, 2, 2, GD), { type: 'data', day: GD, count: 2 }]);
+  const v = homeVisit(homeStart(shown, 2, 2, GD), [homeFocus(shown, 2, 2, GD), { type: 'data', day: GD, count: 2, target: 2 }]);
   eq(v.state.ring.count, 1, 'still drawing what Home showed, so the fill has somewhere to start');
   const seen = homeVisit(v.state, [{ type: 'inView', day: GD, count: 2 }]);
   eq(`${seen.state.ring.count}/${seen.state.ring.animate}`, '2/true', 'the fade ends: 1 → 2 fills');
@@ -3062,6 +3079,31 @@ test('HP1: today\'s free lessons are "done" only when none is left half-way', ()
   eq(A.freeLessonsDone(run(paused, finishLesson('L2'))), true, 'finished: done');
   eq(A.freeLessonsDone(first), false, 'one of two: not done');
   eq(A.freeLessonsDone({ ...run(paused, finishLesson('L2')), isPremium: true }), false, 'Premium has no free-lesson limit');
+});
+
+// The gate counts STARTED lessons; a discarded (unrecoverable) lesson leaves
+// the right used but the lesson unfinished.  "Done" needs real finishes.
+test('HP2: rights used up is not "done": a discarded lesson does not finish the day', () => {
+  const A = allowanceModule();
+  const first = run(fresh(), startLesson('free-base', [1], 'L1'), finishLesson('L1'));
+  const discarded = run(first, startLesson('free-base', [2], 'L2'), act({ type: 'DISCARD_LESSON', id: 'L2' }));
+  eq(A.lessonLocked(discarded), true, 'precondition: both rights are used');
+  eq(discarded.activeLesson, null, 'precondition: nothing to resume');
+  eq(A.freeLessonsDone(discarded), false, 'one lesson finished: not "Bugünkü derslerin tamam"');
+  eq(discarded.dailyFreeLessonsStarted, 2, 'no right handed back');
+});
+
+// Home's Premium row appears after today's free goal is really finished.
+test('HP3: the Home Premium row waits for the finished free goal', () => {
+  const A = allowanceModule();
+  const done1 = { ...run(fresh(), startLesson('free-base', [1], 'L1'), finishLesson('L1')), firstSessionComplete: true };
+  const paused = run(done1, startLesson('free-base', [2], 'L2'));
+  eq(A.homePremiumRow(paused), false, 'second lesson only started (paused): keep learning first');
+  eq(A.homePremiumRow(run(paused, act({ type: 'DISCARD_LESSON', id: 'L2' }))), false, 'rights used, goal not reached');
+  const done2 = run(paused, finishLesson('L2'));
+  eq(A.homePremiumRow(done2), true, 'both lessons finished');
+  eq(A.homePremiumRow({ ...done2, firstSessionComplete: false }), false, 'never in the first session');
+  eq(A.homePremiumRow({ ...done2, isPremium: true }), false, 'never for Premium');
 });
 
 // ─── FS: the first full learning session (Sprint A, C2) ──────────────────────

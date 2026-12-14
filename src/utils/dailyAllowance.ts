@@ -35,11 +35,12 @@ export function lessonLocked(s: AllowanceState): boolean {
 
 /**
  * Today's free lessons are finished, not just started: lessonLocked counts
- * starts, so a paused last lesson locks the gate before it is done.  Home says
- * "Bugünkü derslerin tamam" only on this.
+ * starts, so a paused last lesson locks the gate before it is done, and a
+ * discarded lesson uses its right without finishing.  Home says "Bugünkü
+ * derslerin tamam" only on this.
  */
-export function freeLessonsDone(s: AllowanceState & { activeLesson: unknown }): boolean {
-  return lessonLocked(s) && !s.activeLesson;
+export function freeLessonsDone(s: AllowanceState & { activeLesson: unknown; dailyLessonsCompleted: number }): boolean {
+  return lessonLocked(s) && !s.activeLesson && s.dailyLessonsCompleted >= FREE_DAILY_LESSONS;
 }
 
 export function canOfferLessonBonus(s: AllowanceState & { firstSessionComplete: boolean }): boolean {
@@ -52,6 +53,13 @@ export function canOfferLessonBonus(s: AllowanceState & { firstSessionComplete: 
 /** Premium links, rows and paywall modals: not for Premium, not during the first session. */
 export function premiumPromptsAllowed(s: { isPremium: boolean; firstSessionComplete: boolean }): boolean {
   return !s.isPremium && s.firstSessionComplete;
+}
+
+/** Home's quiet Premium row: only after today's free goal is really finished. */
+export function homePremiumRow(s: AllowanceState & {
+  activeLesson: unknown; dailyLessonsCompleted: number; firstSessionComplete: boolean;
+}): boolean {
+  return freeLessonsDone(s) && premiumPromptsAllowed(s);
 }
 
 export interface DailyGoal { done: number; target: number; complete: boolean }
