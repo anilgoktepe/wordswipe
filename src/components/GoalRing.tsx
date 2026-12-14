@@ -15,6 +15,12 @@ interface GoalRingProps {
   theme: Theme;
   /** Ring diameter in pt at the default text size; the view is FRAME_SPACE larger on every side. */
   size?: number;
+  /**
+   * Animate growth to these values.  The caller sets it only for a lesson the
+   * user has just finished and is now returning to see; any other change
+   * (restore, day change, Premium switch, a change made off screen) settles.
+   */
+  animate?: boolean;
 }
 
 // The complete-goal frame sits outside the ring.  Its room is always kept, so
@@ -39,10 +45,15 @@ const toDeg = (rad: number) => (rad * 180) / Math.PI;
  * segment is a ring clipped to an arc by two half-width windows, with round
  * caps that also cover the clipped edges.
  *
- * Motion only follows a real change seen while mounted; the first render shows
- * the state as it is.  Reduce Motion: every change is immediate.
+ * At most four segments are drawn (utils/goalRing); a larger goal fills them in
+ * proportion.  With no valid goal the ring shows the count alone and never
+ * completes.
+ *
+ * Motion only follows growth the caller marks with `animate`; the first render
+ * and every other change show the state as it is.  Reduce Motion: every change
+ * is immediate.
  */
-export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, theme, size: baseSize = surface === 'brand' ? 72 : 56 }) => {
+export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, theme, size: baseSize = surface === 'brand' ? 72 : 56, animate = false }) => {
   const model = goalRingModel({ completed, target });
   const reduceMotion = useReduceMotion();
   const { fontScale } = useWindowDimensions();
@@ -63,13 +74,13 @@ export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, 
   // ── Geometry ──
   const stroke = Math.round(size / 9);
   const r = (size - stroke) / 2;                        // centre line of the stroke
-  const n = model.target;
+  const n = model.segments;
   const capDeg = n > 1 ? toDeg(stroke / 2 / r) : 0;      // a round cap reaches past its arc end
   const gapDeg = n > 1 ? toDeg((stroke * 0.5) / r) : 0;  // visible gap between two caps
   const span = 360 / n;
   const openSweep = n > 1 ? span - gapDeg - 2 * capDeg : 360;
   const startOf = (i: number) => i * span + (n > 1 ? gapDeg / 2 + capDeg : 0);
-  const sweepFor = (i: number) => (i < model.done ? (model.complete ? span : openSweep) : 0);
+  const sweepFor = (i: number) => (i < model.filled ? (model.complete ? span : openSweep) : 0);
 
   // ── Motion state ──
   const sweeps = useMemo(
@@ -78,21 +89,21 @@ export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, 
     [n, size],
   );
   const done = useRef(new Animated.Value(model.complete ? 1 : 0)).current;
-  const seen = useRef({ done: model.done, complete: model.complete, n });
+  const seen = useRef({ filled: model.filled, complete: model.complete, n });
 
   useEffect(() => {
     const prev = seen.current;
-    seen.current = { done: model.done, complete: model.complete, n };
-    const grew = prev.n === n && (model.done > prev.done || (model.complete && !prev.complete));
+    seen.current = { filled: model.filled, complete: model.complete, n };
+    const grew = prev.n === n && (model.filled > prev.filled || (model.complete && !prev.complete));
     const settle = () => {
       sweeps.forEach((v, i) => v.setValue(sweepFor(i)));
       done.setValue(model.complete ? 1 : 0);
     };
-    if (!grew || reduceMotion) { settle(); return; }
+    if (!grew || !animate || reduceMotion) { settle(); return; }
 
     const steps: Animated.CompositeAnimation[] = [];
     const filling = sweeps
-      .map((v, i) => (i >= prev.done && i < model.done
+      .map((v, i) => (i >= prev.filled && i < model.filled
         ? Animated.timing(v, { toValue: openSweep, duration: motion.slow, easing: ENTER, useNativeDriver: true })
         : null))
       .filter((a): a is Animated.CompositeAnimation => a !== null);
@@ -107,7 +118,7 @@ export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, 
     return () => run.stop();
     // sweepFor, openSweep and span follow from model, n and size.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model.done, model.complete, n, reduceMotion, sweeps]);
+  }, [model.filled, model.complete, n, reduceMotion, sweeps]);
 
   // ── Drawing ──
   const box = size + FRAME_SPACE * 2;
@@ -179,7 +190,7 @@ export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, 
       <Animated.View style={[styles.center, { opacity: countOpacity }]}>
         <Text style={[styles.count, { fontSize: countSize, color: color.count }]} maxFontSizeMultiplier={TEXT_SCALE_MAX}>
           {model.done}
-          <Text style={[styles.of, { fontSize: ofSize, color: color.secondary }]}>/{model.target}</Text>
+          {model.target > 0 && <Text style={[styles.of, { fontSize: ofSize, color: color.secondary }]}>/{model.target}</Text>}
         </Text>
         {showUnit && <Text style={[styles.unit, { color: color.secondary }]} maxFontSizeMultiplier={TEXT_SCALE_MAX}>DERS</Text>}
       </Animated.View>
