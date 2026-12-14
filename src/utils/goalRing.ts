@@ -5,6 +5,10 @@
 // ring counts FINISHED lessons (AppState.dailyLessonsCompleted, owner decision
 // 2026-12-10), never started ones.  First-attempt-correct words are a separate
 // metric and do not enter the ring.
+//
+// The real goal and the segments drawn are separate (Faz 4): completion is
+// always measured against the real goal, never against what the ring can
+// draw, and an invalid goal never completes.
 
 /** More segments than this no longer read as lessons at ring size. */
 const MAX_SEGMENTS = 4;
@@ -12,28 +16,45 @@ const MAX_SEGMENTS = 4;
 export const GOAL_RING_LABEL = 'Günlük ders hedefi';
 
 export interface GoalRingModel {
-  /** Segments drawn: one per lesson in the goal, 1…MAX_SEGMENTS. */
+  /** The real goal in lessons; 0 when the goal given is not a whole number ≥ 1. */
   target: number;
-  /** Filled segments, 0…target. */
+  /** Lessons counted toward the goal: the real count, at most the goal (no goal → the real count). */
   done: number;
-  /** Lessons finished past the target (e.g. the bonus lesson); drawn as no segment. */
+  /** Segments drawn, 1…MAX_SEGMENTS. */
+  segments: number;
+  /** Filled segments, 0…segments; all of them only when the goal is complete. */
+  filled: number;
+  /** Lessons finished past the goal (e.g. the bonus lesson); drawn as no segment. */
   extra: number;
+  /** "+N" beside the ring past the goal, else null. */
+  extraLabel: string | null;
   complete: boolean;
   /** What VoiceOver reads after GOAL_RING_LABEL. */
   accessibilityValue: string;
 }
 
 const wholeCount = (n: number): number => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+const isGoal = (n: number): boolean => Number.isInteger(n) && n >= 1;
 
 export function goalRingModel({ completed, target }: { completed: number; target: number }): GoalRingModel {
-  const goal = Math.min(Math.max(wholeCount(target), 1), MAX_SEGMENTS);
   const finished = wholeCount(completed);
-  const done = Math.min(finished, goal);
-  const complete = finished >= goal;
+  if (!isGoal(target)) {
+    return {
+      target: 0, done: finished, segments: 1, filled: 0, extra: 0, extraLabel: null, complete: false,
+      accessibilityValue: `Günlük hedef bilinmiyor, bugün ${finished} ders tamamlandı`,
+    };
+  }
+  const done = Math.min(finished, target);
+  const complete = finished >= target;
+  const segments = Math.min(target, MAX_SEGMENTS);
+  // Past four lessons a segment stands for several: round down, so the ring
+  // closes only when the goal does.
+  const filled = complete ? segments : Math.floor((done * segments) / target);
+  const extra = finished - done;
   const accessibilityValue = complete
     ? `Hedef tamam, ${finished} ders tamamlandı`
     : done === 0
-      ? (goal === 1 ? 'Bugünkü ders henüz tamamlanmadı' : `${goal} dersten hiçbiri henüz tamamlanmadı`)
-      : `${goal} dersten ${done} tanesi tamamlandı`;
-  return { target: goal, done, extra: finished - done, complete, accessibilityValue };
+      ? (target === 1 ? 'Bugünkü ders henüz tamamlanmadı' : `${target} dersten hiçbiri henüz tamamlanmadı`)
+      : `${target} dersten ${done} tanesi tamamlandı`;
+  return { target, done, segments, filled, extra, extraLabel: extra > 0 ? `+${extra}` : null, complete, accessibilityValue };
 }

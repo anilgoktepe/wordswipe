@@ -68,9 +68,9 @@ const BENEFITS = [
   },
   {
     iconLib: 'ion' as const,
-    icon: 'trending-up' as const,
-    title: 'Zorlu kelimelerini tekrar et',
-    desc: 'Yanıldığın kelimeleri yeniden gör, doğru bildiklerini düzenli olarak tazele',
+    icon: 'grid-outline' as const,
+    title: 'Kelime oyunlarıyla eğlen',
+    desc: 'Kelime Avı\'nda harflerin arasında kelime bul; süre yok, acele yok',
   },
 ];
 
@@ -82,13 +82,13 @@ const HOW_IT_WORKS = [
   },
   {
     num: '2',
-    title: 'Quiz ve tekrar ile çalış',
-    desc: 'Kelimeleri test et, zorlandığın kelimeleri tekrar gör.',
+    title: 'Quiz ile kendini dene',
+    desc: 'Kelimeleri test et, zorlandığın kelimeleri yeniden çalış.',
   },
   {
     num: '3',
-    title: 'Cümle yaz, geri bildirim al',
-    desc: 'Kendi cümleni kur; temel dilbilgisi kontrolü ücretsiz, ayrıntılı yapay zekâ analizi Premium\'da.',
+    title: 'Kelime Avı oyna',
+    desc: 'Tanıştığın kelimeleri harf ızgarasında bul. İstersen anlamına bak, kelimelerine ekle.',
   },
 ];
 

@@ -649,9 +649,12 @@ async function main(): Promise<void> {
   }
   const eas = readJson('eas.json');
   check('F6 EAS production profile asks for production ads', eas.build?.production?.env?.EXPO_PUBLIC_AD_MODE === 'production');
-  check('F7 EAS testflight profile: store build with test ads',
-    eas.build?.testflight?.env?.EXPO_PUBLIC_AD_MODE === 'test' && eas.build?.testflight?.distribution === 'store');
-  check('F8 EAS preview profile: test ads', eas.build?.preview?.env?.EXPO_PUBLIC_AD_MODE === 'test');
+  // Global 3.0 (2026-12-14): the prototype is ad-free — every non-production
+  // profile builds with ads off; production keeps its own decision (F6).
+  check('F7 EAS testflight profile: store build with ads off (ad-free prototype)',
+    eas.build?.testflight?.env?.EXPO_PUBLIC_AD_MODE === 'off' && eas.build?.testflight?.distribution === 'store');
+  check('F8 EAS preview and development profiles: ads off (ad-free prototype)',
+    eas.build?.preview?.env?.EXPO_PUBLIC_AD_MODE === 'off' && eas.build?.development?.env?.EXPO_PUBLIC_AD_MODE === 'off');
   const pkg = readJson('package.json');
   check('F9 package.json engines: Node ≥ 22.13 (node:sqlite)', pkg.engines?.node === '>=22.13.0', String(pkg.engines?.node));
   check('F10 this suite is wired as test:ads', /ad-policy-test\.ts/.test(pkg.scripts?.['test:ads'] ?? ''));
@@ -999,9 +1002,13 @@ async function main(): Promise<void> {
     const resA = src('src/screens/ResultsScreen.tsx');
     const statsA = src('src/screens/StatsScreen.tsx');
     const sbA = src('src/screens/SentenceBuilderScreen.tsx');
+    // Home 2.0 (Phase 4): the daily goal is the GoalRing, one progressbar
+    // element with a label and a spoken value (utils/goalRing).
+    const ringA = src('src/components/GoalRing.tsx');
     check('L2 Home: streak and puan are one text element each; the daily goal is a labelled progress bar',
       textGroup(homeA, '`Çalışma serisi') && textGroup(homeA, '`Toplam puan')
-      && /<ProgressBar[\s\S]{0,300}accessibilityLabel="Günlük hedef"\s*valueText=/.test(homeA));
+      && /<GoalRing\s+completed=\{ring\.count\}\s+target=\{goal\.target\}/.test(homeA)
+      && /accessible\s+accessibilityRole="progressbar"\s+accessibilityLabel=\{GOAL_RING_LABEL\}\s+accessibilityValue=\{\{ text: model\.accessibilityValue \}\}/.test(ringA));
     check('L3 Results: the ring and the earned puan are read as text with their numbers',
       textGroup(resA, '`İlk denemede doğru: yüzde') && textGroup(resA, '`Bu testte kazanılan'));
     check('L4 Stats: streak and total puan tiles are text; a stage row is read once — stage, count and total from its bar',

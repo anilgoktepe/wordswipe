@@ -1,6 +1,6 @@
 // Keeps the pending daily reminders equal to the current plan (§5): applied
 // after the saved state loads, whenever the plan changes (study today, a
-// review answered, the setting changed) and on every return to the
+// the setting changed) and on every return to the
 // foreground (a new day, a time-zone change, a permission changed in iOS
 // Settings).  Bursts — a quiz answering one question after another — are
 // collapsed into one apply.  Rules: utils/reminderPlan.ts.
@@ -8,9 +8,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { getEffectiveVocab, getLocalWords } from '../services/vocabularyService';
 import { syncReminders } from '../services/streakNotification';
-import { planReminders, reviewTimes } from '../utils/reminderPlan';
+import { planReminders } from '../utils/reminderPlan';
 
 const APPLY_DELAY_MS = 1000;
 
@@ -30,9 +29,11 @@ export function useDailyReminder(isLoaded: boolean): void {
       now: Date.now(),
       prefs: state.reminder,
       lastStudyDate: state.lastStudyDate,
-      reviewTimes: reviewTimes(getEffectiveVocab(getLocalWords(), state.customWords), state.wordProgress),
+      // Global 3.0: no review reminders (SRS is out of the UX) — always the
+      // study copy, never "N words are due".  The schedule data stays.
+      reviewTimes: [],
     }),
-    [state.reminder, state.lastStudyDate, state.wordProgress, state.customWords, foregrounds],
+    [state.reminder, state.lastStudyDate, foregrounds],
   );
   const planKey = plan.map(p => `${p.id}@${p.fireAt}:${p.body}`).join('|');
 

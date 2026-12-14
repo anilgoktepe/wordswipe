@@ -7,6 +7,9 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_AD_MODE": "off"
+      },
       "ios": {
         "simulator": true
       },
@@ -18,7 +21,7 @@
       "distribution": "internal",
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_AD_MODE": "test"
+        "EXPO_PUBLIC_AD_MODE": "off"
       },
       "ios": {
         "simulator": false
@@ -32,7 +35,7 @@
       "distribution": "store",
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_AD_MODE": "test"
+        "EXPO_PUBLIC_AD_MODE": "off"
       }
     },
     "production": {
