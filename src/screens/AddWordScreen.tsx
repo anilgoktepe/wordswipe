@@ -1,4 +1,16 @@
-import React, { useState, useRef } from 'react';
+/**
+ * Add or edit one of the user's own words (WordSwipe Global, Phase 1).
+ *
+ * The user writes the word, its meaning and an optional example sentence.
+ * No automatic translation, dictionary or AI fills them in (decision
+ * 2026-12-15); services/translationService is kept but no longer called here.
+ *
+ * Edit mode (`wordId`): UPDATE_CUSTOM_WORD keeps the word's id, date and
+ * learning progress.  New words record the language of their meaning
+ * (`meaningLang: 'tr'`); it is never translated or swapped later.
+ */
+
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -8,7 +20,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -16,107 +28,66 @@ import { Button } from '../components/Button';
 import { useApp } from '../context/AppContext';
 import { Word } from '../data/vocabulary';
 import { getTheme, spacing, radius, typography, minTouch } from '../utils/theme';
-import { getLocalWords, normalizeWordKey } from '../services/vocabularyService';
-import { translateWord } from '../services/translationService';
-import { useDebouncedCallback } from '../hooks/useDebouncedCallback';
+import { normalizeWordKey } from '../services/vocabularyService';
+import { t } from '../i18n/strings';
 
 interface Props {
   navigation: any;
+  route?: { params?: { wordId?: number } };
 }
 
-const localVocabulary = getLocalWords();
-
-export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
+export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
   const { state, dispatch } = useApp();
   const theme = getTheme(state.darkMode);
 
-  const [wordEn, setWordEn] = useState('');
-  const [wordTr, setWordTr] = useState('');
-  const [isTranslating, setIsTranslating] = useState(false);
+  const editId = route?.params?.wordId;
+  const editing = editId !== undefined ? state.customWords.find(w => w.id === editId) : undefined;
 
-  // Tracks which field the user last typed in.
-  // Auto-fill is blocked for that field so we never overwrite the user's input.
-  const lastTypedField = useRef<'en' | 'tr' | null>(null);
-
-  // Tracks which field currently holds auto-filled (system-generated) content.
-  // Cleared when the user manually edits that field.
-  // Used to mirror-clear: if the source field is erased, the auto-filled target clears too.
-  const autoFilledField = useRef<'en' | 'tr' | null>(null);
-
-  const runTranslation = async (text: string, from: 'en' | 'tr') => {
-    const to = from === 'en' ? 'tr' : 'en';
-    setIsTranslating(true);
-    const result = await translateWord(text, from, to);
-    setIsTranslating(false);
-
-    if (!result) return;
-
-    // Only apply if the user hasn't since typed into the target field
-    if (from === 'en' && lastTypedField.current !== 'tr') {
-      setWordTr(result);
-      autoFilledField.current = 'tr';
-    }
-    if (from === 'tr' && lastTypedField.current !== 'en') {
-      setWordEn(result);
-      autoFilledField.current = 'en';
-    }
-  };
-
-  const debouncedTranslate = useDebouncedCallback(runTranslation, 800);
-
-  const handleEnChange = (text: string) => {
-    lastTypedField.current = 'en';
-
-    // User cleared EN and TR was auto-filled → mirror-clear TR
-    if (!text.trim() && autoFilledField.current === 'tr') {
-      setWordTr('');
-      autoFilledField.current = null;
-    }
-
-    // User is now editing EN manually → EN is no longer auto-filled
-    if (autoFilledField.current === 'en') autoFilledField.current = null;
-
-    setWordEn(text);
-    debouncedTranslate(text, 'en');
-  };
-
-  const handleTrChange = (text: string) => {
-    lastTypedField.current = 'tr';
-
-    // User cleared TR and EN was auto-filled → mirror-clear EN
-    if (!text.trim() && autoFilledField.current === 'en') {
-      setWordEn('');
-      autoFilledField.current = null;
-    }
-
-    // User is now editing TR manually → TR is no longer auto-filled
-    if (autoFilledField.current === 'tr') autoFilledField.current = null;
-
-    setWordTr(text);
-    debouncedTranslate(text, 'tr');
-  };
+  const [wordEn, setWordEn] = useState(editing?.word ?? '');
+  const [meaning, setMeaning] = useState(editing?.translation ?? '');
+  const [example, setExample] = useState(editing?.example ?? '');
 
   const handleSave = () => {
     const trimmedEn = wordEn.trim();
-    const trimmedTr = wordTr.trim();
+    const trimmedMeaning = meaning.trim();
 
     if (!trimmedEn) {
-      Alert.alert('Eksik alan', 'İngilizce kelimeyi gir.');
+      Alert.alert(t('addWord.missing'), t('addWord.missingEn'));
       return;
     }
-    if (!trimmedTr) {
-      Alert.alert('Eksik alan', 'Türkçe anlamı gir.');
+    if (!trimmedMeaning) {
+      Alert.alert(t('addWord.missing'), t('addWord.missingMeaning'));
       return;
     }
 
     const normalizedEn = normalizeWordKey(trimmedEn);
-    const normalizedTr = normalizeWordKey(trimmedTr);
+    // Turkish casing: "I" → "ı", "İ" → "i" (plain toLowerCase gets both wrong).
+    // Explicit, like quizGenerator: no dependence on the engine's locale data.
+    const normalizedMeaning = trimmedMeaning.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
 
-    const existsInCustom = state.customWords.some(
-      w => normalizeWordKey(w.word) === normalizedEn,
+    const duplicate = state.customWords.some(
+      w => w.id !== editId && normalizeWordKey(w.word) === normalizedEn,
     );
-    if (existsInCustom) {
-      Alert.alert('Zaten ekli', `"${normalizedEn}" kelimeni zaten eklemişsin.`);
+    if (duplicate) {
+      Alert.alert(t('addWord.duplicate'), t('addWord.duplicateBody', { word: normalizedEn }));
+      return;
+    }
+
+    if (editId !== undefined) {
+      if (!editing) {
+        // Deleted meanwhile (another screen): nothing to update.
+        Alert.alert(t('addWord.gone'));
+        navigation.goBack();
+        return;
+      }
+      dispatch({
+        type: 'UPDATE_CUSTOM_WORD',
+        wordId: editId,
+        word: normalizedEn,
+        translation: normalizedMeaning,
+        example: example.trim(),
+      });
+      navigation.goBack();
       return;
     }
 
@@ -124,16 +95,19 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
     const newWord: Word = {
       id:          now,
       word:        normalizedEn,
-      translation: normalizedTr,
-      example:     '',
+      translation: normalizedMeaning,
+      example:     example.trim(),
       level:       'medium',
       source:      'custom',
       addedAt:     now,
+      meaningLang: 'tr',
     };
 
     dispatch({ type: 'ADD_CUSTOM_WORD', word: newWord });
     navigation.goBack();
   };
+
+  const inputStyle = [styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }];
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: theme.background }]}>
@@ -141,69 +115,74 @@ export const AddWordScreen: React.FC<Props> = ({ navigation }) => {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScreenHeader title="Kelime Ekle" theme={theme} onBack={() => navigation.goBack()} />
+        <ScreenHeader
+          title={editing ? t('addWord.editTitle') : t('addWord.title')}
+          theme={theme}
+          onBack={() => navigation.goBack()}
+        />
 
-        <View style={styles.content}>
-          <Text style={[styles.hint, { color: theme.textSecondary }]}>
-            İngilizce ya da Türkçe yaz, karşılığı otomatik çevirsin.
-          </Text>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <Text style={[styles.hint, { color: theme.textSecondary }]}>{t('addWord.hint')}</Text>
 
-          {/* İngilizce kelime */}
           <View style={styles.fieldGroup}>
-            <View style={styles.labelRow}>
-              <Text style={[styles.label, { color: theme.text }]}>İngilizce kelime</Text>
-              {isTranslating && lastTypedField.current === 'en' && (
-                <ActivityIndicator size="small" color={theme.textTertiary} style={styles.spinner} />
-              )}
-            </View>
+            <Text style={[styles.label, { color: theme.text }]}>{t('addWord.en')}</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+              style={inputStyle}
               keyboardAppearance={state.darkMode ? 'dark' : 'light'}
-              placeholder="örn. perseverance"
+              placeholder={t('addWord.enPlaceholder')}
               placeholderTextColor={theme.textTertiary}
               value={wordEn}
-              onChangeText={handleEnChange}
+              onChangeText={setWordEn}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="next"
-              autoFocus
-              accessibilityLabel="İngilizce kelime"
+              maxLength={60}
+              autoFocus={!editing}
+              accessibilityLabel={t('addWord.en')}
             />
           </View>
 
-          {/* Türkçe anlam */}
           <View style={styles.fieldGroup}>
-            <View style={styles.labelRow}>
-              <Text style={[styles.label, { color: theme.text }]}>Türkçe anlam</Text>
-              {isTranslating && lastTypedField.current === 'tr' && (
-                <ActivityIndicator size="small" color={theme.textTertiary} style={styles.spinner} />
-              )}
-            </View>
+            <Text style={[styles.label, { color: theme.text }]}>{t('addWord.meaning')}</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text }]}
+              style={inputStyle}
               keyboardAppearance={state.darkMode ? 'dark' : 'light'}
-              placeholder="örn. azim, ısrar"
+              placeholder={t('addWord.meaningPlaceholder')}
               placeholderTextColor={theme.textTertiary}
-              value={wordTr}
-              onChangeText={handleTrChange}
+              value={meaning}
+              onChangeText={setMeaning}
               autoCapitalize="none"
               autoCorrect={false}
-              returnKeyType="done"
-              onSubmitEditing={handleSave}
-              accessibilityLabel="Türkçe anlam"
+              returnKeyType="next"
+              maxLength={80}
+              accessibilityLabel={t('addWord.meaning')}
             />
           </View>
 
-          {/* Kaydet butonu */}
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.label, { color: theme.text }]}>{t('addWord.example')}</Text>
+            <TextInput
+              style={[inputStyle, styles.multiline]}
+              keyboardAppearance={state.darkMode ? 'dark' : 'light'}
+              placeholder={t('addWord.examplePlaceholder')}
+              placeholderTextColor={theme.textTertiary}
+              value={example}
+              onChangeText={setExample}
+              multiline
+              maxLength={200}
+              accessibilityLabel={t('addWord.example')}
+            />
+          </View>
+
           <Button
-            title="Kaydet"
+            title={t('addWord.save')}
             onPress={handleSave}
             theme={theme}
             size="lg"
             style={{ marginTop: spacing.sm }}
             icon={<Ionicons name="checkmark-circle" size={20} color={theme.onPrimary} />}
           />
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -217,13 +196,7 @@ const styles = StyleSheet.create({
   },
   hint: { ...typography.body, lineHeight: 22 },
   fieldGroup: { gap: spacing.xs },
-  labelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   label: { ...typography.label, fontWeight: '600' },
-  spinner: { marginLeft: 4 },
   input: {
     borderWidth: 1.5,
     borderRadius: radius.md,
@@ -232,4 +205,5 @@ const styles = StyleSheet.create({
     minHeight: minTouch + 4,
     fontSize: 16,
   },
+  multiline: { minHeight: 88, textAlignVertical: 'top' },
 });

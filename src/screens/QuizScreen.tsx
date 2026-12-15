@@ -55,7 +55,7 @@ function haptic(type: 'success' | 'error' | 'light') {
 
 interface Props {
   navigation: any;
-  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords'; kind?: LessonKind; focus?: SessionFocus } };
+  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords' | 'practice'; kind?: LessonKind; focus?: SessionFocus } };
 }
 
 export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -367,7 +367,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     });
     // Results needs the kind and focus: a redo shows no ad and offers no
     // reminder; Zorlu Kelimeler shows no ad (utils/adPolicy adFreeSession).
-    navigation.replace('Results', { kind: lessonKind, focus: route?.params?.focus });
+    navigation.replace('Results', { kind: lessonKind, focus: route?.params?.focus, replay: route?.params?.source === 'practice' ? 'quiz' : undefined });
   };
 
   if (questions.length === 0) {

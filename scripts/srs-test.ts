@@ -1506,7 +1506,9 @@ test('WM7: the screens read these metrics from progressStats, not from their own
   eq(/countKnownCorrect\(/.test(settings), true, 'Settings uses countKnownCorrect');
   eq(/p\.isLearned === true/.test(settings), false, 'Settings has no private filter');
   eq(/countMet\(/.test(src('screens/StatsScreen.tsx')), true, 'Stats uses countMet');
-  eq(/countMet\(/.test(src('screens/MyWordsScreen.tsx')), true, 'My Words uses countMet');
+  // WordSwipe Global (2026-12-15): My Words no longer shows a met count (its
+  // Kelime Havuzu card left the UX); it must not grow a private filter either.
+  eq(/p\.correctCount > 0 \|\| p\.wrongCount > 0|wp\.correctCount >= 1|isLearned/.test(src('screens/MyWordsScreen.tsx')), false, 'My Words has no private met filter');
   eq(/countMet\(|metWords\(/.test(src('screens/DifficultWordsScreen.tsx')), true, 'word pool uses the same metric');
   eq(/quizCorrectCount\(/.test(src('screens/DifficultWordsScreen.tsx')), true, 'word card shows the quiz first-attempt count');
 });
@@ -1525,7 +1527,10 @@ test('RS13: a reset keeps the level and returns to Home, not level selection', (
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
   const reset = src.slice(src.indexOf("dispatch({ type: 'RESET_PROGRESS' })"), src.indexOf('const handleRestoreCopy'));
   eq(/replace\('LevelSelection'\)/.test(reset), false, 'reset navigates to LevelSelection');
-  eq(/replace\('Main'\)/.test(reset), true, 'reset returns to Main');
+  // Adapted 2026-12-15 (WordSwipe Global): Settings is now pushed over Main
+  // from Profil, so replace('Main') would stack a second Main. Same intent,
+  // stricter: the stack is reset to exactly one Main route.
+  eq(/reset\?\.\(\{ index: 0, routes: \[\{ name: 'Main' \}\] \}\)/.test(reset), true, 'reset returns to a single Main');
 });
 
 test('RS14: no Settings alert falls back to the English system "OK" button', () => {
@@ -1537,11 +1542,13 @@ test('RS14: no Settings alert falls back to the English system "OK" button', () 
 
 test('RS15: Home never says "after your first lesson" once a lesson is done today', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'HomeScreen.tsx'), 'utf8');
-  // Faz 4: the gate reads the real count (dailyLessonsCompleted), not the
-  // clamped goal.done; the same condition while the goal is valid.
-  eq(/const showWelcome = isNewUser && lessonsToday === 0;/.test(src), true, 'welcome gate: new user, no lesson done today');
-  eq(/const lessonsToday = state\.dailyLessonsCompleted;/.test(src), true, 'lessonsToday is today\'s finished-lesson count');
-  eq(/\{showWelcome \? \(\s*<Text style=\{\[styles\.heroWelcome/.test(src), true, 'welcome text drawn only through that gate');
+  // WordSwipe Global (2026-12-15): Home has no welcome line any more — it shows
+  // the real streak / XP / met counts (zero for a new user) — so the stale
+  // "after your first lesson" copy cannot appear at all.  (Was: the line was
+  // gated on isNewUser && lessonsToday === 0.)
+  eq(/İlk dersinden sonra|after your first lesson/i.test(src), false, 'no "after your first lesson" copy on Home');
+  eq(/t\('home\.streakA11y', \{ n: state\.streak \}\)/.test(src), true, 'streak shown from the real count');
+  eq(/t\('home\.xpA11y', \{ n: state\.xp \}\)/.test(src), true, 'XP shown from the real count');
 });
 
 // ═══ P. Paused lesson — resume (Sprint 8.5, A10) ═════════════════════════════
@@ -3154,17 +3161,20 @@ test('NR11 [C2]: the reminder is not offered on the first Results or after a red
     'Results asks with the flag as it was when the screen opened');
 });
 
-test('FL9 [C1, C3]: Home and Stats show the same lesson-based goal; free-plan copy says two lessons', () => {
+test('FL9 [C1, C3]: Stats shows the lesson-based goal; Home shows no goal; Premium claims no daily limit', () => {
   const read = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', f), 'utf8');
-  for (const f of ['HomeScreen.tsx', 'StatsScreen.tsx']) {
-    const s = read(f);
-    assert(/dailyGoal\(state\)/.test(s), `${f} derives the goal from dailyGoal(state)`);
-    assert(!/dailyProgress, goalTotal|todayProgress/.test(s), `${f} no longer counts words for the goal`);
-    assert(/ders`/.test(s), `${f} labels the goal in lessons`);
-  }
+  // WordSwipe Global (2026-12-15): Home has no goal ring and there is no daily
+  // lesson limit, so Home shows no goal and Premium may not sell "no daily
+  // limit".  (Was: Home and Stats both showed the goal; Premium listed two
+  // free lessons a day.)  Stats keeps the one lesson-based goal.
+  const stats = read('StatsScreen.tsx');
+  assert(/dailyGoal\(state\)/.test(stats), 'Stats derives the goal from dailyGoal(state)');
+  assert(!/dailyProgress, goalTotal|todayProgress/.test(stats), 'Stats does not count words for the goal');
+  assert(/ders`/.test(stats), 'Stats labels the goal in lessons');
+  const home = read('HomeScreen.tsx');
+  assert(!/dailyGoal\(|<GoalRing/.test(home), 'Home shows no daily goal');
   const premium = read('PremiumScreen.tsx');
-  assert(premium.includes('günde iki ders'), 'Premium lists two free lessons a day');
-  assert(!premium.includes('günde bir ders'), 'old one-lesson copy removed');
+  assert(!/günde iki ders|günde bir ders|Günlük ders sınırı yok/.test(premium), 'Premium claims no daily lesson limit');
 });
 
 test('X8 [C4]: a wrong-words redo cannot pay a word already paid today; a missed word pays once', () => {
@@ -3208,12 +3218,125 @@ test('FL11 [review P3]: discarding a paused lesson whose words are gone does not
   eq(s.dailyLessonsCompleted, 0, 'not counted toward the daily goal');
   eq(freeUsed(s), 1, 'the free lesson it started with stays used');
   eq(run(fresh(), startLesson('free-base', [1]), act({ type: 'DISCARD_LESSON', id: 'other' })).activeLesson?.id, 'L1', 'another id changes nothing');
+  // WordSwipe Global: Home starts and resumes lessons through useLessonStart.
   const home = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'HomeScreen.tsx'), 'utf8');
-  assert(!/type: 'FINISH_LESSON'/.test(home), 'Home never finishes a lesson it did not run');
-  assert(/type: 'DISCARD_LESSON'/.test(home), 'Home discards the unrecoverable lesson');
+  const starter = fs.readFileSync(path.join(__dirname, '..', 'src', 'hooks', 'useLessonStart.ts'), 'utf8');
+  assert(/useLessonStart\(\)/.test(home), 'Home starts lessons through useLessonStart');
+  assert(!/type: 'FINISH_LESSON'/.test(home + starter), 'Home never finishes a lesson it did not run');
+  assert(/type: 'DISCARD_LESSON'/.test(starter), 'the resume path discards the unrecoverable lesson');
 });
 
 // ─── Run ─────────────────────────────────────────────────────────────────────
+
+// ═══ CW. Editing a custom word (WordSwipe Global, Phase 1 — My Words) ═════════
+//
+// UPDATE_CUSTOM_WORD changes only the text of the user's own word.  The id,
+// the added date and its learning record stay, so an edit never loses
+// progress and a built-in word can never be edited through it.
+
+const updateCustom = (wordId: number, patch: Record<string, unknown>) =>
+  act({ type: 'UPDATE_CUSTOM_WORD', wordId, ...patch });
+
+test('CW1: editing a custom word changes its text and keeps id, addedAt, source and progress', () => {
+  const custom = word(9100, { source: 'custom', addedAt: 111, translation: 'eski' });
+  let s = run(fresh(), { type: 'ADD_CUSTOM_WORD', word: custom }, learn(9100));
+  const before = wp(s, 9100);
+  s = run(s, updateCustom(9100, { word: 'w9100b', translation: 'yeni', example: 'An example.' }));
+  const edited = s.customWords.find(w => w.id === 9100)!;
+  eq(edited.word, 'w9100b', 'word');
+  eq(edited.translation, 'yeni', 'meaning');
+  eq(edited.example, 'An example.', 'example');
+  eq(edited.addedAt, 111, 'addedAt kept');
+  eq(edited.source, 'custom', 'source kept');
+  eq(JSON.stringify(wp(s, 9100)), JSON.stringify(before), 'progress untouched');
+});
+
+test('CW2: an edit to an unknown or built-in id changes nothing (same state object)', () => {
+  const s = run(fresh(), { type: 'ADD_CUSTOM_WORD', word: word(9101, { source: 'custom' }) });
+  eq(run(s, updateCustom(1, { word: 'x', translation: 'y' })) === s, true, 'built-in id');
+  eq(run(s, updateCustom(424242, { word: 'x', translation: 'y' })) === s, true, 'unknown id');
+});
+
+test('CW3: blank word or meaning is refused; the example may be cleared', () => {
+  const s = run(fresh(), { type: 'ADD_CUSTOM_WORD', word: word(9102, { source: 'custom', example: 'Old.' }) });
+  eq(run(s, updateCustom(9102, { word: '  ', translation: 'y' })) === s, true, 'blank word');
+  eq(run(s, updateCustom(9102, { word: 'x', translation: '' })) === s, true, 'blank meaning');
+  const cleared = run(s, updateCustom(9102, { word: 'x', translation: 'y', example: '' }));
+  eq(cleared.customWords[0].example, '', 'example cleared');
+});
+
+test('CW4: the edit survives a save and reload', () => {
+  let s = run(fresh(), { type: 'ADD_CUSTOM_WORD', word: word(9103, { source: 'custom' }) });
+  s = run(s, updateCustom(9103, { word: 'saved', translation: 'kayıtlı' }));
+  const back = run(fresh(), { type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(App.persistableState(s))) });
+  eq(back.customWords.find(w => w.id === 9103)?.translation, 'kayıtlı', 'reloaded meaning');
+});
+
+// Independent review 2026-12-15: a Word Hunt word carries a Turkish example
+// translation (exampleTr); editing the example must not leave the old one
+// showing on the card back.
+test('CW5: changing the example drops its old translation; keeping it keeps the translation', () => {
+  let s = run(fresh(), { type: 'ADD_CUSTOM_WORD', word: word(9104, { source: 'custom', example: 'Old one.', exampleTr: 'Eskisi.' }) });
+  const same = run(s, updateCustom(9104, { word: 'w9104', translation: 't9104', example: 'Old one.' }));
+  eq(same.customWords.find(w => w.id === 9104)?.exampleTr, 'Eskisi.', 'same example → kept');
+  s = run(s, updateCustom(9104, { word: 'w9104', translation: 't9104', example: 'A new one.' }));
+  eq(s.customWords.find(w => w.id === 9104)?.exampleTr, undefined, 'changed example → dropped');
+});
+
+test('CW6: My Words input — Turkish casing without engine locale, bounded fields, no stacked Main after reset', () => {
+  const addWord = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'AddWordScreen.tsx'), 'utf8');
+  assert(!/toLocaleLowerCase/.test(addWord), 'no locale-dependent lowercasing (Hermes)');
+  assert(/replace\(\/I\/g, 'ı'\)\.replace\(\/İ\/g, 'i'\)/.test(addWord), 'explicit I→ı, İ→i');
+  assert((addWord.match(/maxLength=\{/g) ?? []).length >= 3, 'word, meaning and example are bounded');
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  assert(!/navigation\.replace\('Main'\)/.test(settings), 'Settings is pushed over Main: replace would stack a second Main');
+});
+
+// ─── CS: card-only learners (WordSwipe Global, 2026-12-15) ───────────────────
+// With no forced quiz, a user may only ever swipe cards.  Cards write no XP
+// and no SRS, so before this rule the new-word pool only skipped the previous
+// deck and "Yeni kartlarla devam et" alternated between two decks forever
+// (independent review, 2026-12-15).  Seen cards are remembered apart from
+// progress: unseen words come first, then the oldest seen ones.
+const cardOnly = (s: AppState, size = 5) => {
+  const deck = Queue.selectNewLessonWords(words(...range(1, 12)), {
+    level: 'easy', wordProgress: s.wordProgress, lastLessonWordIds: s.lastLessonWordIds,
+    cardsSeenWordIds: (s as any).cardsSeenWordIds, lessonSize: size,
+  } as any);
+  return { deck: deck.map(w => w.id).join(), next: run(s, act({ type: 'FINISH_CARDS', words: deck })) };
+};
+
+test('CS1: card-only lessons give new decks until the pool runs out, then the oldest seen words', () => {
+  let s = fresh();
+  const decks: string[] = [];
+  for (let i = 0; i < 4; i++) { const r = cardOnly(s); decks.push(r.deck); s = r.next; }
+  eq(decks.join(' | '), '1,2,3,4,5 | 6,7,8,9,10 | 11,12,1,2,3 | 4,5,6,7,8', 'decks');
+});
+
+test('CS2: seen cards write no XP and no grading — the words stay new for the quiz and SRS', () => {
+  const s = run(fresh(), act({ type: 'FINISH_CARDS', words: words(1, 2) }));
+  eq(s.xp, 0, 'xp');
+  eq(Srs.isNewWord(s.wordProgress[1]), true, 'word 1 still new');
+  eq(((s as any).cardsSeenWordIds ?? []).join(), '1,2', 'seen list');
+});
+
+test('CS3: the seen list survives a reload; an old save without it loads as empty', () => {
+  const s = run(fresh(), act({ type: 'FINISH_CARDS', words: words(3, 4) }));
+  const back = run(fresh(), { type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(App.persistableState(s))) });
+  eq(((back as any).cardsSeenWordIds ?? []).join(), '3,4', 'reloaded');
+  const { cardsSeenWordIds: _drop, ...old } = App.persistableState(s) as any;
+  const legacy = run(fresh(), { type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(old)) });
+  eq(Array.isArray((legacy as any).cardsSeenWordIds) && (legacy as any).cardsSeenWordIds.length === 0, true, 'legacy save → []');
+});
+
+test('CS4: a re-seen word moves to the end, and the list stays bounded', () => {
+  let s = run(fresh(), act({ type: 'FINISH_CARDS', words: words(1, 2, 3) }), act({ type: 'FINISH_CARDS', words: words(1) }));
+  eq(((s as any).cardsSeenWordIds).join(), '2,3,1', 'moved to the end');
+  s = run(s, act({ type: 'FINISH_CARDS', words: words(...range(100, 2200)) }));
+  const list: number[] = (s as any).cardsSeenWordIds;
+  eq(list.length <= 2000, true, 'bounded');
+  eq(list[list.length - 1], 2200, 'newest kept');
+});
 
 async function main(): Promise<void> {
   const verbose = process.argv.includes('--verbose');

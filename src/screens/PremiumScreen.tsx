@@ -50,17 +50,13 @@ const BENEFITS = [
     title: 'Daha uzun dersler',
     desc: '8, 10, 15 ve 20 kelimelik dersler — ücretsiz sürümde dersler 5 kelime',
   },
-  {
-    icon: 'calendar-check' as const,
-    iconLib: 'mci' as const,
-    title: 'Günlük ders sınırı yok',
-    desc: 'Ücretsiz sürümde günde iki ders (reklamla +5 kelime); Premium\'da istediğin kadar',
-  },
+  // No "no daily limit" line: there is no daily limit for anyone since
+  // 2026-12-15 (WordSwipe Global).  No AI line: AI is out of the product.
   {
     icon: 'dumbbell' as const,
     iconLib: 'mci' as const,
-    title: 'Daha uzun pratik oturumları',
-    desc: 'Zorlu kelime quizleri 5 kelimeyle sınırlı değil',
+    title: 'Kelimelerinin tamamıyla çalış',
+    desc: 'Kelimelerim\'de Kartlar ve Quiz tüm kelimelerini kullanır; ücretsiz sürümde oturum başına 10 kelime',
   },
   {
     icon: 'ban' as const,
@@ -288,10 +284,10 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                 hierarchy holds at every size; the feature list and the legal
                 text below keep full Dynamic Type. */}
             <Text style={styles.heroSub} maxFontSizeMultiplier={2}>
-              Kelime ezberleme, İngilizceyi kullan
+              Kaydır. Eşleştir. Öğren.
             </Text>
             <Text style={styles.heroDesc} maxFontSizeMultiplier={2}>
-              Daha uzun dersler, günlük ders sınırı olmadan ve reklamsız deneyimle daha çok kelime öğren.
+              Daha uzun dersler ve reklamsız bir deneyimle daha çok kelime öğren.
             </Text>
           </BrandSurface>
 

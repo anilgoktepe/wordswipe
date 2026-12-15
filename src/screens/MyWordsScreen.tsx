@@ -7,24 +7,25 @@ import {
   FlatList,
   TouchableOpacity,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Speech from 'expo-speech';
 import { useApp } from '../context/AppContext';
 import { Word } from '../data/vocabulary';
-import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Button } from '../components/Button';
-import { StageBadge, STAGE_ORDER, STAGE_META } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, minTouch, toneColors, type Tone } from '../utils/theme';
-import { FREE_SESSION_CAP } from '../utils/monetization';
-import { groupByStage } from '../utils/reviewQueue';
-import { countMet } from '../utils/progressStats';
+import { QUIZ_SIZE } from '../utils/practiceQuiz';
+import { MIN_PAIRS } from '../games/wordmatch/engine';
+import { t } from '../i18n/strings';
+
+// Same threshold as Home: from here the practice buttons stack, one per row.
+const COMPACT_FONT_SCALE = 1.35;
 
 interface Props {
   navigation: any;
 }
-
-const vocabulary = getLocalWords();
 
 const LEVEL_BADGE: Record<string, { label: string; tone: Tone }> = {
   easy:   { label: 'Kolay',  tone: 'success' },
@@ -36,10 +37,12 @@ function WordCard({
   word,
   theme,
   onDelete,
+  onEdit,
 }: {
   word: Word;
   theme: ReturnType<typeof getTheme>;
   onDelete: () => void;
+  onEdit: () => void;
 }) {
   const badge = LEVEL_BADGE[word.level] ?? LEVEL_BADGE.medium;
   const { fg, bg } = toneColors(theme, badge.tone);
@@ -53,6 +56,25 @@ function WordCard({
             <Text style={[styles.badgeText, { color: fg }]} maxFontSizeMultiplier={1.4}>{badge.label}</Text>
           </View>
         </View>
+        <TouchableOpacity
+          onPress={() => {
+            Speech.stop();
+            Speech.speak(word.word, { language: 'en-US', rate: 0.85 });
+          }}
+          style={styles.deleteBtn}
+          accessibilityRole="button"
+          accessibilityLabel={t('myWords.listen', { word: word.word })}
+        >
+          <Ionicons name="volume-medium-outline" size={20} color={theme.textSecondary} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={onEdit}
+          style={styles.deleteBtn}
+          accessibilityRole="button"
+          accessibilityLabel={t('myWords.editA11y', { word: word.word })}
+        >
+          <Ionicons name="create-outline" size={20} color={theme.textSecondary} />
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={onDelete}
           style={styles.deleteBtn}
@@ -77,17 +99,29 @@ function WordCard({
 
 export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   const { state, dispatch } = useApp();
+  const { fontScale } = useWindowDimensions();
+  const playBtnStyle = fontScale >= COMPACT_FONT_SCALE ? styles.playBtnStacked : styles.playBtn;
   const theme = getTheme(state.darkMode);
   const isPremium = state.isPremium;
 
   const sorted = [...state.customWords].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
-  const sessionCap = isPremium ? sorted.length : Math.min(sorted.length, FREE_SESSION_CAP);
+  // A free session holds QUIZ_SIZE words (a session length, not a quota; no
+  // daily limit since 2026-12-15).  Premium takes them all.
+  const sessionCap = isPremium ? sorted.length : Math.min(sorted.length, QUIZ_SIZE);
+  const sessionWords = () => sorted.slice(0, sessionCap);
 
   const handleStartCustomSession = () => {
-    const words = sorted.slice(0, sessionCap);
-    dispatch({ type: 'SET_SESSION_WORDS', words });
+    dispatch({ type: 'SET_SESSION_WORDS', words: sessionWords() });
     navigation.navigate('Quiz', { exitTarget: 'myWords', source: 'myWords' });
   };
+
+  // Cards of your own words: a practice deck (not saved as a lesson).
+  const handleCustomCards = () => {
+    dispatch({ type: 'SET_SESSION_WORDS', words: sessionWords() });
+    navigation.navigate('Flashcard', { kind: 'practice' });
+  };
+
+  const handleCustomMatch = () => navigation.navigate('WordMatch', { source: 'mine' });
 
   const handleDelete = (word: Word) => {
     Alert.alert(
@@ -104,87 +138,49 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
     );
   };
 
-  const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
-  const stageGroups = groupByStage(effectiveVocab, state.wordProgress, Date.now());
-  const metCount = countMet(effectiveVocab, state.wordProgress);
-  const difficultCount = stageGroups.difficult.length;
-
-  const library = (
-    <View style={styles.libraryWrap}>
-      <TouchableOpacity
-        onPress={() => navigation.navigate('DifficultWords', { initialFilter: 'all' })}
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel={
-          metCount > 0
-            ? `Kelime Havuzu, ${metCount} kelime, ${STAGE_ORDER.filter(st => stageGroups[st].length > 0)
-                .map(st => `${STAGE_META[st].label} ${stageGroups[st].length}`).join(', ')}`
-            : 'Kelime Havuzu, henüz kelime yok'
-        }
-        accessibilityHint="Tüm kelimelerini aşamalarına göre listeler"
-        style={[styles.libraryCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-      >
-        <View style={styles.libraryTop}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.libraryTitle, { color: theme.text }]}>Kelime Havuzu</Text>
-            <Text style={[styles.librarySub, { color: theme.textSecondary }]}>
-              {metCount > 0
-                ? `${metCount} kelimeyle tanıştın`
-                : 'Derslerde gördüğün kelimeler aşamalarıyla burada toplanır.'}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={theme.textTertiary} />
-        </View>
-        {metCount > 0 ? (
-          <View style={styles.stageRow}>
-            {STAGE_ORDER.filter(st => stageGroups[st].length > 0).map(st => (
-              <View key={st} style={styles.stageItem}>
-                <StageBadge stage={st} theme={theme} />
-                <Text style={[styles.stageCount, { color: theme.text }]}>{stageGroups[st].length}</Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </TouchableOpacity>
-      {difficultCount > 0 ? (
-        <Button
-          title={`Zorlu: ${difficultCount}`}
-          variant="outline"
-          size="sm"
-          theme={theme}
-          onPress={() => navigation.navigate('DifficultWords', { initialFilter: 'difficult' })}
-          accessibilityLabel={`Zorlu kelimeler, ${difficultCount}`}
-          style={styles.difficultShortcut}
-          icon={<Ionicons name="flag-outline" size={16} color={theme.primary} />}
-        />
-      ) : null}
-    </View>
-  );
-
-  const listHeader = (
+  // Word Pool and Difficult Words are no longer modes (WordSwipe Global,
+  // 2026-12-15): the DifficultWords screen stays registered, with no entry here.
+  const listHeader = sorted.length > 0 ? (
     <View>
-      {library}
-      {sorted.length > 0 ? (
-        <>
-          <Text style={[styles.count, { color: theme.textSecondary }]}>
-            {sorted.length} kendi kelimen · En yeni en üstte
-          </Text>
-          <Button
-            title={`Kelimelerimi Test Et ${
-              !isPremium && sorted.length > FREE_SESSION_CAP
-                ? `(${FREE_SESSION_CAP}/${sorted.length})`
-                : `(${sorted.length})`
-            }`}
-            onPress={handleStartCustomSession}
-            theme={theme}
-            size="lg"
-            style={styles.practiceBtn}
-            icon={<Ionicons name="play-circle-outline" size={20} color={theme.onPrimary} />}
-          />
-        </>
+      <Text style={[styles.playTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={1.6}>
+        {t('myWords.play')}
+      </Text>
+      <View style={styles.playRow}>
+        <Button
+          title={t('myWords.flashcard')}
+          onPress={handleCustomCards}
+          theme={theme}
+          variant="outline"
+          style={playBtnStyle}
+          icon={<Ionicons name="albums-outline" size={18} color={theme.primary} />}
+        />
+        <Button
+          title={t('myWords.quiz')}
+          onPress={handleStartCustomSession}
+          theme={theme}
+          variant="outline"
+          style={playBtnStyle}
+          icon={<Ionicons name="help-circle-outline" size={18} color={theme.primary} />}
+        />
+        <Button
+          title={t('myWords.match')}
+          onPress={handleCustomMatch}
+          theme={theme}
+          variant="outline"
+          style={playBtnStyle}
+          icon={<Ionicons name="git-compare-outline" size={18} color={theme.primary} />}
+        />
+      </View>
+      {sorted.length < MIN_PAIRS ? (
+        <Text style={[styles.count, { color: theme.textSecondary }]}>
+          {t('myWords.needMore', { n: MIN_PAIRS })}
+        </Text>
       ) : null}
+      <Text style={[styles.count, { color: theme.textSecondary }]}>
+        {sorted.length} kendi kelimen · En yeni en üstte
+      </Text>
     </View>
-  );
+  ) : null;
 
   const listEmpty = (
     <View style={styles.empty}>
@@ -216,6 +212,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
             theme={theme}
             onPress={() => navigation.navigate('AddWord')}
             accessibilityLabel="Kelime ekle"
+            maxFontSizeMultiplier={1.5}
             icon={<Ionicons name="add" size={20} color={theme.onPrimary} />}
           />
         }
@@ -231,6 +228,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
             word={item}
             theme={theme}
             onDelete={() => handleDelete(item)}
+            onEdit={() => navigation.navigate('AddWord', { wordId: item.id })}
           />
         )}
       />
@@ -240,21 +238,6 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  libraryWrap: { gap: spacing.sm },
-  libraryCard: {
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: spacing.md,
-    gap: spacing.sm,
-    minHeight: minTouch,
-  },
-  libraryTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  libraryTitle: { ...typography.bodyBold },
-  librarySub: { ...typography.caption },
-  stageRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  stageItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stageCount: { ...typography.bodyBold, fontSize: 14 },
-  difficultShortcut: { alignSelf: 'flex-start' },
   count: {
     ...typography.caption,
     paddingTop: spacing.md,
@@ -309,7 +292,8 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { ...typography.h3, fontWeight: '700', textAlign: 'center' },
   emptyDesc: { ...typography.body, textAlign: 'center', lineHeight: 22 },
-  practiceBtn: {
-    marginBottom: spacing.sm,
-  },
+  playTitle: { ...typography.bodyBold, paddingTop: spacing.sm, paddingBottom: spacing.sm },
+  playRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  playBtn: { flexGrow: 1, flexBasis: 96 },
+  playBtnStacked: { flexBasis: '100%' },
 });

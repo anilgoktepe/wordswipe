@@ -32,6 +32,8 @@ import type { SessionFocus } from '../utils/adPolicy';
 import { highlightTarget } from '../utils/exampleHighlight';
 import { createCrossingTracker, createDecisionLatch, type DecisionLatch } from '../utils/flashcardGesture';
 import { cardsSeen } from '../utils/activeLesson';
+import { useLessonStart } from '../hooks/useLessonStart';
+import { t } from '../i18n/strings';
 
 function haptic(type: 'light' | 'medium' | 'success' | 'warning') {
   if (Platform.OS === 'web') return;
@@ -629,6 +631,11 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   // Tracks the self-rating the user gave each word during the flashcard phase.
   // Passed to QuizScreen so the SRS policy can account for (un)confidence.
   const selfRatingsRef = useRef<Record<number, 'know' | 'dont_know'>>({});
+  // End of the deck (WordSwipe Global, decision 2026-12-15): a summary, not a
+  // forced quiz.  Counts are of the cards really seen; nothing here writes
+  // progress, XP or mastery.
+  const [summary, setSummary] = useState<{ studied: number; known: number } | null>(null);
+  const lessonStart = useLessonStart();
 
   useEffect(() => {
     if (words.length > 0) {
@@ -676,21 +683,36 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, [state.hasSeenKnowHint, dispatch]);
 
-  // The quiz asks only the cards the user met (product decision 2026-12-13):
-  // FINISH_CARDS narrows the quiz words, the last-lesson list and the saved
-  // lesson to them in one step; the unseen words stay new for later lessons.
+  // Only the cards the user met count (product decision 2026-12-13):
+  // FINISH_CARDS narrows the session words (an optional quiz asks these) and
+  // the last-lesson list to them; the unseen words stay new for later lessons.
+  // The cards finish the lesson (no forced quiz since 2026-12-15), so a lesson
+  // left from the summary never resumes as a quiz.
   const finishLesson = useCallback((seenUpToIndex: number) => {
     const seenWords = cardsSeen(words, seenUpToIndex, cardAreaH > 0);
     if (seenWords.length === 0) return;
     dispatch({ type: 'FINISH_CARDS', id: lessonRef.current?.id, words: seenWords });
-    // XP and streak are awarded in QuizScreen after validated learning — not here.
+    if (lessonRef.current) dispatch({ type: 'FINISH_LESSON', id: lessonRef.current.id });
+    const known = seenWords.filter(w => selfRatingsRef.current[w.id] === 'know').length;
+    haptic('success');
+    setSummary({ studied: seenWords.length, known });
+  }, [words, cardAreaH, dispatch]);
+
+  // Optional quiz on the cards just seen.  XP and streak are awarded in
+  // QuizScreen after validated learning — not here.
+  const openSummaryQuiz = useCallback(() => {
     navigation.navigate('Quiz', {
       selfRatings: selfRatingsRef.current,
       source: 'lesson',
       kind: transientKind ?? lessonRef.current?.kind,
       focus: route?.params?.focus,
     });
-  }, [words, cardAreaH, dispatch, navigation, transientKind, route?.params?.focus]);
+  }, [navigation, transientKind, route?.params?.focus]);
+
+  // A new lesson replaces this screen; the one just seen is already finished.
+  const openMoreCards = useCallback(() => {
+    lessonStart.start((r, params) => navigation.replace(r, params), { afterFinish: true });
+  }, [lessonStart, navigation]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < words.length - 1) {
@@ -770,6 +792,80 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
     setSwipeCommand(null);
   };
 
+  if (summary) {
+    // "More cards" only after a lesson deck; a practice or redo deck (custom
+    // words, wrong words) has no next deck of its own.
+    const canContinue = !transientKind && lessonStart.nextWords().length > 0;
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <SafeAreaView style={{ flex: 1 }}>
+          <ScrollView contentContainerStyle={styles.summaryScroll}>
+            <Ionicons
+              name="checkmark-circle"
+              size={56}
+              color={theme.correct}
+              style={{ alignSelf: 'center' }}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            />
+            <Text accessibilityRole="header" style={[styles.summaryTitle, { color: theme.text }]}>
+              {t('summary.title')}
+            </Text>
+            <View style={styles.summaryStats}>
+              <View
+                style={[styles.summaryStat, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                accessible
+                accessibilityRole="text"
+                accessibilityLabel={`${t('summary.studied')}: ${summary.studied}`}
+              >
+                <Text style={[styles.summaryValue, { color: theme.text }]}>{summary.studied}</Text>
+                <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t('summary.studied')}</Text>
+              </View>
+              <View
+                style={[styles.summaryStat, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                accessible
+                accessibilityRole="text"
+                accessibilityLabel={`${t('summary.known')}: ${summary.known}`}
+              >
+                <Text style={[styles.summaryValue, { color: theme.text }]}>{summary.known}</Text>
+                <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t('summary.known')}</Text>
+              </View>
+            </View>
+            <Text style={[styles.summaryNote, { color: theme.textSecondary }]}>{t('summary.note')}</Text>
+
+            <View style={styles.summaryActions}>
+              {canContinue ? (
+                <TouchableOpacity
+                  onPress={openMoreCards}
+                  accessibilityRole="button"
+                  style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
+                >
+                  <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>{t('summary.more')}</Text>
+                </TouchableOpacity>
+              ) : !transientKind ? (
+                <Text style={[styles.summaryNote, { color: theme.textSecondary }]}>{t('summary.noMore')}</Text>
+              ) : null}
+              <TouchableOpacity
+                onPress={openSummaryQuiz}
+                accessibilityRole="button"
+                style={[styles.summaryOutline, { borderColor: theme.primary }]}
+              >
+                <Text style={[styles.modalBtnPrimaryText, { color: theme.primary }]}>{t('summary.quiz')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Main')}
+                accessibilityRole="button"
+                style={styles.modalBtnSecondary}
+              >
+                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>{t('summary.home')}</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </View>
+    );
+  }
+
   if (words.length === 0) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background, justifyContent: 'center', alignItems: 'center' }]}>
@@ -819,11 +915,11 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
             onPress={handleFinish}
             style={styles.skipBtn}
             accessibilityRole="button"
-            accessibilityLabel="Teste geç"
-            // The quiz asks only the cards met so far (FINISH_CARDS).
-            accessibilityHint="Şimdiye kadar gördüğün kartlarla teste geçer. Kalan kelimeler sonraki derslere kalır."
+            accessibilityLabel={t('flashcard.finish')}
+            // The summary counts only the cards met so far (FINISH_CARDS).
+            accessibilityHint={t('flashcard.finishHint')}
           >
-            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.skipText, { color: theme.primary }]}>Teste geç</Text>
+            <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={[styles.skipText, { color: theme.primary }]}>{t('flashcard.finish')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -1349,5 +1445,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     fontFamily: 'Inter_600SemiBold',
+  },
+
+  /* End-of-deck summary (WordSwipe Global) */
+  summaryScroll: { flexGrow: 1, justifyContent: 'center', padding: spacing.lg, gap: spacing.md },
+  summaryTitle: { ...typography.h2, textAlign: 'center' },
+  summaryStats: { flexDirection: 'row', gap: spacing.sm },
+  summaryStat: { flex: 1, alignItems: 'center', padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, gap: 2 },
+  summaryValue: { ...typography.h2, fontVariant: ['tabular-nums'] },
+  summaryLabel: { ...typography.caption, textAlign: 'center' },
+  summaryNote: { ...typography.caption, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  summaryActions: { gap: spacing.sm, marginTop: spacing.sm },
+  summaryOutline: {
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    minHeight: minTouch,
+    paddingVertical: spacing.md - 2,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

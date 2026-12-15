@@ -854,6 +854,58 @@ function marked(segs: HighlightSegment[]): string {
 
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
+// ─── Standalone Quiz word picker (WordSwipe Global, Phase 1) ─────────────────
+//
+// Home's Quiz card starts a quiz without a lesson: utils/practiceQuiz picks
+// up to QUIZ_SIZE words of the user's level — words already met first, then
+// new ones — and never pads a short pool with repeats.
+console.log('\n\x1b[1mStandalone Quiz picker\x1b[0m');
+{
+  const PQ = (() => { try { return require('../src/utils/practiceQuiz'); } catch (e) { return null; } })();
+  expect('PQ0 utils/practiceQuiz loads', PQ !== null, true);
+  if (PQ) {
+    const lvl = (id: number, level: Word['level'], extra: Partial<Word> = {}) =>
+      ({ id, word: `w${id}`, translation: `t${id}`, example: '', level, ...extra } as Word);
+    const pool: Word[] = [
+      ...Array.from({ length: 30 }, (_, i) => lvl(i + 1, 'easy')),
+      ...Array.from({ length: 10 }, (_, i) => lvl(100 + i, 'medium')),
+      lvl(500, 'easy', { source: 'custom' }),
+    ];
+    const met: Record<number, WordProgress> = {};
+    for (const id of [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24]) met[id] = { ...emptyProgress(), correctCount: 1 };
+
+    const none = PQ.pickPracticeWords(pool, { level: 'easy', wordProgress: {}, rng: mulberry32(1) });
+    expect('PQ1 no history: QUIZ_SIZE words', none.length, PQ.QUIZ_SIZE);
+    expect('PQ1 QUIZ_SIZE is 10', PQ.QUIZ_SIZE, 10);
+    expect('PQ2 no repeats', new Set(none.map((x: Word) => x.id)).size, none.length);
+    expect('PQ3 only the user level, never custom words', none.every((x: Word) => x.level === 'easy' && x.source !== 'custom'), true);
+
+    const mixed = PQ.pickPracticeWords(pool, { level: 'easy', wordProgress: met, rng: mulberry32(2) });
+    const metCount = mixed.filter((x: Word) => met[x.id]).length;
+    expect('PQ4 met words take at least half of the quiz when there are enough', metCount >= 5, true);
+    expect('PQ4 new words are mixed in too', metCount < mixed.length, true);
+
+    const tiny = PQ.pickPracticeWords([lvl(1, 'hard'), lvl(2, 'hard'), lvl(3, 'hard')], { level: 'hard', wordProgress: {}, rng: mulberry32(3) });
+    expect('PQ5 a short pool gives a short quiz — never padded', tiny.length, 3);
+    expect('PQ6 no level yet → easy words', PQ.pickPracticeWords(pool, { level: null, wordProgress: {}, rng: mulberry32(4) }).every((x: Word) => x.level === 'easy'), true);
+    expect('PQ7 blank words are skipped', PQ.pickPracticeWords([lvl(1, 'easy', { translation: ' ' }), lvl(2, 'easy')], { level: 'easy', wordProgress: {}, rng: mulberry32(5) }).length, 1);
+
+    // Real data: every question of a picked quiz has 4 different options and one right answer.
+    let bad = 0;
+    for (const level of ['easy', 'medium', 'hard'] as const) {
+      for (let seed = 1; seed <= 30; seed++) {
+        const picked = PQ.pickPracticeWords(vocabulary, { level, wordProgress: {}, rng: mulberry32(seed) });
+        const qs = generateQuiz(picked, level, getWordsByLevel(level), { rng: mulberry32(seed + 1000), fallbackPool: vocabulary });
+        for (const q of qs) {
+          const norm = q.options.map(o => o.normalize('NFC').toLocaleLowerCase('tr').trim());
+          if (q.options.length !== 4 || new Set(norm).size !== 4) bad++;
+        }
+      }
+    }
+    expect('PQ8 real vocabulary: 4 distinct options in every picked question (90 quizzes)', bad, 0);
+  }
+}
+
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);
 console.log(`\x1b[1mTotal: ${passed + failed}\x1b[0m  |  \x1b[32mPass: ${passed}\x1b[0m  |  \x1b[31mFail: ${failed}\x1b[0m`);
 console.log(`\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m\n`);

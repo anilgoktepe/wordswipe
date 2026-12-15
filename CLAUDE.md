@@ -30,7 +30,16 @@ Temel kullanıcı akışı:
 10. Sonuç olarak verdict, feedback, correction/example, XP ve ilerleme etkileri belirlenir
 
 ## Current Priorities
-Şu an aktif öncelikler:
+
+**Aktif yol haritası: `docs/wordswipe-global-roadmap.md`** (WordSwipe Global, ürün sahibi
+kararı 2026-12-15). Ürün dört özelliktir: Kartlar, Quiz, Eşleştir (Word Match), Kelimelerim.
+Cümle Kur / AI analizi, Akıllı Tekrar, Zorlu Kelimeler ve Kelime Havuzu ayrı mod olarak,
+Word Hunt, zorunlu ders sonu Quiz'i, günlük ders sınırı ve öğrenme için ödüllü reklam **UX'ten
+kaldırıldı**; kodları ve verileri korunur, silinmez. Fazlar arasında otomatik geçiş yoktur.
+
+Aşağıdaki Sentence Builder ve SRS öncelikleri **tarih kaydıdır**; o kodlar korunur ve bu
+dosyadaki kuralları (structural fail, correction trust, XP gating) geçerliliğini sürdürür,
+ama aktif geliştirme kapsamı değildir.
 
 1. **Sentence Builder**
    - sentence evaluation

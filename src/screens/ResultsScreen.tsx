@@ -18,17 +18,18 @@ import { Button } from '../components/Button';
 import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
 import { getTheme, brand, spacing, radius, typography, motion } from '../utils/theme';
-import { BANNER_UNIT_ID, REWARDED_UNIT_ID } from '../config/adConfig';
-import { adBreakAllowed, adFreeSession, bannerAllowed, canRequestAd, fullRedoOffer, rewardedAvailability, resultsExitEndsFirstSession, rewardedChoice, rewardedLabel, type SessionFocus } from '../utils/adPolicy';
+import { BANNER_UNIT_ID } from '../config/adConfig';
+import { adBreakAllowed, adFreeSession, bannerAllowed, canRequestAd, resultsExitEndsFirstSession, type SessionFocus } from '../utils/adPolicy';
 import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
-import { showRewardedAd, isRewardedAdReady } from '../utils/monetization';
-import { adConsent, useConsentStatus } from '../services/adConsent';
+import { adConsent } from '../services/adConsent';
 import { shouldOfferReminderAfterSession } from '../utils/reminderPlan';
 import { useInterstitialAd } from '../hooks/useInterstitialAd';
-import type { LessonKind } from '../utils/activeLesson';
+import { isSavedLessonKind, type LessonKind } from '../utils/activeLesson';
 import { requestReminderPermission } from '../services/streakNotification';
+import { pickPracticeWords } from '../utils/practiceQuiz';
+import { t } from '../i18n/strings';
 
 const { width } = Dimensions.get('window');
 const vocabulary = getLocalWords();
@@ -38,7 +39,7 @@ const motivationalMessages = [
   { min: 90, text: 'Çok güzel bir tur. Böyle devam!' },
   { min: 70, text: 'İyi gidiyorsun. Düzenli tekrar işe yarar.' },
   { min: 50, text: 'İyi bir başlangıç. Yanlış bildiklerini birlikte tekrar edebilirsin.' },
-  { min: 0, text: 'Zorlu kelimeler en çok tekrarla yerleşir. İstersen yanlışlarını hemen bir daha çalış.' },
+  { min: 0, text: 'Yeni kelimeler en çok tekrarla yerleşir. İstersen yanlışlarını hemen bir daha çalış.' },
 ];
 
 const MAX_WRONG_CHIPS = 6;
@@ -97,7 +98,7 @@ const ringStyles = StyleSheet.create({
 
 interface Props {
   navigation: any;
-  route?: { params?: { kind?: LessonKind; focus?: SessionFocus } };
+  route?: { params?: { kind?: LessonKind; focus?: SessionFocus; replay?: 'quiz' } };
 }
 
 export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -224,20 +225,9 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isPremium = state.isPremium;
-
-  // 'retry' while the full redo waits on its rewarded ad: spinner on that
-  // button, both redo buttons disabled while the ad plays.
-  const [adLoading, setAdLoading] = useState<'retry' | null>(null);
-  const consentStatus = useConsentStatus();
-  // Not in the first session, not inside an ad-free session (a redo, Zorlu
-  // Kelimeler), and not when no ad will come in this launch; Premium always (no ad).
-  const offerFullRedo = fullRedoOffer({
-    isPremium,
-    firstSessionComplete: firstSessionAtMount,
-    redo: adFree,
-    availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: consentStatus, ready: false }),
-  });
+  // The full redo is free for everyone (WordSwipe Global, decision
+  // 2026-12-15: no rewarded ad in front of learning).  adPolicy.fullRedoOffer
+  // and the rewarded flow stay in code, unused here.
 
   // ── Navigation helpers ──────────────────────────────────────────────────────
   // Extracted so the ad callback and the premium (ad-free) path share identical logic.
@@ -261,48 +251,19 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     navigation.replace('Flashcard', { kind: 'redo' });
   };
 
-  // ── Ad-gate helper (full redo only) ─────────────────────────────────────────
-  //   • Premium users      → execute immediately, no ad.
-  //   • No ad can come     → (ads off in this build, no rewarded unit, or
-  //     consent against ads) not offered: the button is hidden (offerFullRedo).
-  //   • Ad loading / retry → Alert, do nothing (don't silently grant access).
-  //   • Ad plays           → grant only on confirmed reward; ignore skipped/failed.
-  //   The wrong-words redo never goes through here (product decision
-  //   2026-12-06): it is free for everyone, whatever the ad state.
-  const _withRewardedAd = (key: 'retry', onGranted: () => void) => {
-    switch (rewardedChoice({
-      isPremium,
-      availability: rewardedAvailability({ unitId: REWARDED_UNIT_ID, consent: adConsent.status(), ready: isRewardedAdReady() }),
-    })) {
-      case 'grant':
-        onGranted();
-        return;
-      case 'unavailable':
-        return; // the full redo button is hidden then
-      case 'wait':
-        Alert.alert(
-          'Reklam Hazır Değil',
-          'Reklam henüz yüklenmedi. Birkaç saniye bekleyip yeniden dene.',
-          [{ text: 'Tamam' }],
-        );
-        return;
-    }
-    setAdLoading(key);
-    // Starts the full-screen gap as the ad is shown — also when it is closed
-    // before the reward (no interstitial right after it).
-    dispatch({ type: 'RECORD_AD_SHOWN', format: 'rewarded' });
-    showRewardedAd((rewarded) => {
-      setAdLoading(null);
-      if (rewarded) {
-        onGranted();
-      }
-      // rewarded=false: ad skipped or failed → do nothing (access not granted).
-    });
-  };
-
   // ── Public handlers ─────────────────────────────────────────────────────────
 
-  const handleRetry = () => _withRewardedAd('retry', _execRetry);
+  const handleRetry = () => _execRetry();
+
+  // A standalone quiz (Home → Quiz) replays as a new quiz, as often as wanted.
+  const replayQuiz = route?.params?.replay === 'quiz';
+  const handleNewQuiz = () => {
+    const words = pickPracticeWords(vocabulary, { level: state.level, wordProgress: state.wordProgress });
+    if (words.length < 4) return;
+    dispatch({ type: 'SET_SESSION_WORDS', words });
+    dispatch({ type: 'SET_SESSION_RESULTS', results: null });
+    navigation.replace('Quiz', { source: 'practice' });
+  };
 
   // Devam Et: the natural break for the interstitial (only at an ad break,
   // see adBreak); Home opens when it is closed.  No gate — always works.
@@ -319,8 +280,6 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   // Same redo session as before: no daily right, not saved, no streak bonus.
   const handleRetryWrong = () => _execRetryWrong();
 
-  // Global 3.0: the next step after a lesson is a game, not Sentence Builder.
-  const handleWordHunt = () => navigation.navigate('WordHunt');
 
   const wrongCount = results?.wrongWordIds.length ?? 0;
   const wrongWords = effectiveVocab.filter(w => results?.wrongWordIds?.includes(w.id));
@@ -387,7 +346,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
               <View style={styles.noteRow}>
                 <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                 <Text style={[styles.note, styles.noteFlex, { color: theme.textSecondary }]}>
-                  Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz; o kelimeler zorlu kelimelerine eklenir.
+                  Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz.
                 </Text>
               </View>
             )}
@@ -431,29 +390,26 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
                   variant="ghost"
                   theme={theme}
                   size="md"
-                  disabled={adLoading !== null}
                 />
               )}
+              {replayQuiz && (
+                <Button
+                  title={t('results.newQuiz')}
+                  onPress={handleNewQuiz}
+                  variant="ghost"
+                  theme={theme}
+                  size="md"
+                />
+              )}
+              {/* Extra practice — free for everyone, no ad (2026-12-15).  Only a
+                  lesson quiz is a lesson; any other quiz offers its words as cards. */}
               <Button
-                title="Kelime Avı Oyna"
-                onPress={handleWordHunt}
+                title={isSavedLessonKind(route?.params?.kind) ? 'Dersi Yeniden Çalış' : t('results.studyCards')}
+                onPress={handleRetry}
                 variant="ghost"
                 theme={theme}
                 size="md"
               />
-              {/* Extra practice — monetized for free users via rewarded ad */}
-              {offerFullRedo && (
-                <Button
-                  title={rewardedLabel('Dersi Yeniden Çalış', isPremium)}
-                  accessibilityLabel={rewardedLabel('Dersi Yeniden Çalış', isPremium)}
-                  onPress={handleRetry}
-                  variant="ghost"
-                  theme={theme}
-                  size="md"
-                  loading={adLoading === 'retry'}
-                  disabled={adLoading !== null}
-                />
-              )}
             </View>
 
             {/* Ad banner — free users only, max 2 per day */}

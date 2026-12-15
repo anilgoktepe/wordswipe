@@ -68,9 +68,9 @@ const BENEFITS = [
   },
   {
     iconLib: 'ion' as const,
-    icon: 'grid-outline' as const,
-    title: 'Kelime oyunlarıyla eğlen',
-    desc: 'Kelime Avı\'nda harflerin arasında kelime bul; süre yok, acele yok',
+    icon: 'git-compare-outline' as const,
+    title: 'Eşleştirerek hatırla',
+    desc: 'Kelimeyi anlamıyla eşleştir; süre yok, can yok',
   },
 ];
 
@@ -87,8 +87,8 @@ const HOW_IT_WORKS = [
   },
   {
     num: '3',
-    title: 'Kelime Avı oyna',
-    desc: 'Tanıştığın kelimeleri harf ızgarasında bul. İstersen anlamına bak, kelimelerine ekle.',
+    title: 'Eşleştir',
+    desc: 'Kelimeleri anlamlarıyla eşleştir. Kendi kelimelerinle de oynayabilirsin.',
   },
 ];
 

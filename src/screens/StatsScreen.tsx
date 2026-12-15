@@ -5,6 +5,7 @@ import {
   StyleSheet,
   SafeAreaView,
   ScrollView,
+  TouchableOpacity,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
@@ -12,12 +13,12 @@ import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { ProgressBar } from '../components/ProgressBar';
-import { ActionRow } from '../components/ActionRow';
 import { StageBadge, STAGE_META, STAGE_ORDER } from '../components/StageBadge';
 import { getTheme, spacing, radius, typography, toneColors } from '../utils/theme';
 import { dailyGoal } from '../utils/dailyAllowance';
 import { groupByStage } from '../utils/reviewQueue';
 import { quizStatsRate, countMet, metWords as metWordsOf } from '../utils/progressStats';
+import { t } from '../i18n/strings';
 
 const localVocabularyStatic = getLocalWords();
 
@@ -33,7 +34,6 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   const stageGroups = groupByStage(effectiveVocab, state.wordProgress, Date.now());
   const metWords = metWordsOf(effectiveVocab, state.wordProgress);
   const metCount = countMet(effectiveVocab, state.wordProgress);
-  const difficultCount = stageGroups.difficult.length;
 
   // Daily goal: the same numbers Home shows.
   const { done: goalDone, target: goalTotal } = dailyGoal(state);
@@ -49,7 +49,22 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        <ScreenHeader title="İstatistikler" subtitle="Öğrenme yolculuğun" theme={theme} />
+        {/* WordSwipe Global: this is the Profile tab; Settings opens from here. */}
+        <ScreenHeader
+          title={t('profile.title')}
+          subtitle="Öğrenme yolculuğun"
+          theme={theme}
+          right={
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Settings')}
+              style={styles.settingsBtn}
+              accessibilityRole="button"
+              accessibilityLabel={t('profile.settingsA11y')}
+            >
+              <Ionicons name="settings-outline" size={24} color={theme.text} />
+            </TouchableOpacity>
+          }
+        />
 
         {/* ── Daily goal, streak, points ── */}
         <View style={card}>
@@ -165,23 +180,8 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
                   </View>
                 );
               })}
-              <ActionRow
-                icon="library-outline"
-                title="Kelime Havuzu"
-                subtitle="Tüm kelimeleri aşamalarıyla gör"
-                onPress={() => navigation.navigate('DifficultWords', { initialFilter: 'all' })}
-                theme={theme}
-              />
-              {difficultCount > 0 && (
-                <ActionRow
-                  icon="flag-outline"
-                  title="Zorlu kelimeler"
-                  badge={difficultCount}
-                  onPress={() => navigation.navigate('DifficultWords', { initialFilter: 'difficult' })}
-                  theme={theme}
-                  tone="warning"
-                />
-              )}
+              {/* Word Pool / Difficult Words are no longer modes (WordSwipe
+                  Global, 2026-12-15): the stage counts above stay, the links go. */}
             </View>
 
             {/* ── Verified active use ── */}
@@ -207,6 +207,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
 };
 
 const styles = StyleSheet.create({
+  settingsBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   container: { flex: 1 },
   scroll: { paddingBottom: spacing.xxl, flexGrow: 1 },
 

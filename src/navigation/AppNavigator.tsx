@@ -15,25 +15,37 @@ import { PremiumScreen } from '../screens/PremiumScreen';
 import { MyWordsScreen } from '../screens/MyWordsScreen';
 import { AddWordScreen } from '../screens/AddWordScreen';
 import { WordHuntScreen } from '../screens/WordHuntScreen';
+import { WordMatchScreen } from '../screens/WordMatchScreen';
+import { SettingsScreen } from '../screens/SettingsScreen';
 import { TabNavigator } from './TabNavigator';
 import { useDailyReminder } from '../hooks/useDailyReminder';
+import type { LessonKind } from '../utils/activeLesson';
+import type { SessionFocus } from '../utils/adPolicy';
 
 const vocabulary = getLocalWords();
 
 export type RootStackParamList = {
   LevelSelection: undefined;
-  Main: { initialTab?: 'home' | 'myWords' | 'stats' | 'settings' } | undefined;
-  Flashcard: undefined;
-  Quiz: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords' } | undefined;
-  Results: undefined;
+  Main: { initialTab?: 'home' | 'myWords' | 'profile' } | undefined;
+  Flashcard: { kind?: 'redo' | 'practice'; focus?: SessionFocus } | undefined;
+  Quiz: {
+    selfRatings?: Record<number, 'know' | 'dont_know'>;
+    exitTarget?: 'myWords';
+    source?: 'lesson' | 'review' | 'difficult' | 'myWords' | 'practice';
+    kind?: LessonKind;
+    focus?: SessionFocus;
+  } | undefined;
+  Results: { kind?: LessonKind; focus?: SessionFocus; replay?: 'quiz' } | undefined;
   /** The word library ("Kelime Havuzu"): words by SRS stage plus custom words. */
   DifficultWords: { initialFilter?: 'difficult' | 'all' | 'learning' | 'reviewing' | 'mastered' | 'custom' } | undefined;
   Settings: undefined;
   SentenceBuilder: { wordIds?: number[] } | undefined;
   Premium: undefined;
   MyWords: undefined;
-  AddWord: undefined;
+  AddWord: { wordId?: number } | undefined;
+  /** Out of the active UX (WordSwipe Global, 2026-12-15); kept registered. */
   WordHunt: undefined;
+  WordMatch: { source?: 'mine' } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -216,6 +228,17 @@ export const AppNavigator: React.FC = () => {
           name="WordHunt"
           component={WordHuntScreen}
           options={{ animation: 'slide_from_right', gestureEnabled: false }}
+        />
+        <Stack.Screen
+          name="WordMatch"
+          component={WordMatchScreen}
+          options={{ animation: 'slide_from_bottom' }}
+        />
+        {/* Profile → Ayarlar (WordSwipe Global: Settings is no longer a tab). */}
+        <Stack.Screen
+          name="Settings"
+          component={SettingsScreen}
+          options={{ animation: 'slide_from_right' }}
         />
       </Stack.Navigator>
     </NavigationContainer>

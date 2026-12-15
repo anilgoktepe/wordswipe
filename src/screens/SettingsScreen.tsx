@@ -303,9 +303,9 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               return;
             }
             clearEnrichmentCache(); // also wipe optional API cache
-            if (navigation && navigation.replace) {
-              navigation.replace('Main'); // level is kept (see the alert), so no level selection
-            }
+            // Settings is pushed over Main: reset to a single Main instead of
+            // stacking a second one. Level is kept (see the alert).
+            navigation?.reset?.({ index: 0, routes: [{ name: 'Main' }] });
           },
         },
       ]
@@ -367,8 +367,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
-        {/* Tab screen: large title, no back button */}
-        <ScreenHeader title="Ayarlar" theme={theme} />
+        {/* Pushed from Profile (WordSwipe Global): back chevron. */}
+        <ScreenHeader title="Ayarlar" theme={theme} onBack={() => navigation.goBack()} />
 
         <ScrollView
           showsVerticalScrollIndicator={false}

@@ -133,3 +133,10 @@ jobs:
       - name: Word Hunt engine tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:wordhunt
+
+      # Word Match (WordSwipe Global): round building with no two same-meaning
+      # words (Unicode / Turkish normalisation), the tap state machine, the
+      # once-only result ledger, and the tr/en string table parity.  Pure.
+      - name: Word Match engine and string table tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:wordmatch
