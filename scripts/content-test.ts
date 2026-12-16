@@ -1,0 +1,772 @@
+/**
+ * Content pack pipeline — Phase 3A tests.
+ * Run: npm run test:content
+ *
+ * Covers scripts/lib/packPipeline.ts (CSV, pack checks, build, template,
+ * report), the fixture sample under content/packs/_fixture-sample/, the two
+ * CLIs' exit codes, and the external-service boundaries that
+ * docs/content-sources-and-licences.md § 4 relies on.  Every check code is
+ * seen to fire on a minimal bad input and to stay quiet on a clean one.
+ * The fixture sample is engineering test data, never a language pack.
+ */
+
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { execFileSync, spawnSync } from 'child_process';
+
+import * as P from './lib/packPipeline';
+import type { Issue, PackMeta, SenseRow } from './lib/packPipeline';
+import { CORE } from '../src/content/core';
+import * as Reg from '../src/content/registry';
+import { FIXTURE_DE, FIXTURE_ES, FIXTURE_PACKS } from '../src/content/packs/fixtures';
+import type { CoreContent, LanguagePack, LexemeSense } from '../src/content/types';
+
+let passed = 0;
+let failed = 0;
+const failures: string[] = [];
+
+function test(name: string, fn: () => void): void {
+  try { fn(); passed++; }
+  catch (e) { failed++; failures.push(`${name}\n    ${e instanceof Error ? e.message : String(e)}`); }
+}
+function eq<T>(actual: T, expected: T, label: string): void {
+  const a = JSON.stringify(actual), b = JSON.stringify(expected);
+  if (a !== b) throw new Error(`${label}: expected ${b}, got ${a}`);
+}
+function ok(cond: unknown, label: string): void {
+  if (!cond) throw new Error(label);
+}
+
+const ROOT = path.join(__dirname, '..');
+const SRC = path.join(ROOT, 'src');
+const SAMPLE_DIR = path.join(ROOT, 'content', 'packs', '_fixture-sample', 'de');
+
+// ─── A small complete core: 3 levels × 6 nouns, so a clean pack is warning-free ──
+
+const TRIPLES: [string, string][] = [
+  ['apple', 'manzana'], ['book', 'libro'], ['water', 'agua'], ['house', 'casa'], ['dog', 'perro'], ['car', 'coche'],
+  ['door', 'puerta'], ['window', 'ventana'], ['school', 'escuela'], ['city', 'ciudad'], ['family', 'familia'], ['village', 'pueblo'],
+  ['beach', 'playa'], ['forest', 'bosque'], ['mountain', 'montaña'], ['river', 'río'], ['lake', 'lago'], ['island', 'isla'],
+];
+const LEVELS = ['easy', 'medium', 'hard'] as const;
+const MINI: CoreContent = {
+  coreVersion: 'T1',
+  source: { name: 'test core', licence: null, licenceStatus: 'unverified' },
+  senses: TRIPLES.map(([lemma], i): LexemeSense => ({
+    id: i + 1, senseId: `s${i + 1}`, lemma, pos: 'noun', level: LEVELS[Math.floor(i / 6)], example: `I see the ${lemma} today.`,
+  })),
+};
+const meta = (over: Partial<PackMeta> = {}): PackMeta => ({
+  format: 1, lang: 'es', packVersion: 'es-test.1', coreVersion: 'T1', status: 'draft',
+  source: { name: 'Test editors', licence: 'CC0-1.0', licenceStatus: 'unverified' },
+  sources: { editor: { name: 'Test editor', licence: 'CC0-1.0', licenceStatus: 'unverified', method: 'human' } },
+  ...over,
+});
+const rows = (): SenseRow[] => MINI.senses.map((s, i) => ({
+  senseId: s.senseId, wordId: String(s.id), word: s.lemma, partOfSpeech: s.pos!, example: s.example,
+  meaning: TRIPLES[i][1], exampleTranslation: `Veo la ${TRIPLES[i][1]} hoy.`,
+  source: 'editor', status: 'draft', reviewer: '', notes: '',
+}));
+const patch = (rs: SenseRow[], senseId: string, over: Partial<SenseRow>): SenseRow[] =>
+  rs.map(r => (r.senseId === senseId ? { ...r, ...over } : r));
+const asStatus = (rs: SenseRow[], status: string): SenseRow[] =>
+  rs.map(r => ({ ...r, status, reviewer: status === 'draft' ? '' : 'Reviewer A' }));
+const check = (m: PackMeta, rs: SenseRow[], core: CoreContent = MINI) => P.checkPack(m, rs, core);
+const has = (list: Issue[], code: string, senseId?: string) =>
+  list.some(i => i.code === code && (senseId === undefined || i.senseId === senseId));
+const codes = (list: Issue[]) => [...new Set(list.map(i => i.code))].sort();
+
+/** One-sense pack: for the per-language shape and character rules. */
+function one(lang: PackMeta['lang'], pos: LexemeSense['pos'], lemma: string, meaning: string, exampleTr = '', style?: PackMeta['style']) {
+  const core: CoreContent = {
+    ...MINI,
+    senses: [{ id: 1, senseId: 's1', lemma, pos, level: 'easy', example: `I like the ${lemma}.` }],
+  };
+  const r: SenseRow = {
+    senseId: 's1', wordId: '1', word: lemma, partOfSpeech: pos!, example: `I like the ${lemma}.`,
+    meaning, exampleTranslation: exampleTr, source: 'editor', status: 'draft', reviewer: '', notes: '',
+  };
+  return check(meta({ lang, ...(style ? { style } : {}) }), [r], core);
+}
+
+// ═══ A. CSV ════════════════════════════════════════════════════════════════════
+
+test('A1 parseCsv: quoted commas, quotes, newlines, CRLF, BOM, empty fields', () => {
+  eq(P.parseCsv('a,b,c\n1,2,3\n'), [['a', 'b', 'c'], ['1', '2', '3']], 'plain');
+  eq(P.parseCsv('"a,b","say ""hi""","x\ny"\r\n,,\r\n'), [['a,b', 'say "hi"', 'x\ny'], ['', '', '']], 'quoted');
+  eq(P.parseCsv('﻿a,b\n1,2'), [['a', 'b'], ['1', '2']], 'BOM and no trailing newline');
+  eq(P.parseCsv('a,b\n\n1,2\n'), [['a', 'b'], ['1', '2']], 'blank line skipped');
+  eq(P.parseCsv(' a , b \n'), [[' a ', ' b ']], 'fields are not trimmed');
+});
+
+test('A2 toCsv / parseCsv round trip, including commas, quotes, newlines, outer spaces', () => {
+  const table = [
+    ['id', 'text'],
+    ['1', 'plain'], ['2', 'a, b'], ['3', 'she said "no"'], ['4', 'line1\nline2'], ['5', ' padded '], ['6', ''], ['7', 'tab\there'], ['8', 'é ñ ß 日本'],
+  ];
+  eq(P.parseCsv(P.toCsv(table)), table, 'round trip');
+});
+
+test('A3 sense rows survive serialise / parse unchanged', () => {
+  const rs = patch(rows(), 's2', { notes: 'check "libro", not "tomo"\nsecond line', exampleTranslation: 'Veo el libro, hoy.' });
+  const back = P.parseSenseRows(P.serializeSenseRows(rs));
+  eq(back.issues, [], 'no issues');
+  eq(back.rows, rs, 'same rows');
+});
+
+test('A4 parseSenseRows: wrong header and wrong column count are CSV_FORMAT errors', () => {
+  const bad = P.parseSenseRows('senseId,wordId,word\ns1,1,apple\n');
+  ok(has(bad.issues, 'CSV_FORMAT'), 'header');
+  const good = P.serializeSenseRows(rows()).split('\n');
+  good[2] = good[2] + ',extra';
+  const wide = P.parseSenseRows(good.join('\n'));
+  ok(has(wide.issues, 'CSV_FORMAT'), 'row width');
+});
+
+test('A5 malformed quotes are CSV_FORMAT errors: open quote at EOF, quote inside an unquoted field', () => {
+  const header = P.ROW_COLUMNS.join(',');
+  const good = P.serializeSenseRows(rows()).trimEnd().split('\n');
+  // an open quote in the last column, with no closing quote anywhere later
+  const open = P.parseSenseRows(`${header}\n${good[1]}\n${good[2].replace(/,$/, ',"never closed')}\n`);
+  ok(has(open.issues, 'CSV_FORMAT'), 'open quote at EOF');
+  const openLast = P.parseSenseRows(`${header}\ns1,1,apple,noun,x,m,e,editor,draft,,"notes never closed\nmore text`);
+  ok(has(openLast.issues, 'CSV_FORMAT'), 'open quote in the last column of the last row');
+  const inside = P.parseSenseRows(`${header}\ns1,1,apple,noun,x,ma"nzana,e,editor,draft,,\n`);
+  ok(has(inside.issues, 'CSV_FORMAT'), 'quote inside an unquoted field');
+  const text = P.serializeSenseRows(patch(rows(), 's3', { notes: 'x' })).replace(/,x\n/, ',"unterminated\n');
+  ok(has(P.checkPackFiles(JSON.stringify(meta()), text, MINI).errors, 'CSV_FORMAT'), 'checkPackFiles reports it, so pack:validate exits 1');
+  eq(P.parseSenseRows(P.serializeSenseRows(rows())).issues, [], 'a well-formed file has no issue');
+  eq(P.parseCsv('a,"b ""q"" c",""\n"",x\n'), [['a', 'b "q" c', ''], ['', 'x']], 'empty and doubled-quote fields stay valid');
+});
+
+// ═══ B. clean input and stats ══════════════════════════════════════════════════
+
+test('B1 a clean draft pack has no errors and no warnings', () => {
+  const r = check(meta(), rows());
+  eq(r.errors, [], 'errors');
+  eq(r.warnings, [], 'warnings');
+});
+
+test('B2 a clean reviewed and a clean verified pack have no errors', () => {
+  const reviewed = check(meta({ status: 'reviewed' }), asStatus(rows(), 'reviewed'));
+  eq(reviewed.errors, [], 'reviewed errors');
+  const v = meta({
+    status: 'verified',
+    source: { name: 'Test editors', licence: 'CC0-1.0', licenceStatus: 'verified' },
+    sources: { editor: { name: 'Test editor', licence: 'CC0-1.0', licenceStatus: 'verified', method: 'human' } },
+  });
+  const verified = check(v, asStatus(rows(), 'verified'));
+  eq(verified.errors, [], 'verified errors');
+});
+
+test('B3 stats: rows, translated, coverage, examples, status, source, longest, quiz ratio', () => {
+  const rs = patch(patch(rows(), 's4', { meaning: '', exampleTranslation: '' }), 's5', { exampleTranslation: '', meaning: 'perro grande' });
+  const { stats } = check(meta(), rs);
+  eq(stats.rows, 18, 'rows');
+  eq(stats.translated, 17, 'translated');
+  eq(stats.coverage, 17 / 18, 'coverage');
+  eq(stats.withExample, 16, 'withExample');
+  eq(stats.byStatus, { draft: 18 }, 'byStatus');
+  eq(stats.bySource, { editor: 17 }, 'bySource (translated rows)');
+  eq(stats.longestMeaning, { senseId: 's5', chars: 'perro grande'.length }, 'longest');
+  eq(stats.conflictGroups, 0, 'conflict groups');
+  eq(stats.quiz.total, 34, 'quiz total = 17 senses × 2 directions');
+  eq(stats.quiz.playable, 34, 'quiz playable');
+  eq(stats.quiz.ratio, 1, 'ratio');
+});
+
+// ═══ C. identity and core ══════════════════════════════════════════════════════
+
+test('C1 ID_UNKNOWN: a sense id the core does not have', () => {
+  const rs = [...rows(), { ...rows()[0], senseId: 's999', wordId: '999' }];
+  ok(has(check(meta(), rs).errors, 'ID_UNKNOWN', 's999'), 'fires');
+});
+
+test('C2 ID_DUP: the same sense id twice', () => {
+  const rs = [...rows(), { ...rows()[0] }];
+  ok(has(check(meta(), rs).errors, 'ID_DUP', 's1'), 'fires');
+});
+
+test('C3 ID_MISMATCH: wordId is not the core id of that sense', () => {
+  ok(has(check(meta(), patch(rows(), 's3', { wordId: '4' })).errors, 'ID_MISMATCH', 's3'), 'fires');
+});
+
+test('C4 ID_MISSING: warning in a draft pack, error in a reviewed one', () => {
+  const draft = check(meta(), rows().filter(r => r.senseId !== 's3'));
+  ok(has(draft.warnings, 'ID_MISSING', 's3') && !has(draft.errors, 'ID_MISSING'), 'draft warns');
+  const reviewed = check(meta({ status: 'reviewed' }), asStatus(rows(), 'reviewed').filter(r => r.senseId !== 's3'));
+  ok(has(reviewed.errors, 'ID_MISSING', 's3'), 'reviewed errors');
+});
+
+test('C5 CORE_DRIFT: the read-only English copy differs from the core', () => {
+  ok(has(check(meta(), patch(rows(), 's1', { word: 'apples' })).errors, 'CORE_DRIFT', 's1'), 'word');
+  ok(has(check(meta(), patch(rows(), 's2', { partOfSpeech: 'verb' })).errors, 'CORE_DRIFT', 's2'), 'pos');
+  ok(has(check(meta(), patch(rows(), 's3', { example: 'Edited example.' })).errors, 'CORE_DRIFT', 's3'), 'example');
+});
+
+test('C6 CORE_VERSION: pack written for another core version', () => {
+  ok(has(check(meta({ coreVersion: 'T0' }), rows()).errors, 'CORE_VERSION'), 'fires');
+});
+
+// ═══ D. empty rows ═════════════════════════════════════════════════════════════
+
+test('D1 EMPTY_MEANING: warning in draft and fixture packs, error in reviewed', () => {
+  const draft = check(meta(), patch(rows(), 's1', { meaning: '', exampleTranslation: '' }));
+  ok(has(draft.warnings, 'EMPTY_MEANING', 's1') && !has(draft.errors, 'EMPTY_MEANING'), 'draft warns');
+  const rs = patch(asStatus(rows(), 'reviewed'), 's1', { meaning: '', exampleTranslation: '', status: 'draft', reviewer: '' });
+  ok(has(check(meta({ status: 'reviewed' }), rs).errors, 'EMPTY_MEANING', 's1'), 'reviewed errors');
+});
+
+test('D2 EMPTY_ROW_REVIEWED: a reviewed or verified row without a meaning, whatever the pack status', () => {
+  const rs = patch(rows(), 's2', { meaning: '', exampleTranslation: '', status: 'reviewed', reviewer: 'Reviewer A' });
+  ok(has(check(meta(), rs).errors, 'EMPTY_ROW_REVIEWED', 's2'), 'draft pack still errors');
+});
+
+// ═══ E. text hygiene and length ════════════════════════════════════════════════
+
+test('E1 UNICODE: not NFC, invisible or control characters, outer and double spaces', () => {
+  const bad = (over: Partial<SenseRow>) => has(check(meta(), patch(rows(), 's1', over)).errors, 'UNICODE', 's1');
+  ok(bad({ meaning: 'manzana'.replace('n', 'ñ') }), 'decomposed');
+  ok(bad({ meaning: 'manz​ana' }), 'zero width space');
+  ok(bad({ meaning: 'man‮zana' }), 'bidi override');
+  ok(bad({ meaning: 'man\u0007zana' }), 'control');
+  ok(bad({ meaning: ' manzana' }), 'leading space');
+  ok(bad({ meaning: 'manzana ' }), 'trailing space');
+  ok(bad({ meaning: 'manzana  roja' }), 'double space');
+  ok(bad({ exampleTranslation: 'Veo  la manzana hoy.' }), 'double space in example');
+  ok(bad({ exampleTranslation: 'Veo la\nmanzana hoy.' }), 'newline in example');
+  ok(!has(check(meta(), patch(rows(), 's1', { meaning: 'mañana roja'.normalize('NFC') })).errors, 'UNICODE'), 'NFC accents are fine');
+});
+
+test('E2 TOO_LONG is an error; LONG_UI is only a warning', () => {
+  const long = patch(rows(), 's1', { meaning: 'a'.repeat(61) });
+  ok(has(check(meta(), long).errors, 'TOO_LONG', 's1'), 'meaning > 60');
+  const longEx = patch(rows(), 's1', { exampleTranslation: `Veo la manzana ${'x'.repeat(290)}` });
+  ok(has(check(meta(), longEx).errors, 'TOO_LONG', 's1'), 'example > 300');
+  const exact = patch(rows(), 's1', { meaning: 'manzana'.padEnd(60, 'a') });
+  ok(!has(check(meta(), exact).errors, 'TOO_LONG'), '60 is allowed');
+  const ui = check(meta(), patch(rows(), 's1', { meaning: 'manzana'.padEnd(29, 'a') }));
+  ok(has(ui.warnings, 'LONG_UI', 's1') && !has(ui.errors, 'LONG_UI'), '29 chars warns');
+  ok(!has(check(meta(), patch(rows(), 's1', { meaning: 'manzana'.padEnd(28, 'a') })).warnings, 'LONG_UI'), '28 chars is fine');
+});
+
+// ═══ F. wrong language ═════════════════════════════════════════════════════════
+
+test('F1 WRONG_LANG: a character that cannot occur in that language is an error', () => {
+  const err = (lang: PackMeta['lang'], meaning: string) => has(one(lang, 'noun', 'thing', meaning).errors, 'WRONG_LANG');
+  for (const lang of ['es', 'pt-BR', 'fr', 'de'] as const) {
+    ok(err(lang, 'kapı ğ'), `Turkish ğ in ${lang}`);
+    ok(err(lang, 'şey'), `Turkish ş in ${lang}`);
+    ok(err(lang, 'kız ı'), `Turkish ı in ${lang}`);
+    ok(err(lang, 'İzmir'), `Turkish İ in ${lang}`);
+  }
+  ok(err('es', 'Straße'), 'ß in es');
+  ok(err('fr', 'Straße'), 'ß in fr');
+  ok(err('fr', 'año'), 'ñ in fr');
+  ok(err('de', 'año'), 'ñ in de');
+  ok(err('pt-BR', 'año'), 'ñ in pt-BR');
+  ok(err('es', 'coração'), 'ã in es');
+  ok(err('de', 'canções'), 'õ in de');
+  ok(err('es', 'œuf'), 'œ in es');
+  ok(err('pt-BR', 'cœur'), 'œ in pt-BR');
+});
+
+test('F2 WRONG_LANG: the characters of that language itself are fine', () => {
+  const clean = (lang: PackMeta['lang'], meaning: string) => !has(one(lang, 'noun', 'thing', meaning).errors, 'WRONG_LANG');
+  ok(clean('de', 'Straße'), 'ß in de');
+  ok(clean('es', 'año'), 'ñ in es');
+  ok(clean('pt-BR', 'coração'), 'ã in pt-BR');
+  ok(clean('pt-BR', 'canções'), 'õ in pt-BR');
+  ok(clean('fr', 'cœur'), 'œ in fr');
+  ok(clean('fr', 'garçon'), 'ç in fr');
+});
+
+test('F3 WRONG_LANG: an example translation identical to the English example is an error', () => {
+  const r = one('es', 'noun', 'thing', 'cosa', 'I like the thing.');
+  ok(has(r.errors, 'WRONG_LANG'), 'identical');
+  ok(has(one('es', 'noun', 'thing', 'cosa', 'i like  the THING.').errors, 'WRONG_LANG'), 'case and spacing do not hide it');
+});
+
+test('F4 WRONG_LANG: meaning identical to the English word is only a warning (UNTRANSLATED?)', () => {
+  const r = one('es', 'noun', 'hotel', 'hotel');
+  ok(has(r.warnings, 'WRONG_LANG') && !has(r.errors, 'WRONG_LANG'), 'warning, not error');
+  ok(r.warnings.some(w => w.message.includes('UNTRANSLATED?')), 'message tag');
+});
+
+// ═══ G. part-of-speech shape and articles ═════════════════════════════════════
+
+test('G1 POS_SHAPE de: nouns capitalised, verbs lowercase and ending in -n', () => {
+  const w = (pos: LexemeSense['pos'], m: string) => has(one('de', pos, 'thing', m).warnings, 'POS_SHAPE');
+  ok(w('noun', 'hund'), 'lowercase noun');
+  ok(!w('noun', 'Hund'), 'capital noun');
+  ok(!w('noun', 'öffentliche Meinung'), 'noun phrase: the head noun is capitalised');
+  ok(w('verb', 'Gehen'), 'capitalised verb');
+  ok(w('verb', 'gehe'), 'verb not ending in -n');
+  ok(!w('verb', 'gehen'), 'infinitive');
+  ok(!w('verb', 'sich erinnern'), 'reflexive');
+});
+
+test('G2 POS_SHAPE es / pt-BR / fr verbs', () => {
+  const w = (lang: PackMeta['lang'], m: string) => has(one(lang, 'verb', 'thing', m).warnings, 'POS_SHAPE');
+  ok(w('es', 'come'), 'es finite form');
+  ok(!w('es', 'comer'), 'es -er');
+  ok(!w('es', 'levantarse'), 'es reflexive');
+  ok(w('pt-BR', 'come'), 'pt finite form');
+  ok(!w('pt-BR', 'pôr'), 'pt -ôr');
+  ok(!w('pt-BR', 'vir'), 'pt -ir');
+  ok(w('fr', 'mange'), 'fr finite form');
+  for (const m of ['manger', 'finir', 'prendre', 'devoir', 'se laver']) ok(!w('fr', m), `fr ${m}`);
+});
+
+test('G3 POS_SHAPE: nounArticles style forbid / require / allow', () => {
+  const w = (lang: PackMeta['lang'], m: string, style?: PackMeta['style']) => has(one(lang, 'noun', 'thing', m, '', style).warnings, 'POS_SHAPE');
+  ok(w('es', 'el libro', { nounArticles: 'forbid' }), 'es forbid');
+  ok(!w('es', 'libro', { nounArticles: 'forbid' }), 'es forbid, bare noun');
+  ok(w('fr', "l'homme", { nounArticles: 'forbid' }), "fr l'");
+  ok(w('de', 'Hund', { nounArticles: 'require' }), 'de require');
+  ok(!w('de', 'der Hund', { nounArticles: 'require' }), 'de require, with article');
+  ok(w('pt-BR', 'livro', { nounArticles: 'require' }), 'pt require');
+  ok(!w('pt-BR', 'o livro', { nounArticles: 'require' }), 'pt require, with article');
+  ok(!w('es', 'el libro', { nounArticles: 'allow' }) && !w('es', 'libro', { nounArticles: 'allow' }), 'allow');
+  ok(!w('es', 'el libro'), 'no style, no rule');
+});
+
+// ═══ H. example and meaning ═══════════════════════════════════════════════════
+
+test('H1 EXAMPLE_MEANING: the translation shares no word stem with the meaning', () => {
+  const rs = patch(rows(), 's1', { exampleTranslation: 'Hoy hace mucho calor en la ciudad.' });
+  ok(has(check(meta(), rs).warnings, 'EXAMPLE_MEANING', 's1'), 'fires');
+  ok(!has(check(meta(), patch(rows(), 's1', { exampleTranslation: 'Veo las manzanas rojas.' })).warnings, 'EXAMPLE_MEANING'), 'plural still matches');
+  ok(!has(check(meta(), patch(rows(), 's1', { exampleTranslation: 'Veo la MANZANA hoy.' })).warnings, 'EXAMPLE_MEANING'), 'case-insensitive');
+  ok(!has(check(meta(), patch(rows(), 's16', { exampleTranslation: 'Veo el rio hoy.', meaning: 'río' })).warnings, 'EXAMPLE_MEANING'), 'accent-insensitive');
+  ok(!has(check(meta(), patch(rows(), 's1', { exampleTranslation: '' })).warnings, 'EXAMPLE_MEANING'), 'no example, no check');
+});
+
+// ═══ I. conflicts and playability ═════════════════════════════════════════════
+
+test('I1 CONFLICT: two senses sharing a meaning are one reported group', () => {
+  const rs = patch(rows(), 's2', { meaning: 'casa', exampleTranslation: '' });
+  const r = check(meta(), rs);
+  ok(r.warnings.some(w => w.code === 'CONFLICT' && /s2/.test(w.message) && /s4/.test(w.message)), 'group names both senses');
+  eq(r.stats.conflictGroups, 1, 'one group');
+});
+
+test('I2 CONFLICT follows the language: time/weather conflict in es, not in de', () => {
+  const es = P.packToAuthoring(FIXTURE_ES, CORE);
+  const de = P.packToAuthoring(FIXTURE_DE, CORE);
+  ok(check(es.meta, es.rows, CORE).warnings.some(w => w.code === 'CONFLICT' && /s52/.test(w.message) && /s504/.test(w.message)), 'es');
+  ok(!check(de.meta, de.rows, CORE).warnings.some(w => w.code === 'CONFLICT'), 'de');
+});
+
+test('I3 QUIZ_UNPLAYABLE: warning in draft, error in reviewed; MATCH_POOL warns', () => {
+  const small: CoreContent = { ...MINI, senses: MINI.senses.slice(0, 3) };
+  const three = rows().slice(0, 3);
+  const draft = check(meta(), three, small);
+  ok(has(draft.warnings, 'QUIZ_UNPLAYABLE') && !has(draft.errors, 'QUIZ_UNPLAYABLE'), 'draft warns');
+  ok(has(draft.warnings, 'MATCH_POOL'), 'match pool warns');
+  ok(draft.stats.quiz.ratio < 1, 'ratio below 1');
+  const reviewed = check(meta({ status: 'reviewed' }), asStatus(three, 'reviewed'), small);
+  ok(has(reviewed.errors, 'QUIZ_UNPLAYABLE'), 'reviewed errors');
+  ok(!has(reviewed.errors, 'MATCH_POOL') && has(reviewed.warnings, 'MATCH_POOL'), 'MATCH_POOL stays a warning');
+});
+
+test('I4 a level with 5+ mutually non-conflicting meanings has no MATCH_POOL warning; 4 conflicting-down to <5 warns', () => {
+  ok(!has(check(meta(), rows()).warnings, 'MATCH_POOL'), 'clean');
+  const rs = patch(patch(rows(), 's2', { meaning: 'manzana', exampleTranslation: '' }), 's3', { meaning: 'manzana', exampleTranslation: '' });
+  ok(has(check(meta(), rs).warnings, 'MATCH_POOL'), 'easy level has only 4 distinct meanings left');
+});
+
+// ═══ J. provenance and status ═════════════════════════════════════════════════
+
+test('J1 SOURCE_UNKNOWN: a row source that is not in meta.sources', () => {
+  ok(has(check(meta(), patch(rows(), 's1', { source: 'ghost' })).errors, 'SOURCE_UNKNOWN', 's1'), 'unknown');
+  ok(has(check(meta(), patch(rows(), 's1', { source: '' })).errors, 'SOURCE_UNKNOWN', 's1'), 'empty on a translated row');
+});
+
+test('J2 SOURCE_META: a meta source missing name / licence / licenceStatus / method', () => {
+  const full = { name: 'x', licence: 'CC0-1.0', licenceStatus: 'unverified', method: 'human' } as const;
+  for (const k of ['name', 'licence', 'licenceStatus', 'method'] as const) {
+    const src: Record<string, unknown> = { ...full };
+    delete src[k];
+    ok(has(check(meta({ sources: { editor: src as never } }), rows()).errors, 'SOURCE_META'), `missing ${k}`);
+  }
+  ok(has(check(meta({ sources: { editor: { ...full, method: 'telepathy' as never } } }), rows()).errors, 'SOURCE_META'), 'unknown method');
+});
+
+test('J3 STATUS_RANK: a pack cannot rank above its lowest row; fixture packs hold fixture rows only', () => {
+  const rs = patch(asStatus(rows(), 'reviewed'), 's1', { status: 'draft', reviewer: '' });
+  ok(has(check(meta({ status: 'reviewed' }), rs).errors, 'STATUS_RANK'), 'reviewed pack, draft row');
+  const v = patch(asStatus(rows(), 'verified'), 's1', { status: 'reviewed' });
+  ok(has(check(meta({ status: 'verified' }), v).errors, 'STATUS_RANK'), 'verified pack, reviewed row');
+  ok(has(check(meta({ status: 'fixture' }), rows()).errors, 'STATUS_RANK'), 'fixture pack, draft rows');
+  ok(has(check(meta(), patch(rows(), 's1', { status: 'fixture' })).errors, 'STATUS_RANK'), 'fixture row in a draft pack');
+  ok(has(check(meta(), patch(rows(), 's1', { status: 'bogus' })).errors, 'STATUS_RANK'), 'unknown row status');
+  ok(!has(check(meta({ status: 'draft' }), asStatus(rows(), 'verified')).errors, 'STATUS_RANK'), 'a pack may rank below its rows');
+});
+
+test('J4 REVIEWER_MISSING: reviewed and verified rows name their reviewer', () => {
+  const rs = patch(asStatus(rows(), 'reviewed'), 's1', { reviewer: '  ' });
+  ok(has(check(meta({ status: 'reviewed' }), rs).errors, 'REVIEWER_MISSING', 's1'), 'reviewed');
+  ok(!has(check(meta(), rows()).errors, 'REVIEWER_MISSING'), 'draft rows need none');
+});
+
+test('J5 VERIFIED_LICENCE: verified packs and rows need verified licences', () => {
+  const unverified = meta({ status: 'verified' });
+  ok(has(check(unverified, asStatus(rows(), 'verified')).errors, 'VERIFIED_LICENCE'), 'verified pack, unverified licences');
+  const onlyPack = meta({
+    status: 'verified',
+    source: { name: 'Test editors', licence: 'CC0-1.0', licenceStatus: 'unverified' },
+    sources: { editor: { name: 'e', licence: 'CC0-1.0', licenceStatus: 'verified', method: 'human' } },
+  });
+  ok(has(check(onlyPack, asStatus(rows(), 'verified')).errors, 'VERIFIED_LICENCE'), 'pack source unverified');
+  const rowOnly = meta({
+    status: 'reviewed',
+    source: { name: 'Test editors', licence: 'CC0-1.0', licenceStatus: 'verified' },
+  });
+  const rs = patch(asStatus(rows(), 'reviewed'), 's1', { status: 'verified' });
+  ok(has(check(rowOnly, rs).errors, 'VERIFIED_LICENCE', 's1'), 'verified row, unverified row source');
+  ok(!has(check(meta({ status: 'reviewed' }), asStatus(rows(), 'reviewed')).errors, 'VERIFIED_LICENCE'), 'reviewed needs no verified licence');
+});
+
+test('J6 SOURCE_FIXTURE: a fixture-method source never backs a draft / reviewed / verified pack, and a fixture pack uses only fixture sources', () => {
+  const fixtureSrc = { name: 'fixture', licence: 'CC0-1.0', licenceStatus: 'verified', method: 'fixture' } as const;
+  const humanSrc = { name: 'editor', licence: 'CC0-1.0', licenceStatus: 'verified', method: 'human' } as const;
+  const verifiedSource = { name: 'Test editors', licence: 'CC0-1.0', licenceStatus: 'verified' } as const;
+  for (const status of ['draft', 'reviewed', 'verified'] as const) {
+    const m = meta({ status, source: verifiedSource, sources: { editor: fixtureSrc } });
+    ok(has(check(m, asStatus(rows(), status)).errors, 'SOURCE_FIXTURE'), `${status} pack with a fixture source`);
+  }
+  const unused = meta({ sources: { editor: humanSrc, spare: fixtureSrc } });
+  ok(has(check(unused, rows()).errors, 'SOURCE_FIXTURE'), 'a fixture source in meta.sources is an error even when no row uses it');
+  ok(!has(check(meta({ sources: { editor: humanSrc } }), rows()).errors, 'SOURCE_FIXTURE'), 'human source in a draft pack is fine');
+  const fx = (sources: PackMeta['sources']) => meta({ status: 'fixture', sources });
+  const fxRows = rows().map(r => ({ ...r, source: 'fixture', status: 'fixture' }));
+  ok(!has(check(fx({ fixture: fixtureSrc }), fxRows).errors, 'SOURCE_FIXTURE'), 'fixture pack with a fixture source');
+  ok(has(check(fx({ fixture: humanSrc }), fxRows).errors, 'SOURCE_FIXTURE'), 'fixture pack with a human source');
+  ok(has(check(fx({ fixture: fixtureSrc, editor: humanSrc }), fxRows).errors, 'SOURCE_FIXTURE'), 'fixture pack with an extra human source');
+});
+
+test('J7 the committed fixture sample cannot be promoted to verified by editing its status', () => {
+  const a = P.packToAuthoring(FIXTURE_DE, CORE);
+  const promoted: PackMeta = {
+    ...a.meta, status: 'verified',
+    source: { ...a.meta.source, licence: 'CC0-1.0', licenceStatus: 'verified' },
+    sources: { fixture: { ...a.meta.sources.fixture, licence: 'CC0-1.0', licenceStatus: 'verified' } },
+  };
+  const promotedRows = a.rows.map(r => ({ ...r, status: 'verified', reviewer: 'Reviewer A' }));
+  const r = P.checkPack(promoted, promotedRows, CORE);
+  ok(has(r.errors, 'SOURCE_FIXTURE'), `laundered sample is rejected: ${JSON.stringify(codes(r.errors))}`);
+  eq(P.checkPack(a.meta, a.rows, CORE).errors, [], 'the real sample stays clean');
+});
+
+// ═══ K. registry and file-level problems ══════════════════════════════════════
+
+test('K1 REGISTRY: the registry\'s own validatePack errors are surfaced', () => {
+  ok(has(check(meta({ packVersion: '' }), rows()).errors, 'REGISTRY'), 'empty packVersion');
+  ok(has(check(meta({ lang: 'xx' as never }), rows()).errors, 'REGISTRY'), 'unsupported lang');
+  ok(!has(check(meta(), rows()).errors, 'REGISTRY'), 'clean');
+});
+
+test('K2 checkPackFiles: bad JSON, bad meta, bad CSV become errors, never exceptions', () => {
+  const csv = P.serializeSenseRows(rows());
+  const good = P.checkPackFiles(JSON.stringify(meta()), csv, MINI);
+  eq(good.errors, [], 'good');
+  ok(has(P.checkPackFiles('{nope', csv, MINI).errors, 'META'), 'invalid JSON');
+  ok(has(P.checkPackFiles('[]', csv, MINI).errors, 'META'), 'not an object');
+  ok(has(P.checkPackFiles(JSON.stringify({ ...meta(), status: 'prototype' }), csv, MINI).errors, 'META'), 'status not authorable');
+  ok(has(P.checkPackFiles(JSON.stringify({ ...meta(), sources: undefined }), csv, MINI).errors, 'META'), 'no sources');
+  ok(has(P.checkPackFiles(JSON.stringify(meta()), 'a,b\n1,2\n', MINI).errors, 'CSV_FORMAT'), 'bad csv');
+});
+
+// ═══ L. buildLanguagePack ═════════════════════════════════════════════════════
+
+test('L1 buildLanguagePack: runtime fields only, empty meanings omitted, empty example omitted', () => {
+  const rs = patch(patch(rows(), 's1', { meaning: '', exampleTranslation: '' }), 's2', { exampleTranslation: '' });
+  const pack = P.buildLanguagePack(meta({ style: { nounArticles: 'forbid' } }), rs);
+  eq(pack.translations.length, 17, 'translations');
+  ok(!pack.translations.some(t => t.senseId === 's1'), 'empty row omitted');
+  eq(pack.translations.find(t => t.senseId === 's2'), { senseId: 's2', meaning: 'libro' }, 'no empty exampleTranslation key');
+  eq(pack.translations.find(t => t.senseId === 's3'), { senseId: 's3', meaning: 'agua', exampleTranslation: 'Veo la agua hoy.' }, 'full');
+  eq(Object.keys(pack).sort(), ['coreVersion', 'format', 'lang', 'packVersion', 'source', 'status', 'translations'], 'no authoring-only keys');
+  eq(pack.source, meta().source, 'source carried');
+});
+
+test('L2 a built pack passes the registry; fixtures are offered only with allowFixture', () => {
+  const { meta: m, rows: rs } = P.packToAuthoring(FIXTURE_DE, CORE);
+  const pack = P.buildLanguagePack(m, rs);
+  const report = Reg.validatePack(pack);
+  eq(report.errors, [], 'validatePack');
+  Reg.resetRegistry();
+  try {
+    const refused = Reg.registerPack(pack);
+    ok(!refused.ok && !Reg.isMeaningLangOffered('de'), 'refused without allowFixture');
+    const accepted = Reg.registerPack(pack, { allowFixture: true });
+    ok(accepted.ok && Reg.isMeaningLangOffered('de'), 'offered with allowFixture');
+    eq(Reg.getVocabulary('de')?.length, 36, 'vocabulary');
+  } finally { Reg.resetRegistry(); }
+});
+
+test('L3 wordsFromPack is the mapping getVocabulary uses', () => {
+  Reg.resetRegistry();
+  try {
+    Reg.registerPack(FIXTURE_DE, { allowFixture: true });
+    eq(Reg.wordsFromPack(FIXTURE_DE, CORE), Reg.getVocabulary('de'), 'same words');
+  } finally { Reg.resetRegistry(); }
+});
+
+// ═══ M. fixture sample ════════════════════════════════════════════════════════
+
+test('M1 packToAuthoring is lossless: every fixture pack builds back to itself', () => {
+  const sorted = (p: LanguagePack) => JSON.stringify({ ...p, translations: [...p.translations].sort((a, b) => (a.senseId < b.senseId ? -1 : 1)) });
+  for (const fx of FIXTURE_PACKS) {
+    const a = P.packToAuthoring(fx, CORE);
+    eq(sorted(P.buildLanguagePack(a.meta, a.rows)), sorted(fx), `${fx.lang} round trip`);
+    eq(a.meta.status, 'fixture', `${fx.lang} keeps fixture status`);
+    ok(a.rows.every(r => r.status === 'fixture' && r.source === 'fixture'), `${fx.lang} rows`);
+    eq(check(a.meta, a.rows, CORE).errors, [], `${fx.lang} validates with no errors`);
+  }
+});
+
+test('M2 the committed sample is exactly what the exporter produces, and validates', () => {
+  const a = P.packToAuthoring(FIXTURE_DE, CORE);
+  const metaText = fs.readFileSync(path.join(SAMPLE_DIR, 'meta.json'), 'utf8');
+  const csvText = fs.readFileSync(path.join(SAMPLE_DIR, 'senses.csv'), 'utf8');
+  eq(metaText, P.serializeMeta(a.meta), 'meta.json matches the exporter');
+  eq(csvText, P.serializeSenseRows(a.rows), 'senses.csv matches the exporter');
+  const r = P.checkPackFiles(metaText, csvText, CORE);
+  eq(r.errors, [], 'no errors');
+  eq(JSON.parse(metaText).status, 'fixture', 'fixture status');
+  eq(r.stats.rows, 36, 'rows');
+  eq(r.stats.coverage, 36 / CORE.senses.length, 'coverage');
+  ok(r.warnings.some(w => w.code === 'ID_MISSING'), 'missing senses are reported as warnings, not hidden');
+});
+
+test('M3 the sample is not presented as a pack: nothing under src/content/packs, nothing registered', () => {
+  ok(!fs.existsSync(path.join(SRC, 'content', 'packs', 'de.ts')), 'no de pack in src');
+  const packFiles = fs.readdirSync(path.join(SRC, 'content', 'packs')).sort();
+  eq(packFiles, ['fixtures.ts', 'tr.ts'], 'src/content/packs unchanged');
+  ok(/engineering test fixture/i.test(JSON.parse(fs.readFileSync(path.join(SAMPLE_DIR, 'meta.json'), 'utf8')).source.name), 'source name says fixture');
+});
+
+// ═══ N. template ═══════════════════════════════════════════════════════════════
+
+test('N1 templateFor: one row per core sense, English filled, translation empty, draft', () => {
+  const t = P.templateFor('de', CORE);
+  eq(t.rows.length, CORE.senses.length, 'row count');
+  eq(CORE.senses.length, 1000, 'the core has 1000 senses');
+  CORE.senses.forEach((s, i) => {
+    const r = t.rows[i];
+    if (r.senseId !== s.senseId || r.wordId !== String(s.id) || r.word !== s.lemma
+      || r.partOfSpeech !== (s.pos ?? '') || r.example !== s.example) throw new Error(`row ${i} differs from the core`);
+    if (r.meaning !== '' || r.exampleTranslation !== '' || r.status !== 'draft' || r.reviewer !== '') throw new Error(`row ${i} is not empty draft`);
+  });
+  eq(t.meta.status, 'draft', 'draft');
+  eq(t.meta.lang, 'de', 'lang');
+  eq(t.meta.coreVersion, CORE.coreVersion, 'core version');
+  eq(t.meta.source.licenceStatus, 'unverified', 'licence unverified');
+  eq(P.parseSenseRows(t.csv).rows, t.rows, 'csv round trip');
+  const r = check(t.meta, t.rows, CORE);
+  ok(!codes(r.errors).some(c => c.startsWith('ID_') || c.startsWith('CORE_')), 'template matches the core');
+  ok(has(r.warnings, 'EMPTY_MEANING'), 'empty meanings are warnings in a draft');
+  ok(has(r.errors, 'SOURCE_META'), 'the skeleton must be filled in before it validates');
+});
+
+test('N2 writeTemplate writes both files into a fresh directory and refuses to overwrite', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-tpl-'));
+  try {
+    const written = P.writeTemplate(tmp, 'fr', CORE);
+    eq(written.map(p => path.basename(p)).sort(), ['meta.json', 'senses.csv'], 'files');
+    eq(P.parseSenseRows(fs.readFileSync(path.join(tmp, 'fr', 'senses.csv'), 'utf8')).rows.length, 1000, 'csv rows');
+    let threw = false;
+    try { P.writeTemplate(tmp, 'fr', CORE); } catch { threw = true; }
+    ok(threw, 'second write refuses');
+    fs.writeFileSync(path.join(tmp, 'fr', 'meta.json'), 'hand edited');
+    eq(fs.readFileSync(path.join(tmp, 'fr', 'meta.json'), 'utf8'), 'hand edited', 'existing file untouched');
+    fs.mkdirSync(path.join(tmp, 'es'));
+    fs.writeFileSync(path.join(tmp, 'es', 'senses.csv'), 'x');
+    let half = false;
+    try { P.writeTemplate(tmp, 'es', CORE); } catch { half = true; }
+    ok(half && !fs.existsSync(path.join(tmp, 'es', 'meta.json')), 'refuses before writing anything when either file exists');
+    let badLang = false;
+    try { P.writeTemplate(tmp, 'xx', CORE); } catch { badLang = true; }
+    ok(badLang, 'unsupported language refused');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// ═══ O. report and CLIs ═══════════════════════════════════════════════════════
+
+test('O1 formatReport: stats, issues grouped by code, and the human-review notice', () => {
+  const r = check(meta(), patch(patch(rows(), 's1', { meaning: '' }), 's2', { meaning: 'x'.repeat(61) }));
+  const text = P.formatReport(r).join('\n');
+  ok(/coverage/i.test(text) && /translated/i.test(text), 'stats');
+  ok(text.includes('EMPTY_MEANING') && text.includes('TOO_LONG'), 'codes');
+  ok(text.includes('Automated checks do not prove translation quality; every language needs an independent human language review.'), 'notice');
+  const many = P.formatReport(check(meta(), []), { maxPerCode: 3 }).filter(l => l.includes('ID_MISSING'));
+  ok(many.length <= 5, 'long groups are truncated');
+});
+
+test('O2 validate-pack CLI: exit 0 on the sample, exit 1 on a broken copy', () => {
+  const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+  const script = path.join(ROOT, 'scripts', 'validate-pack.ts');
+  const out = execFileSync(tsx, [script, SAMPLE_DIR], { cwd: ROOT, encoding: 'utf8' });
+  ok(out.includes('Automated checks do not prove translation quality'), 'notice printed');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-bad-'));
+  try {
+    fs.copyFileSync(path.join(SAMPLE_DIR, 'meta.json'), path.join(tmp, 'meta.json'));
+    fs.writeFileSync(path.join(tmp, 'senses.csv'), fs.readFileSync(path.join(SAMPLE_DIR, 'senses.csv'), 'utf8').replace('Buch', 'Buş'));
+    const bad = spawnSync(tsx, [script, tmp], { cwd: ROOT, encoding: 'utf8' });
+    eq(bad.status, 1, 'exit code on a broken pack');
+    ok(`${bad.stdout}`.includes('WRONG_LANG'), 'the error is named');
+    const missing = spawnSync(tsx, [script, path.join(tmp, 'nope')], { cwd: ROOT, encoding: 'utf8' });
+    eq(missing.status, 1, 'exit code on a missing directory');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('O3 export-pack-template CLI without --write prints a plan and writes nothing', () => {
+  const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+  const script = path.join(ROOT, 'scripts', 'export-pack-template.ts');
+  const before = fs.existsSync(path.join(ROOT, 'content', 'packs', 'de'));
+  const out = execFileSync(tsx, [script, 'de'], { cwd: ROOT, encoding: 'utf8' });
+  ok(/dry run|--write/i.test(out), 'says it is a dry run');
+  eq(fs.existsSync(path.join(ROOT, 'content', 'packs', 'de')), before, 'nothing written');
+  eq(spawnSync(tsx, [script, 'xx'], { cwd: ROOT, encoding: 'utf8' }).status, 1, 'unknown language exits 1');
+});
+
+test('O4 pack:validate: the folder name must equal meta.lang (checkPackFiles and the CLI)', () => {
+  const metaText = fs.readFileSync(path.join(SAMPLE_DIR, 'meta.json'), 'utf8');
+  const csvText = fs.readFileSync(path.join(SAMPLE_DIR, 'senses.csv'), 'utf8');
+  ok(has(P.checkPackFiles(metaText, csvText, CORE, '/x/content/packs/fr').errors, 'LANG_FOLDER'), 'de pack in an fr folder');
+  eq(P.checkPackFiles(metaText, csvText, CORE, '/x/content/packs/_fixture-sample/de').errors, [], 'the sample layout is fine');
+  eq(P.checkPackFiles(metaText, csvText, CORE).errors, [], 'no folder given, nothing to compare');
+  const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+  const script = path.join(ROOT, 'scripts', 'validate-pack.ts');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-lang-'));
+  try {
+    for (const name of ['fr', 'de']) {
+      fs.mkdirSync(path.join(tmp, name));
+      fs.copyFileSync(path.join(SAMPLE_DIR, 'meta.json'), path.join(tmp, name, 'meta.json'));
+      fs.copyFileSync(path.join(SAMPLE_DIR, 'senses.csv'), path.join(tmp, name, 'senses.csv'));
+    }
+    const wrong = spawnSync(tsx, [script, path.join(tmp, 'fr')], { cwd: ROOT, encoding: 'utf8' });
+    eq(wrong.status, 1, 'exit code when the folder is fr but meta.lang is de');
+    ok(`${wrong.stdout}`.includes('LANG_FOLDER'), 'the error is named');
+    const right = spawnSync(tsx, [script, path.join(tmp, 'de') + path.sep], { cwd: ROOT, encoding: 'utf8' });
+    eq(right.status, 0, `exit code when the folder is de (stdout: ${right.stdout.slice(0, 300)})`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// ═══ P. external-service boundaries (docs/content-sources-and-licences.md § 4) ═══
+
+function stripComments(s: string): string {
+  return s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+}
+interface Imp { spec: string; clause: string }
+function importsOf(source: string): Imp[] {
+  const out: Imp[] = [];
+  const code = stripComments(source);
+  for (const m of code.matchAll(/(?:import|export)\s+(?:type\s+)?(?:([\w*{}\s,$]+?)\s+from\s+)?['"]([^'"]+)['"]/g)) out.push({ spec: m[2], clause: (m[1] ?? '').replace(/\s+/g, ' ').trim() });
+  for (const m of code.matchAll(/(?:require|import)\(\s*['"]([^'"]+)['"]\s*\)/g)) out.push({ spec: m[1], clause: '' });
+  return out;
+}
+const baseOf = (spec: string) => spec.replace(/\/index$/, '').split('/').pop()!.replace(/\.(tsx?|js)$/, '');
+const mentions = (source: string, id: string) => new RegExp(`\\b${id}\\b`).test(stripComments(source));
+
+/** `files` maps a path relative to src/ (forward slashes) to its source text. */
+function boundaryViolations(files: Record<string, string>): string[] {
+  const v: string[] = [];
+  for (const [file, text] of Object.entries(files)) {
+    if (file.startsWith('navigation/')) {
+      if (importsOf(text).some(i => baseOf(i.spec) === 'DiscoverWordsScreen') || mentions(text, 'DiscoverWordsScreen') || /\bDiscoverWords\b/.test(stripComments(text))) {
+        v.push(`${file}: navigation registers or imports DiscoverWordsScreen`);
+      }
+    }
+    for (const i of importsOf(text)) {
+      const b = baseOf(i.spec);
+      if (b === 'useWordEnrichment' && file !== 'hooks/useWordEnrichment.ts') v.push(`${file}: imports useWordEnrichment`);
+      if (b === 'translationService' && file !== 'services/translationService.ts') v.push(`${file}: imports translationService`);
+      if (b === 'vocabularyService' && file !== 'context/AppContext.tsx' && file !== 'services/vocabularyService.ts'
+        && (/\b(?:getWords|getApiWord|_fetchApiWords)\b/.test(i.clause) || i.clause === '' || i.clause.startsWith('*'))) {
+        v.push(`${file}: imports the API vocabulary from vocabularyService (${i.clause || 'bare'})`);
+      }
+      if (b === 'wordEnrichment' && file !== 'hooks/useWordEnrichment.ts' && file !== 'screens/SettingsScreen.tsx' && file !== 'services/wordEnrichment.ts') {
+        v.push(`${file}: imports wordEnrichment`);
+      }
+      if (b === 'wordEnrichment' && file === 'screens/SettingsScreen.tsx' && i.clause !== '{ clearEnrichmentCache }') {
+        v.push(`${file}: imports more than clearEnrichmentCache from wordEnrichment (${i.clause || 'bare'})`);
+      }
+    }
+    if (mentions(text, 'getSupplementaryApiWords') && file !== 'context/AppContext.tsx' && file !== 'screens/DiscoverWordsScreen.tsx') {
+      v.push(`${file}: references getSupplementaryApiWords`);
+    }
+    // Unregistered today and referenced by no src file: a NEW import or rendering site fails here.
+    if (!file.startsWith('navigation/') && file !== 'screens/DiscoverWordsScreen.tsx' && mentions(text, 'DiscoverWordsScreen')) {
+      v.push(`${file}: references DiscoverWordsScreen`);
+    }
+    // The API vocabulary reaches the app only through AppContext's getSupplementaryApiWords (read-only, no progress).
+    if (file === 'context/AppContext.tsx' && /\bgetSupplementaryApiWords\s*(?:\?\.)?\(/.test(stripComments(text))) {
+      v.push(`${file}: calls getSupplementaryApiWords`);
+    }
+  }
+  return v;
+}
+function readSrc(dir = SRC, rel = ''): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) Object.assign(out, readSrc(dir, r));
+    else if (/\.(ts|tsx)$/.test(e.name)) out[r] = fs.readFileSync(path.join(dir, r), 'utf8');
+  }
+  return out;
+}
+
+test('P1 the real src tree keeps every external-service boundary', () => {
+  const files = readSrc();
+  ok(Object.keys(files).length > 50, 'read the src tree');
+  ok('screens/DiscoverWordsScreen.tsx' in files && 'services/translationService.ts' in files, 'the guarded files exist');
+  eq(boundaryViolations(files), [], 'violations');
+});
+
+test('P2 boundary rules fire on synthetic violations and stay quiet on legitimate use', () => {
+  const v = (files: Record<string, string>) => boundaryViolations(files);
+  ok(v({ 'navigation/AppNavigator.tsx': "import { DiscoverWordsScreen } from '../screens/DiscoverWordsScreen';" }).length === 1, 'navigation import');
+  ok(v({ 'navigation/TabNavigator.tsx': '<Stack.Screen name="DiscoverWords" component={X} />' }).length === 1, 'navigation route name');
+  ok(v({ 'navigation/AppNavigator.tsx': '// DiscoverWordsScreen is not registered' }).length === 0, 'a comment is not registration');
+  ok(v({ 'screens/AddWordScreen.tsx': "import { translateWord } from '../services/translationService';" }).length === 1, 'translationService import');
+  ok(v({ 'screens/X.tsx': "const t = require('../services/translationService');" }).length === 1, 'translationService require');
+  ok(v({ 'screens/X.tsx': "const m = await import('../hooks/useWordEnrichment');" }).length === 1, 'dynamic import');
+  ok(v({ 'screens/FlashcardScreen.tsx': "import { useWordEnrichment } from '../hooks/useWordEnrichment';" }).length === 1, 'useWordEnrichment import');
+  ok(v({ 'screens/AddWordScreen.tsx': '// services/translationService is kept but no longer called here' }).length === 0, 'comments mention freely');
+  ok(v({ 'screens/QuizScreen.tsx': 'const w = await getSupplementaryApiWords();' }).length === 1, 'getSupplementaryApiWords elsewhere');
+  ok(v({ 'context/AppContext.tsx': 'const getSupplementaryApiWords = () => 1;', 'screens/DiscoverWordsScreen.tsx': 'getSupplementaryApiWords()' }).length === 0, 'the two allowed files');
+  ok(v({ 'screens/QuizScreen.tsx': "import { getWordEnrichment } from '../services/wordEnrichment';" }).length === 1, 'wordEnrichment elsewhere');
+  ok(v({ 'hooks/useWordEnrichment.ts': "import { getWordEnrichment } from '../services/wordEnrichment';" }).length === 0, 'the hook may import it');
+  ok(v({ 'screens/SettingsScreen.tsx': "import { clearEnrichmentCache } from '../services/wordEnrichment';" }).length === 0, 'Settings: clearEnrichmentCache only');
+  ok(v({ 'screens/SettingsScreen.tsx': "import { clearEnrichmentCache, getWordEnrichment } from '../services/wordEnrichment';" }).length === 1, 'Settings importing more');
+  ok(v({ 'screens/SettingsScreen.tsx': "import * as WE from '../services/wordEnrichment';" }).length === 1, 'Settings namespace import');
+  ok(v({ 'screens/FlashcardScreen.tsx': "import { getWords } from '../services/vocabularyService';" }).length === 1, 'getWords outside AppContext');
+  ok(v({ 'utils/x.ts': "import { Word, getApiWord as api } from '../services/vocabularyService';" }).length === 1, 'getApiWord, aliased');
+  ok(v({ 'hooks/x.ts': "import { getLocalWords, _fetchApiWords } from '../services/vocabularyService';" }).length === 1, '_fetchApiWords');
+  ok(v({ 'screens/X.tsx': "import * as VS from '../services/vocabularyService';" }).length === 1, 'namespace import cannot be checked, so it is refused');
+  ok(v({ 'screens/X.tsx': "const VS = require('../services/vocabularyService');" }).length === 1, 'require cannot be checked, so it is refused');
+  ok(v({ 'screens/X.tsx': "export { getWords } from '../services/vocabularyService';" }).length === 1, 're-export of getWords');
+  ok(v({ 'screens/X.tsx': "// import { getWords } from '../services/vocabularyService';" }).length === 0, 'commented import');
+  ok(v({ 'context/AppContext.tsx': "import { Word, getWords, WordSource } from '../services/vocabularyService';" }).length === 0, 'AppContext may import getWords');
+  ok(v({ 'screens/X.tsx': "import { getLocalWords, getEffectiveVocab, Word, normalizeWordKey } from '../services/vocabularyService';" }).length === 0, 'the local-vocabulary helpers are fine anywhere');
+  ok(v({ 'context/AppContext.tsx': 'useEffect(() => { getSupplementaryApiWords().then(setX); }, []);' }).length === 1, 'AppContext calling getSupplementaryApiWords');
+  ok(v({ 'context/AppContext.tsx': 'getSupplementaryApiWords?.()' }).length === 1, 'optional call');
+  ok(v({ 'context/AppContext.tsx': 'const getSupplementaryApiWords = (): Promise<Word[]> =>\n    getWords({ source: \'api\' });\n<P value={{ getSupplementaryApiWords }} />\n  getSupplementaryApiWords: () => Promise<Word[]>;' }).length === 0, 'definition, interface and context value are not calls');
+  ok(v({ 'screens/HomeScreen.tsx': "import { DiscoverWordsScreen } from './DiscoverWordsScreen';" }).length === 1, 'DiscoverWordsScreen imported outside navigation');
+  ok(v({ 'components/X.tsx': 'return <DiscoverWordsScreen />;' }).length === 1, 'DiscoverWordsScreen rendered');
+  ok(v({ 'screens/DiscoverWordsScreen.tsx': 'export default function DiscoverWordsScreen() {}' }).length === 0, 'its own file');
+  ok(v({ 'screens/HomeScreen.tsx': '// DiscoverWordsScreen is unregistered' }).length === 0, 'a comment is not a rendering site');
+});
+
+// ═══ Summary ═══════════════════════════════════════════════════════════════════
+
+console.log(`\nContent pack pipeline tests: ${passed} passed, ${failed} failed`);
+if (failed > 0) {
+  console.log('\nFailures:');
+  for (const f of failures) console.log(`  ✗ ${f}`);
+  process.exit(1);
+}

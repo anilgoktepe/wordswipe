@@ -149,3 +149,12 @@ jobs:
       - name: Language architecture tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:language
+
+      # Content pack pipeline (Phase 3A): the authoring checks every pack must
+      # pass before it can be built (CSV, identity, hygiene, wrong-language,
+      # playability, provenance and status rank), the fixture sample, the
+      # template exporter, and the external-service boundaries
+      # docs/content-sources-and-licences.md § 4 relies on.  Pure, no device.
+      - name: Content pack pipeline tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:content

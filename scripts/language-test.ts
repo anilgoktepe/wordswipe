@@ -308,9 +308,11 @@ test('D3b a valid pack that could not be offered never replaces one that is; a r
   eq(partial.ok, false, 'a pack with lower coverage does not replace the offered one');
   ok(partial.errors.some(e => /coverage/.test(e)), `reason given: ${JSON.stringify(partial.errors)}`);
   eq(Reg.getVocabulary('tr')!.length, trFull, 'Turkish list intact');
-  // Where nothing is offered yet, a draft may be registered (it is just not selectable).
-  eq(Reg.registerPack({ ...goodPack(), status: 'draft' }).ok, true, 'draft es accepted');
-  eq(Reg.isMeaningLangOffered('es'), false, 'but not offered');
+  // Phase 3A: a pack users could not be offered is refused outright, even where nothing is offered yet.
+  const draft = Reg.registerPack({ ...goodPack(), status: 'draft' });
+  eq(draft.ok, false, 'draft es refused');
+  ok(draft.errors.some(e => /draft/.test(e)), `reason given: ${JSON.stringify(draft.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'and not offered');
   // Registered packs are copies: changing the caller's object afterwards changes nothing.
   const mine = goodPack();
   eq(Reg.registerPack(mine, { allowFixture: true }).ok, true, 'es fixture');
@@ -980,6 +982,259 @@ test('L4 the Word Match column headers stay on one line, so both columns start l
   const head = src.match(/<Text\s[^>]*styles\.colHead[^>]*>/);
   ok(!!head, 'column header Text found');
   ok(/numberOfLines=\{1\}/.test(head![0]) && /adjustsFontSizeToFit/.test(head![0]), head![0]);
+});
+
+// ═══ M. Meaning-language release policy (Phase 3A) ══════════════════════════
+// A pack is offered to users only when it is built in (the Turkish prototype)
+// or release-ready (verified status, verified pack and core licences, full
+// coverage).  `allowUnreleased` is for tests and the QA lab, like `allowFixture`.
+
+const fullPack = (over: Record<string, unknown> = {}) => ({
+  format: 1, lang: 'es', packVersion: 'es-release-test', coreVersion: Core.CORE.coreVersion, status: 'verified',
+  source: { name: 'release test', licence: 'CC0-1.0', licenceStatus: 'verified' },
+  translations: Core.CORE.senses.map(c => ({ senseId: c.senseId, meaning: 'es' + c.id })), ...over,
+});
+const partialPack = (over: Record<string, unknown> = {}) => fullPack({ translations: fullPack().translations.slice(0, 500), ...over });
+const reportOf = (p: unknown) => Reg.validatePack(p);
+
+test('M1 verified alone is not permission to ship: an unverified pack licence is refused and not offered', () => {
+  Reg.resetRegistry();
+  const r = Reg.registerPack(fullPack({ source: { name: 'x', licence: null, licenceStatus: 'unverified' } }));
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /licen[cs]e/i.test(e)), `reason names the licence: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  eq(Reg.getVocabulary('es'), null, 'no vocabulary');
+  Reg.resetRegistry();
+});
+
+test('M2 verified with coverage below 1 is refused and not offered', () => {
+  Reg.resetRegistry();
+  const r = Reg.registerPack(partialPack());
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /coverage/i.test(e)), `reason names coverage: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  Reg.resetRegistry();
+});
+
+test('M3 verified, licensed, full coverage — still not offered while the core licence is unverified', () => {
+  Reg.resetRegistry();
+  eq(Core.CORE.source.licenceStatus, 'unverified', 'premise: core licence unverified today');
+  const r = Reg.registerPack(fullPack());
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /core/i.test(e)), `reason names the core: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  eq(Reg.offeredMeaningLangs(), ['tr'], 'only the built-in Turkish');
+  Reg.resetRegistry();
+});
+
+test('M4 isReleaseReady: the positive case needs every condition', () => {
+  const p = fullPack() as any;
+  const rep = reportOf(p);
+  eq(rep.ok, true, 'premise: valid');
+  eq(rep.coverage, 1, 'premise: full coverage');
+  eq(Reg.isReleaseReady(p, rep, 'verified'), true, 'all conditions met');
+  eq(Reg.isReleaseReady(p, rep, 'unverified'), false, 'core licence unverified');
+  eq(Reg.isReleaseReady({ ...p, status: 'reviewed' }, rep, 'verified'), false, 'status reviewed');
+  eq(Reg.isReleaseReady({ ...p, status: 'prototype' }, rep, 'verified'), false, 'status prototype');
+  eq(Reg.isReleaseReady({ ...p, source: { ...p.source, licenceStatus: 'unverified' } }, rep, 'verified'), false, 'pack licence unverified');
+  eq(Reg.isReleaseReady(p, { ...rep, coverage: 0.99 }, 'verified'), false, 'coverage below 1');
+  eq(Reg.isReleaseReady(p, { ...rep, ok: false }, 'verified'), false, 'report not ok');
+});
+
+test('M5 a prototype pack registered through registerPack is refused; allowUnreleased offers it', () => {
+  Reg.resetRegistry();
+  const r = Reg.registerPack(fullPack({ status: 'prototype' }));
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /prototype/i.test(e)), `reason names the status: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  eq(Reg.registerPack(fullPack({ status: 'prototype' }), { allowUnreleased: true }).ok, true, 'accepted in the lab');
+  eq(Reg.isMeaningLangOffered('es'), true, 'offered with allowUnreleased');
+  Reg.resetRegistry();
+  eq(Reg.isMeaningLangOffered('es'), false, 'reset drops it');
+});
+
+test('M6 draft and reviewed packs are not offered; allowUnreleased offers them', () => {
+  for (const status of ['draft', 'reviewed'] as const) {
+    Reg.resetRegistry();
+    eq(Reg.registerPack(fullPack({ status })).ok, false, `${status} refused`);
+    eq(Reg.isMeaningLangOffered('es'), false, `${status} not offered`);
+    eq(Reg.registerPack(fullPack({ status }), { allowUnreleased: true }).ok, true, `${status} accepted with allowUnreleased`);
+    eq(Reg.isMeaningLangOffered('es'), true, `${status} offered with allowUnreleased`);
+  }
+  Reg.resetRegistry();
+});
+
+test('M7 allowUnreleased offers a verified pack that is not release-ready; allowFixture is still required for fixtures', () => {
+  Reg.resetRegistry();
+  eq(Reg.registerPack(partialPack(), { allowUnreleased: true }).ok, true, 'verified partial, lab only');
+  eq(Reg.isMeaningLangOffered('es'), true, 'offered');
+  eq(Reg.listMeaningLanguages().find(l => l.lang === 'es')!.releaseReady, false, 'never release-ready');
+  Reg.resetRegistry();
+  eq(Reg.registerPack(Fx.FIXTURE_ES, { allowUnreleased: true }).ok, false, 'allowUnreleased does not open fixtures');
+  eq(Reg.isMeaningLangOffered('es'), false, 'fixture not offered');
+  eq(Reg.registerPack(Fx.FIXTURE_ES, { allowFixture: true }).ok, true, 'allowFixture does');
+  eq(Reg.isMeaningLangOffered('es'), true, 'fixture offered with allowFixture');
+  Reg.resetRegistry();
+});
+
+test('M8 the built-in Turkish prototype stays offered in every state, never release-ready', () => {
+  Reg.resetRegistry();
+  eq(Reg.isMeaningLangOffered('tr'), true, 'offered after reset');
+  eq(Reg.getVocabulary('tr')!.length, 1000, 'full list');
+  fixtures();
+  eq(Reg.isMeaningLangOffered('tr'), true, 'offered next to fixtures');
+  Reg.resetRegistry();
+  const tr = Reg.listMeaningLanguages().find(l => l.lang === 'tr')!;
+  eq([tr.offered, tr.status, tr.releaseReady], [true, 'prototype', false], 'built-in prototype');
+});
+
+test('M9 releaseBlockers lists the core licence and the Turkish prototype; fixtures and allowUnreleased are named', () => {
+  Reg.resetRegistry();
+  const b = Reg.releaseBlockers();
+  ok(b.some(x => /core/i.test(x) && /licen[cs]e/i.test(x)), `core licence: ${JSON.stringify(b)}`);
+  ok(b.some(x => /^tr\b/.test(x) && /prototype/.test(x)), `tr prototype: ${JSON.stringify(b)}`);
+  ok(b.some(x => /^tr\b/.test(x) && /licen[cs]e/i.test(x)), `tr licence: ${JSON.stringify(b)}`);
+  fixtures();
+  ok(Reg.releaseBlockers().some(x => /^es\b/.test(x) && /allowFixture/.test(x)), 'fixture offered only because of allowFixture');
+  Reg.resetRegistry();
+  Reg.registerPack(partialPack(), { allowUnreleased: true });
+  const lab = Reg.releaseBlockers().filter(x => /^es\b/.test(x));
+  ok(lab.some(x => /coverage/.test(x)) && lab.some(x => /allowUnreleased/.test(x)), `lab pack: ${JSON.stringify(lab)}`);
+  Reg.resetRegistry();
+});
+
+test('M10 a language that is not offered gives no session language and no words (the gate asks again)', () => {
+  Reg.resetRegistry();
+  Reg.registerPack(partialPack());
+  Reg.registerPack(fullPack({ status: 'prototype' }));
+  for (const lang of ['es', 'pt-BR', 'fr', 'de'] as const) {
+    eq(MV.effectiveMeaningLang(lang), null, `${lang} effective language`);
+    eq(MV.vocabularyFor(lang), [], `${lang} vocabulary`);
+    eq(MV.sessionPool(lang, []), [], `${lang} pool`);
+  }
+  eq(MV.effectiveMeaningLang('tr'), 'tr', 'Turkish still offered');
+  ok(MV.sessionPool('tr', []).length === 1000, 'Turkish pool intact');
+});
+
+/** Comments do not count: only code can open the registry's test-only doors. */
+function stripCodeComments(s: string): string {
+  return s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+}
+/** `files` maps a path relative to src/ (forward slashes) to its text; the registry itself is the one allowed place. */
+function registryTestDoorUsers(files: Record<string, string>): string[] {
+  return Object.entries(files)
+    .filter(([f, text]) => f !== 'content/registry.ts' && /\b(?:allowFixture|allowUnreleased|registerPack|resetRegistry)\b/.test(stripCodeComments(text)))
+    .map(([f]) => f);
+}
+
+test('M11 only tests and the QA lab may pass allowUnreleased (no file under src/ outside the registry)', () => {
+  const users = walk(SRC).filter(f => !f.endsWith(path.join('content', 'registry.ts')))
+    .filter(f => /allowUnreleased/.test(fs.readFileSync(f, 'utf8')));
+  eq(users.map(f => path.relative(SRC, f)), [], 'files naming allowUnreleased');
+  const code = Object.fromEntries(walk(SRC).map(f => [path.relative(SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')]));
+  ok('content/registry.ts' in code && 'content/packs/fixtures.ts' in code, 'read the src tree');
+  eq(registryTestDoorUsers(code), [], 'src files using allowFixture / allowUnreleased / registerPack / resetRegistry in code');
+  const bad = (name: string, text: string) => eq(registryTestDoorUsers({ [name]: text }), [name], `${name}: ${text}`);
+  bad('screens/X.tsx', "Reg.registerPack(p, { allowFixture: true });");
+  bad('context/AppContext.tsx', 'registerPack(pack, { allowUnreleased: true })');
+  bad('hooks/useX.ts', 'resetRegistry();');
+  bad('utils/x.ts', "import { registerPack } from '../content/registry';");
+  eq(registryTestDoorUsers({ 'content/registry.ts': 'export function registerPack() {}', 'content/packs/fixtures.ts': '// registerPack(pack, { allowFixture: true })' }), [], 'the registry itself, and a comment');
+});
+
+test('M13 a PackReport handed out is a copy: changing it changes neither packReport, nor offering, nor releaseBlockers', () => {
+  Reg.resetRegistry();
+  fixtures();
+  const snapshot = () => canon({ tr: Reg.packReport('tr'), es: Reg.packReport('es'), blockers: Reg.releaseBlockers(), langs: Reg.listMeaningLanguages(), offered: Reg.offeredMeaningLangs() });
+  const before = snapshot();
+  const tamper = (r: any) => {
+    try { r.ok = false; r.coverage = 0; r.translated = 0; r.errors.push('tampered'); } catch { /* a frozen report refuses the write: also fine */ }
+  };
+  tamper(Reg.packReport('tr'));
+  tamper(Reg.packReport('es'));
+  eq(snapshot(), before, 'after changing what packReport returned');
+  const res = Reg.registerPack(Fx.FIXTURE_PACKS[0], { allowFixture: true });
+  const afterRegister = snapshot();
+  tamper(res);
+  eq(snapshot(), afterRegister, 'after changing what registerPack returned');
+  Reg.resetRegistry();
+});
+
+test('M12 validate:release-content exits 1 today and names the blockers', () => {
+  const r = require('child_process').spawnSync(path.join(__dirname, '..', 'node_modules', '.bin', 'tsx'),
+    [path.join(__dirname, 'validate-release-content.ts')], { encoding: 'utf8' });
+  eq(r.status, 1, `exit code (stderr: ${r.stderr})`);
+  ok(/core/i.test(r.stdout) && /prototype/.test(r.stdout), r.stdout);
+});
+
+// ═══ N. Quiz question playability per meaning language (Phase 3A) ═══════════
+// A small pack (the 36-sense fixtures) cannot always supply three safe
+// distractors; such a question is filtered, never shown short or mixed.
+
+test('N1 every fixture and Turkish question is playable or filtered; no playable one mixes languages', () => {
+  for (const lang of ['tr', ...Fx.FIXTURE_PACKS.map(p => p.lang)] as const) {
+    Reg.resetRegistry();
+    fixtures();
+    const vocab = Reg.getVocabulary(lang)!;
+    const meanings = new Set(vocab.map(w => w.translation.trim()));
+    const terms = new Set(vocab.map(w => w.word.trim()));
+    let playableCount = 0;
+    for (const direction of ['term-meaning', 'meaning-term'] as const) {
+      const all = Quiz.generateQuiz(vocab, 'easy', vocab, { rng: Quiz.mulberry32(5), directionFor: () => direction, fallbackPool: vocab });
+      const playable = Quiz.playableQuestions(all);
+      ok(playable.length <= all.length && playable.every(q => all.includes(q)), `${lang} ${direction}: filter keeps a subset`);
+      ok(all.every(q => Quiz.isPlayableQuestion(q) === playable.includes(q)), `${lang} ${direction}: filter = isPlayableQuestion`);
+      for (const q of playable) {
+        eq(q.options.length, 4, `${lang} ${direction} ${q.word.word} options`);
+        eq(q.word.meaningLang, lang, `${lang} ${direction}: word language`);
+        const pool = direction === 'term-meaning' ? meanings : terms;
+        ok(q.options.every(o => pool.has(o)), `${lang} ${direction} ${q.word.word}: option outside the ${lang} pack: ${JSON.stringify(q.options)}`);
+      }
+      playableCount += playable.length;
+    }
+    ok(playableCount > 0, `${lang}: some question is playable`);
+  }
+  Reg.resetRegistry();
+});
+
+test('N2 QuizScreen shows only playable questions and keeps the re-ask when its fresh question is not playable', () => {
+  const src = read('screens/QuizScreen.tsx');
+  ok(/playableQuestions\(\s*questionsFor\(/.test(src), 'initial questions go through playableQuestions');
+  ok(/isPlayableQuestion\(fresh\)\s*\?\s*fresh\s*:\s*q\b/.test(src), 're-ask falls back to the original question when fresh is not playable');
+  ok(/const qs = [^;]*playableQuestions\(/.test(src), 'the saved lesson holds the filtered list');
+});
+
+test('N3 with no playable question QuizScreen shows an explanatory state with a way back, not the endless "preparing"', () => {
+  const src = read('screens/QuizScreen.tsx');
+  ok(/quiz\.unavailable\.title/.test(src) && /quiz\.unavailable\.body/.test(src) && /quiz\.unavailable\.back/.test(src), 'strings used');
+  ok(/quiz\.unavailable\.back[\s\S]{0,300}popTo\('Main'\)|popTo\('Main'\)[\s\S]{0,300}quiz\.unavailable\.back|onPress=\{confirmExit\}/.test(src), 'button returns to Main');
+  for (const lang of L.UI_LANGS) {
+    for (const key of ['quiz.unavailable.title', 'quiz.unavailable.body', 'quiz.unavailable.back']) {
+      ok(typeof (S.STRING_TABLES as any)[lang][key] === 'string' && (S.STRING_TABLES as any)[lang][key].trim(), `${lang} ${key}`);
+    }
+  }
+});
+
+test('N4 an unplayable new quiz of a saved lesson discards that lesson and awards nothing', () => {
+  const src = read('screens/QuizScreen.tsx');
+  const m = src.match(/if \(qs\.length === 0\) \{([\s\S]*?)\} else \{/);
+  ok(m, 'the no-playable-question branch exists');
+  const branch = m![1];
+  ok(/setUnavailable\(true\)/.test(branch), 'still shows the unavailable state');
+  ok(/if \(lessonId && words\.length > 0\)\s*dispatch\(\{\s*type: 'DISCARD_LESSON',\s*id: lessonId\s*\}\);?/.test(branch), 'DISCARD_LESSON with this quiz\'s lesson id, only when it belongs to a saved lesson AND it had words (an empty or not-yet-set session must never cost the saved lesson)');
+  eq([...branch.matchAll(/type:\s*'([A-Z_]+)'/g)].map(x => x[1]), ['DISCARD_LESSON'], 'no XP, answer count, learned, difficult, SRS, streak or finish action there');
+});
+
+test('N5 DISCARD_LESSON clears only the paused lesson: xp, word progress, goal and streak stay; another id changes nothing', () => {
+  Reg.resetRegistry();
+  const s0 = studiedState();
+  ok(s0.activeLesson?.id === 'S2' && s0.xp > 0 && s0.dailyLessonsCompleted >= 1, 'the studied state has a paused lesson and real progress');
+  const s1 = run(s0, act({ type: 'DISCARD_LESSON', id: 'S2' }));
+  eq(s1.activeLesson, null, 'lesson cleared');
+  const rest = (s: AppState) => canon({ ...s, activeLesson: null });
+  eq(rest(s1), rest(s0), 'everything else is untouched (xp, wordProgress, learned and difficult words, dailyLessonsCompleted, streak)');
+  ok(run(s0, act({ type: 'DISCARD_LESSON', id: 'someone-else' })) === s0, 'another lesson id is a no-op');
+  eq(run(s1, act({ type: 'START_LESSON', id: 'S3', kind: 'premium', words: Reg.getVocabulary('tr')!.slice(0, 3) })).activeLesson?.id, 'S3', 'a new lesson can start afterwards');
 });
 
 // ─── Report ──────────────────────────────────────────────────────────────────
