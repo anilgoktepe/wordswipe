@@ -30,7 +30,7 @@ import { WeekStrip } from '../components/WeekStrip';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { useLessonStart } from '../hooks/useLessonStart';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
-import { countMet } from '../utils/progressStats';
+import { countStudied } from '../utils/progressStats';
 import { pickPracticeWords } from '../utils/practiceQuiz';
 import { Theme, getTheme, spacing, radius, typography, minTouch, motion, elevation } from '../utils/theme';
 import { FREE_SESSION_CAP } from '../utils/monetization';
@@ -125,9 +125,9 @@ export const HomeScreen: React.FC<Props> = ({ navigation, onSelectTab }) => {
     }
   }, [isPremium, lessonSize, dispatch]);
 
-  // Met = graded in a quiz at least once (built-in and custom words).
+  // Studied = graded in a quiz or shown as a card (progressStats countStudied).
   const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
-  const metCount = countMet(effectiveVocab, state.wordProgress);
+  const studiedCount = countStudied(effectiveVocab, state.wordProgress, state.cardsSeenWordIds);
   const myWordsCount = state.customWords.length;
 
   const navigate = (route: 'Flashcard' | 'Quiz', params?: object) => navigation.navigate(route, params);
@@ -142,7 +142,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation, onSelectTab }) => {
   const openQuiz = () => {
     const words = pickPracticeWords(vocabulary, { level: state.level, wordProgress: state.wordProgress });
     if (words.length < MIN_QUIZ_WORDS) {
-      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'));
+      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: 'Tamam' }]);
       return;
     }
     dispatch({ type: 'SET_SESSION_WORDS', words });
@@ -201,10 +201,10 @@ export const HomeScreen: React.FC<Props> = ({ navigation, onSelectTab }) => {
                   <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.4}>{state.xp}</Text>
                   <Text style={[styles.statLabel, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.4}>{t('home.xp')}</Text>
                 </View>
-                <View accessible accessibilityRole="text" accessibilityLabel={t('home.metA11y', { n: metCount })} style={statBox}>
+                <View accessible accessibilityRole="text" accessibilityLabel={t('home.studiedA11y', { n: studiedCount })} style={statBox}>
                   <Ionicons name="checkmark-done" size={18} color={theme.correct} />
-                  <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.4}>{metCount}</Text>
-                  <Text style={[styles.statLabel, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.4}>{t('home.met')}</Text>
+                  <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.4}>{studiedCount}</Text>
+                  <Text style={[styles.statLabel, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.4}>{t('home.studied')}</Text>
                 </View>
               </View>
               <Text

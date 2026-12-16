@@ -8,6 +8,8 @@
  *
  * A round writes only its own record (games/wordmatch/storage.ts): no lesson
  * XP, no SRS progress — matching a word once does not mean it is learned.
+ * A finished round is a study day (streak, Phase 1.1) and, on leaving, ends
+ * the first session.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,6 +32,7 @@ import {
   type MatchRecord, type MatchState, type Side,
 } from '../games/wordmatch/engine';
 import { loadRecord, saveRecord } from '../games/wordmatch/storage';
+import { matchExitEndsFirstSession } from '../utils/adPolicy';
 
 interface Props {
   navigation: any;
@@ -50,7 +53,7 @@ function screenCap(height: number, fontScale: number): number {
 const newSeed = () => (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 
 export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { state } = useApp();
+  const { state, dispatch } = useApp();
   const theme = getTheme(state.darkMode);
   const reduceMotion = useReduceMotion();
   const { height, fontScale } = useWindowDimensions();
@@ -70,6 +73,8 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
   // the latest state, so a pair can never be matched (or counted) twice.
   const gameRef = useRef<MatchState | null>(null);
   const recordedRef = useRef<string | null>(null);
+  // Rounds finished in this visit: leaving after one ends the first session.
+  const roundsDoneRef = useRef(0);
   const lastIdsRef = useRef<number[]>([]);
 
   const startRound = useCallback((rec: MatchRecord) => {
@@ -104,7 +109,11 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
       setRecord(rec);
       startRound(rec);
     });
-    return () => { live = false; Speech.stop(); };
+    return () => {
+      live = false;
+      Speech.stop();
+      if (matchExitEndsFirstSession(roundsDoneRef.current)) dispatch({ type: 'COMPLETE_FIRST_SESSION' });
+    };
   // Only on open: a new round is the user's choice afterwards.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -152,6 +161,9 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
     // One record per round, whatever re-renders or repeated taps follow.
     if (recordedRef.current === roundId) return;
     recordedRef.current = roundId;
+    roundsDoneRef.current += 1;
+    // A finished round is a study day (utils/studyActivity) — once per day.
+    dispatch({ type: 'UPDATE_STREAK' });
     SoundService.playComplete();
     setRecord(prev => {
       const next = recordRound(prev ?? EMPTY_RECORD, { roundId, pairs: g.round.pairs.length, mistakes: g.mistakes });

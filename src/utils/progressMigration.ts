@@ -138,7 +138,7 @@ export function migratePersistedState(
   keep('quizStats', isQuizStats);
   // Daily reminder setting (§5): a malformed one is dropped → reminders off.
   keep('reminder', isReminderPrefs);
-  for (const key of ['lastLessonWordIds', 'cardsSeenWordIds', 'lastReviewWordIds', 'dailyLearnedIds', 'practiceSeenIds', 'quizXpWordIds']) {
+  for (const key of ['lastLessonWordIds', 'cardsSeenWordIds', 'customRotation', 'lastReviewWordIds', 'dailyLearnedIds', 'practiceSeenIds', 'quizXpWordIds']) {
     idArray(key);
   }
 

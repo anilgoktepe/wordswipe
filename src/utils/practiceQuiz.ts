@@ -48,3 +48,21 @@ export function pickPracticeWords(
   const rest = [...fresh, ...met.slice(metFirst.length)];
   return shuffle([...metFirst, ...rest.slice(0, size - metFirst.length)], rng);
 }
+
+/**
+ * A My Words session (Phase 1.1): words never started in a session come
+ * first, in the order given (the screen passes newest first), then the ones
+ * started longest ago.  So successive free sessions walk the whole collection
+ * before a word repeats; a new word comes in the next session; ids of deleted
+ * words in the rotation are simply not found.  Tests: scripts/srs-test.ts (CR).
+ */
+export function pickCustomSession<W extends { id: number }>(
+  words: readonly W[],
+  rotation: readonly number[] | undefined,
+  cap: number,
+): W[] {
+  const at = new Map((rotation ?? []).map((id, i) => [id, i] as const));
+  const fresh = words.filter(w => !at.has(w.id));
+  const used = words.filter(w => at.has(w.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  return [...fresh, ...used].slice(0, cap);
+}

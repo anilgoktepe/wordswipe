@@ -26,9 +26,9 @@ import { BrandSurface } from '../components/BrandSurface';
 import { ModalScroll } from '../components/ModalScroll';
 import { ProgressBar } from '../components/ProgressBar';
 import { useReduceMotion } from '../hooks/useReduceMotion';
-import { prefetchEnrichments } from '../services/wordEnrichment';
 import { SoundService } from '../utils/sound';
-import type { SessionFocus } from '../utils/adPolicy';
+import { cardsSummaryExitEndsFirstSession, type SessionFocus } from '../utils/adPolicy';
+import { cardSessionIsStudy } from '../utils/studyActivity';
 import { highlightTarget } from '../utils/exampleHighlight';
 import { createCrossingTracker, createDecisionLatch, type DecisionLatch } from '../utils/flashcardGesture';
 import { cardsSeen } from '../utils/activeLesson';
@@ -513,11 +513,14 @@ const FlashCard: React.FC<{
                 <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: brand.onBrand }]}>{posLabel}</Text>
               </View>
             ) : null}
-            <View style={[styles.chip, { backgroundColor: brand.tint }]}>
-              <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: brand.onBrand }]}>
-                {LEVEL_LABEL[word.level]}
-              </Text>
-            </View>
+            {/* A personal word's level is the add form's default, not the user's choice. */}
+            {word.source !== 'custom' ? (
+              <View style={[styles.chip, { backgroundColor: brand.tint }]}>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.chipText, { color: brand.onBrand }]}>
+                  {LEVEL_LABEL[word.level]}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </Animated.View>
 
@@ -634,14 +637,25 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   // End of the deck (WordSwipe Global, decision 2026-12-15): a summary, not a
   // forced quiz.  Counts are of the cards really seen; nothing here writes
   // progress, XP or mastery.
-  const [summary, setSummary] = useState<{ studied: number; known: number } | null>(null);
+  const [summary, setSummary] = useState<{ studied: number; known: number; counts: boolean } | null>(null);
+  // Leaving a summary that counts ends the first session (as leaving Results
+  // does) — unless it is left into its own quiz, whose Results end it then.
+  const summaryExitRef = useRef<'home' | 'more' | 'quiz'>('home');
+  const summaryCounts = summary?.counts ?? false;
+  useEffect(() => {
+    if (!summaryCounts) return;
+    summaryExitRef.current = 'home';
+    return () => {
+      if (summaryCounts && cardsSummaryExitEndsFirstSession(summaryExitRef.current)) dispatch({ type: 'COMPLETE_FIRST_SESSION' });
+    };
+  }, [summaryCounts, dispatch]);
+  // Back from the optional quiz (left unfinished) to the summary: leaving the
+  // summary now ends the first session again.
+  useEffect(() => navigation.addListener('focus', () => { summaryExitRef.current = 'home'; }), [navigation]);
   const lessonStart = useLessonStart();
 
-  useEffect(() => {
-    if (words.length > 0) {
-      prefetchEnrichments(words.map(w => w.word));
-    }
-  }, [words.length, words]);
+  // No dictionary prefetch (Phase 1.1): nothing showed its result, and it
+  // sent every card's word — personal words too — to a third-party API.
 
   // Intercept Android hardware back button
   useEffect(() => {
@@ -693,14 +707,18 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
     if (seenWords.length === 0) return;
     dispatch({ type: 'FINISH_CARDS', id: lessonRef.current?.id, words: seenWords });
     if (lessonRef.current) dispatch({ type: 'FINISH_LESSON', id: lessonRef.current.id });
+    // A study day (utils/studyActivity): the deck finished or enough cards met.
+    const counts = cardSessionIsStudy(seenWords.length, words.length);
+    if (counts) dispatch({ type: 'UPDATE_STREAK' });
     const known = seenWords.filter(w => selfRatingsRef.current[w.id] === 'know').length;
     haptic('success');
-    setSummary({ studied: seenWords.length, known });
+    setSummary({ studied: seenWords.length, known, counts });
   }, [words, cardAreaH, dispatch]);
 
   // Optional quiz on the cards just seen.  XP and streak are awarded in
   // QuizScreen after validated learning — not here.
   const openSummaryQuiz = useCallback(() => {
+    summaryExitRef.current = 'quiz';
     navigation.navigate('Quiz', {
       selfRatings: selfRatingsRef.current,
       source: 'lesson',
@@ -711,6 +729,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // A new lesson replaces this screen; the one just seen is already finished.
   const openMoreCards = useCallback(() => {
+    summaryExitRef.current = 'more';
     lessonStart.start((r, params) => navigation.replace(r, params), { afterFinish: true });
   }, [lessonStart, navigation]);
 
@@ -853,7 +872,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                 <Text style={[styles.modalBtnPrimaryText, { color: theme.primary }]}>{t('summary.quiz')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => navigation.navigate('Main')}
+                onPress={() => navigation.popTo('Main')}
                 accessibilityRole="button"
                 style={styles.modalBtnSecondary}
               >
@@ -877,7 +896,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
           Bugün tüm kelimeleri tamamladın!
         </Text>
         <TouchableOpacity
-          onPress={() => navigation.navigate('Main')}
+          onPress={() => navigation.popTo('Main')}
           accessibilityRole="button"
           style={{ marginTop: spacing.sm, minHeight: minTouch, justifyContent: 'center', paddingHorizontal: spacing.md }}
         >
@@ -1055,7 +1074,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                   <TouchableOpacity
                     onPress={() => {
                       setShowExitModal(false);
-                      navigation.navigate('Main');
+                      navigation.popTo('Main');
                     }}
                     accessibilityRole="button"
                     style={styles.modalBtnSecondary}

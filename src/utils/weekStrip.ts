@@ -3,7 +3,8 @@
 // Pure (no react-native imports): HomeScreen draws it, scripts/srs-test.ts
 // tests it.  No new state: it reads the streak (AppState.streak, already
 // lapsed to 0 by LOAD_STATE / CHECK_NEW_DAY) and lastStudyDate.  A study day
-// is a day a quiz finished (UPDATE_STREAK), the same definition as the streak.
+// is a day a quiz, a card session or a Word Match round finished
+// (UPDATE_STREAK, utils/studyActivity.ts), the same definition as the streak.
 //
 // What is known for sure is the run lastStudyDate − (streak − 1) … lastStudyDate.
 // Every other day is "unknown", never "missed": a backup restore can move

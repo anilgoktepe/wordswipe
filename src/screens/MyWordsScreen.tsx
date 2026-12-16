@@ -15,8 +15,8 @@ import { useApp } from '../context/AppContext';
 import { Word } from '../data/vocabulary';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Button } from '../components/Button';
-import { getTheme, spacing, radius, typography, minTouch, toneColors, type Tone } from '../utils/theme';
-import { QUIZ_SIZE } from '../utils/practiceQuiz';
+import { getTheme, spacing, radius, typography, minTouch } from '../utils/theme';
+import { QUIZ_SIZE, pickCustomSession } from '../utils/practiceQuiz';
 import { MIN_PAIRS } from '../games/wordmatch/engine';
 import { t } from '../i18n/strings';
 
@@ -26,12 +26,6 @@ const COMPACT_FONT_SCALE = 1.35;
 interface Props {
   navigation: any;
 }
-
-const LEVEL_BADGE: Record<string, { label: string; tone: Tone }> = {
-  easy:   { label: 'Kolay',  tone: 'success' },
-  medium: { label: 'Orta',   tone: 'warning' },
-  hard:   { label: 'Zor',    tone: 'error' },
-};
 
 function WordCard({
   word,
@@ -44,17 +38,13 @@ function WordCard({
   onDelete: () => void;
   onEdit: () => void;
 }) {
-  const badge = LEVEL_BADGE[word.level] ?? LEVEL_BADGE.medium;
-  const { fg, bg } = toneColors(theme, badge.tone);
-
+  // No level badge: a personal word's level is a default the user never
+  // chose, so "Orta" on every word said nothing true (Phase 1.1).
   return (
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleRow}>
           <Text style={[styles.wordEn, { color: theme.text }]}>{word.word}</Text>
-          <View style={[styles.badge, { backgroundColor: bg }]}>
-            <Text style={[styles.badgeText, { color: fg }]} maxFontSizeMultiplier={1.4}>{badge.label}</Text>
-          </View>
         </View>
         <TouchableOpacity
           onPress={() => {
@@ -108,7 +98,13 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   // A free session holds QUIZ_SIZE words (a session length, not a quota; no
   // daily limit since 2026-12-15).  Premium takes them all.
   const sessionCap = isPremium ? sorted.length : Math.min(sorted.length, QUIZ_SIZE);
-  const sessionWords = () => sorted.slice(0, sessionCap);
+  // Free sessions walk the whole collection (Phase 1.1): least recently
+  // started words first, and the rotation moves on when a session starts.
+  const sessionWords = () => {
+    const picked = pickCustomSession(sorted, state.customRotation, sessionCap);
+    dispatch({ type: 'MARK_CUSTOM_PRACTICED', wordIds: picked.map(w => w.id) });
+    return picked;
+  };
 
   const handleStartCustomSession = () => {
     dispatch({ type: 'SET_SESSION_WORDS', words: sessionWords() });
@@ -270,12 +266,6 @@ const styles = StyleSheet.create({
   wordEn: { ...typography.h3, fontWeight: '700' },
   wordTr: { ...typography.body, fontWeight: '500' },
   example: { ...typography.caption, fontStyle: 'italic', lineHeight: 18 },
-  badge: {
-    borderRadius: radius.full,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  badgeText: { fontSize: 11, fontWeight: '700' },
   deleteBtn: {
     minWidth: minTouch,
     minHeight: minTouch,

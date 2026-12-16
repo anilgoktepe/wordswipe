@@ -121,7 +121,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
           onBack={() => navigation.goBack()}
         />
 
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
           <Text style={[styles.hint, { color: theme.textSecondary }]}>{t('addWord.hint')}</Text>
 
           <View style={styles.fieldGroup}>
@@ -170,6 +170,10 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
               onChangeText={setExample}
               multiline
               maxLength={200}
+              // Return closes the keyboard so Kaydet is in view (no new lines
+              // in a one-sentence example).
+              returnKeyType="done"
+              submitBehavior="blurAndSubmit"
               accessibilityLabel={t('addWord.example')}
             />
           </View>

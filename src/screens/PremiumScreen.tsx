@@ -26,6 +26,8 @@ import {
   type PlanMeta,
 } from '../config/subscriptionProducts';
 import { fetchPremiumPolicy } from '../services/entitlementService';
+import { FREE_SESSION_CAP, premiumLessonSizesText } from '../utils/monetization';
+import { QUIZ_SIZE } from '../utils/practiceQuiz';
 import { BACKEND_CONFIGURED } from '../config/apiConfig';
 import type { PremiumPolicyAnswer } from '../config/premiumPolicy';
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL, MANAGE_SUBSCRIPTIONS_URL } from '../config/legalLinks';
@@ -48,7 +50,7 @@ const BENEFITS = [
     icon: 'book-open-variant' as const,
     iconLib: 'mci' as const,
     title: 'Daha uzun dersler',
-    desc: '8, 10, 15 ve 20 kelimelik dersler — ücretsiz sürümde dersler 5 kelime',
+    desc: `${premiumLessonSizesText()} kelimelik dersler — ücretsiz sürümde dersler ${FREE_SESSION_CAP} kelime`,
   },
   // No "no daily limit" line: there is no daily limit for anyone since
   // 2026-12-15 (WordSwipe Global).  No AI line: AI is out of the product.
@@ -56,7 +58,7 @@ const BENEFITS = [
     icon: 'dumbbell' as const,
     iconLib: 'mci' as const,
     title: 'Kelimelerinin tamamıyla çalış',
-    desc: 'Kelimelerim\'de Kartlar ve Quiz tüm kelimelerini kullanır; ücretsiz sürümde oturum başına 10 kelime',
+    desc: `Kelimelerim'de Kartlar ve Quiz tüm kelimelerini kullanır; ücretsiz sürümde oturum başına ${QUIZ_SIZE} kelime`,
   },
   {
     icon: 'ban' as const,

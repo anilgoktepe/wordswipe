@@ -27,7 +27,7 @@ import { clearEnrichmentCache } from '../services/wordEnrichment';
 import { pickChallengeWord, buildChallengeContent } from '../services/curiosityNotification';
 import { requestReminderPermission } from '../services/streakNotification';
 import { REMINDER_HOURS } from '../utils/reminderPlan';
-import { ALL_LESSON_SIZES, FREE_SESSION_CAP } from '../utils/monetization';
+import { ALL_LESSON_SIZES, FREE_SESSION_CAP, premiumLessonSizesText } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Notice } from '../components/Notice';
@@ -285,8 +285,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Silinir: puan, seri, doğru bildiğin ve zorlandığın kelimeler, kelime ilerlemen, istatistikler ve yarım kalan ders. Ders boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
-        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve bugün kullandığın ders hakları.\n\n' +
+      'Silinir: puan, seri, kelime ilerlemen (doğru bildiğin kelimeler dahil), çalıştığın kartların kaydı, istatistikler ve yarım kalan ders. Ders boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
+        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve Eşleştir kayıtların (tamamladığın tur sayısı).\n\n' +
         'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Kopyaya Dön" ile geri dönebilirsin.\n\n' +
         'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
       [
@@ -512,7 +512,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                             setPremiumModal({
                               visible: true,
                               featureTitle: 'Daha Uzun Dersler',
-                              featureDescription: '8, 10, 15 ve 20 kelimelik dersler Premium ile açılır.',
+                              featureDescription: `${premiumLessonSizesText()} kelimelik dersler Premium ile açılır.`,
                             });
                             return;
                           }

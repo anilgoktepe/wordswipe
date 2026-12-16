@@ -1021,19 +1021,27 @@ async function main(): Promise<void> {
     // ring"); the labels come from the string table.  The ring component keeps
     // its accessible progress bar for when it returns.
     const stringsA = src('src/i18n/strings.ts');
-    check('L2 Home: streak, puan and met words are one text element each; no goal ring on Home',
+    // Phase 1.1 (2026-12-16): the third tile counts studied words (quiz-graded
+    // or shown as a card), so its label key is home.studiedA11y.  (Was:
+    // home.metA11y, quiz-graded words only.)
+    check('L2 Home: streak, puan and studied words are one text element each; no goal ring on Home',
       textGroup(homeA, "t\\('home\\.streakA11y'") && textGroup(homeA, "t\\('home\\.xpA11y'")
-      && textGroup(homeA, "t\\('home\\.metA11y'")
+      && textGroup(homeA, "t\\('home\\.studiedA11y'")
+      && /'home\.studiedA11y': 'Çalıştığın kelime: \{n\}'/.test(stringsA)
       && /'home\.streakA11y': 'Çalışma serisi: \{n\} gün'/.test(stringsA)
       && /'home\.xpA11y': 'Toplam puan: \{n\}'/.test(stringsA)
       && !/<GoalRing/.test(homeA)
       && /accessible\s+accessibilityRole="progressbar"\s+accessibilityLabel=\{GOAL_RING_LABEL\}\s+accessibilityValue=\{\{ text: model\.accessibilityValue \}\}/.test(ringA));
     check('L3 Results: the ring and the earned puan are read as text with their numbers',
       textGroup(resA, '`İlk denemede doğru: yüzde') && textGroup(resA, '`Bu testte kazanılan'));
-    check('L4 Stats: streak and total puan tiles are text; a stage row is read once — stage, count and total from its bar',
+    // Phase 1.1 (2026-12-16): Profile no longer shows the stage breakdown (the
+    // product owner removed unverifiable progress claims).  The rule it carried
+    // — a row is read once, label with its number — now applies to the two
+    // word rows.  (Was: each stage row read once from its progress bar.)
+    check('L4 Stats: streak and total puan tiles are text; each word row is read once — label with its number',
       textGroup(statsA, '`Çalışma serisi') && textGroup(statsA, '`Toplam puan')
-      && /<View style=\{styles\.stageTop\} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">/.test(statsA)
-      && /accessibilityLabel=\{`\$\{STAGE_META\[stage\]\.label\} aşaması`\}\s*valueText=\{`\$\{count\} \/ \$\{metCount\} kelime`\}/.test(statsA));
+      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{`Çalıştığın kelime: \$\{studiedCount\}`\}>/.test(statsA)
+      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{`İlk denemede doğru oranı: \$\{quizRateText\}`\}>/.test(statsA));
     check('L5 Sentence Builder: the verdict card is text, and the verdict with its puan line is announced when it appears or changes',
       textGroup(sbA, 'verdictA11yLabel')
       && /AccessibilityInfo\.announceForAccessibility\(resultAnnouncement\)/.test(sbA)

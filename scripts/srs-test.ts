@@ -1501,11 +1501,14 @@ test('WM7: the screens read these metrics from progressStats, not from their own
   const settings = src('screens/SettingsScreen.tsx');
   // Global 3.0: Home no longer shows a known-correct count (it only fed the
   // removed Cümle Kur card); it still counts met words through progressStats.
-  eq(/countMet\(/.test(home), true, 'Home uses countMet');
+  // Adapted 2026-12-16 (Phase 1.1): Home and Profile show "studied" words —
+  // countStudied, which is countMet plus cards shown (progressStats).  Same
+  // intent: one shared definition, no private filter.
+  eq(/countStudied\(/.test(home), true, 'Home uses countStudied');
   eq(/p\.correctCount > 0 \|\| p\.wrongCount > 0|wp\.correctCount >= 1/.test(home), false, 'Home has no private filter');
   eq(/countKnownCorrect\(/.test(settings), true, 'Settings uses countKnownCorrect');
   eq(/p\.isLearned === true/.test(settings), false, 'Settings has no private filter');
-  eq(/countMet\(/.test(src('screens/StatsScreen.tsx')), true, 'Stats uses countMet');
+  eq(/countStudied\(/.test(src('screens/StatsScreen.tsx')), true, 'Stats uses countStudied');
   // WordSwipe Global (2026-12-15): My Words no longer shows a met count (its
   // Kelime Havuzu card left the UX); it must not grow a private filter either.
   eq(/p\.correctCount > 0 \|\| p\.wrongCount > 0|wp\.correctCount >= 1|isLearned/.test(src('screens/MyWordsScreen.tsx')), false, 'My Words has no private met filter');
@@ -2868,6 +2871,205 @@ test('GR8: Home feeds the ring the real count — Premium 0/1, 1/1, over; free 0
   eq(home(f), '2/2/+1/true', 'free + bonus → 2/2 +1');
 });
 
+// ─── Phase 1.1 stabilization (WordSwipe Global, 2026-12-16) ─────────────────
+// Product decisions: a finished card session, quiz or Word Match round is a
+// study day (once per calendar day, through UPDATE_STREAK); any of the three
+// ends the first session; free My Words sessions walk the whole collection;
+// Profile shows only what is measured.
+const scr = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')
+  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\/.*$/gm, '');
+const activity = () => require('../src/utils/studyActivity');
+const practice = () => require('../src/utils/practiceQuiz');
+
+test('SA1: a card session is study when the deck was finished or at least five cards were met', () => {
+  const { cardSessionIsStudy, MIN_ACTIVITY_CARDS } = activity();
+  eq(MIN_ACTIVITY_CARDS, 5, 'threshold');
+  const cases: [number, number, boolean][] = [[0, 5, false], [1, 5, false], [4, 5, false], [5, 5, true], [4, 10, false], [5, 10, true], [3, 3, true], [1, 1, true], [0, 0, false]];
+  for (const [seen, deck, want] of cases) eq(cardSessionIsStudy(seen, deck), want, `${seen} of ${deck}`);
+});
+
+test('SA2: cards, Word Match and Quiz on one day move the streak once; the next day once more', () => {
+  setNow(T0);
+  let s = run({ ...fresh(), streak: 2, lastStudyDate: dayString(now(), -1) }, { type: 'UPDATE_STREAK' });
+  s = run(s, { type: 'UPDATE_STREAK' }, { type: 'UPDATE_STREAK' });
+  eq(s.streak, 3, 'same day: once');
+  advance(DAY);
+  s = run(s, { type: 'CHECK_NEW_DAY' }, { type: 'UPDATE_STREAK' });
+  eq(s.streak, 4, 'next day');
+  setNow(T0);
+});
+
+test('SA3: study at 23:59 and at 00:01 are two days, across a reload; the week strip shows both', () => {
+  const late = RealDate.parse('2026-12-03T23:59:00+03:00');
+  setNow(late);
+  let s = run({ ...fresh(), streak: 0, lastStudyDate: null }, { type: 'UPDATE_STREAK' });
+  eq(s.streak, 1, 'first day');
+  setNow(late + 2 * 60_000);
+  s = run(fresh(), { type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(App.persistableState(s))) });
+  eq(s.streak, 1, 'reloaded after midnight');
+  s = run(s, { type: 'UPDATE_STREAK' });
+  eq(s.streak, 2, 'new calendar day');
+  const days = weekModule().weekStripModel({ now: now(), streak: s.streak, lastStudyDate: s.lastStudyDate }).days;
+  eq(days.slice(-2).map((d: any) => d.state).join(), 'done,done', 'week strip');
+  setNow(T0);
+});
+
+test('SA4: Flashcard and Word Match record the study day at completion, nowhere else', () => {
+  const fc = scr('screens/FlashcardScreen.tsx');
+  const finish = fc.slice(fc.indexOf('const finishLesson'), fc.indexOf('const openSummaryQuiz'));
+  assert(/const counts = cardSessionIsStudy\(seenWords\.length, words\.length\);\s*if \(counts\) dispatch\(\{ type: 'UPDATE_STREAK' \}\)/.test(finish), 'card summary records the day when the session counts');
+  eq((fc.match(/UPDATE_STREAK/g) ?? []).length, 1, 'Flashcard: one place');
+  const wm = scr('screens/WordMatchScreen.tsx');
+  const round = wm.slice(wm.indexOf('const finishRound'), wm.indexOf('const statusOf'));
+  assert(/recordedRef\.current = roundId;[\s\S]*dispatch\(\{ type: 'UPDATE_STREAK' \}\)/.test(round), 'a completed round records the day, once per round');
+  eq((wm.match(/UPDATE_STREAK/g) ?? []).length, 1, 'Word Match: one place');
+});
+
+test('FS1: leaving a card summary or a finished match ends the first session; going on to its quiz does not', () => {
+  const Ad = require('../src/utils/adPolicy');
+  eq(Ad.cardsSummaryExitEndsFirstSession('home'), true, 'home');
+  eq(Ad.cardsSummaryExitEndsFirstSession('more'), false, 'more cards: the next summary ends it (no ad consent mid-deck)');
+  eq(Ad.cardsSummaryExitEndsFirstSession('quiz'), false, 'quiz: Results ends it');
+  eq(Ad.matchExitEndsFirstSession(0), false, 'no round finished');
+  eq(Ad.matchExitEndsFirstSession(1), true, 'a round finished');
+});
+
+test('FS2: the wiring — only after a finished session, and no ad, reminder or Premium prompt in it', () => {
+  const fc = scr('screens/FlashcardScreen.tsx');
+  assert(/cardsSummaryExitEndsFirstSession\(summaryExitRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(fc), 'Flashcard: on leaving the summary');
+  const wm = scr('screens/WordMatchScreen.tsx');
+  assert(/matchExitEndsFirstSession\(roundsDoneRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(wm), 'Word Match: on leaving after a finished round');
+  for (const [name, src] of [['Flashcard', fc], ['Word Match', wm]] as const) {
+    assert(!/requestReminderPermission|useInterstitialAd|BannerAd|navigate\('Premium'\)/.test(src), `${name}: no ad, reminder prompt or Premium in the session`);
+  }
+});
+
+test('ST1: studied words = graded in a quiz or shown as a card; orphan ids ignored; never below met', () => {
+  const M = metrics();
+  const s = run(fresh(), learn(1), act({ type: 'FINISH_CARDS', words: words(1, 2) }));
+  const vocab = words(1, 2, 3);
+  eq(M.countStudied(vocab, s.wordProgress, (s as any).cardsSeenWordIds), 2, 'word 1 (quiz + card), word 2 (card)');
+  eq(M.countStudied(words(1), s.wordProgress, [2, 99]), 1, 'ids outside the vocabulary');
+  eq(M.countStudied(vocab, s.wordProgress, []), M.countMet(vocab, s.wordProgress), 'a save with no card record: equals met');
+});
+
+test('ST2: Profile shows only measured numbers — no daily lesson goal, stages or Zorlu', () => {
+  const stats = scr('screens/StatsScreen.tsx');
+  assert(!/Günlük hedef|dailyGoal\(|StageBadge|STAGE_ORDER|Zorlu| ders\b/.test(stats), 'old lesson-model copy');
+  assert(/countStudied\(/.test(stats) && /quizStatsRate\(/.test(stats), 'studied words and real quiz accuracy');
+  assert(/countStudied\(/.test(scr('screens/HomeScreen.tsx')), 'Home counts the same studied words');
+  const strings = scr('i18n/strings.ts');
+  assert(!/ilerlemeye sayılmaz/.test(strings), 'the card summary no longer says cards do not count');
+});
+
+test('CR1: free My Words sessions walk the whole collection before any word repeats', () => {
+  let s: AppState = { ...fresh(), customWords: words(...range(1, 25)).map(w => ({ ...w, source: 'custom' })) as Word[] };
+  const sessions: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const pick: Word[] = practice().pickCustomSession(s.customWords, (s as any).customRotation, 10);
+    sessions.push(pick.map(w => w.id).join());
+    s = run(s, act({ type: 'MARK_CUSTOM_PRACTICED', wordIds: pick.map(w => w.id) }));
+  }
+  eq(sessions.join(' | '), `${range(1, 10).join()} | ${range(11, 20).join()} | 21,22,23,24,25,1,2,3,4,5`, 'sessions');
+});
+
+test('CR2: an added word comes next; deleted and edited words do not break the rotation', () => {
+  let s: AppState = { ...fresh(), customWords: words(...range(1, 12)).map(w => ({ ...w, source: 'custom' })) as Word[] };
+  const pick = (st: AppState, cap = 5): number[] => practice().pickCustomSession(st.customWords, (st as any).customRotation, cap).map((w: Word) => w.id);
+  s = run(s, act({ type: 'MARK_CUSTOM_PRACTICED', wordIds: pick(s) }));
+  s = run(s, { type: 'ADD_CUSTOM_WORD', word: word(13, { source: 'custom' }) },
+    act({ type: 'DELETE_CUSTOM_WORD', wordId: 6 }),
+    act({ type: 'UPDATE_CUSTOM_WORD', wordId: 7, word: 'renamed', translation: 'yeni' }));
+  eq(pick(s).join(), '7,8,9,10,11', 'deleted 6 gone, edited 7 keeps its place');
+  eq(practice().pickCustomSession([...s.customWords].reverse(), (s as any).customRotation, 5).map((w: Word) => w.id)[0], 13, 'newest-first list: the added word leads');
+});
+
+test('CR3: the rotation survives a reload; an old save loads as []; a reset clears it and keeps the words', () => {
+  const s = run({ ...fresh(), customWords: words(1, 2).map(w => ({ ...w, source: 'custom' })) as Word[] }, act({ type: 'MARK_CUSTOM_PRACTICED', wordIds: [2, 1] }));
+  const back = run(fresh(), { type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(App.persistableState(s))) });
+  eq(((back as any).customRotation ?? []).join(), '2,1', 'reloaded');
+  const { customRotation: _drop, ...old } = App.persistableState(s) as any;
+  eq(((run(fresh(), { type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(old)) }) as any).customRotation ?? null)?.length, 0, 'legacy → []');
+  const reset = run(s, { type: 'RESET_PROGRESS' });
+  eq(((reset as any).customRotation).length, 0, 'reset clears the rotation');
+  eq(reset.customWords.length, 2, 'words kept');
+});
+
+test('CR4: My Words starts Kartlar and Quiz from the rotation; Premium still takes every word', () => {
+  const mw = scr('screens/MyWordsScreen.tsx');
+  assert(/pickCustomSession\(sorted, state\.customRotation, sessionCap\)/.test(mw), 'rotation pick');
+  assert(/MARK_CUSTOM_PRACTICED/.test(mw), 'rotation advances');
+  assert(!/sorted\.slice\(0, sessionCap\)/.test(mw), 'no fixed first-N slice');
+  assert(/isPremium \? sorted\.length : Math\.min\(sorted\.length, QUIZ_SIZE\)/.test(mw), 'Premium cap unchanged');
+  assert(!/LEVEL_BADGE|'Orta'/.test(mw), 'no made-up level badge on personal words');
+});
+
+test('P11a: "Yeni Quiz" explains a short pool; only a Home quiz replays as a general quiz', () => {
+  const res = scr('screens/ResultsScreen.tsx');
+  const h = res.slice(res.indexOf('const handleNewQuiz'), res.indexOf('const leavingRef'));
+  assert(/words\.length < 4\) \{\s*Alert\.alert\(t\('quiz\.notEnough'\), t\('quiz\.notEnoughBody'\), \[\{ text: 'Tamam' \}\]\)/.test(h), 'an alert with a Turkish button, not a silent no-op');
+  assert(/replay: route\?\.params\?\.source === 'practice' \? 'quiz' : undefined/.test(scr('screens/QuizScreen.tsx')), 'a My Words quiz never replays as a general one');
+});
+
+test('P11b: copy follows the real configuration; the reset says what happens to Word Match', () => {
+  const prem = scr('screens/PremiumScreen.tsx');
+  assert(!/\b(5|10) kelime|8, 10, 15 ve 20/.test(prem), 'no hard-coded sizes in Premium');
+  assert(/FREE_SESSION_CAP/.test(prem) && /QUIZ_SIZE/.test(prem), 'Premium reads the caps');
+  const set = scr('screens/SettingsScreen.tsx');
+  assert(!/8, 10, 15 ve 20/.test(set), 'no hard-coded sizes in Settings');
+  const reset = set.slice(set.indexOf('const handleReset'), set.indexOf("dispatch({ type: 'RESET_PROGRESS' })"));
+  assert(!/ders hakları|zorlandığın/.test(reset), 'no lesson rights or Zorlu wording');
+  assert(/Eşleştir/.test(reset), 'Word Match record is mentioned');
+});
+
+test('P11c: no third-party dictionary call from Flashcard; AddWord keeps Kaydet reachable', () => {
+  assert(!/wordEnrichment|prefetchEnrichments/.test(scr('screens/FlashcardScreen.tsx')), 'Flashcard sends no word to dictionaryapi.dev');
+  const aw = scr('screens/AddWordScreen.tsx');
+  assert(/keyboardDismissMode="interactive"/.test(aw), 'drag dismisses the keyboard');
+  assert(/submitBehavior="blurAndSubmit"/.test(aw), 'return on the example closes the keyboard');
+});
+
+// Device QA 2026-12-16: leaving the card summary with "Ana sayfaya dön" did
+// not end the first session.  React Navigation 7's navigate() goes back to an
+// earlier route only with { pop: true } (routers StackRouter, NAVIGATE); a bare
+// navigate('Main') PUSHES a second Main, so the card screen stays mounted under
+// it — its unmount cleanup never runs and the stack grows every session.
+test('P11e: the card screen goes home by popping back to Main, not by pushing a new Main', () => {
+  const fc = scr('screens/FlashcardScreen.tsx');
+  assert(!/navigation\.navigate\('Main'\)/.test(fc), 'no navigate(\'Main\') (pushes a new Main in v7)');
+  eq((fc.match(/navigation\.popTo\('Main'\)/g) ?? []).length, 3, 'summary, empty deck and exit modal pop back to Main');
+});
+
+// Device QA 2026-12-16: a personal word's card showed "Orta" — the level the
+// add form stores by default, not one the user chose; the list badge was
+// already removed (CR4), the card chip carried the same claim.
+test('P11f: the card shows no level chip for a personal word', () => {
+  const fc = scr('screens/FlashcardScreen.tsx');
+  assert(/\{word\.source !== 'custom' \? \(\s*<View style=\{\[styles\.chip[\s\S]{0,200}\{LEVEL_LABEL\[word\.level\]\}/.test(fc), 'level chip only for built-in words');
+});
+
+// Device QA 2026-12-16 (accessibility extra large): Profile's two tiles cut
+// "Toplam puan" — the text column had no flexShrink, so it overflowed its tile.
+test('P11g: Profile metric text wraps inside its tile and the tiles stack at large text', () => {
+  const st = scr('screens/StatsScreen.tsx');
+  eq((st.match(/<View style=\{styles\.metricText\}>/g) ?? []).length, 2, 'both tiles use the shrinking text column');
+  assert(/metricText: \{ flexShrink: 1 \}/.test(st), 'metricText shrinks');
+  // Shrinking alone broke words mid-word ("Çalışm-a"); at large text the two
+  // tiles stack, as My Words' buttons do (COMPACT_FONT_SCALE 1.35).
+  assert(/const \{ fontScale \} = useWindowDimensions\(\);/.test(st), 'reads the font scale');
+  assert(/<View style=\{fontScale >= COMPACT_FONT_SCALE \? styles\.metricColumn : styles\.metricRow\}>/.test(st), 'tiles stack at large text');
+  assert(/const COMPACT_FONT_SCALE = 1\.35;/.test(st) && /metricColumn: \{ gap: spacing\.sm, marginTop: spacing\.xs \}/.test(st), 'stacked layout');
+});
+
+test('P11d: award recovery asks the server only for Premium with real pending attempts', () => {
+  eq(Reward && require('../src/utils/sentenceAwardLedger').attemptsToRecover([], Date.now()).length, 0, 'nothing pending → nothing asked');
+  const hook = scr('hooks/useSubscription.ts');
+  const body = hook.slice(hook.indexOf('export function useSentenceAwardRecovery'));
+  const guard = body.indexOf('if (asked.length === 0) return;');
+  assert(guard > 0 && guard < body.indexOf('recoverSentenceAwards('), 'no request without pending attempts');
+  assert(body.indexOf('if (!s.isPremium') < guard, 'Premium only');
+});
+
 // ─── WS: WeekStrip v1 — the last seven days from streak + lastStudyDate ─────
 //
 // No new field (studyDays is Faz 5).  The run lastStudyDate − (streak − 1) …
@@ -3161,16 +3363,20 @@ test('NR11 [C2]: the reminder is not offered on the first Results or after a red
     'Results asks with the flag as it was when the screen opened');
 });
 
-test('FL9 [C1, C3]: Stats shows the lesson-based goal; Home shows no goal; Premium claims no daily limit', () => {
+test('FL9 [C1, C3]: neither Stats nor Home shows a daily goal; Premium claims no daily limit', () => {
   const read = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', f), 'utf8');
   // WordSwipe Global (2026-12-15): Home has no goal ring and there is no daily
   // lesson limit, so Home shows no goal and Premium may not sell "no daily
   // limit".  (Was: Home and Stats both showed the goal; Premium listed two
-  // free lessons a day.)  Stats keeps the one lesson-based goal.
+  // free lessons a day.)
+  // Phase 1.1 (2026-12-16): the product owner asked to remove "Günlük hedef
+  // 2/2 ders" from Profile too — lessons are no longer the unit of study, so
+  // the lesson-based goal measured nothing the user does.  (Was: Stats kept
+  // the one lesson-based goal via dailyGoal(state).)
   const stats = read('StatsScreen.tsx');
-  assert(/dailyGoal\(state\)/.test(stats), 'Stats derives the goal from dailyGoal(state)');
-  assert(!/dailyProgress, goalTotal|todayProgress/.test(stats), 'Stats does not count words for the goal');
-  assert(/ders`/.test(stats), 'Stats labels the goal in lessons');
+  assert(!/dailyGoal\(/.test(stats), 'Stats shows no daily goal');
+  assert(!/dailyProgress, goalTotal|todayProgress/.test(stats), 'Stats does not count words for a goal');
+  assert(!/Günlük hedef|ders`/.test(stats), 'Stats has no lesson-goal label');
   const home = read('HomeScreen.tsx');
   assert(!/dailyGoal\(|<GoalRing/.test(home), 'Home shows no daily goal');
   const premium = read('PremiumScreen.tsx');

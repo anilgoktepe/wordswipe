@@ -64,6 +64,10 @@ export interface AppState {
   /** Words shown as cards, oldest first (bounded).  Not progress: no XP, no
    *  SRS.  Lets a card-only learner get new decks (selectNewLessonWords). */
   cardsSeenWordIds: number[];
+  /** My Words sessions started, oldest first (bounded, Phase 1.1): free
+   *  sessions walk the collection instead of always taking the newest words
+   *  (utils/practiceQuiz pickCustomSession).  Not progress. */
+  customRotation: number[];
   lastReviewWordIds: number[];
   lessonSize: number;
 
@@ -222,6 +226,7 @@ export type Action =
   | { type: 'DELETE_CUSTOM_WORD'; wordId: number }
   /** Edit the text of a user's own word (My Words); id, addedAt and progress stay. */
   | { type: 'UPDATE_CUSTOM_WORD'; wordId: number; word: string; translation: string; example?: string }
+  | { type: 'MARK_CUSTOM_PRACTICED'; wordIds: number[] }
   | { type: 'SCHEDULE_WORD_REVIEW'; wordId: number }
   | { type: 'MARK_KNOW_HINT_SEEN' }
   | { type: 'MARK_SWIPE_HINT_SEEN' }
@@ -259,6 +264,7 @@ export const initialState: AppState = {
   sessionResults: null,
   lastLessonWordIds: [],
   cardsSeenWordIds: [],
+  customRotation: [],
   lastReviewWordIds: [],
   lessonSize: 20,
   dailyProgress: 0,
@@ -490,6 +496,7 @@ export function reducer(state: AppState, action: Action): AppState {
         darkMode:          resolveDarkMode(themePreference, state.systemDark),
         lastLessonWordIds: loaded.lastLessonWordIds ?? state.lastLessonWordIds,
         cardsSeenWordIds:  loaded.cardsSeenWordIds ?? state.cardsSeenWordIds, // validated by migratePersistedState
+        customRotation:    loaded.customRotation ?? state.customRotation,     // validated by migratePersistedState
         lessonSize:        loaded.lessonSize        ?? state.lessonSize,
         wordProgress,
         ...derived,
@@ -738,6 +745,13 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, customWords };
     }
 
+    // A My Words session started with these words: they go to the back of the
+    // rotation.  Ids of deleted words are ignored by the pick and age out at the
+    // MAX_CARDS_SEEN cap.
+    case 'MARK_CUSTOM_PRACTICED':
+      if (action.wordIds.length === 0) return state;
+      return { ...state, customRotation: rememberSeenCards(state.customRotation, action.wordIds) };
+
     case 'DELETE_CUSTOM_WORD': {
       const { [action.wordId]: _removed, ...remainingProgress } = state.wordProgress;
       const wordProgress = remainingProgress as Record<number, WordProgress>;
@@ -889,7 +903,7 @@ export const CORRUPT_KEY_PREFIX = '@wordswipe_state_corrupt_';
  * (sessionWords / sessionResults) and the arrays derived from wordProgress
  * (learnedWordIds / difficultWords), which LOAD_STATE recomputes.
  */
-/** Seen-cards memory: a re-seen word moves to the end; the oldest drop off. */
+/** Seen-cards memory (also the My Words rotation): a re-seen word moves to the end; the oldest drop off. */
 export const MAX_CARDS_SEEN = 2000;
 function rememberSeenCards(prev: number[] | undefined, ids: number[]): number[] {
   const fresh = new Set(ids);

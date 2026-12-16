@@ -259,7 +259,10 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   const replayQuiz = route?.params?.replay === 'quiz';
   const handleNewQuiz = () => {
     const words = pickPracticeWords(vocabulary, { level: state.level, wordProgress: state.wordProgress });
-    if (words.length < 4) return;
+    if (words.length < 4) {
+      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: 'Tamam' }]);
+      return;
+    }
     dispatch({ type: 'SET_SESSION_WORDS', words });
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
     navigation.replace('Quiz', { source: 'practice' });
