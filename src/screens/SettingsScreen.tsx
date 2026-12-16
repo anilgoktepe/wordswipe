@@ -159,7 +159,7 @@ const SettingRow: React.FC<{
 
 export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const { state, dispatch } = useApp();
-  const { vocabulary, meaningLang } = useVocabulary();
+  const { vocabulary, meaningLang, pool } = useVocabulary();
   // Google UMP: where consent rules apply (e.g. EEA/UK), the user must be
   // able to change their ad privacy choices at any time.
   const adPrivacyOptionsRequired = usePrivacyOptionsRequired();
@@ -226,7 +226,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleTestNotification = async () => {
     // Build notification content (shared between web and native)
-    const challengeWord = pickChallengeWord(state);
+    const challengeWord = pickChallengeWord(state, pool);
     let title: string;
     let body: string;
     if (challengeWord) {

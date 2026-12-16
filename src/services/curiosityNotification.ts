@@ -13,19 +13,21 @@
  * (AppNavigator tap handler).
  */
 
-import { Word, getWordsByLevel } from '../data/vocabulary';
+import type { Word } from '../data/vocabulary';
 import { AppState } from '../context/AppContext';
-import { t } from '../i18n/strings';
+import { t, getUiLang } from '../i18n/strings';
+import { LANGUAGE_NAMES, wordMeaningLang } from '../i18n/languages';
 
 // ── Notification text templates ────────────────────────────────────────────────
-// Each template is a function that receives the English word and returns
-// title + body strings in the UI language at the moment it is built.
-const TEMPLATES: Array<(word: string) => { title: string; body: string }> = [
-  w => ({ title: t('curiosity.1.title'), body: t('curiosity.1.body', { word: w }) }),
-  w => ({ title: t('curiosity.2.title'), body: t('curiosity.2.body', { word: w }) }),
-  w => ({ title: t('curiosity.3.title'), body: t('curiosity.3.body', { word: w }) }),
-  w => ({ title: t('curiosity.4.title'), body: t('curiosity.4.body', { word: w }) }),
-  w => ({ title: t('curiosity.5.title'), body: t('curiosity.5.body', { word: w }) }),
+// Each template receives the English word and the name of its meaning
+// language, and returns title + body in the UI language at build time.
+type Params = { word: string; lang: string };
+const TEMPLATES: Array<(p: Params) => { title: string; body: string }> = [
+  p => ({ title: t('curiosity.1.title'), body: t('curiosity.1.body', p) }),
+  p => ({ title: t('curiosity.2.title'), body: t('curiosity.2.body', p) }),
+  p => ({ title: t('curiosity.3.title'), body: t('curiosity.3.body', p) }),
+  p => ({ title: t('curiosity.4.title'), body: t('curiosity.4.body', p) }),
+  p => ({ title: t('curiosity.5.title'), body: t('curiosity.5.body', p) }),
 ];
 
 // ── Word selection ─────────────────────────────────────────────────────────────
@@ -37,13 +39,16 @@ const TEMPLATES: Array<(word: string) => { title: string; body: string }> = [
  *  2. Difficult words due for review (isDifficult + nextReviewAt ≤ now)
  *  3. Any word whose SRS interval has expired (nextReviewAt ≤ now)
  *  4. Random word from the level pool (all reviews still in the future)
+ *
+ * `pool` is the current meaning language's session pool (useVocabulary), so
+ * the challenge never names a word from another language's list.
  */
-export function pickChallengeWord(state: AppState): Word | null {
+export function pickChallengeWord(state: AppState, pool: Word[]): Word | null {
   if (!state.level) return null;
 
   const now        = Date.now();
   const wp         = state.wordProgress;
-  const levelWords = getWordsByLevel(state.level);
+  const levelWords = pool.filter(w => w.level === state.level);
 
   if (levelWords.length === 0) return null;
 
@@ -76,5 +81,5 @@ export function pickChallengeWord(state: AppState): Word | null {
 // ── Notification content ───────────────────────────────────────────────────────
 export function buildChallengeContent(word: Word): { title: string; body: string } {
   const template = TEMPLATES[Math.floor(Math.random() * TEMPLATES.length)];
-  return template(word.word);
+  return template({ word: word.word, lang: LANGUAGE_NAMES[getUiLang()][wordMeaningLang(word) ?? 'tr'] });
 }

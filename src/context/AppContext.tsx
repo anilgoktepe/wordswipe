@@ -19,7 +19,7 @@ import { isThemePreference, resolveDarkMode, type ThemePreference } from '../uti
 import { type AdFormat } from '../utils/adPolicy';
 import { parseMeaningLang, parseUiLangPref, wordMeaningLang, type MeaningLang, type UiLang } from '../i18n/languages';
 import { isMeaningLangOffered } from '../content/registry';
-import { effectiveMeaningLang, sessionPool } from '../utils/meaningVocab';
+import { activeLessonWords, effectiveMeaningLang, sessionPool } from '../utils/meaningVocab';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -1091,13 +1091,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // A paused lesson keeps the meaning language it started in, whatever the
   // setting says now; if that language is no longer offered its words are
   // gone and the lesson is discarded (useLessonStart) — progress stays.
-  const getActiveLessonWords = (): Word[] => {
-    const lesson = state.activeLesson;
-    const ids = lesson?.wordIds ?? [];
-    if (!lesson || ids.length === 0) return [];
-    const byId = new Map(sessionPool(lesson.meaningLang, state.customWords).map(w => [w.id, w]));
-    return ids.map(id => byId.get(id)).filter((w): w is Word => !!w);
-  };
+  const getActiveLessonWords = (): Word[] =>
+    activeLessonWords(state.activeLesson, state.customWords);
 
   // ─── Supplementary API words ───────────────────────────────────────────────
   // Isolated from the core learning engine. API words returned here:

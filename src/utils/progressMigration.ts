@@ -23,7 +23,10 @@ import { isQuizStats } from './progressStats';
 import { isReminderPrefs } from './reminderPlan';
 import { isThemePreference } from './theme';
 
-export const SCHEMA_VERSION = 2;
+// 3 (Phase 2): language settings and lesson language added, quiz directions
+// renamed.  Older builds cannot read a rewritten lesson, so the bump makes
+// readSavedState keep the untouched save in BACKUP_KEY on the first load.
+export const SCHEMA_VERSION = 3;
 
 export interface MigrationReport {
   fromSchema: number;

@@ -261,6 +261,14 @@ test('D2 broken, incompatible and hostile packs are refused with a reason; valid
     ['bidi override', p => ({ ...p, translations: [{ senseId: 's6', meaning: 'ca‮sa' }] }), /control/],
     ['too long', p => ({ ...p, translations: [{ senseId: 's6', meaning: 'a'.repeat(61) }] }), /longer than 60/],
     ['empty example', p => ({ ...p, translations: [{ senseId: 's6', meaning: 'casa', exampleTranslation: '' }] }), /empty exampleTranslation/],
+    // Invisible or formatting characters: "ev\u200B" looks like "ev" but compares unequal.
+    ...([['zero-width space', '\u200B'], ['LRM', '\u200E'], ['RLM', '\u200F'], ['Arabic letter mark', '\u061C'],
+      ['line separator', '\u2028'], ['paragraph separator', '\u2029'], ['C1 NEL', '\u0085'], ['BOM', '\uFEFF'],
+      ['zero-width joiner', '\u200D']] as const).map(([name, ch]): [string, (p: any) => any, RegExp] =>
+      [name, p => ({ ...p, translations: [{ senseId: 's6', meaning: `ca${ch}sa` }] }), /control/]),
+    ['invisible in example', p => ({ ...p, translations: [{ senseId: 's6', meaning: 'casa', exampleTranslation: 'La casa\u200B.' }] }), /control/],
+    ['control in packVersion', p => ({ ...p, packVersion: 'es\u202E1' }), /packVersion/],
+    ['control in source name', p => ({ ...p, source: { ...p.source, name: 'x\u0000y' } }), /bad source/],
   ];
   for (const [name, make, want] of cases) {
     let r: ReturnType<typeof Reg.validatePack> | undefined;
@@ -282,6 +290,35 @@ test('D3 registry: fixtures need allowFixture; a bad pack never replaces a good 
   ok(Reg.getVocabulary('es') === before, 'previous pack still in use');
   Reg.resetRegistry();
   eq(Reg.getVocabulary('es'), null, 'reset drops fixtures');
+});
+
+test('D3b a valid pack that could not be offered never replaces one that is; a registered pack cannot be changed afterwards', () => {
+  Reg.resetRegistry();
+  const trFull = Reg.getVocabulary('tr')!.length;
+  const trPack = (over: Record<string, unknown>) => ({
+    format: 1, lang: 'tr', packVersion: 'tr-next', coreVersion: Core.CORE.coreVersion, status: 'prototype',
+    source: { name: 'test', licence: null, licenceStatus: 'unverified' },
+    translations: [{ senseId: 's6', meaning: 'konut' }], ...over,
+  });
+  for (const status of ['draft', 'reviewed'] as const) {
+    eq(Reg.registerPack(trPack({ status, translations: Core.CORE.senses.map(c => ({ senseId: c.senseId, meaning: 'x' + c.id })) })).ok, false, `a ${status} pack does not replace the offered one`);
+    eq(Reg.isMeaningLangOffered('tr'), true, `Turkish still offered after a ${status} pack`);
+  }
+  const partial = Reg.registerPack(trPack({}));
+  eq(partial.ok, false, 'a pack with lower coverage does not replace the offered one');
+  ok(partial.errors.some(e => /coverage/.test(e)), `reason given: ${JSON.stringify(partial.errors)}`);
+  eq(Reg.getVocabulary('tr')!.length, trFull, 'Turkish list intact');
+  // Where nothing is offered yet, a draft may be registered (it is just not selectable).
+  eq(Reg.registerPack({ ...goodPack(), status: 'draft' }).ok, true, 'draft es accepted');
+  eq(Reg.isMeaningLangOffered('es'), false, 'but not offered');
+  // Registered packs are copies: changing the caller's object afterwards changes nothing.
+  const mine = goodPack();
+  eq(Reg.registerPack(mine, { allowFixture: true }).ok, true, 'es fixture');
+  mine.translations[0].meaning = 'ca\u202Esa';
+  mine.translations.push({ senseId: 's999999', meaning: 'bad' });
+  ok(Reg.getVocabulary('es')!.every(w => !/\u202E/.test(w.translation)), 'later edits do not reach the registry');
+  eq(Reg.getVocabulary('es')!.length, 36, 'same size');
+  Reg.resetRegistry();
 });
 
 test('D4 cache: a replaced pack is rebuilt; languages never share a list', () => {
@@ -433,6 +470,13 @@ const legacySave = () => ({
 test('G1 a save from before Phase 2 is a Turkish user: Turkish UI and meanings, lesson kept and read as Turkish', () => {
   const { loaded, report } = Mig.migratePersistedState(legacySave(), Date.now());
   eq([loaded.uiLang, loaded.meaningLang], ['tr', 'tr'], 'languages');
+  // The first Phase 2 load rewrites the lesson (direction names, language), which
+  // an older build cannot read back: the schema moves on so readSavedState keeps
+  // the untouched save in BACKUP_KEY first (fromSchema < SCHEMA_VERSION).
+  eq(Mig.SCHEMA_VERSION, 3, 'schema version');
+  ok(report.fromSchema < Mig.SCHEMA_VERSION, 'a Phase 1 save is older → backed up before it is rewritten');
+  eq(loaded.schemaVersion, 3, 'stored with the new version');
+  eq(Mig.migratePersistedState(loaded, Date.now()).report.fromSchema, Mig.SCHEMA_VERSION, 'a Phase 2 save is current → no new backup');
   eq(report.invalidFields, [], 'nothing reported');
   const l = loaded.activeLesson as any;
   eq(l.meaningLang, 'tr', 'lesson language');
@@ -460,17 +504,36 @@ test('G2 Phase 2 saves: null kept (device / not chosen), damaged codes → null 
 function loadedState(save: object): AppState {
   return App.reducer(App.initialState, act({ type: 'LOAD_STATE', state: JSON.parse(JSON.stringify(save)) }));
 }
-const progressView = (s: AppState) => JSON.stringify({
-  xp: s.xp, streak: s.streak, wordProgress: s.wordProgress, customWords: s.customWords,
-  cardsSeenWordIds: s.cardsSeenWordIds, quizStats: s.quizStats, activeLesson: s.activeLesson,
-  customRotation: s.customRotation, isPremium: s.isPremium, themePreference: s.themePreference,
-});
+/** Everything that is saved, except the two language settings. */
+const progressView = (s: AppState) => {
+  const { uiLang: _u, meaningLang: _m, ...rest } = App.persistableState(s) as Record<string, unknown>;
+  return canon(rest);
+};
+/** A save with real, non-default progress in every area (built with the reducer). */
+function studiedState(): AppState {
+  const words = Reg.getVocabulary('tr')!.slice(0, 6);
+  let s = run(loadedState({ ...legacySave(), activeLesson: null }),
+    act({ type: 'SET_THEME_PREFERENCE', preference: 'dark' }), act({ type: 'SET_PREMIUM', isPremium: true }),
+    act({ type: 'START_LESSON', id: 'S1', kind: 'premium', words: words.slice(0, 4) }),
+    act({ type: 'FINISH_CARDS', id: 'S1', words: words.slice(0, 4) }));
+  words.slice(0, 4).forEach((w, i) => {
+    s = run(s, act({ type: 'COUNT_QUIZ_ANSWER', correct: i > 0 }),
+      i > 0 ? act({ type: 'MARK_WORD_LEARNED', wordId: w.id }) : act({ type: 'ADD_DIFFICULT_WORD', wordId: w.id }),
+      ...(i > 0 ? [act({ type: 'AWARD_QUIZ_XP', wordId: w.id, amount: 10 })] : []));
+  });
+  s = run(s, act({ type: 'FINISH_LESSON', id: 'S1' }), act({ type: 'UPDATE_STREAK' }),
+    act({ type: 'START_LESSON', id: 'S2', kind: 'premium', words: words.slice(4) }), act({ type: 'LESSON_CARD', id: 'S2', index: 1 }));
+  return s;
+}
 
 test('G3 changing languages changes no progress, no custom word and no paused lesson', () => {
   Reg.resetRegistry();
   fixtures();
-  const s0 = loadedState(legacySave());
+  const s0 = studiedState();
   eq([s0.uiLang, s0.meaningLang], ['tr', 'tr'], 'loaded languages');
+  ok(s0.xp > 422 && s0.streak > 0 && Object.keys(s0.wordProgress).length >= 4 && s0.cardsSeenWordIds.length >= 4
+    && s0.isPremium && s0.themePreference === 'dark' && s0.customWords.length === 1 && s0.activeLesson?.id === 'S2',
+    'the fixture really has progress (not just defaults)');
   const s1 = run(s0, act({ type: 'SET_UI_LANG', lang: 'en' }), act({ type: 'SET_MEANING_LANG', lang: 'de' }), act({ type: 'SET_UI_LANG', lang: null }));
   eq([s1.uiLang, s1.meaningLang], [null, 'de'], 'changed');
   eq(progressView(s1), progressView(s0), 'progress view unchanged');
@@ -589,13 +652,15 @@ test('I4 a paused lesson resolves its words in its own language, whatever the se
   const s1 = run(s0, act({ type: 'START_LESSON', id: 'L1', kind: 'premium', words: trWords }));
   const s2 = run(s1, act({ type: 'SET_MEANING_LANG', lang: 'es' }));
   eq(s2.meaningLang, 'es', 'setting changed');
-  const lesson = s2.activeLesson!;
-  const byId = new Map(MV.sessionPool(lesson.meaningLang, s2.customWords).map(w => [w.id, w]));
-  const words = lesson.wordIds.map(id => byId.get(id)!);
+  // MV.activeLessonWords is what AppContext.getActiveLessonWords returns.
+  const words = MV.activeLessonWords(s2.activeLesson, s2.customWords);
   eq(words.map(w => w.translation), trWords.map(w => w.translation), 'Turkish meanings, not Spanish');
+  ok(/getActiveLessonWords = \(\): Word\[\] =>\s*activeLessonWords\(state\.activeLesson, state\.customWords\)/.test(read('context/AppContext.tsx')),
+    'AppContext resolves paused lessons through activeLessonWords');
+  const esLesson = run(s0, act({ type: 'START_LESSON', id: 'L2', kind: 'premium', words: Reg.getVocabulary('es')!.slice(0, 3) })).activeLesson;
   Reg.resetRegistry();
-  const gone = MV.sessionPool('es', []);
-  eq(gone, [], 'a lesson pinned to a language that is no longer offered resolves to no words (discarded, progress kept)');
+  eq(MV.activeLessonWords(esLesson, []), [], 'a lesson pinned to a language that is no longer offered resolves to no words (discarded, progress kept)');
+  eq(MV.activeLessonWords(null, []), [], 'no lesson');
 });
 
 test('I5 language labels: endonym first, the UI-language name only when it differs; Turkish upper case', () => {
@@ -606,11 +671,20 @@ test('I5 language labels: endonym first, the UI-language name only when it diffe
   eq(S.toUiUpper('İspanyolca', 'tr'), 'İSPANYOLCA', 'Turkish dotted i');
   eq(S.toUiUpper('Türkçe', 'tr'), 'TÜRKÇE', 'Turkish');
   eq(S.toUiUpper('Spanish', 'en'), 'SPANISH', 'English');
+  // Hermes may ignore the locale argument: simulate that and the result must not change.
+  const real = String.prototype.toLocaleUpperCase;
+  String.prototype.toLocaleUpperCase = function (this: string) { return this.toUpperCase(); };
+  try {
+    eq(S.toUiUpper('bilgi ışık', 'tr'), 'BİLGİ IŞIK', 'Turkish i/ı without locale data');
+    eq(S.tUpper('settings.sec.subscription', 'tr'), 'ABONELİK', 'a Settings header without locale data');
+    eq(S.toUiUpper('bilgi', 'en'), 'BILGI', 'English i');
+  } finally { String.prototype.toLocaleUpperCase = real; }
 });
 
 test('I6 language-dependent strings take the language name; no table names Turkish by itself', () => {
   for (const ui of L.UI_LANGS) {
-    for (const key of ['addWord.meaning', 'addWord.missingMeaning', 'quiz.pickMeaning', 'quiz.meaningA11y', 'flashcard.flipHint'] as const) {
+    for (const key of ['addWord.meaning', 'addWord.missingMeaning', 'quiz.pickMeaning', 'quiz.meaningA11y', 'flashcard.flipHint',
+      'curiosity.2.body', 'curiosity.5.body'] as const) {
       ok(S.STRING_TABLES[ui][key].includes('{lang}'), `${ui} ${key} has {lang}`);
       ok(!/Türkçe|Turkish/.test(S.STRING_TABLES[ui][key]), `${ui} ${key} does not hard-code Turkish`);
     }
@@ -629,6 +703,13 @@ test('I7 active screens read words through the meaning-language selector, not th
   ok(!/'Türkçesi hangisi\?'|'TR'/.test(strip(read('screens/QuizScreen.tsx'))), 'quiz names no fixed meaning language');
 });
 
+test('I8 a UI-language change keeps the open tab: tab choices live in the navigation state the remount restores', () => {
+  const src = read('navigation/TabNavigator.tsx').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  ok(/navigation\.setParams\(\{\s*initialTab:/.test(src), 'the chosen tab is written to Main\'s params');
+  eq((src.match(/setActiveTab\b/g) ?? []).length, 2, 'setActiveTab only in useState and the one selector (no bypass)');
+  ok(/initialState=\{navState\.current\}/.test(read('navigation/AppNavigator.tsx')), 'the remount restores the saved navigation state');
+});
+
 // ═══ H. Boundaries ═══════════════════════════════════════════════════════════
 
 function walk(dir: string): string[] {
@@ -638,7 +719,7 @@ function walk(dir: string): string[] {
 
 test('H1 no app code imports the fixture packs (they never reach a release bundle)', () => {
   const importers = walk(SRC).filter(f => !f.endsWith(path.join('packs', 'fixtures.ts')))
-    .filter(f => /from\s+['"][^'"]*packs\/fixtures['"]|require\(['"][^'"]*packs\/fixtures['"]\)/.test(fs.readFileSync(f, 'utf8')));
+    .filter(f => /from\s+['"][^'"]*packs\/fixtures['"]|(require|import)\(\s*['"][^'"]*packs\/fixtures['"]\s*\)/.test(fs.readFileSync(f, 'utf8')));
   eq(importers.map(f => path.relative(SRC, f)), [], 'importers');
 });
 

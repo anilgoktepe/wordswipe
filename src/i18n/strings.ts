@@ -190,13 +190,13 @@ const tr = {
   'curiosity.1.title': '🤔 Bu kelimeyi biliyor musun?',
   'curiosity.1.body': '"{word}" ne anlama geliyor? Test etmek için dokun!',
   'curiosity.2.title': '📚 Günün Kelimesi',
-  'curiosity.2.body': '"{word}" kelimesinin Türkçe karşılığını biliyor musun?',
+  'curiosity.2.body': '"{word}" kelimesinin {lang} karşılığını biliyor musun?',
   'curiosity.3.title': '🧠 Hızlı Kelime Testi',
   'curiosity.3.body': '"{word}" — anlamını tahmin edebilir misin?',
   'curiosity.4.title': '✨ Bugünün Meydan Okuması',
   'curiosity.4.body': '"{word}" kelimesini cümlede kullanabilir misin?',
   'curiosity.5.title': '🎯 Hızlı Soru',
-  'curiosity.5.body': '"{word}" Türkçede ne demek? Hemen öğren!',
+  'curiosity.5.body': '"{word}" kelimesinin {lang} anlamı ne? Hemen öğren!',
   'plan.yearly.name': 'Yıllık Premium',
   'plan.yearly.period': '1 yıllık abonelik, otomatik yenilenir',
   'plan.monthly.name': 'Aylık Premium',
@@ -686,13 +686,13 @@ const en: Record<Key, string> = {
   'curiosity.1.title': '🤔 Do you know this word?',
   'curiosity.1.body': 'What does "{word}" mean? Tap to test yourself!',
   'curiosity.2.title': '📚 Word of the Day',
-  'curiosity.2.body': 'Do you know what "{word}" means?',
+  'curiosity.2.body': 'Do you know the {lang} for "{word}"?',
   'curiosity.3.title': '🧠 Quick Word Test',
   'curiosity.3.body': '"{word}" — can you guess what it means?',
   'curiosity.4.title': '✨ Today\'s Challenge',
   'curiosity.4.body': 'Can you use "{word}" in a sentence?',
   'curiosity.5.title': '🎯 Quick Question',
-  'curiosity.5.body': 'What does "{word}" mean? Find out now!',
+  'curiosity.5.body': 'What is "{word}" in {lang}? Find out now!',
   'plan.yearly.name': 'Annual Premium',
   'plan.yearly.period': '1-year subscription, renews automatically',
   'plan.monthly.name': 'Monthly Premium',
@@ -1053,5 +1053,7 @@ export function tUpper(key: Key, lang: UiLang = currentUiLang): string {
 
 /** Any text (a language name, say) upper-cased by the UI language's rules. */
 export function toUiUpper(text: string, lang: UiLang = currentUiLang): string {
-  return text.toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US');
+  // Turkish i → İ and ı → I mapped by hand: Hermes may ignore the locale
+  // argument of toLocaleUpperCase, which would give "ABONELIK".
+  return (lang === 'tr' ? text.replace(/i/g, 'İ').replace(/ı/g, 'I') : text).toUpperCase();
 }

@@ -25,9 +25,12 @@ export const MAX_MEANING_CHARS = 60;
 export const MAX_EXAMPLE_TRANSLATION_CHARS = 300;
 
 const STATUSES: readonly PackStatus[] = ['fixture', 'prototype', 'draft', 'reviewed', 'verified'];
-// Control characters (incl. NUL, newlines, DEL) and the bidi overrides that
-// can disguise text.  A meaning is one line of visible text.
-const BAD_CHARS = /[\u0000-\u001F\u007F‪-‮⁦-⁩]/;
+// Control characters (C0 incl. NUL and newlines, DEL, C1), line/paragraph
+// separators, and invisible formatting marks — zero-width space/joiners,
+// LRM/RLM/ALM, the bidi embeddings, overrides and isolates, BOM.  They can
+// disguise text ("ev\u200B" looks like "ev" but compares unequal), so a
+// meaning is one line of visible text.
+const BAD_CHARS = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
 
 export interface PackReport {
   ok: boolean;
@@ -66,14 +69,14 @@ export function validatePack(raw: unknown, core: CoreContent = CORE): PackReport
   const lang = parseMeaningLang(p.lang);
   if (p.format !== 1) err(`unknown format ${String(p.format)}`);
   if (!lang) err(`unsupported lang ${JSON.stringify(p.lang)}`);
-  if (typeof p.packVersion !== 'string' || !p.packVersion.trim() || p.packVersion.length > 40) err('bad packVersion');
+  if (typeof p.packVersion !== 'string' || !p.packVersion.trim() || p.packVersion.length > 40 || BAD_CHARS.test(p.packVersion)) err('bad packVersion');
   if (p.coreVersion !== core.coreVersion) {
     err(`incompatible: pack written for core ${JSON.stringify(p.coreVersion)}, app has ${core.coreVersion}`);
   }
   if (!STATUSES.includes(p.status as PackStatus)) err(`unknown status ${JSON.stringify(p.status)}`);
   const src = p.source as Record<string, unknown> | undefined;
   if (!src || typeof src !== 'object'
-    || typeof src.name !== 'string' || !src.name.trim()
+    || typeof src.name !== 'string' || !src.name.trim() || BAD_CHARS.test(src.name)
     || !(src.licence === null || typeof src.licence === 'string')
     || (src.licenceStatus !== 'unverified' && src.licenceStatus !== 'verified')) {
     err('bad source');
@@ -132,19 +135,39 @@ export function resetRegistry(): void {
 }
 resetRegistry();
 
+/** A validated pack is plain JSON data: store a frozen copy, so later edits to the caller's object skip nothing. */
+function frozenCopy(raw: unknown): LanguagePack {
+  const freeze = (v: unknown): unknown => {
+    if (v && typeof v === 'object') { Object.values(v).forEach(freeze); Object.freeze(v); }
+    return v;
+  };
+  return freeze(JSON.parse(JSON.stringify(raw))) as LanguagePack;
+}
+
 /**
  * Adds or replaces a language's pack — only if it validates.  A fixture is
- * refused unless `allowFixture` (tests, the QA lab).  On refusal the current
- * pack for that language stays.
+ * refused unless `allowFixture` (tests, the QA lab).  A pack users can choose
+ * now is never replaced by one they could not (draft / reviewed) or by one
+ * with fewer meanings — that would empty every session in that language at
+ * once.  On refusal the current pack for that language stays.
  */
 export function registerPack(raw: unknown, opts: { allowFixture?: boolean } = {}): PackReport {
   const report = validatePack(raw);
-  const pack = raw as LanguagePack;
-  if (report.ok && pack.status === 'fixture' && !opts.allowFixture) {
-    report.ok = false;
-    report.errors.push('fixture packs are for tests and the QA lab only');
+  if (!report.ok) return report;
+  const pack = frozenCopy(raw);
+  const allowFixture = !!opts.allowFixture;
+  const refuse = (why: string) => { report.ok = false; report.errors.push(why); return report; };
+  if (pack.status === 'fixture' && !allowFixture) return refuse('fixture packs are for tests and the QA lab only');
+  const current = entries.get(pack.lang);
+  if (selectable(current)) {
+    if (!selectable({ pack, report, allowFixture })) {
+      return refuse(`status ${pack.status} cannot replace the ${current!.pack.status} pack users have now`);
+    }
+    if (report.coverage < current!.report.coverage) {
+      return refuse(`coverage ${report.coverage} is below the current pack's ${current!.report.coverage}`);
+    }
   }
-  if (report.ok) install(pack, report, !!opts.allowFixture);
+  install(pack, report, allowFixture);
   return report;
 }
 

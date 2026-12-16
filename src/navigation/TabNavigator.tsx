@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -39,6 +39,12 @@ interface Props {
 
 export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
   const [activeTab, setActiveTab] = useState<TabName>(route?.params?.initialTab ?? 'home');
+  // The tab also goes into Main's params: a UI-language change remounts the
+  // navigator from its saved state, and the user must land on the same tab.
+  const selectTab = useCallback((tab: TabName) => {
+    setActiveTab(tab);
+    navigation.setParams({ initialTab: tab });
+  }, [navigation]);
   const { state } = useApp();
   const theme = getTheme(state.darkMode);
   const insets = useSafeAreaInsets();
@@ -47,7 +53,7 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
 
   const renderScreen = () => {
     switch (activeTab) {
-      case 'home':            return <HomeScreen navigation={navigation} onSelectTab={setActiveTab} />;
+      case 'home':            return <HomeScreen navigation={navigation} onSelectTab={selectTab} />;
       case 'myWords':         return <MyWordsScreen navigation={navigation} />;
       case 'profile':         return <StatsScreen navigation={navigation} />;
     }
@@ -102,7 +108,7 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
           return (
             <TouchableOpacity
               key={tab.name}
-              onPress={() => setActiveTab(tab.name)}
+              onPress={() => selectTab(tab.name)}
               activeOpacity={0.75}
               style={styles.tabItem}
               accessibilityRole="tab"

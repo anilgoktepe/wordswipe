@@ -45,3 +45,17 @@ export function sessionPool(lang: MeaningLang | null | undefined, customWords: W
   if (!l) return NONE;
   return getEffectiveVocab(vocabularyFor(l), customWordsIn(customWords, l));
 }
+
+/**
+ * The words of a paused lesson, in the lesson's own meaning language (not the
+ * current setting), in lesson order.  None if that language is no longer
+ * offered — the lesson is then discarded; progress stays (keyed by word id).
+ */
+export function activeLessonWords(
+  lesson: { wordIds: number[]; meaningLang: MeaningLang } | null | undefined,
+  customWords: Word[],
+): Word[] {
+  if (!lesson || lesson.wordIds.length === 0) return NONE;
+  const byId = new Map(sessionPool(lesson.meaningLang, customWords).map(w => [w.id, w]));
+  return lesson.wordIds.map(id => byId.get(id)).filter((w): w is Word => !!w);
+}
