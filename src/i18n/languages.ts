@@ -40,6 +40,17 @@ export const LANGUAGE_NAMES: Record<UiLang, Record<UiLang | MeaningLang, string>
   en: { tr: 'Turkish', en: 'English', es: 'Spanish', 'pt-BR': 'Portuguese (Brazil)', fr: 'French', de: 'German' },
 };
 
+/**
+ * A language as a picker shows it: its own name, then its name in the UI
+ * language when that differs — "Türkçe (Turkish)" in English, "Türkçe" in
+ * Turkish.  Text, never a flag.
+ */
+export function langLabel(lang: UiLang | MeaningLang, ui: UiLang): string {
+  const own = ENDONYMS[lang];
+  const read = LANGUAGE_NAMES[ui][lang];
+  return own === read ? own : `${own} (${read})`;
+}
+
 /** Short code shown on a quiz badge: 'TR', 'ES', 'PT', 'FR', 'DE', 'EN'. */
 export function langBadge(lang: UiLang | MeaningLang): string {
   return lang.slice(0, 2).toUpperCase();

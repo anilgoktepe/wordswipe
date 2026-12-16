@@ -7,7 +7,9 @@
  * ─── Step structure ────────────────────────────────────────────────────────────
  *   Step 0 — Welcome / value proposition
  *   Step 1 — How it works (3 illustrated steps)
- *   Step 2 — Level selection (sets state.level → gates the whole app)
+ *   Step 2 — Level selection (sets state.level → gates the whole app), with
+ *            the meaning language shown (or chosen, when more than one is
+ *            offered) and saved on continue — never assigned silently
  *
  * No new routes, no new AsyncStorage keys, no new AppState fields needed.
  * Completion is naturally gated by state.level being set — the navigator
@@ -29,6 +31,9 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp, Level } from '../context/AppContext';
 import { Button } from '../components/Button';
 import { getTheme, spacing, radius, typography, minTouch, iconSize } from '../utils/theme';
+import { MeaningLangPicker, suggestedMeaningLang } from '../components/MeaningLangPicker';
+import type { MeaningLang } from '../i18n/languages';
+import { t } from '../i18n/strings';
 
 const { width } = Dimensions.get('window');
 const TOTAL_STEPS = 3;
@@ -105,17 +110,19 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
   const theme = getTheme(state.darkMode);
   const [step, setStep] = useState(0);
   const [selected, setSelected] = useState<Level | null>(null);
+  const [meaning, setMeaning] = useState<MeaningLang | null>(() => suggestedMeaningLang(state.meaningLang));
 
   const isLastStep   = step === TOTAL_STEPS - 1;
   const buttonTitle  = isLastStep ? 'Hadi Başlayalım' : 'Devam Et';
-  const buttonDisabled = isLastStep && !selected;
+  const buttonDisabled = isLastStep && (!selected || !meaning);
 
   const handleNext = () => {
     if (!isLastStep) {
       setStep(s => s + 1);
       return;
     }
-    if (!selected) return;
+    if (!selected || !meaning) return;
+    dispatch({ type: 'SET_MEANING_LANG', lang: meaning });
     dispatch({ type: 'SET_LEVEL', level: selected });
     navigation.replace('Main');
   };
@@ -193,6 +200,8 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
               theme={theme}
               selected={selected}
               onSelect={setSelected}
+              meaning={meaning}
+              onMeaning={setMeaning}
             />
           )}
         </ScrollView>
@@ -312,9 +321,11 @@ interface LevelSelectStepProps {
   theme: AppTheme;
   selected: Level | null;
   onSelect: (level: Level) => void;
+  meaning: MeaningLang | null;
+  onMeaning: (lang: MeaningLang) => void;
 }
 
-const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSelect }) => (
+const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSelect, meaning, onMeaning }) => (
   <View style={stepStyles.wrapper}>
     <View style={stepStyles.stepHeader}>
       <Text style={[stepStyles.stepTitle, { color: theme.text }]} accessibilityRole="header">
@@ -385,6 +396,11 @@ const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSe
           </TouchableOpacity>
         );
       })}
+    </View>
+
+    <View style={stepStyles.meaningBlock}>
+      <MeaningLangPicker value={meaning} onChange={onMeaning} theme={theme} />
+      <Text style={[stepStyles.levelDesc, { color: theme.textSecondary }]}>{t('meaningLang.changeLater')}</Text>
     </View>
   </View>
 );
@@ -605,6 +621,9 @@ const stepStyles = StyleSheet.create({
     ...typography.caption,
     fontFamily: 'Inter_700Bold',
     fontWeight: '700',
+  },
+  meaningBlock: {
+    gap: spacing.xs,
   },
   checkmark: {
     width: 26,

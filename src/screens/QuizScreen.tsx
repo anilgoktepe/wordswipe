@@ -18,7 +18,10 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useApp } from '../context/AppContext';
-import { Word, vocabulary } from '../data/vocabulary';
+import { Word } from '../data/vocabulary';
+import { vocabularyFor } from '../utils/meaningVocab';
+import { LANGUAGE_NAMES, langBadge, wordMeaningLang } from '../i18n/languages';
+import { getUiLang, t } from '../i18n/strings';
 import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
 import { computeAnswerXp, wrongAnswerStreak, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
 import {
@@ -149,8 +152,14 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // Distractors come from the user's level; the whole built-in vocabulary is
   // only a fallback when the level cannot supply three safe same-POS options.
-  const questionsFor = (words: Word[], directionFor: (w: Word) => QuizDirection) =>
-    generateQuiz(words, state.level ?? words[0].level, undefined, { directionFor, fallbackPool: vocabulary });
+  // Both in the session's own meaning language (a session never mixes them;
+  // a resumed lesson keeps the language it started in).
+  const sessionLang = wordMeaningLang(state.sessionWords[0] ?? {}) ?? 'tr';
+  const questionsFor = (words: Word[], directionFor: (w: Word) => QuizDirection) => {
+    const level = state.level ?? words[0].level;
+    const langPool = vocabularyFor(sessionLang);
+    return generateQuiz(words, level, langPool.filter(w => w.level === level), { directionFor, fallbackPool: langPool });
+  };
 
   useEffect(() => {
     if (restored) {
@@ -377,6 +386,9 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const q = questions[currentQ];
   if (!q) return null; // guard: currentQ may briefly equal questions.length during finish transition
+  const qLang = wordMeaningLang(q.word) ?? sessionLang;
+  const qLangName = LANGUAGE_NAMES[getUiLang()][qLang];
+  const toTerm = q.direction === 'meaning-term';
 
   // Fix 3: option coloring logic
   const getOptionColors = (index: number): { bg: string; border: string; text: string } => {
@@ -471,22 +483,23 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             <View style={[styles.questionCard, { backgroundColor: theme.family.iris.fill, borderColor: theme.family.iris.line }]}>
               <View
                 accessible
-                accessibilityLabel={`Soru ${currentQ + 1} / ${questions.length}. ${q.prompt}. ${q.direction === 'meaning-term' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}`}
+                accessibilityLabel={`${t('quiz.questionOf', { n: currentQ + 1, total: questions.length })}. ${q.prompt}. ${toTerm ? t('quiz.termA11y') : t('quiz.meaningA11y', { lang: qLangName })}`}
                 style={styles.questionGroup}
               >
                 <View style={styles.directionRow}>
                   <Text maxFontSizeMultiplier={1.5} style={[styles.directionText, { color: theme.family.iris.ink }]}>
-                    {q.direction === 'meaning-term' ? 'TR' : 'EN'}
+                    {toTerm ? langBadge(qLang) : langBadge('en')}
                   </Text>
                   <Ionicons name="arrow-forward" size={12} color={theme.family.iris.ink} />
                   <Text maxFontSizeMultiplier={1.5} style={[styles.directionText, { color: theme.family.iris.ink }]}>
-                    {q.direction === 'meaning-term' ? 'EN' : 'TR'}
+                    {toTerm ? langBadge('en') : langBadge(qLang)}
                   </Text>
                 </View>
-                {/* A single long word shrinks rather than breaking mid-word. */}
+                {/* A single long word shrinks rather than breaking mid-word; a
+                    phrase (a meaning prompt) wraps without being cut off. */}
                 <Text
                   maxFontSizeMultiplier={1.3}
-                  numberOfLines={/\s/.test(q.prompt) ? 2 : 1}
+                  numberOfLines={/\s/.test(q.prompt) ? undefined : 1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.6}
                   style={[styles.questionWord, { color: theme.text }]}
@@ -494,7 +507,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                   {q.prompt}
                 </Text>
                 <Text maxFontSizeMultiplier={2} style={[styles.instruction, { color: theme.textSecondary }]}>
-                  {q.direction === 'meaning-term' ? 'İngilizcesi hangisi?' : 'Türkçesi hangisi?'}
+                  {toTerm ? t('quiz.pickTerm') : t('quiz.pickMeaning', { lang: qLangName })}
                 </Text>
               </View>
               {streak >= 3 && (
@@ -568,12 +581,13 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                       {letter}
                     </Text>
                   </View>
-                  {/* At the largest sizes the answer shrinks to fit instead of being
-                      cut off (iPhone SE).  A one-word answer keeps one line: with
-                      more, iOS breaks the word before it shrinks the text. */}
+                  {/* A one-word answer keeps one line and shrinks to fit (iPhone SE):
+                      with more lines, iOS breaks the word before it shrinks the
+                      text.  A phrase wraps as far as it needs — a long German or
+                      French meaning is never cut off; the body scrolls. */}
                   <Text
                     maxFontSizeMultiplier={2}
-                    numberOfLines={/\s/.test(option) ? 3 : 1}
+                    numberOfLines={/\s/.test(option) ? undefined : 1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.6}
                     style={[styles.optionText, { color: colors.text }]}

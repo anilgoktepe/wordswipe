@@ -3193,8 +3193,12 @@ test('P12g: Quiz header counts first attempts and says so; retries and re-asks a
 // fields switch spell-check off explicitly (it did not follow autoCorrect).
 test('P12h: AddWord fields have no spell-check, so a tap never selects the meaning', () => {
   const aw = scr('screens/AddWordScreen.tsx');
+  // Adapted 2026-12-16 (Phase 2): the meaning label names its language
+  // (t('addWord.meaning', { lang })), so the label is matched by its key.
+  // Same intent: both fields have spell-check off.
   for (const key of ['addWord.en', 'addWord.meaning']) {
-    const at = aw.indexOf(`accessibilityLabel={t('${key}')}`);
+    const at = aw.indexOf(`accessibilityLabel={t('${key}'`);
+    assert(at >= 0, `${key}: field found`);
     const field = aw.slice(aw.lastIndexOf('<TextInput', at), at);
     assert(/spellCheck=\{false\}/.test(field), `${key}: spellCheck off`);
   }

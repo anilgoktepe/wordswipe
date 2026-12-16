@@ -6,8 +6,9 @@
  * 2026-12-15); services/translationService is kept but no longer called here.
  *
  * Edit mode (`wordId`): UPDATE_CUSTOM_WORD keeps the word's id, date and
- * learning progress.  New words record the language of their meaning
- * (`meaningLang: 'tr'`); it is never translated or swapped later.
+ * learning progress.  New words record the language of their meaning — the
+ * current meaning language (Phase 2); an edited word keeps its own.  It is
+ * never translated or swapped later.
  */
 
 import React, { useState } from 'react';
@@ -29,7 +30,9 @@ import { useApp } from '../context/AppContext';
 import { Word } from '../data/vocabulary';
 import { getTheme, spacing, radius, typography, minTouch } from '../utils/theme';
 import { normalizeWordKey } from '../services/vocabularyService';
-import { t } from '../i18n/strings';
+import { getUiLang, t } from '../i18n/strings';
+import { LANGUAGE_NAMES, wordMeaningLang } from '../i18n/languages';
+import { useVocabulary } from '../hooks/useVocabulary';
 
 interface Props {
   navigation: any;
@@ -47,6 +50,13 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
   const [meaning, setMeaning] = useState(editing?.translation ?? '');
   const [example, setExample] = useState(editing?.example ?? '');
 
+  // The meaning's language: an edited word keeps its own; a new one takes
+  // the current setting.  Untagged words are Turkish; a damaged tag is shown
+  // as Turkish here but stays as it is on the word.
+  const { meaningLang } = useVocabulary();
+  const wordLang = editing ? (wordMeaningLang(editing) ?? 'tr') : (meaningLang ?? 'tr');
+  const langName = LANGUAGE_NAMES[getUiLang()][wordLang];
+
   const handleSave = () => {
     const trimmedEn = wordEn.trim();
     const trimmedMeaning = meaning.trim();
@@ -56,17 +66,22 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
       return;
     }
     if (!trimmedMeaning) {
-      Alert.alert(t('addWord.missing'), t('addWord.missingMeaning'));
+      Alert.alert(t('addWord.missing'), t('addWord.missingMeaning', { lang: langName }));
       return;
     }
 
     const normalizedEn = normalizeWordKey(trimmedEn);
     // Turkish casing: "I" → "ı", "İ" → "i" (plain toLowerCase gets both wrong).
     // Explicit, like quizGenerator: no dependence on the engine's locale data.
-    const normalizedMeaning = trimmedMeaning.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
+    // Other languages keep the meaning as typed: German nouns are capitalised.
+    const normalizedMeaning = wordLang === 'tr'
+      ? trimmedMeaning.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase()
+      : trimmedMeaning;
 
+    // Per meaning language: "house" with a Turkish and with a Spanish meaning
+    // are two words that never meet in one session.
     const duplicate = state.customWords.some(
-      w => w.id !== editId && normalizeWordKey(w.word) === normalizedEn,
+      w => w.id !== editId && (wordMeaningLang(w) ?? 'tr') === wordLang && normalizeWordKey(w.word) === normalizedEn,
     );
     if (duplicate) {
       Alert.alert(t('addWord.duplicate'), t('addWord.duplicateBody', { word: normalizedEn }));
@@ -100,7 +115,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
       level:       'medium',
       source:      'custom',
       addedAt:     now,
-      meaningLang: 'tr',
+      meaningLang: wordLang,
     };
 
     dispatch({ type: 'ADD_CUSTOM_WORD', word: newWord });
@@ -158,11 +173,11 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: theme.text }]}>{t('addWord.meaning')}</Text>
+            <Text style={[styles.label, { color: theme.text }]}>{t('addWord.meaning', { lang: langName })}</Text>
             <TextInput
               style={inputStyle}
               keyboardAppearance={state.darkMode ? 'dark' : 'light'}
-              placeholder={t('addWord.meaningPlaceholder')}
+              placeholder={wordLang === 'tr' ? t('addWord.meaningPlaceholder') : undefined}
               placeholderTextColor={theme.textTertiary}
               value={meaning}
               onChangeText={setMeaning}
@@ -173,7 +188,7 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
               spellCheck={false}
               returnKeyType="next"
               maxLength={80}
-              accessibilityLabel={t('addWord.meaning')}
+              accessibilityLabel={t('addWord.meaning', { lang: langName })}
             />
           </View>
 

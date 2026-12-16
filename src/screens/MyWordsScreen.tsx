@@ -18,7 +18,10 @@ import { Button } from '../components/Button';
 import { getTheme, spacing, radius, typography, minTouch } from '../utils/theme';
 import { QUIZ_SIZE, pickCustomSession } from '../utils/practiceQuiz';
 import { MIN_PAIRS } from '../games/wordmatch/engine';
-import { t } from '../i18n/strings';
+import { getUiLang, t } from '../i18n/strings';
+import { LANGUAGE_NAMES, langBadge, wordMeaningLang, type MeaningLang } from '../i18n/languages';
+import { useVocabulary } from '../hooks/useVocabulary';
+import { customWordsIn } from '../utils/meaningVocab';
 
 // Same threshold as Home: from here the practice buttons stack, one per row.
 const COMPACT_FONT_SCALE = 1.35;
@@ -29,22 +32,40 @@ interface Props {
 
 function WordCard({
   word,
+  sessionLang,
   theme,
   onDelete,
   onEdit,
 }: {
   word: Word;
+  sessionLang: MeaningLang | null;
   theme: ReturnType<typeof getTheme>;
   onDelete: () => void;
   onEdit: () => void;
 }) {
   // No level badge: a personal word's level is a default the user never
   // chose, so "Orta" on every word said nothing true (Phase 1.1).
+  // A language tag only on words outside the current meaning language: they
+  // are listed, but not used in sessions.
+  const lang = wordMeaningLang(word);
+  const otherLang = lang !== sessionLang;
   return (
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleRow}>
           <Text style={[styles.wordEn, { color: theme.text }]}>{word.word}</Text>
+          {otherLang ? (
+            <View
+              style={[styles.langTag, { backgroundColor: theme.surfaceSecondary }]}
+              accessible
+              accessibilityRole="text"
+              accessibilityLabel={t('myWords.langA11y', { lang: lang ? LANGUAGE_NAMES[getUiLang()][lang] : t('myWords.langUnknown') })}
+            >
+              <Text style={[styles.langTagText, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.6}>
+                {lang ? langBadge(lang) : '?'}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <TouchableOpacity
           onPress={() => {
@@ -94,7 +115,12 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   const theme = getTheme(state.darkMode);
   const isPremium = state.isPremium;
 
-  const sorted = [...state.customWords].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
+  // Every word is listed; sessions use only `sorted`, the words whose meaning
+  // is in the current meaning language (Phase 2) — never a mix.
+  const listed = [...state.customWords].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0));
+  const { meaningLang } = useVocabulary();
+  const sorted = customWordsIn(listed, meaningLang);
+  const langName = meaningLang ? LANGUAGE_NAMES[getUiLang()][meaningLang] : '';
   // A free session holds QUIZ_SIZE words (a session length, not a quota; no
   // daily limit since 2026-12-15).  Premium takes them all.
   const sessionCap = isPremium ? sorted.length : Math.min(sorted.length, QUIZ_SIZE);
@@ -136,44 +162,55 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
 
   // Word Pool and Difficult Words are no longer modes (WordSwipe Global,
   // 2026-12-15): the DifficultWords screen stays registered, with no entry here.
-  const listHeader = sorted.length > 0 ? (
+  const listHeader = listed.length > 0 ? (
     <View>
       <Text style={[styles.playTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={1.6}>
         {t('myWords.play')}
       </Text>
-      <View style={styles.playRow}>
-        <Button
-          title={t('myWords.flashcard')}
-          onPress={handleCustomCards}
-          theme={theme}
-          variant="outline"
-          style={playBtnStyle}
-          icon={<Ionicons name="albums-outline" size={18} color={theme.primary} />}
-        />
-        <Button
-          title={t('myWords.quiz')}
-          onPress={handleStartCustomSession}
-          theme={theme}
-          variant="outline"
-          style={playBtnStyle}
-          icon={<Ionicons name="help-circle-outline" size={18} color={theme.primary} />}
-        />
-        <Button
-          title={t('myWords.match')}
-          onPress={handleCustomMatch}
-          theme={theme}
-          variant="outline"
-          style={playBtnStyle}
-          icon={<Ionicons name="git-compare-outline" size={18} color={theme.primary} />}
-        />
-      </View>
-      {sorted.length < MIN_PAIRS ? (
+      {sorted.length === 0 ? (
+        <Text style={[styles.count, { color: theme.textSecondary }]}>
+          {t('myWords.noneInLang', { lang: langName })}
+        </Text>
+      ) : (
+        <View style={styles.playRow}>
+          <Button
+            title={t('myWords.flashcard')}
+            onPress={handleCustomCards}
+            theme={theme}
+            variant="outline"
+            style={playBtnStyle}
+            icon={<Ionicons name="albums-outline" size={18} color={theme.primary} />}
+          />
+          <Button
+            title={t('myWords.quiz')}
+            onPress={handleStartCustomSession}
+            theme={theme}
+            variant="outline"
+            style={playBtnStyle}
+            icon={<Ionicons name="help-circle-outline" size={18} color={theme.primary} />}
+          />
+          <Button
+            title={t('myWords.match')}
+            onPress={handleCustomMatch}
+            theme={theme}
+            variant="outline"
+            style={playBtnStyle}
+            icon={<Ionicons name="git-compare-outline" size={18} color={theme.primary} />}
+          />
+        </View>
+      )}
+      {sorted.length > 0 && sorted.length < listed.length ? (
+        <Text style={[styles.count, { color: theme.textSecondary }]}>
+          {t('myWords.otherLang', { lang: langName })}
+        </Text>
+      ) : null}
+      {sorted.length > 0 && sorted.length < MIN_PAIRS ? (
         <Text style={[styles.count, { color: theme.textSecondary }]}>
           {t('myWords.needMore', { n: MIN_PAIRS })}
         </Text>
       ) : null}
       <Text style={[styles.count, { color: theme.textSecondary }]}>
-        {sorted.length} kendi kelimen · En yeni en üstte
+        {listed.length} kendi kelimen · En yeni en üstte
       </Text>
     </View>
   ) : null;
@@ -214,7 +251,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
         }
       />
       <FlatList
-        data={sorted}
+        data={listed}
         keyExtractor={w => String(w.id)}
         contentContainerStyle={styles.list}
         ListHeaderComponent={listHeader}
@@ -222,6 +259,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
         renderItem={({ item }) => (
           <WordCard
             word={item}
+            sessionLang={meaningLang}
             theme={theme}
             onDelete={() => handleDelete(item)}
             onEdit={() => navigation.navigate('AddWord', { wordId: item.id })}
@@ -264,6 +302,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   wordEn: { ...typography.h3, fontWeight: '700' },
+  langTag: { paddingHorizontal: spacing.xs + 2, paddingVertical: 2, borderRadius: radius.full },
+  langTagText: { ...typography.caption, fontWeight: '700' },
   wordTr: { ...typography.body, fontWeight: '500' },
   example: { ...typography.caption, fontStyle: 'italic', lineHeight: 18 },
   deleteBtn: {

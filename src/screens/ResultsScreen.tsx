@@ -11,7 +11,8 @@ import {
   Dimensions,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
+import { getEffectiveVocab } from '../services/vocabularyService';
+import { useVocabulary } from '../hooks/useVocabulary';
 import { Button } from '../components/Button';
 import { BrandSurface } from '../components/BrandSurface';
 import { AdBanner } from '../components/AdBanner';
@@ -28,7 +29,6 @@ import { pickPracticeWords } from '../utils/practiceQuiz';
 import { t } from '../i18n/strings';
 
 const { width } = Dimensions.get('window');
-const vocabulary = getLocalWords();
 
 // Based on the first-attempt rate; never shames, always points to the next step.
 const motivationalMessages = [
@@ -99,7 +99,14 @@ interface Props {
 
 export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   const { state, dispatch } = useApp();
-  const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
+  const { vocabulary } = useVocabulary();
+  // The quiz's own words first: a resumed lesson may be in another meaning
+  // language than the current setting.
+  const sessionIds = new Set(state.sessionWords.map(w => w.id));
+  const effectiveVocab = [
+    ...state.sessionWords,
+    ...getEffectiveVocab(vocabulary, state.customWords).filter(w => !sessionIds.has(w.id)),
+  ];
   const theme = getTheme(state.darkMode);
 
   const results = state.sessionResults;

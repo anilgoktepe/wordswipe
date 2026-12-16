@@ -48,6 +48,7 @@ const Match = require('../src/games/wordmatch/engine') as typeof import('../src/
 const Lesson = require('../src/utils/activeLesson') as typeof import('../src/utils/activeLesson');
 const Mig = require('../src/utils/progressMigration') as typeof import('../src/utils/progressMigration');
 const App = require('../src/context/AppContext') as typeof import('../src/context/AppContext');
+const MV = require('../src/utils/meaningVocab') as typeof import('../src/utils/meaningVocab');
 
 const SRC = path.join(__dirname, '..', 'src');
 const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8');
@@ -496,6 +497,10 @@ test('G5 a new lesson is pinned to the meaning language it starts in', () => {
   eq(run(s1, act({ type: 'SET_MEANING_LANG', lang: 'tr' })).activeLesson!.meaningLang, 'es', 'switching meanings mid-lesson does not repin');
   const saved = JSON.parse(JSON.stringify(App.persistableState(s1)));
   eq(Mig.migratePersistedState(saved, Date.now()).loaded.activeLesson, saved.activeLesson, 'round-trips unchanged');
+  // The pin follows the words, not the setting: words picked from the Spanish
+  // pool just before the setting changed are still a Spanish lesson.
+  const raced = run(loadedState({ ...legacySave(), activeLesson: null }), act({ type: 'START_LESSON', id: 'L10', kind: 'premium', words: es }));
+  eq(raced.activeLesson!.meaningLang, 'es', 'pinned to the words\' language');
   Reg.resetRegistry();
 });
 
@@ -512,6 +517,116 @@ test('G6 reset and undo keep the language settings', () => {
 
 test('G7 a fresh install starts with no choice made: device UI, meaning language to pick', () => {
   eq([App.initialState.uiLang, App.initialState.meaningLang], [null, null], 'initial');
+});
+
+// ═══ I. Sessions by meaning language (screen wiring) ═════════════════════════
+
+const custom = (id: number, word: string, translation: string, meaningLang?: string): Word => ({
+  id, word, translation, example: '', level: 'medium', source: 'custom', addedAt: id,
+  ...(meaningLang !== undefined ? { meaningLang } : {}),
+});
+const ids = (ws: Word[]) => ws.map(w => w.id);
+
+test('I1 custom words by meaning language: untagged = Turkish, tagged = own, damaged = none', () => {
+  const legacy = custom(9000001, 'abode', 'ev');
+  const tr = custom(9000002, 'brook', 'dere', 'tr');
+  const es = custom(9000003, 'brook', 'arroyo', 'es');
+  const bad = custom(9000004, 'glade', 'açıklık', 'tr_TR');
+  const all = [legacy, tr, es, bad];
+  eq(ids(MV.customWordsIn(all, 'tr')), [9000001, 9000002], 'Turkish session');
+  eq(ids(MV.customWordsIn(all, 'es')), [9000003], 'Spanish session');
+  eq(ids(MV.customWordsIn(all, 'de')), [], 'no German words');
+  eq(ids(MV.customWordsIn(all, null)), [], 'no language chosen → none');
+  for (const l of L.MEANING_LANGS) ok(!MV.customWordsIn(all, l).includes(bad), `damaged tag never joins ${l}`);
+});
+
+test('I2 the session pool: one offered language only, custom words of that language replace their built-in twin', () => {
+  Reg.resetRegistry();
+  const trVocab = Reg.getVocabulary('tr')!;
+  const house = trVocab.find(w => w.word === 'house')!;
+  const mineTr = custom(9000010, 'House', 'yuva');
+  const mineEs = custom(9000011, 'house', 'casa', 'es');
+  const pool = MV.sessionPool('tr', [mineTr, mineEs]);
+  ok(pool.includes(mineTr), 'Turkish custom word joins');
+  ok(!pool.includes(mineEs), 'Spanish custom word stays out of a Turkish session');
+  ok(!pool.some(w => w.id === house.id), 'the custom "House" replaces the built-in one');
+  eq(pool.length, trVocab.length, 'one replaced, one added');
+  ok(pool.every(w => L.wordMeaningLang(w) === 'tr'), 'every word Turkish');
+  eq(MV.sessionPool('tr', []), trVocab, 'no custom words → the pack as is');
+  eq(MV.sessionPool('es', [mineEs]), [], 'es not offered → nothing, not even its custom words');
+  eq(MV.sessionPool(null, [mineTr]), [], 'no language → nothing');
+  fixtures();
+  const esPool = MV.sessionPool('es', [mineTr, mineEs]);
+  ok(esPool.includes(mineEs) && !esPool.includes(mineTr), 'with the es pack: Spanish custom in, Turkish out');
+  ok(esPool.every(w => L.wordMeaningLang(w) === 'es'), 'every word Spanish');
+  ok(!esPool.some(w => w.word === 'house' && w !== mineEs), 'built-in "house" replaced in Spanish too');
+  Reg.resetRegistry();
+});
+
+test('I3 the vocabulary selector: null or not-offered → empty, offered → the registry list', () => {
+  Reg.resetRegistry();
+  eq(MV.effectiveMeaningLang(null), null, 'null');
+  eq(MV.effectiveMeaningLang(undefined), null, 'undefined');
+  eq(MV.effectiveMeaningLang('tr'), 'tr', 'Turkish offered');
+  for (const l of ['es', 'pt-BR', 'fr', 'de'] as const) {
+    eq(MV.effectiveMeaningLang(l), null, `${l} not offered`);
+    eq(MV.vocabularyFor(l), [], `${l} gives no words (not Turkish ones)`);
+  }
+  eq(MV.vocabularyFor(null), [], 'no language');
+  ok(MV.vocabularyFor('tr') === Reg.getVocabulary('tr'), 'Turkish: the cached registry list');
+  fixtures();
+  eq(MV.effectiveMeaningLang('de'), 'de', 'fixture registered → offered');
+  ok(MV.vocabularyFor('de').length > 0 && MV.vocabularyFor('de').every(w => w.meaningLang === 'de'), 'German words');
+  Reg.resetRegistry();
+  eq(MV.vocabularyFor('de'), [], 'pack gone → empty again');
+});
+
+test('I4 a paused lesson resolves its words in its own language, whatever the setting says now', () => {
+  Reg.resetRegistry();
+  fixtures();
+  const s0 = loadedState({ ...legacySave(), activeLesson: null, customWords: [] });
+  const trWords = Reg.getVocabulary('tr')!.filter(w => Reg.getVocabulary('es')!.some(e => e.id === w.id)).slice(0, 4);
+  const s1 = run(s0, act({ type: 'START_LESSON', id: 'L1', kind: 'premium', words: trWords }));
+  const s2 = run(s1, act({ type: 'SET_MEANING_LANG', lang: 'es' }));
+  eq(s2.meaningLang, 'es', 'setting changed');
+  const lesson = s2.activeLesson!;
+  const byId = new Map(MV.sessionPool(lesson.meaningLang, s2.customWords).map(w => [w.id, w]));
+  const words = lesson.wordIds.map(id => byId.get(id)!);
+  eq(words.map(w => w.translation), trWords.map(w => w.translation), 'Turkish meanings, not Spanish');
+  Reg.resetRegistry();
+  const gone = MV.sessionPool('es', []);
+  eq(gone, [], 'a lesson pinned to a language that is no longer offered resolves to no words (discarded, progress kept)');
+});
+
+test('I5 language labels: endonym first, the UI-language name only when it differs; Turkish upper case', () => {
+  eq(L.langLabel('tr', 'en'), 'Türkçe (Turkish)', 'English UI');
+  eq(L.langLabel('tr', 'tr'), 'Türkçe', 'Turkish UI: no "Türkçe (Türkçe)"');
+  eq(L.langLabel('de', 'tr'), 'Deutsch (Almanca)', 'German in a Turkish UI');
+  eq(L.langLabel('en', 'en'), 'English', 'English in English');
+  eq(S.toUiUpper('İspanyolca', 'tr'), 'İSPANYOLCA', 'Turkish dotted i');
+  eq(S.toUiUpper('Türkçe', 'tr'), 'TÜRKÇE', 'Turkish');
+  eq(S.toUiUpper('Spanish', 'en'), 'SPANISH', 'English');
+});
+
+test('I6 language-dependent strings take the language name; no table names Turkish by itself', () => {
+  for (const ui of L.UI_LANGS) {
+    for (const key of ['addWord.meaning', 'addWord.missingMeaning', 'quiz.pickMeaning', 'quiz.meaningA11y', 'flashcard.flipHint'] as const) {
+      ok(S.STRING_TABLES[ui][key].includes('{lang}'), `${ui} ${key} has {lang}`);
+      ok(!/Türkçe|Turkish/.test(S.STRING_TABLES[ui][key]), `${ui} ${key} does not hard-code Turkish`);
+    }
+  }
+  eq(S.t('quiz.pickMeaning', { lang: L.LANGUAGE_NAMES.tr.es }, 'tr'), 'İspanyolca anlamı hangisi?', 'tr');
+  eq(S.t('quiz.pickMeaning', { lang: L.LANGUAGE_NAMES.en.tr }, 'en'), 'Which is the Turkish meaning?', 'en');
+});
+
+test('I7 active screens read words through the meaning-language selector, not the Turkish list', () => {
+  const active = ['context/AppContext.tsx', 'screens/HomeScreen.tsx', 'screens/ResultsScreen.tsx', 'screens/StatsScreen.tsx',
+    'screens/SettingsScreen.tsx', 'screens/WordMatchScreen.tsx', 'navigation/AppNavigator.tsx', 'screens/QuizScreen.tsx'];
+  const strip = (c: string) => c.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const offenders = active.filter(f => /getLocalWords\(|import\s*\{[^}]*\bvocabulary\b[^}]*\}\s*from\s*'\.\.\/data\/vocabulary'/.test(strip(read(f))));
+  eq(offenders, [], 'files still on the built-in Turkish list');
+  ok(/'en-US'/.test(read('screens/FlashcardScreen.tsx')), 'speech stays English');
+  ok(!/'Türkçesi hangisi\?'|'TR'/.test(strip(read('screens/QuizScreen.tsx'))), 'quiz names no fixed meaning language');
 });
 
 // ═══ H. Boundaries ═══════════════════════════════════════════════════════════

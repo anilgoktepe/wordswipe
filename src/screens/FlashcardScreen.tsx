@@ -33,7 +33,8 @@ import { highlightTarget } from '../utils/exampleHighlight';
 import { createCrossingTracker, createDecisionLatch, type DecisionLatch } from '../utils/flashcardGesture';
 import { cardsSeen } from '../utils/activeLesson';
 import { useLessonStart } from '../hooks/useLessonStart';
-import { t } from '../i18n/strings';
+import { getUiLang, t } from '../i18n/strings';
+import { LANGUAGE_NAMES, wordMeaningLang } from '../i18n/languages';
 
 function haptic(type: 'light' | 'medium' | 'success' | 'warning') {
   if (Platform.OS === 'web') return;
@@ -484,7 +485,7 @@ const FlashCard: React.FC<{
             onPress={flipCard}
             accessibilityRole="button"
             accessibilityLabel="Kartı çevir"
-            accessibilityHint="Kelimenin Türkçe anlamını ve örnek cümleyi gösterir"
+            accessibilityHint={t('flashcard.flipHint', { lang: LANGUAGE_NAMES[getUiLang()][wordMeaningLang(word) ?? 'tr'] })}
             accessibilityActions={FRONT_A11Y_ACTIONS}
             onAccessibilityAction={onA11yAction}
             hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}

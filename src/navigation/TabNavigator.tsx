@@ -20,7 +20,9 @@ interface Tab {
   label: string;
 }
 
-const TABS: Tab[] = [
+// Built at render: t() follows the UI language, which is set after this
+// module loads (AppNavigator).
+const tabs = (): Tab[] => [
   { name: 'home',    iconFocused: 'home',          iconUnfocused: 'home-outline',          label: t('tabs.home') },
   { name: 'myWords', iconFocused: 'bookmark',      iconUnfocused: 'bookmark-outline',      label: t('tabs.myWords') },
   { name: 'profile', iconFocused: 'person-circle', iconUnfocused: 'person-circle-outline', label: t('tabs.profile') },
@@ -93,7 +95,7 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
           },
         ]}
       >
-        {TABS.map(tab => {
+        {tabs().map(tab => {
           const focused = activeTab === tab.name;
           const iconColor = focused ? theme.primary : theme.textTertiary;
           const iconName = focused ? tab.iconFocused : tab.iconUnfocused;

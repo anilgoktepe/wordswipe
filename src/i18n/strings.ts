@@ -50,12 +50,18 @@ const tr = {
 
   'quiz.notEnough': 'Quiz için yeterli kelime yok',
   'quiz.notEnoughBody': 'Quiz en az 4 farklı anlamlı kelime ister.',
+  'quiz.questionOf': 'Soru {n} / {total}',
+  'quiz.pickMeaning': '{lang} anlamı hangisi?',
+  'quiz.pickTerm': 'İngilizcesi hangisi?',
+  'quiz.meaningA11y': 'Bu kelimenin {lang} anlamı nedir?',
+  'quiz.termA11y': 'Bu anlamın İngilizcesi hangisi?',
 
   'summary.title': 'Kartlar bitti',
   'results.newQuiz': 'Yeni Quiz',
   'results.studyCards': 'Bu kelimeleri kartlarla çalış',
   'flashcard.finish': 'Bitir',
   'flashcard.finishHint': 'Şimdiye kadar gördüğün kartlarla oturumu bitirir. Kalan kelimeler sonraki derslere kalır.',
+  'flashcard.flipHint': 'Kelimenin {lang} anlamını ve örnek cümleyi gösterir',
   'summary.studied': 'Çalışılan kart',
   'summary.known': '"Biliyorum" dediğin',
   'summary.note': 'Bitirdiğin kart oturumları çalışma serine sayılır. XP yalnızca Quiz\'de ilk denemede doğru cevaplardan gelir.',
@@ -71,7 +77,6 @@ const tr = {
   'match.close': 'Kapat',
   'match.closeA11y': 'Eşleştir\'den çık',
   'match.left': 'İngilizce',
-  'match.right': 'Anlam',
   'match.selectedA11y': 'seçili',
   'match.matchedA11y': 'eşleşti',
   'match.wrong': 'Bu ikisi eşleşmiyor. Tekrar dene.',
@@ -84,6 +89,7 @@ const tr = {
   'match.home': 'Ana sayfaya dön',
   'match.empty': 'Eşleştirmek için yeterli kelime yok',
   'match.emptyMine': 'Eşleştir için anlamları birbirinden farklı en az 3 kelime ekle.',
+  'match.emptyMineLang': 'Eşleştir yalnızca {lang} anlamlı kelimelerini kullanır. Bu dilde anlamları birbirinden farklı en az 3 kelime ekle.',
   'match.emptyGeneral': 'Bu seviyede yeterli kelime bulunamadı.',
   'match.listen': '{term} kelimesini dinle',
   'match.source.mine': 'Kelimelerimden',
@@ -95,19 +101,23 @@ const tr = {
   'myWords.needMore': 'Eşleştir için en az {n} kelime gerekir.',
   'myWords.edit': 'Düzenle',
   'myWords.editA11y': '{word} kelimesini düzenle',
+  'myWords.otherLang': 'Başka dildeki kelimelerin oturumlara katılmaz. Yalnızca {lang} anlamlı kelimelerinle çalışırsın.',
+  'myWords.noneInLang': 'Henüz {lang} anlamlı kelimen yok. Çalışmak için bu dilde bir kelime ekle.',
+  'myWords.langA11y': 'Anlam dili: {lang}',
+  'myWords.langUnknown': 'Bilinmeyen dil',
   'addWord.title': 'Kelime Ekle',
   'addWord.editTitle': 'Kelimeyi Düzenle',
   'addWord.hint': 'Kelimeyi ve anlamını kendin yaz. Örnek cümle isteğe bağlı.',
   'addWord.en': 'İngilizce kelime',
   'addWord.enPlaceholder': 'örn. perseverance',
-  'addWord.meaning': 'Türkçe anlam',
+  'addWord.meaning': '{lang} anlam',
   'addWord.meaningPlaceholder': 'örn. azim, ısrar',
   'addWord.example': 'Örnek cümle (isteğe bağlı)',
   'addWord.examplePlaceholder': 'örn. Perseverance is the key to success.',
   'addWord.save': 'Kaydet',
   'addWord.missing': 'Eksik alan',
   'addWord.missingEn': 'İngilizce kelimeyi gir.',
-  'addWord.missingMeaning': 'Türkçe anlamı gir.',
+  'addWord.missingMeaning': '{lang} anlamı gir.',
   'addWord.duplicate': 'Zaten ekli',
   'addWord.duplicateBody': '"{word}" kelimeni zaten eklemişsin.',
   'addWord.gone': 'Bu kelime artık listende yok.',
@@ -116,6 +126,21 @@ const tr = {
   'profile.title': 'Profil',
   'profile.settings': 'Ayarlar',
   'profile.settingsA11y': 'Ayarları aç',
+
+  'settings.language': 'Dil',
+  'settings.uiLang': 'Uygulama dili',
+  'settings.uiLang.device': 'Cihaz dili ({lang})',
+  'settings.meaningLang': 'Kelime anlamlarının dili',
+  'settings.meaningLang.hint': 'İlerlemen, XP\'n ve serin değişmez. Eklediğin kelimeler çevrilmez.',
+  'settings.meaningLang.more': 'Daha fazla dil yakında.',
+  'settings.meaningLang.pinned': 'Yarım kalan dersin {lang} anlamlarla devam eder.',
+
+  'meaningLang.current': 'Kelime anlamları: {lang}',
+  'meaningLang.pick': 'Kelime anlamları hangi dilde gösterilsin?',
+  'meaningLang.changeLater': 'Ayarlar\'dan değiştirebilirsin.',
+  'meaningLang.gateTitle': 'Kelime anlamlarının dilini seç',
+  'meaningLang.gateBody': 'Çalışmaya devam etmeden önce kelime anlamlarının hangi dilde gösterileceğini seç. İlerlemen korunur.',
+  'meaningLang.continue': 'Devam et',
 };
 
 type Key = keyof typeof tr;
@@ -154,12 +179,18 @@ const en: Record<Key, string> = {
 
   'quiz.notEnough': 'Not enough words for a quiz',
   'quiz.notEnoughBody': 'A quiz needs at least 4 words with different meanings.',
+  'quiz.questionOf': 'Question {n} of {total}',
+  'quiz.pickMeaning': 'Which is the {lang} meaning?',
+  'quiz.pickTerm': 'Which is the English word?',
+  'quiz.meaningA11y': 'What does this word mean in {lang}?',
+  'quiz.termA11y': 'Which English word has this meaning?',
 
   'summary.title': 'Cards done',
   'results.newQuiz': 'New quiz',
   'results.studyCards': 'Study these words as cards',
   'flashcard.finish': 'Finish',
   'flashcard.finishHint': 'Ends the session with the cards you have seen so far. The rest stay for later lessons.',
+  'flashcard.flipHint': 'Shows the {lang} meaning and the example sentence',
   'summary.studied': 'Cards studied',
   'summary.known': 'Marked "I know"',
   'summary.note': 'Finished card sessions count towards your streak. XP comes only from first-try correct quiz answers.',
@@ -175,7 +206,6 @@ const en: Record<Key, string> = {
   'match.close': 'Close',
   'match.closeA11y': 'Leave Word Match',
   'match.left': 'English',
-  'match.right': 'Meaning',
   'match.selectedA11y': 'selected',
   'match.matchedA11y': 'matched',
   'match.wrong': 'Those two do not match. Try again.',
@@ -188,6 +218,7 @@ const en: Record<Key, string> = {
   'match.home': 'Back to home',
   'match.empty': 'Not enough words to match',
   'match.emptyMine': 'Add at least 3 words with different meanings to play Word Match.',
+  'match.emptyMineLang': 'Word Match uses only your words with {lang} meanings. Add at least 3 of them with different meanings.',
   'match.emptyGeneral': 'Not enough words were found at this level.',
   'match.listen': 'Listen to {term}',
   'match.source.mine': 'From My Words',
@@ -199,19 +230,23 @@ const en: Record<Key, string> = {
   'myWords.needMore': 'Word Match needs at least {n} words.',
   'myWords.edit': 'Edit',
   'myWords.editA11y': 'Edit {word}',
+  'myWords.otherLang': 'Words in another language are not used in sessions. You practise only your words with {lang} meanings.',
+  'myWords.noneInLang': 'You have no words with {lang} meanings yet. Add one in this language to practise.',
+  'myWords.langA11y': 'Meaning language: {lang}',
+  'myWords.langUnknown': 'Unknown language',
   'addWord.title': 'Add a word',
   'addWord.editTitle': 'Edit word',
   'addWord.hint': 'Write the word and its meaning yourself. An example sentence is optional.',
   'addWord.en': 'English word',
   'addWord.enPlaceholder': 'e.g. perseverance',
-  'addWord.meaning': 'Turkish meaning',
+  'addWord.meaning': '{lang} meaning',
   'addWord.meaningPlaceholder': 'e.g. azim, ısrar',
   'addWord.example': 'Example sentence (optional)',
   'addWord.examplePlaceholder': 'e.g. Perseverance is the key to success.',
   'addWord.save': 'Save',
   'addWord.missing': 'Missing field',
   'addWord.missingEn': 'Enter the English word.',
-  'addWord.missingMeaning': 'Enter the Turkish meaning.',
+  'addWord.missingMeaning': 'Enter the {lang} meaning.',
   'addWord.duplicate': 'Already added',
   'addWord.duplicateBody': 'You have already added "{word}".',
   'addWord.gone': 'This word is no longer in your list.',
@@ -220,6 +255,21 @@ const en: Record<Key, string> = {
   'profile.title': 'Profile',
   'profile.settings': 'Settings',
   'profile.settingsA11y': 'Open settings',
+
+  'settings.language': 'Language',
+  'settings.uiLang': 'App language',
+  'settings.uiLang.device': 'Device language ({lang})',
+  'settings.meaningLang': 'Word meaning language',
+  'settings.meaningLang.hint': 'Your progress, XP and streak stay the same. Your own words are not translated.',
+  'settings.meaningLang.more': 'More languages are coming.',
+  'settings.meaningLang.pinned': 'Your unfinished lesson continues with {lang} meanings.',
+
+  'meaningLang.current': 'Word meanings: {lang}',
+  'meaningLang.pick': 'Which language should word meanings be shown in?',
+  'meaningLang.changeLater': 'You can change this in Settings.',
+  'meaningLang.gateTitle': 'Choose the word meaning language',
+  'meaningLang.gateBody': 'Before you continue, choose the language word meanings are shown in. Your progress is kept.',
+  'meaningLang.continue': 'Continue',
 };
 
 export type { UiLang };
@@ -264,5 +314,10 @@ export function tn(base: PluralBase, n: number, params?: Record<string, string |
 /** Upper-case label in the UI language's own rules.  Use this, never
  *  textTransform 'uppercase': that one ignores Turkish (İngilizce → İNGILIZCE). */
 export function tUpper(key: Key, lang: UiLang = currentUiLang): string {
-  return t(key, undefined, lang).toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US');
+  return toUiUpper(t(key, undefined, lang), lang);
+}
+
+/** Any text (a language name, say) upper-cased by the UI language's rules. */
+export function toUiUpper(text: string, lang: UiLang = currentUiLang): string {
+  return text.toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US');
 }

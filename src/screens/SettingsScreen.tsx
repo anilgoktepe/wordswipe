@@ -16,7 +16,8 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp, Level, persistableState } from '../context/AppContext';
-import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
+import { getEffectiveVocab } from '../services/vocabularyService';
+import { useVocabulary } from '../hooks/useVocabulary';
 import { countKnownCorrect } from '../utils/progressStats';
 import { getTheme, spacing, radius, typography, minTouch, iconSize, type ThemePreference } from '../utils/theme';
 import { snapshotThen, listSnapshots, readSnapshot, describeSnapshot, type SnapshotInfo } from '../utils/progressSnapshot';
@@ -33,8 +34,10 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { Notice } from '../components/Notice';
 import { APP_STORE_REVIEW_URL, MANAGE_SUBSCRIPTIONS_URL, PRIVACY_POLICY_URL } from '../config/legalLinks';
 import { adConsent, usePrivacyOptionsRequired } from '../services/adConsent';
-
-const vocabulary = getLocalWords();
+import { offeredMeaningLangs } from '../content/registry';
+import { UI_LANGS, ENDONYMS, LANGUAGE_NAMES, langLabel, type UiLang } from '../i18n/languages';
+import { deviceUiLang } from '../i18n/device';
+import { getUiLang, t, tUpper } from '../i18n/strings';
 
 const levelLabels: Record<Level, string> = {
   // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
@@ -145,6 +148,7 @@ const SettingRow: React.FC<{
 
 export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const { state, dispatch } = useApp();
+  const { vocabulary, meaningLang } = useVocabulary();
   // Google UMP: where consent rules apply (e.g. EEA/UK), the user must be
   // able to change their ad privacy choices at any time.
   const adPrivacyOptionsRequired = usePrivacyOptionsRequired();
@@ -161,6 +165,21 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const [premiumModal, setPremiumModal] = useState({ visible: false, featureTitle: '', featureDescription: '' });
   const [testNotifStatus, setTestNotifStatus] = useState<'idle' | 'sent' | 'unsupported' | 'denied'>('idle');
   const [showReminderTimes, setShowReminderTimes] = useState(false);
+  const [showUiLangPicker, setShowUiLangPicker] = useState(false);
+  const [showMeaningLangPicker, setShowMeaningLangPicker] = useState(false);
+
+  // Languages (Phase 2).  A UI language change remounts the screens
+  // (AppNavigator) and this one opens again where it was.  A meaning
+  // language change translates nothing and moves no progress; a paused
+  // lesson keeps its own language.
+  const ui = getUiLang();
+  const deviceUi = deviceUiLang();
+  const uiLangOptions: (UiLang | null)[] = [null, ...UI_LANGS];
+  const uiLangText = (lang: UiLang | null) =>
+    lang === null ? t('settings.uiLang.device', { lang: ENDONYMS[deviceUi] }) : ENDONYMS[lang];
+  const offeredMeanings = offeredMeaningLangs();
+  const pinnedLang = state.activeLesson && state.activeLesson.meaningLang !== meaningLang
+    ? state.activeLesson.meaningLang : null;
 
   const isPremium = state.isPremium;
   const reminder = state.reminder;
@@ -439,6 +458,95 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               </Text>
             </View>
           </View>
+
+          <SettingsGroup title={tUpper('settings.language')} theme={theme}>
+            <SettingRow
+              icon={<Ionicons name="language-outline" size={iconSize.md} color={theme.primary} />}
+              title={t('settings.uiLang')}
+              subtitle={uiLangText(state.uiLang)}
+              onPress={() => setShowUiLangPicker(!showUiLangPicker)}
+              accessibilityState={{ expanded: showUiLangPicker }}
+              theme={theme}
+            />
+            {showUiLangPicker && (
+              <View accessibilityRole="radiogroup" accessibilityLabel={t('settings.uiLang')}>
+                {uiLangOptions.map(lang => {
+                  const isSelected = state.uiLang === lang;
+                  return (
+                    <React.Fragment key={lang ?? 'device'}>
+                      <Divider theme={theme} />
+                      <TouchableOpacity
+                        onPress={() => {
+                          setShowUiLangPicker(false);
+                          dispatch({ type: 'SET_UI_LANG', lang });
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityLabel={uiLangText(lang)}
+                        accessibilityState={{ selected: isSelected, checked: isSelected }}
+                        style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
+                      >
+                        <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
+                          {uiLangText(lang)}
+                        </Text>
+                        {isSelected && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                      </TouchableOpacity>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            )}
+
+            <Divider theme={theme} />
+
+            <SettingRow
+              icon={<MaterialCommunityIcons name="translate" size={iconSize.md} color={theme.primary} />}
+              title={t('settings.meaningLang')}
+              subtitle={meaningLang ? langLabel(meaningLang, ui) : undefined}
+              onPress={() => setShowMeaningLangPicker(!showMeaningLangPicker)}
+              accessibilityHint={t('settings.meaningLang.hint')}
+              accessibilityState={{ expanded: showMeaningLangPicker }}
+              theme={theme}
+            />
+            {showMeaningLangPicker && (
+              <View accessibilityRole="radiogroup" accessibilityLabel={t('settings.meaningLang')}>
+                {offeredMeanings.map(lang => {
+                  const isSelected = meaningLang === lang;
+                  return (
+                    <React.Fragment key={lang}>
+                      <Divider theme={theme} />
+                      <TouchableOpacity
+                        onPress={() => {
+                          dispatch({ type: 'SET_MEANING_LANG', lang });
+                          setShowMeaningLangPicker(false);
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityLabel={langLabel(lang, ui)}
+                        accessibilityState={{ selected: isSelected, checked: isSelected }}
+                        style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
+                      >
+                        <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
+                          {langLabel(lang, ui)}
+                        </Text>
+                        {isSelected && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+                      </TouchableOpacity>
+                    </React.Fragment>
+                  );
+                })}
+                <Divider theme={theme} />
+                <Text style={[styles.optionNote, { color: theme.textSecondary }]}>
+                  {t('settings.meaningLang.hint')} {t('settings.meaningLang.more')}
+                </Text>
+              </View>
+            )}
+          </SettingsGroup>
+          {pinnedLang && (
+            <Notice
+              tone="info"
+              message={t('settings.meaningLang.pinned', { lang: LANGUAGE_NAMES[ui][pinnedLang] })}
+              theme={theme}
+              style={styles.notice}
+            />
+          )}
 
           <SettingsGroup title="ÖĞRENME" theme={theme}>
             {/* Level */}
@@ -910,6 +1018,12 @@ const styles = StyleSheet.create({
   optionText: {
     ...typography.body,
     flex: 1,
+  },
+  optionNote: {
+    ...typography.caption,
+    paddingLeft: 60,
+    paddingRight: spacing.md,
+    paddingVertical: spacing.sm,
   },
   lockTag: {
     flexDirection: 'row',

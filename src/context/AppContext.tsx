@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState as RNAppState, useColorScheme } from 'react-native';
-import { Word, getLocalWords, getWords, WordSource, getEffectiveVocab } from '../services/vocabularyService';
+import { Word, getWords, WordSource } from '../services/vocabularyService';
 import { DEBUG_FORCE_PREMIUM } from '../utils/monetization';
 import {
   type WordProgress, type Evidence,
@@ -17,8 +17,9 @@ import { startQuizStats, countQuizFirstAnswer, isKnownCorrect, type QuizStats } 
 import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
 import { isThemePreference, resolveDarkMode, type ThemePreference } from '../utils/theme';
 import { type AdFormat } from '../utils/adPolicy';
-import { parseMeaningLang, parseUiLangPref, type MeaningLang, type UiLang } from '../i18n/languages';
+import { parseMeaningLang, parseUiLangPref, wordMeaningLang, type MeaningLang, type UiLang } from '../i18n/languages';
 import { isMeaningLangOffered } from '../content/registry';
+import { effectiveMeaningLang, sessionPool } from '../utils/meaningVocab';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -641,7 +642,9 @@ export function reducer(state: AppState, action: Action): AppState {
           id: action.id,
           kind: action.kind,
           day: day.todayDate,
-          meaningLang: day.meaningLang ?? 'tr',
+          // The words' own language (sessions never mix languages); the
+          // setting only if no word carries a readable one.
+          meaningLang: action.words.map(wordMeaningLang).find(l => l !== null) ?? day.meaningLang ?? 'tr',
           wordIds: action.words.map(w => w.id),
           cardIndex: 0,
           quiz: null,
@@ -1002,9 +1005,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // engine — all core flows always use the authoritative local word list.
   const [vocabularySource, setVocabularySource] = useState<WordSource>('local');
 
-  // The single authoritative word list for the core learning engine.
-  // Never replaced or supplemented by API data — guarantees lesson and SRS stability.
-  const localVocabulary = getLocalWords();
+  // The single authoritative word list for the core learning engine: the
+  // built-in and custom words of the current meaning language (Phase 2,
+  // utils/meaningVocab).  Never replaced or supplemented by API data —
+  // guarantees lesson and SRS stability.  Empty until a meaning language is
+  // chosen (the gate in AppNavigator asks).
+  const pool = sessionPool(effectiveMeaningLang(state.meaningLang), state.customWords);
 
   // Load persisted state once on mount
   useEffect(() => {
@@ -1056,7 +1062,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // schedule) and Zorlandıklarım — the pools never overlap.  Selection rules
   // live in utils/reviewQueue.ts (selectNewLessonWords).
   const getDailyWords = (): Word[] =>
-    selectNewLessonWords(getEffectiveVocab(localVocabulary, state.customWords), {
+    selectNewLessonWords(pool, {
       level:             state.level,
       wordProgress:      state.wordProgress,
       lastLessonWordIds: state.lastLessonWordIds,
@@ -1069,25 +1075,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // This guarantees freshness even when a screen is re-focused after being
   // frozen by react-freeze while another screen was active.
   const getDifficultWordObjects = (): Word[] =>
-    selectDifficultWords(getEffectiveVocab(localVocabulary, state.customWords), state.wordProgress, Date.now());
+    selectDifficultWords(pool, state.wordProgress, Date.now());
 
   /** Tekrar Et: due reviews first (custom words included), capped; see buildReviewQueue. */
   const getReviewQueue = (cap: number): ReviewQueue =>
-    buildReviewQueue(getEffectiveVocab(localVocabulary, state.customWords), state.wordProgress, {
+    buildReviewQueue(pool, state.wordProgress, {
       now: Date.now(),
       cap,
       lastReviewWordIds: state.lastReviewWordIds,
     });
 
-  const getLastLessonWords = (): Word[] => {
-    const allVocab = getEffectiveVocab(localVocabulary, state.customWords);
-    return allVocab.filter(w => state.lastLessonWordIds.includes(w.id));
-  };
+  const getLastLessonWords = (): Word[] =>
+    pool.filter(w => state.lastLessonWordIds.includes(w.id));
 
+  // A paused lesson keeps the meaning language it started in, whatever the
+  // setting says now; if that language is no longer offered its words are
+  // gone and the lesson is discarded (useLessonStart) — progress stays.
   const getActiveLessonWords = (): Word[] => {
-    const ids = state.activeLesson?.wordIds ?? [];
-    if (ids.length === 0) return [];
-    const byId = new Map(getEffectiveVocab(localVocabulary, state.customWords).map(w => [w.id, w]));
+    const lesson = state.activeLesson;
+    const ids = lesson?.wordIds ?? [];
+    if (!lesson || ids.length === 0) return [];
+    const byId = new Map(sessionPool(lesson.meaningLang, state.customWords).map(w => [w.id, w]));
     return ids.map(id => byId.get(id)).filter((w): w is Word => !!w);
   };
 

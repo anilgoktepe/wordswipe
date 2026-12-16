@@ -20,13 +20,15 @@ import {
 import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { getLocalWords } from '../services/vocabularyService';
+import { useVocabulary } from '../hooks/useVocabulary';
+import { customWordsIn } from '../utils/meaningVocab';
 import { Button } from '../components/Button';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { getTheme, spacing, radius, typography, minTouch, motion, elevation, type Theme } from '../utils/theme';
 import { hapticLight, hapticError } from '../utils/haptics';
 import { SoundService } from '../utils/sound';
-import { t, tUpper } from '../i18n/strings';
+import { getUiLang, t, toUiUpper, tUpper } from '../i18n/strings';
+import { LANGUAGE_NAMES } from '../i18n/languages';
 import {
   buildRound, initMatch, tap, pairsForRound, recordRound, EMPTY_RECORD,
   type MatchRecord, type MatchState, type Side,
@@ -38,8 +40,6 @@ interface Props {
   navigation: any;
   route?: { params?: { source?: 'mine' } };
 }
-
-const vocabulary = getLocalWords();
 
 type CardStatus = 'idle' | 'selected' | 'matched' | 'wrong';
 
@@ -58,10 +58,15 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
   const reduceMotion = useReduceMotion();
   const { height, fontScale } = useWindowDimensions();
   const mine = route?.params?.source === 'mine';
+  const { meaningLang, vocabulary } = useVocabulary();
 
+  // One meaning language per round: the user's words in it, or the
+  // built-in words of the level.
+  const myWords = customWordsIn(state.customWords, meaningLang);
   const pool = mine
-    ? state.customWords
+    ? myWords
     : vocabulary.filter(w => w.level === (state.level ?? 'easy'));
+  const meaningName = meaningLang ? LANGUAGE_NAMES[getUiLang()][meaningLang] : '';
 
   const [record, setRecord] = useState<MatchRecord | null>(null);
   const [game, setGame] = useState<MatchState | null>(null);
@@ -100,7 +105,7 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
     setRoundId(`${seed}`);
   // pool is derived from state each render; the round is built on demand only.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [height, fontScale, mine, state.level, state.customWords]);
+  }, [height, fontScale, mine, state.level, state.customWords, meaningLang]);
 
   useEffect(() => {
     let live = true;
@@ -214,7 +219,9 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
           <Ionicons name="albums-outline" size={44} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
           <Text accessibilityRole="header" style={[styles.emptyTitle, { color: theme.text }]}>{t('match.empty')}</Text>
           <Text style={[styles.emptyBody, { color: theme.textSecondary }]}>
-            {mine ? t('match.emptyMine') : t('match.emptyGeneral')}
+            {!mine ? t('match.emptyGeneral')
+              : myWords.length < state.customWords.length ? t('match.emptyMineLang', { lang: meaningName })
+              : t('match.emptyMine')}
           </Text>
           <Button title={t('match.home')} onPress={close} theme={theme} variant="outline" style={styles.fullBtn} />
         </View>
@@ -259,7 +266,7 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
           {(['left', 'right'] as Side[]).map(side => (
             <View key={side} style={styles.column}>
               <Text style={[styles.colHead, { color: theme.textTertiary }]} importantForAccessibility="no" accessibilityElementsHidden maxFontSizeMultiplier={1.4}>
-                {side === 'left' ? tUpper('match.left') : tUpper('match.right')}
+                {side === 'left' ? tUpper('match.left') : toUiUpper(meaningName)}
               </Text>
               {(side === 'left' ? game.round.left : game.round.right).map(id => {
                 const p = termOf(id)!;
@@ -376,7 +383,6 @@ const MatchCard: React.FC<{
         <Text
           style={[side === 'left' ? styles.termText : styles.meaningText, { color: look.ink }]}
           maxFontSizeMultiplier={1.8}
-          numberOfLines={3}
         >
           {label}
         </Text>
