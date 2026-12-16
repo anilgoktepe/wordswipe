@@ -22,6 +22,13 @@
       "licence": "unknown: origin not documented",
       "licenceStatus": "unverified",
       "method": "unknown"
+    },
+    "claude-pilot-2026-12": {
+      "name": "Phase 3B.0 pilot batch pilot-001: written by Claude Opus 5.5 in Claude Code for WordSwipe (2026-12-17); staged only, not in the active pool",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Opus 5.5 via Claude Code"
     }
   }
 }
