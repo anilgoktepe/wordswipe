@@ -27,7 +27,7 @@ const senses: LexemeSense[] = vocabulary.map(w => ({
 export const CORE: CoreContent = {
   coreVersion: CORE_VERSION,
   source: {
-    name: 'NGSL 1.2 (word selection); English examples: origin not documented',
+    name: 'Word selection: NGSL 1.2 for 781 lemmas, editorial for the rest; English examples: Claude Sonnet 4.6 via Claude Code for 997 rows, 3 of undocumented origin',
     licence: null,
     licenceStatus: 'unverified',
   },

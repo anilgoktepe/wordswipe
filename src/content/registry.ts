@@ -247,6 +247,14 @@ export function releaseBlockers(): string[] {
   return out;
 }
 
+/** The packs users can choose now, in MEANING_LANGS order (the release gate checks exactly these). */
+export function offeredPacks(): LanguagePack[] {
+  return MEANING_LANGS.flatMap(lang => {
+    const e = entries.get(lang);
+    return e && selectable(e) ? [e.pack] : [];
+  });
+}
+
 /** Can a user choose this meaning language now? */
 export function isMeaningLangOffered(lang: MeaningLang): boolean {
   return selectable(entries.get(lang));

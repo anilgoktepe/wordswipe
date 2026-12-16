@@ -35,6 +35,7 @@ import { Notice } from '../components/Notice';
 import { APP_STORE_REVIEW_URL, MANAGE_SUBSCRIPTIONS_URL, PRIVACY_POLICY_URL } from '../config/legalLinks';
 import { adConsent, usePrivacyOptionsRequired } from '../services/adConsent';
 import { offeredMeaningLangs } from '../content/registry';
+import { ATTRIBUTIONS } from '../data/attributions.generated';
 import { UI_LANGS, ENDONYMS, LANGUAGE_NAMES, langLabel, type UiLang } from '../i18n/languages';
 import { deviceUiLang } from '../i18n/device';
 import { getUiLang, t, tn, tUpper } from '../i18n/strings';
@@ -110,7 +111,8 @@ const SettingRow: React.FC<{
   danger?: boolean;
   accessibilityHint?: string;
   accessibilityState?: AccessibilityState;
-}> = ({ icon, title, subtitle, onPress, rightElement, theme, danger, accessibilityHint, accessibilityState }) => {
+  accessibilityRole?: 'button' | 'link';
+}> = ({ icon, title, subtitle, onPress, rightElement, theme, danger, accessibilityHint, accessibilityState, accessibilityRole = 'button' }) => {
   const content = (
     <>
       <View
@@ -146,7 +148,7 @@ const SettingRow: React.FC<{
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
-      accessibilityRole="button"
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
       accessibilityHint={accessibilityHint}
       accessibilityState={accessibilityState}
@@ -838,6 +840,40 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               theme={theme}
             />
           </SettingsGroup>
+
+          {ATTRIBUTIONS.length > 0 && (
+            <SettingsGroup title={tUpper('settings.sec.sources')} theme={theme}>
+              {ATTRIBUTIONS.map((a, i) => (
+                <React.Fragment key={a.id}>
+                  {i > 0 && <Divider theme={theme} />}
+                  <SettingRow
+                    icon={<Ionicons name="library-outline" size={iconSize.md} color={theme.primary} />}
+                    title={a.name}
+                    subtitle={`${a.authors}\n${a.attribution}\n${a.changes}`}
+                    theme={theme}
+                  />
+                  <Divider theme={theme} />
+                  <SettingRow
+                    icon={<Ionicons name="scale-outline" size={iconSize.md} color={theme.primary} />}
+                    title={t('settings.sources.licence', { licence: a.licence })}
+                    subtitle={t('settings.sources.licenceSub')}
+                    onPress={() => Linking.openURL(a.licenceUrl).catch(() => {})}
+                    accessibilityRole="link"
+                    theme={theme}
+                  />
+                  <Divider theme={theme} />
+                  <SettingRow
+                    icon={<Ionicons name="open-outline" size={iconSize.md} color={theme.primary} />}
+                    title={t('settings.sources.source', { name: a.name })}
+                    subtitle={t('settings.sources.sourceSub')}
+                    onPress={() => Linking.openURL(a.url).catch(() => {})}
+                    accessibilityRole="link"
+                    theme={theme}
+                  />
+                </React.Fragment>
+              ))}
+            </SettingsGroup>
+          )}
 
           <SettingsGroup title={tUpper('settings.sec.subscription')} theme={theme}>
             {isPremium ? (

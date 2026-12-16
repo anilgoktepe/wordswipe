@@ -2,9 +2,10 @@
 //
 // The meanings and example translations every user has studied with so far,
 // read from src/data/vocabulary.ts (translation, exampleTr) — not a copy.
-// Status 'prototype': offered so existing users keep working, but its source
-// and licence are not documented (docs/content-inventory.md), so it is never
-// release-ready.  Do not mark it verified without that evidence.
+// Status 'prototype': offered so existing users keep working, but its licence
+// is unverified and 183 meanings have no documented origin
+// (content/packs/tr/meta.json), so it is never release-ready.  Do not mark it
+// verified without that evidence.
 
 import { vocabulary } from '../../data/vocabulary';
 import { CORE, senseIdFor } from '../core';
@@ -17,7 +18,7 @@ export const TR_PACK: LanguagePack = {
   coreVersion: CORE.coreVersion,
   status: 'prototype',
   source: {
-    name: 'Turkish meanings and example translations: origin not documented',
+    name: 'Turkish meanings and example translations: Claude Sonnet 4.6 via Claude Code (817 meanings, all example translations); 183 meanings of undocumented origin from the March 2026 set',
     licence: null,
     licenceStatus: 'unverified',
   },
