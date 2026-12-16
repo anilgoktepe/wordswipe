@@ -1,6 +1,8 @@
 # İçerik, Kaynak ve Lisans Envanteri
 
-**Tarih:** 2026-12-15 (WordSwipe Global, Phase 1). **Kural:** kaynağı ve lisansı belgelenmemiş
+**Tarih:** 2026-12-15 (WordSwipe Global, Phase 1) · **Güncelleme:** 2026-12-16 (Phase 3A —
+kaynak ve lisans araştırması; kanıt ve URL'ler: `docs/content-sources-and-licences.md`).
+**Kural:** kaynağı ve lisansı belgelenmemiş
 içerik **yayın blokeridir**. Bu belge blokerleri kaydeder; hiçbirini çözdüğünü iddia etmez.
 
 Ölçüm komutu: `src/data/vocabulary.ts` üzerinde bir `tsx` betiği (bu oturumda koşuldu; sayılar
@@ -13,12 +15,12 @@ aşağıda). Üretim zinciri: `content/vocabulary.csv` → `npm run vocab:genera
 
 | İçerik | Nerede | Kaynak | Lisans | Durum |
 |---|---|---|---|---|
-| İngilizce kelime seçimi | `content/sources/NGSL_1.2_stats.csv`, `scripts/select-vocab-candidates.ts` | New General Service List 1.2 (frekans listesi) | **Depoda kayıt yok.** Kaynağın kendi lisans beyanı okunmalı ve atıf koşulu yerine getirilmeli. | **BLOKER** |
-| Türkçe anlamlar (`translation`) | `content/vocabulary.csv` | **Belgelenmemiş** (kim / hangi araç üretti bilinmiyor) | Yok | **BLOKER** |
-| İngilizce örnek cümleler (`example`) | aynı | **Belgelenmemiş** | Yok | **BLOKER** |
+| İngilizce kelime seçimi | `content/sources/NGSL_1.2_stats.csv`, `scripts/select-vocab-candidates.ts` | New General Service List 1.2 (Browne, Culligan & Phillips). 1.000 kelimenin **781**'i NGSL'de, 219'u değil | **CC BY-SA 4.0** — ticari kullanım serbest (birincil kaynaktan okundu, 2026-12-16). Atıf **uygulamada yok**; aynı-lisans kapsamı hukuki inceleme ister | **BLOKER** (atıf) |
+| Türkçe anlamlar (`translation`) | `content/vocabulary.csv` | Depo sahibinin commit'leri; id 903–1002 **AI destekli** (`15a24d3`, Claude Sonnet 4.6), id 1–902 aracı **belgelenmemiş** | Yok | **BLOKER** — ürün sahibi üretim beyanı gerekli |
+| İngilizce örnek cümleler (`example`) | aynı | aynı | Yok | **BLOKER** — tüm dillerin örnek çevirisi bu cümleden türediği için 3B'den önce temizlenmeli |
 | Örnek cümle çevirileri (`exampleTr`) | aynı; git: `37af250` (2026-05-03) "Add Turkish example translations for all vocabulary" | **Belgelenmemiş** | Yok | **BLOKER** |
-| CEFR seviyeleri (`cefrLevel`) | aynı | **Belgelenmemiş** (hangi CEFR listesine göre atandığı yazılı değil) | Yok | **BLOKER** (bir lisanslı listeye dayanıyorsa) |
-| Kart zenginleştirme (fonetik, tanım, ek örnek) | `src/services/wordEnrichment.ts` → `dictionaryapi.dev` | Free Dictionary API; verisinin Wiktionary'den geldiği biliniyor — **doğrulanmadı** | Wiktionary içeriği atıf + aynı lisansla paylaşım koşulu taşır; uygulamada atıf yok | **BLOKER** (atıf veya özelliği kapatma kararı) |
+| CEFR seviyeleri (`cefrLevel`) | aynı | **Belgelenmemiş** (NGSL CEFR vermez); arayüz seviyelerde "A1-A2" aralığı gösteriyor | Yok | **BLOKER** (yöntem belgelenmeli; doğrulanmış CEFR iddiası yapılmaz) |
+| Kart zenginleştirme (fonetik, tanım, ek örnek) | `src/services/wordEnrichment.ts`, `vocabularyService` → `dictionaryapi.dev` | Free Dictionary API; yanıtın kendi `license` alanı: **CC BY-SA 3.0**, kaynak Wiktionary (API yanıtındaki beyan, 2026-12-16; birincil lisans metni alıntılanmadı — kullanılmadığı için ayrıca doğrulanmadı) | Atıf + aynı lisans | **KULLANILMIYOR** — aktif akıştan erişim yok (`content-test` sınır testleri); kod bundle'da duruyor, silinmedi. Etkinleştirmek ayrı onay |
 | Telaffuz | `expo-speech` | Cihazın sistem sesi | İçerik lisansı gerekmez | Sorun yok |
 | Kullanıcı kelimeleri | AsyncStorage | Kullanıcının kendisi | Kullanıcı verisi; dışarı gönderilmez | Sorun yok |
 
@@ -46,11 +48,15 @@ cevap demektir. İki motor da `wordsConflict` ile bu kelimeleri aynı tura koyma
 (`scripts/quiz-test.ts`, `scripts/wordmatch-test.ts` D1–D2). Veri tarafında çözüm (anlam
 kimliği / `senseId`) Phase 2'nin işidir: `docs/language-architecture.md`.
 
-## 3. Yayın öncesi yapılacaklar
+## 3. Yayın öncesi yapılacaklar (Phase 3A sonrası durum)
 
-1. NGSL'in lisans beyanını kaynağından oku; atıf metnini uygulamaya ve bu belgeye yaz.
-2. Türkçe anlamların, örnek cümlelerin, çevirilerin ve CEFR etiketlerinin kökenini belgele
-   (elle mi, hangi araçla mı, hangi lisanslı kaynaktan mı). Kökeni gösterilemeyen içerik
-   yeniden üretilmeli veya lisanslı bir kaynakla değiştirilmeli.
-3. `dictionaryapi.dev` zenginleştirmesi için ya atıf ekle ya da özelliği kapat (ürün kararı).
-4. Bu tablo Phase 3'te her yeni dil için aynı sütunlarla genişletilir.
+1. ~~NGSL'in lisans beyanını kaynağından oku~~ — **yapıldı** (CC BY-SA 4.0). Kalan: atıf
+   metnini uygulamaya ve mağaza/hakkında metnine eklemek (öneri metni
+   `docs/content-sources-and-licences.md` §2); aynı-lisans kapsamı için hukuki görüş.
+2. Türkçe anlamların, örnek cümlelerin, çevirilerin ve CEFR etiketlerinin kökeni — **açık**.
+   Gerekli kanıt: ürün sahibinin üretim beyanı (araç, hesap türü, toplu kopya yapılmadığı),
+   ~50 cümlelik özgünlük örneklemi, CEFR yöntemi.
+3. `dictionaryapi.dev` — **kapalı tutuluyor** (erişilemez; sınır testleri koruyor).
+4. Yeni diller aynı sütunlarla `content/packs/<lang>/meta.json` `sources` alanında izlenir
+   (`docs/language-architecture.md` §8).
+5. Ticari yayın kapısı: `npm run validate:release-content` — bugün **exit 1**.

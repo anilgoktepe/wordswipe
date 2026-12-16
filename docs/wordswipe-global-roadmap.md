@@ -114,7 +114,34 @@ Uygulanan mimari: `docs/language-architecture.md`.
 
 İlk hedef diller: Türkçe, İspanyolca, Brezilya Portekizcesi, Fransızca, Almanca. Kelime
 anlamları, örnek cümle çevirileri, arayüz metinleri, içerik lisansları ve dil kalite
-kontrolleri. Doğrulanmamış dil paketi yayına girmez.
+kontrolleri. Doğrulanmamış dil paketi yayına girmez. Üç alt göreve ayrıldı; hepsi
+`feat/wordswipe-global-phase3` dalında, `feat/wordswipe-global-phase2` tabanlı draft PR'da.
+
+### Phase 3A — Content Foundation & License Validation
+
+**Durum (2026-12-16): GELİŞTİRİLDİ — draft PR, merge edilmedi.** Lisans **sorunları
+kapanmadı**; teknik kapılar ayrı.
+
+- Kaynak/lisans araştırması: `docs/content-sources-and-licences.md`. NGSL 1.2 = CC BY-SA 4.0
+  (ticari serbest; atıf uygulamada yok). Türkçe içerik ve İngilizce örnek cümlelerin kökeni
+  **doğrulanamadı** (yalnızca id 903–1002'nin AI destekli üretimi Git'te kanıtlı).
+- Yayın güvenliği: `verified` durumu tek başına yeterli değil (`isReleaseReady`); draft /
+  reviewed / kayıtlı prototype paket kullanıcıya açılmaz; `npm run validate:release-content`
+  bugün exit 1.
+- Quiz: yalnızca 4 seçenekli, tek doğrulu oynanabilir soru gösterilir; hiç soru yoksa boş durum.
+- 3B üretim hattı: `content/packs/<lang>/` biçimi, `pack:template`, `pack:validate`,
+  `test:content`.
+- Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B — International Content Production
+
+**Durum: BAŞLAMADI** — ayrı talimat bekliyor. Her dil (es, pt-BR, fr, de; Türkçe doğrulaması)
+ayrı üretim + bağımsız dil incelemesi görevi. Ön koşul: İngilizce örnek cümlelerin lisans
+durumu (örnek **çevirileri** onu bekler); kelime anlamları `draft` olarak üretilebilir.
+
+### Phase 3C — Localization & Global QA
+
+**Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz.
 
 ## Phase 4 — Gamification & Engagement
 
