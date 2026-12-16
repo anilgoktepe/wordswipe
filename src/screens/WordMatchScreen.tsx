@@ -14,7 +14,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Animated, Easing, SafeAreaView, ScrollView, StyleSheet, Text,
+  AccessibilityInfo, Animated, Easing, SafeAreaView, ScrollView, type ScrollViewInstance, StyleSheet, Text,
   TouchableOpacity, useWindowDimensions, View,
 } from 'react-native';
 import * as Speech from 'expo-speech';
@@ -76,6 +76,7 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
   const [wrong, setWrong] = useState<{ left: number; right: number; token: number } | null>(null);
   // The authoritative game state for taps: two taps in one frame both see
   // the latest state, so a pair can never be matched (or counted) twice.
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const gameRef = useRef<MatchState | null>(null);
   const recordedRef = useRef<string | null>(null);
   // Rounds finished in this visit: leaving after one ends the first session.
@@ -255,7 +256,11 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
         <View style={[styles.trackFill, { width: `${(done / total) * 100}%`, backgroundColor: theme.family.apricot.ink }]} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.scroll}
+        onContentSizeChange={() => { if (game.completed) scrollRef.current?.scrollToEnd({ animated: !reduceMotion }); }}
+      >
         {!game.completed ? (
           <Text style={[styles.howTo, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.6}>
             {t('match.howTo')}
