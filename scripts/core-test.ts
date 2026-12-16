@@ -156,8 +156,8 @@ test('C5 generate refuses inconsistent inputs', () => {
   ok(hasMsg(C.generate({ ...f, trMetaJson: f.trMetaJson.replace('"coreVersion": "1"', '"coreVersion": "2"') }).errors, /coreVersion/), 'pack for another core version');
   ok(hasMsg(C.generate({ ...f, coreJson: '{"format":1}' }).errors, /coreVersion/), 'core.json without coreVersion');
   ok(hasMsg(C.generate({ ...f, vocabularyTs: 'export const x = 1;\n' }).errors, /VOCABULARY DATA/), 'vocabulary.ts without markers');
-  const ledgerWithoutLast = f.ledgerCsv.trimEnd().split('\n').slice(0, -1).join('\n') + '\n';
-  ok(C.generate({ ...f, ledgerCsv: ledgerWithoutLast }).errors.length > 0, 'core id missing from the ledger');
+  const ledgerWithoutActive = f.ledgerCsv.split('\n').filter(l => !l.startsWith('1002,')).join('\n');
+  ok(C.generate({ ...f, ledgerCsv: ledgerWithoutActive }).errors.length > 0, 'core id missing from the ledger');
 });
 
 // ═══ L. ID ledger ══════════════════════════════════════════════════════════════
@@ -170,7 +170,7 @@ test('L1 ledger: header, round trip, committed ledger shape', () => {
   const { rows, issues } = L.parseLedger(text);
   eq(issues, [], 'no issues');
   eq(L.serializeLedger(rows), text, 'canonical');
-  eq(rows.length, 1002, 'rows');
+  eq(rows.filter(r => r.batch === 'legacy').length, 1002, 'legacy rows (staging batches append reserved rows after them)');
   eq(rows.filter(r => r.state === 'active' && r.batch === 'legacy').length, 1000, 'active legacy');
   const retired = rows.filter(r => r.state === 'retired');
   eq(retired.map(r => r.id), [164, 460], 'retired');
@@ -207,8 +207,9 @@ test('L3 transitions: reserved→active, reserved→retired, active→retired; r
 
 test('L4 allocate: contiguous ids after the highest ever used, never reusing a retired or existing id', () => {
   const rows = ledgerRows();
+  const top = Math.max(...rows.map(r => r.id));
   const { ids, rows: next } = L.allocate(rows, 3, 'batch-001');
-  eq(ids, [1003, 1004, 1005], 'next ids');
+  eq(ids, [top + 1, top + 2, top + 3], 'next ids');
   ok(!ids.includes(164) && !ids.includes(460), 'retired ids are never reused');
   ok(ids.every(id => !rows.some(r => r.id === id)), 'no existing id reused');
   eq(next.slice(-3), ids.map(id => lrow(id, 'reserved', 'batch-001')), 'appended as reserved in the batch');

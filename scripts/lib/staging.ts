@@ -171,6 +171,12 @@ export interface ValidateInput {
   registry: readonly SourceEntry[];
   /** lang → the active pack's meta.json and senses.csv text. */
   activePacks: Record<string, { metaText: string; csvText: string }>;
+  /**
+   * lang → the batch's own <lang>.meta.json, for a language that has no active
+   * pack yet (a pilot translation).  Draft only; it never shadows an active pack
+   * and is never loaded by the app.
+   */
+  stagedPackMeta?: Record<string, string>;
 }
 
 export interface ValidateResult {
@@ -312,9 +318,21 @@ export function validateBatch(input: ValidateInput): ValidateResult {
   const byId = new Map(rows.map(r => [`s${r.id}`, r]));
   const filledIds = new Set(filled.map(r => `s${r.id}`));
   for (const lang of Object.keys(input.activePacks)) if (!(lang in packs)) E('PACK_FILE_MISSING', `${lang}.csv is missing; every active pack needs a staged file`);
+  const staged = input.stagedPackMeta ?? {};
+  for (const [lang, text] of Object.entries(staged)) {
+    if (input.activePacks[lang]) { E('PACK_STAGED_META', `${lang}.meta.json: ${lang} has an active pack; the batch must use content/packs/${lang}/meta.json`); continue; }
+    if (!(lang in packs)) { E('PACK_STAGED_META', `${lang}.meta.json has no ${lang}.csv`); continue; }
+    let m: unknown = null;
+    try { m = JSON.parse(text); } catch { /* reported below */ }
+    const pm = parseMeta(m).meta;
+    if (!pm) E('PACK_STAGED_META', `${lang}.meta.json cannot be read as a pack meta`);
+    else if (pm.lang !== lang) E('PACK_STAGED_META', `${lang}.meta.json declares lang ${JSON.stringify(pm.lang)}`);
+    else if (pm.status !== 'draft') E('PACK_STAGED_META', `${lang}.meta.json status must be "draft" for a staged language (is ${JSON.stringify(pm.status)})`);
+  }
+  if (errors.some(e => e.code === 'PACK_STAGED_META')) return done();
   for (const [lang, prow] of Object.entries(packs)) {
-    const active = input.activePacks[lang];
-    if (!active) { E('PACK_UNKNOWN_LANG', `${lang}.csv has no active pack content/packs/${lang}/`); continue; }
+    const active = input.activePacks[lang] ?? (staged[lang] !== undefined ? { metaText: staged[lang], csvText: ROW_COLUMNS.join(',') + '\n' } : undefined);
+    if (!active) { E('PACK_UNKNOWN_LANG', `${lang}.csv has no active pack content/packs/${lang}/ and no ${lang}.meta.json in the batch`); continue; }
     const mine = new Map<string, SenseRow>();
     for (const p of prow) {
       const c = byId.get(p.senseId);
@@ -404,14 +422,16 @@ export function loadRepo(root: string): Repo {
   return { coreVersion, activeCoreRows: core.rows, ledger: ledger.rows, registry: registry.entries, activePacks, errors };
 }
 
-export function readBatch(root: string, batchId: string): { batchJson: string; coreCsv: string; packCsv: Record<string, string> } {
+export function readBatch(root: string, batchId: string): { batchJson: string; coreCsv: string; packCsv: Record<string, string>; stagedPackMeta: Record<string, string> } {
   const dir = batchDir(root, batchId);
   const packCsv: Record<string, string> = {};
+  const stagedPackMeta: Record<string, string> = {};
   for (const f of fs.readdirSync(dir).sort()) {
     if (f.endsWith('.csv') && f !== 'core.csv') packCsv[f.slice(0, -4)] = fs.readFileSync(path.join(dir, f), 'utf8');
+    else if (f.endsWith('.meta.json')) stagedPackMeta[f.slice(0, -'.meta.json'.length)] = fs.readFileSync(path.join(dir, f), 'utf8');
   }
   const opt = (f: string) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '');
-  return { batchJson: opt('batch.json'), coreCsv: opt('core.csv'), packCsv };
+  return { batchJson: opt('batch.json'), coreCsv: opt('core.csv'), packCsv, stagedPackMeta };
 }
 
 /** Creates the batch folder; refuses (throws) if it exists, never overwrites a file. */

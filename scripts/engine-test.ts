@@ -258,10 +258,11 @@ const committedLedger = () => L.parseLedger(read(C.CORE_PATHS.ledgerCsv)).rows;
 
 test('I1 allocateForBatch: max+1, reserved in the batch, candidate key recorded, retired 164/460 never reused', () => {
   const rows = committedLedger();
+  const top = Math.max(...rows.map(r => r.id));
   const a = L.allocateForBatch(rows, 'b-001', ['ngsl-1.2:mother', 'ngsl-1.2:apple']);
-  eq(a.ids, [1003, 1004], 'ids after the highest ever used');
+  eq(a.ids, [top + 1, top + 2], 'ids after the highest ever used');
   ok(!a.ids.includes(164) && !a.ids.includes(460), 'retired ids never reused');
-  eq(a.rows.slice(-2), [lrow(1003, 'reserved', 'b-001', 'candidate:ngsl-1.2:mother'), lrow(1004, 'reserved', 'b-001', 'candidate:ngsl-1.2:apple')], 'ledger rows');
+  eq(a.rows.slice(-2), [lrow(top + 1, 'reserved', 'b-001', 'candidate:ngsl-1.2:mother'), lrow(top + 2, 'reserved', 'b-001', 'candidate:ngsl-1.2:apple')], 'ledger rows');
   eq(L.validateLedger(a.rows), [], 'valid');
   eq(L.checkTransitions(rows, a.rows), [], 'legal transition');
   eq(L.crossCheckCore(a.rows, C.parseCoreRows(read(C.CORE_PATHS.coreCsv)).rows.map(r => Number(r.id))), [], 'reserved ids are not active and not in the core');
@@ -271,13 +272,14 @@ test('I1 allocateForBatch: max+1, reserved in the batch, candidate key recorded,
 
 test('I2 allocateForBatch is idempotent for the same batch and candidates; ids do not depend on rank or text', () => {
   const rows = committedLedger();
+  const top = Math.max(...rows.map(r => r.id));
   const first = L.allocateForBatch(rows, 'b-001', ['ngsl-1.2:mother', 'ngsl-1.2:apple']);
   const again = L.allocateForBatch(first.rows, 'b-001', ['ngsl-1.2:apple', 'ngsl-1.2:mother']);
-  eq(again.ids, [1004, 1003], 'same ids, in the requested order');
+  eq(again.ids, [top + 2, top + 1], 'same ids, in the requested order');
   eq(again.rows.length, first.rows.length, 'nothing appended');
   eq(again.reused, true, 'reported as reused');
   const other = L.allocateForBatch(rows, 'b-001', ['ngsl-gr-1.0:zebra', 'ngsl-1.2:aardvark']);
-  eq(other.ids, [1003, 1004], 'ids come from the ledger, not from the candidates');
+  eq(other.ids, [top + 1, top + 2], 'ids come from the ledger, not from the candidates');
 });
 
 test('I3 allocateForBatch refuses ambiguous requests', () => {
@@ -410,6 +412,25 @@ test('T3 validateBatch: every error code fires on a minimal bad fixture', () => 
   }
 });
 
+test('T7 a language with no active pack can be staged with a batch-local <lang>.meta.json', () => {
+  const g = goodBatch();
+  const esMetaObj = {
+    ...JSON.parse(fxMeta), lang: 'es', packVersion: 'es-staging.1', status: 'draft',
+    source: { name: 'staging fixture', licence: null, licenceStatus: 'unverified' },
+    sources: { 'ai-fx': { name: 'fixture AI', licence: 'n/a', licenceStatus: 'unverified', method: 'ai-assisted', tool: 'fixture' } },
+  };
+  const es = g.tr.map(p => ({ ...p, meaning: p.word === 'mother' ? 'madre' : 'encender', exampleTranslation: p.word === 'mother' ? 'Mi madre trabaja en el hospital.' : 'Están encendiendo velas en la mesa.', source: 'ai-fx' }));
+  const packCsv = { tr: serializeSenseRows(g.tr), es: serializeSenseRows(es) };
+  const good = St.validateBatch(validateInput(g, { packCsv, stagedPackMeta: { es: JSON.stringify(esMetaObj) } }));
+  eq(good.errors, [], 'es staged with its own meta validates');
+  eq(good.stats.coverage.es, 1, 'es coverage over the batch rows');
+  ok(codes(St.validateBatch(validateInput(g, { packCsv }))).includes('PACK_UNKNOWN_LANG'), 'es.csv without a meta is still refused');
+  ok(codes(St.validateBatch(validateInput(g, { packCsv, stagedPackMeta: { es: JSON.stringify(esMetaObj), tr: fxMeta } }))).includes('PACK_STAGED_META'), 'a batch meta cannot shadow an active pack');
+  ok(codes(St.validateBatch(validateInput(g, { packCsv, stagedPackMeta: { es: JSON.stringify({ ...esMetaObj, lang: 'fr' }) } }))).includes('PACK_STAGED_META'), 'meta lang must match the file');
+  ok(codes(St.validateBatch(validateInput(g, { packCsv, stagedPackMeta: { es: JSON.stringify({ ...esMetaObj, status: 'verified' }) } }))).includes('PACK_STAGED_META'), 'a staged pack is draft only');
+  ok(codes(St.validateBatch(validateInput(g, { packCsv: { tr: packCsv.tr, es: serializeSenseRows(es.map(p => ({ ...p, source: 'nope' }))) }, stagedPackMeta: { es: JSON.stringify(esMetaObj) } }))).some(c => c.startsWith('PACK_')), 'row source must be declared in the staged meta');
+});
+
 test('T4 CHANGED_AFTER_REVIEW: a reviewed row whose content changed goes back to review; status-only edits do not', () => {
   const g = goodBatch();
   const hashes = Object.fromEntries(g.coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: g.tr.find(p => p.senseId === `s${r.id}`) })]));
@@ -429,7 +450,8 @@ test('T4 CHANGED_AFTER_REVIEW: a reviewed row whose content changed goes back to
 
 function tempRoot(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-staging-'));
-  for (const rel of ['content/core', 'content/packs', 'content/sources']) {
+  for (const rel of ['content/core', 'content/packs', 'content/sources', 'content/staging']) {
+    if (!fs.existsSync(path.join(ROOT, rel))) continue;
     fs.cpSync(path.join(ROOT, rel), path.join(dir, rel), { recursive: true, filter: src => !src.includes(`${path.sep}cache`) });
   }
   return dir;
@@ -438,23 +460,24 @@ function tempRoot(): string {
 test('T5 staging CLI: new reserves ids and refuses to overwrite; validate passes the skeleton; nothing reaches the app', () => {
   const dir = tempRoot();
   try {
-    const a = run('staging.ts', ['new', 'pilot-001', '--from-candidates', '3', '--root', dir]);
+    const a = run('staging.ts', ['new', 't5-a', '--from-candidates', '3', '--root', dir]);
     eq(a.status, 0, `staging:new: ${a.stdout}${a.stderr}`);
-    const bdir = path.join(dir, 'content', 'staging', 'pilot-001');
+    const bdir = path.join(dir, 'content', 'staging', 't5-a');
     eq(fs.readdirSync(bdir).sort(), ['batch.json', 'core.csv', 'tr.csv'], 'batch files');
+    const top = Math.max(...committedLedger().map(r => r.id));
     const ledger = L.parseLedger(fs.readFileSync(path.join(dir, C.CORE_PATHS.ledgerCsv), 'utf8')).rows;
-    eq(ledger.filter(r => r.state === 'reserved' && r.batch === 'pilot-001').map(r => r.id), [1003, 1004, 1005], 'reserved in the ledger');
+    eq(ledger.filter(r => r.state === 'reserved' && r.batch === 't5-a').map(r => r.id), [top + 1, top + 2, top + 3], 'reserved in the ledger');
     const staged = St.parseStagedCore(fs.readFileSync(path.join(bdir, 'core.csv'), 'utf8')).rows;
     eq(staged.length, 3, 'three senses');
     ok(staged.every(r => r.sourceId === 'ngsl-1.2'), 'from NGSL (tier 1, a selection source)');
-    const again = run('staging.ts', ['new', 'pilot-001', '--from-candidates', '3', '--root', dir]);
+    const again = run('staging.ts', ['new', 't5-a', '--from-candidates', '3', '--root', dir]);
     eq(again.status, 1, 'refuses to overwrite');
     eq(L.parseLedger(fs.readFileSync(path.join(dir, C.CORE_PATHS.ledgerCsv), 'utf8')).rows.length, ledger.length, 'ledger untouched by the refusal');
-    const next = run('staging.ts', ['new', 'pilot-002', '--from-candidates', '2', '--root', dir]);
+    const next = run('staging.ts', ['new', 't5-b', '--from-candidates', '2', '--root', dir]);
     eq(next.status, 0, `second batch: ${next.stdout}${next.stderr}`);
-    const staged2 = St.parseStagedCore(fs.readFileSync(path.join(dir, 'content', 'staging', 'pilot-002', 'core.csv'), 'utf8')).rows;
+    const staged2 = St.parseStagedCore(fs.readFileSync(path.join(dir, 'content', 'staging', 't5-b', 'core.csv'), 'utf8')).rows;
     ok(staged2.every(r => !staged.some(s => s.lemma === r.lemma)), 'a second batch skips lemmas already staged');
-    const v = run('staging.ts', ['validate', 'pilot-001', '--root', dir]);
+    const v = run('staging.ts', ['validate', 't5-a', '--root', dir]);
     eq(v.status, 0, `staging:validate: ${v.stdout}${v.stderr}`);
     const gen = C.generate({
       coreJson: fs.readFileSync(path.join(dir, C.CORE_PATHS.coreJson), 'utf8'),
@@ -470,7 +493,7 @@ test('T5 staging CLI: new reserves ids and refuses to overwrite; validate passes
     const bad = JSON.parse(fs.readFileSync(path.join(bdir, 'batch.json'), 'utf8'));
     bad.sources['ngsl-1.2'] = '0'.repeat(64);
     fs.writeFileSync(path.join(bdir, 'batch.json'), JSON.stringify(bad, null, 2));
-    const vb = run('staging.ts', ['validate', 'pilot-001', '--root', dir]);
+    const vb = run('staging.ts', ['validate', 't5-a', '--root', dir]);
     eq(vb.status, 1, 'a changed source hash fails validation');
     ok(/SOURCE_CHANGED/.test(vb.stdout), 'names the code');
   } finally {
