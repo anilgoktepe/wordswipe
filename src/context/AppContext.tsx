@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState as RNAppState, useColorScheme } from 'react-native';
-import { Word, getLocalWords, getWords, WordSource, getEffectiveVocab } from '../services/vocabularyService';
+import { Word, getWords, WordSource } from '../services/vocabularyService';
 import { DEBUG_FORCE_PREMIUM } from '../utils/monetization';
 import {
   type WordProgress, type Evidence,
@@ -17,6 +17,9 @@ import { startQuizStats, countQuizFirstAnswer, isKnownCorrect, type QuizStats } 
 import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
 import { isThemePreference, resolveDarkMode, type ThemePreference } from '../utils/theme';
 import { type AdFormat } from '../utils/adPolicy';
+import { parseMeaningLang, parseUiLangPref, wordMeaningLang, type MeaningLang, type UiLang } from '../i18n/languages';
+import { isMeaningLangOffered } from '../content/registry';
+import { activeLessonWords, effectiveMeaningLang, sessionPool } from '../utils/meaningVocab';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -195,6 +198,18 @@ export interface AppState {
   quizStats: QuizStats;
   /** Daily reminder setting (§5) — a setting, kept across a progress reset. */
   reminder: ReminderPrefs;
+  /**
+   * UI language picked in Settings; null = follow the device (Phase 2).  A
+   * setting: kept across a progress reset and an undo.  Saves from before
+   * Phase 2 load as 'tr' (utils/progressMigration).
+   */
+  uiLang: UiLang | null;
+  /**
+   * Language meanings are shown in; null = not chosen yet (a new user whose
+   * device language has no offered pack picks one first).  A setting, like
+   * uiLang.  Never changes the meaning of a custom word (Word.meaningLang).
+   */
+  meaningLang: MeaningLang | null;
 }
 
 // ─── Actions (unchanged surface API so all screens keep working) ─────────────
@@ -245,7 +260,9 @@ export type Action =
   | { type: 'SENTENCE_ATTEMPTS_RESOLVED'; attemptIds: string[] }
   // Stats first-answer counter (Sprint 8.5, A9)
   | { type: 'COUNT_QUIZ_ANSWER'; correct: boolean }
-  | { type: 'SET_REMINDER'; patch: Partial<ReminderPrefs> };
+  | { type: 'SET_REMINDER'; patch: Partial<ReminderPrefs> }
+  | { type: 'SET_UI_LANG'; lang: UiLang | null }
+  | { type: 'SET_MEANING_LANG'; lang: MeaningLang };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -292,6 +309,8 @@ export const initialState: AppState = {
   pendingSentenceAttempts: [],
   quizStats: { answered: 0, correct: 0, since: null },
   reminder: DEFAULT_REMINDER,
+  uiLang: null,
+  meaningLang: null,
 };
 
 /**
@@ -542,6 +561,9 @@ export function reducer(state: AppState, action: Action): AppState {
         // A save from before the setting (or a malformed one, dropped by the
         // migration): reminders off until the user turns them on.
         reminder: loaded.reminder ?? DEFAULT_REMINDER,
+        // Languages: the migration fills both ('tr' for a pre-Phase 2 save).
+        uiLang:      loaded.uiLang !== undefined ? loaded.uiLang : state.uiLang,
+        meaningLang: loaded.meaningLang !== undefined ? loaded.meaningLang : state.meaningLang,
       };
     }
 
@@ -620,6 +642,9 @@ export function reducer(state: AppState, action: Action): AppState {
           id: action.id,
           kind: action.kind,
           day: day.todayDate,
+          // The words' own language (sessions never mix languages); the
+          // setting only if no word carries a readable one.
+          meaningLang: action.words.map(wordMeaningLang).find(l => l !== null) ?? day.meaningLang ?? 'tr',
           wordIds: action.words.map(w => w.id),
           cardIndex: 0,
           quiz: null,
@@ -707,6 +732,19 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, quizStats: countQuizFirstAnswer(state.quizStats, action.correct) };
 
     // An invalid time (or field) leaves the setting as it was.
+    // Languages (Phase 2).  Settings only: a lesson in progress keeps its own
+    // meaning language (ActiveLesson.meaningLang).  A meaning language whose
+    // pack is not offered is refused, so the state never names one the app
+    // cannot show.
+    case 'SET_UI_LANG': {
+      const lang = action.lang === null ? null : parseUiLangPref(action.lang);
+      return lang === null && action.lang !== null ? state : { ...state, uiLang: lang };
+    }
+    case 'SET_MEANING_LANG': {
+      const lang = parseMeaningLang(action.lang);
+      return lang && isMeaningLangOffered(lang) ? { ...state, meaningLang: lang } : state;
+    }
+
     case 'SET_REMINDER': {
       const reminder = { ...state.reminder, ...action.patch };
       return isReminderPrefs(reminder) ? { ...state, reminder } : state;
@@ -808,6 +846,8 @@ export function reducer(state: AppState, action: Action): AppState {
         customWords: state.customWords, // preserve user's own word list across resets
         profileName: state.profileName, // preserve display name across learning resets
         reminder:    state.reminder,    // a setting, like dark mode
+        uiLang:      state.uiLang,      // settings, like dark mode
+        meaningLang: state.meaningLang,
         // The first-session experience (no ads, no consent form) is not repeated.
         firstSessionComplete: state.firstSessionComplete,
         // An award applied before the reset must not pay again into the new start.
@@ -854,6 +894,8 @@ export function reducer(state: AppState, action: Action): AppState {
         customWords:           cur.customWords,
         profileName:           cur.profileName,
         reminder:              cur.reminder,
+        uiLang:                cur.uiLang,
+        meaningLang:           cur.meaningLang,
         appliedSentenceAwards: cur.appliedSentenceAwards,
         pendingSentenceAttempts: cur.pendingSentenceAttempts,
         activeLesson:          cur.activeLesson ?? restored.activeLesson,
@@ -963,9 +1005,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // engine — all core flows always use the authoritative local word list.
   const [vocabularySource, setVocabularySource] = useState<WordSource>('local');
 
-  // The single authoritative word list for the core learning engine.
-  // Never replaced or supplemented by API data — guarantees lesson and SRS stability.
-  const localVocabulary = getLocalWords();
+  // The single authoritative word list for the core learning engine: the
+  // built-in and custom words of the current meaning language (Phase 2,
+  // utils/meaningVocab).  Never replaced or supplemented by API data —
+  // guarantees lesson and SRS stability.  Empty until a meaning language is
+  // chosen (the gate in AppNavigator asks).
+  const pool = sessionPool(effectiveMeaningLang(state.meaningLang), state.customWords);
 
   // Load persisted state once on mount
   useEffect(() => {
@@ -1017,7 +1062,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // schedule) and Zorlandıklarım — the pools never overlap.  Selection rules
   // live in utils/reviewQueue.ts (selectNewLessonWords).
   const getDailyWords = (): Word[] =>
-    selectNewLessonWords(getEffectiveVocab(localVocabulary, state.customWords), {
+    selectNewLessonWords(pool, {
       level:             state.level,
       wordProgress:      state.wordProgress,
       lastLessonWordIds: state.lastLessonWordIds,
@@ -1030,27 +1075,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // This guarantees freshness even when a screen is re-focused after being
   // frozen by react-freeze while another screen was active.
   const getDifficultWordObjects = (): Word[] =>
-    selectDifficultWords(getEffectiveVocab(localVocabulary, state.customWords), state.wordProgress, Date.now());
+    selectDifficultWords(pool, state.wordProgress, Date.now());
 
   /** Tekrar Et: due reviews first (custom words included), capped; see buildReviewQueue. */
   const getReviewQueue = (cap: number): ReviewQueue =>
-    buildReviewQueue(getEffectiveVocab(localVocabulary, state.customWords), state.wordProgress, {
+    buildReviewQueue(pool, state.wordProgress, {
       now: Date.now(),
       cap,
       lastReviewWordIds: state.lastReviewWordIds,
     });
 
-  const getLastLessonWords = (): Word[] => {
-    const allVocab = getEffectiveVocab(localVocabulary, state.customWords);
-    return allVocab.filter(w => state.lastLessonWordIds.includes(w.id));
-  };
+  const getLastLessonWords = (): Word[] =>
+    pool.filter(w => state.lastLessonWordIds.includes(w.id));
 
-  const getActiveLessonWords = (): Word[] => {
-    const ids = state.activeLesson?.wordIds ?? [];
-    if (ids.length === 0) return [];
-    const byId = new Map(getEffectiveVocab(localVocabulary, state.customWords).map(w => [w.id, w]));
-    return ids.map(id => byId.get(id)).filter((w): w is Word => !!w);
-  };
+  // A paused lesson keeps the meaning language it started in, whatever the
+  // setting says now; if that language is no longer offered its words are
+  // gone and the lesson is discarded (useLessonStart) — progress stays.
+  const getActiveLessonWords = (): Word[] =>
+    activeLessonWords(state.activeLesson, state.customWords);
 
   // ─── Supplementary API words ───────────────────────────────────────────────
   // Isolated from the core learning engine. API words returned here:

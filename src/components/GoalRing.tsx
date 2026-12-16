@@ -3,7 +3,8 @@ import { Animated, Easing, StyleSheet, Text, View, useWindowDimensions } from 'r
 import { Ionicons } from '@expo/vector-icons';
 import { Theme, brand, motion, typography } from '../utils/theme';
 import { useReduceMotion } from '../hooks/useReduceMotion';
-import { GOAL_RING_LABEL, goalRingModel } from '../utils/goalRing';
+import { goalRingLabel, goalRingModel } from '../utils/goalRing';
+import { tUpper } from '../i18n/strings';
 
 interface GoalRingProps {
   /** Lessons finished today (AppState.dailyLessonsCompleted), not started ones. */
@@ -170,7 +171,7 @@ export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, 
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={GOAL_RING_LABEL}
+      accessibilityLabel={goalRingLabel()}
       accessibilityValue={{ text: model.accessibilityValue }}
       style={{ width: box, height: box }}
     >
@@ -192,7 +193,7 @@ export const GoalRing: React.FC<GoalRingProps> = ({ completed, target, surface, 
           {model.done}
           {model.target > 0 && <Text style={[styles.of, { fontSize: ofSize, color: color.secondary }]}>/{model.target}</Text>}
         </Text>
-        {showUnit && <Text style={[styles.unit, { color: color.secondary }]} maxFontSizeMultiplier={TEXT_SCALE_MAX}>DERS</Text>}
+        {showUnit && <Text style={[styles.unit, { color: color.secondary }]} maxFontSizeMultiplier={TEXT_SCALE_MAX}>{tUpper('goalRing.unit')}</Text>}
       </Animated.View>
       <Animated.View style={[styles.center, { opacity: checkOpacity, transform: [{ scale: checkScale }] }]}>
         <Ionicons name="checkmark" size={Math.round(size * 0.4)} color={color.fill} />

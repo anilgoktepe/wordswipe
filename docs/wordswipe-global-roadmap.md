@@ -86,8 +86,21 @@ erişilebilirlik ve temel ürün stabilizasyonu; yeni özellik yok. Verilen yoru
 
 ## Phase 2 — Global Language Architecture
 
-**Durum:** başlamadı; ürün sahibinin ayrı talimatını bekliyor. Girdi:
-`docs/language-architecture.md`.
+**Durum (2026-12-16): GELİŞTİRİLDİ — draft PR #24, merge edilmedi.** Dal
+`feat/wordswipe-global-phase2` (`6de339e` üzerinden; #23 → #22 → #21 yığınına bağlı).
+Uygulanan mimari: `docs/language-architecture.md`.
+
+- Kapılar: `tsc` + 13 süit yeşil; `test:language` 100 test (Türkçe içerik parmak izi:
+  1000 kelime, `d78e4653`, değişmedi). CI `workflow_dispatch` ile koşuldu.
+- **Simülatör (lab bundle, iOS Simulator, cihaz dili tr-TR): PASS** — TR/TR, EN/TR, canlı dil
+  değişimi + yeniden açılış, fixture dilleri (es/pt-BR/fr/de, yalnızca lab), Phase 1 kaydıyla
+  güncelleme, ilk açılış, koyu tema, en büyük yazı boyutu; crash yok. QA'nın 4 düşük bulgusu
+  düzeltildi ve simülatörde yeniden doğrulandı.
+- **Fiziksel cihaz: NOT TESTED.** Hermes'in büyük harf ve tarih davranışı, uzun İngilizce
+  metinlerin gerçek cihazda sığması, cihaz dili İngilizce olan ilk açılış, Reduce Motion.
+- Türkçe içerik `prototype`; hiçbir dil `releaseReady` değil. es/pt-BR/fr/de yalnızca test
+  fixture'ı, kullanıcıya sunulmaz. **App Store hazırlığı: HAZIR DEĞİL** (içerik lisansı
+  doğrulanmadı).
 
 - Arayüz dili ile kullanıcının ana dilinin ayrılması.
 - İngilizce kelime çekirdeği; stabil kelime ve anlam kimlikleri.

@@ -694,6 +694,18 @@ async function main(): Promise<void> {
 
   // ── G  where ads are actually requested (static wiring) ────────────────────
   const src = (f: string) => readText(f).replace(/\/\/.*$/gm, '');
+  // Phase 2: screen text lives in src/i18n/strings.ts.  A source assertion on a
+  // Turkish literal becomes: the source uses a t('key') whose tr text is that
+  // literal, and the key has an English text.  keysOf returns the matching keys.
+  const STR = require('../src/i18n/strings') as typeof import('../src/i18n/strings');
+  const trT = STR.STRING_TABLES.tr as Record<string, string>;
+  const enT = STR.STRING_TABLES.en as Record<string, string>;
+  const keysOf = (literal: string): string[] => Object.keys(trT).filter(k => trT[k] === literal && (enT[k] ?? '').length > 0);
+  // Index of the first t('key' use in code for any key whose tr text is literal; -1 if none.
+  const useAt = (code: string, literal: string): number => {
+    const hits = keysOf(literal).map(k => code.indexOf(`t('${k}'`)).filter(i => i >= 0);
+    return hits.length ? Math.min(...hits) : -1;
+  };
   check('G1 banner renders only when consent allows ads',
     /if\s*\([^)]*!adsAllowed[^)]*\)\s*return null/.test(src('src/components/AdBanner.native.tsx')));
   const inter = src('src/hooks/useInterstitialAd.native.ts');
@@ -725,17 +737,19 @@ async function main(): Promise<void> {
   // they now require that no learning action waits on an ad.
   check('G10 Results: both redos are free for everyone — no rewarded ad (decisions 2026-12-06, 2026-12-15)',
     /const handleRetryWrong = (\(\) => )?_execRetryWrong(\(\))?;/.test(results)
-    && /\{wrongCount > 0 && \(\s*<Button\s+title=\{`Yanlışlarını Yeniden Çalış/.test(results)
+    && /\{wrongCount > 0 && \(\s*<Button\s+title=\{t\('results\.retryWrong', \{ n: wrongCount \}\)\}/.test(results)
+    && trT['results.retryWrong'] === 'Yanlışlarını Yeniden Çalış ({n})'
     && /const handleRetry = \(\) => _execRetry\(\);/.test(results)
     // The label is conditional since 2026-12-15 (only a lesson quiz says
     // "Dersi Yeniden Çalış"); the button still runs the free handleRetry.
-    && /<Button\s+title=\{isSavedLessonKind\(route\?\.params\?\.kind\) \? 'Dersi Yeniden Çalış' : t\('results\.studyCards'\)\}\s+onPress=\{handleRetry\}/.test(results)
+    && /<Button\s+title=\{isSavedLessonKind\(route\?\.params\?\.kind\) \? t\('results\.redoLesson'\) : t\('results\.studyCards'\)\}\s+onPress=\{handleRetry\}/.test(results)
+    && trT['results.redoLesson'] === 'Dersi Yeniden Çalış'
     && !/_withRewardedAd|showRewardedAd|rewardedChoice|rewardedLabel\(/.test(results)
     && !/freeWhenNoAds/.test(results + home + src('src/utils/adPolicy.ts')));
   check('G11 Home has no ad-funded bonus and no daily lesson gate',
     !/rewardedChoice|showRewardedAd|CLAIM_LESSON_BONUS|lessonLocked|canOfferLessonBonus|bonusWordsActive/.test(home));
   check('G12 "Reklam Hazır Değil" is gone with the rewarded entries it belonged to',
-    [results, home].every(t => !/Reklam Hazır Değil/.test(t)));
+    [results, home].every(t => !/Reklam Hazır Değil/.test(t)) && !Object.values(trT).includes('Reklam Hazır Değil'));
   // Sprint A: the row's condition moved into privacyEntry (null for Premium, B11).
   check('G7 the ad privacy row is never shown to Premium',
     /privacyEntry\(\{[^}]*isPremium:\s*state\.isPremium[^}]*\}\)/.test(src('src/screens/SettingsScreen.tsx'))
@@ -770,7 +784,7 @@ async function main(): Promise<void> {
   check('G18 leaving the first Results ends the first session; Home hides Premium entries until then',
     /return \(\) => \{\s*if \(resultsExitEndsFirstSession\(exitRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(results)
     && /premiumPromptsAllowed\(state\)/.test(home)
-    && !/'Premium ile Devam Et'/.test(home));
+    && !/'Premium ile Devam Et'/.test(home) && !Object.values(trT).includes('Premium ile Devam Et'));
   // Sprint A final (2026-12-11): banner and interstitial counted apart.
   const adConfigs = src('src/config/adConfig.native.ts') + src('src/config/adConfig.ts');
   check('G19 the interstitial shows only through interstitialAllowed (its own count, the full-screen gap); no shared or per-launch count is left',
@@ -812,14 +826,14 @@ async function main(): Promise<void> {
   // buttons are its pinned `footer`, so they never sit below the fold.  (Before, the
   // buttons were scrollable content and the quiz exit dialog was reported as a dead end.)
   const pinnedFooterModal = (code: string, title: string, buttons: string[]): boolean => {
-    const at = code.indexOf(title);
+    const at = useAt(code, title);
     if (at < 0) return false;
     const opens = [...code.slice(0, at).matchAll(/<Modal\s/g)];
     const block = code.slice(opens.length ? opens[opens.length - 1].index : at, code.indexOf('</Modal>', at));
     const footerAt = block.indexOf('footer={');
     return /<ModalScroll[\s>]/.test(block) && /onRequestClose=\{/.test(block) && /accessibilityViewIsModal/.test(block)
-      && footerAt >= 0 && footerAt < block.indexOf(title)
-      && buttons.every(b => block.indexOf(b) > footerAt && block.indexOf(b) < block.indexOf(title))
+      && footerAt >= 0 && footerAt < useAt(block, title)
+      && buttons.every(b => useAt(block, b) > footerAt && useAt(block, b) < useAt(block, title))
       && (block.match(/accessibilityRole="button"/g) ?? []).length >= buttons.length;
   };
   check('G19 the quiz exit confirmation: message scrolls in ModalScroll, both buttons are its pinned footer (the prop that precedes the title), back gesture dismisses',
@@ -903,7 +917,8 @@ async function main(): Promise<void> {
 
     const premium = src('src/screens/PremiumScreen.tsx');
     check('I9 the paywall says purchases are unavailable in this test build when there is no backend',
-      /BACKEND_CONFIGURED/.test(premium) && /Bu test sürümünde/.test(premium));
+      /BACKEND_CONFIGURED/.test(premium) && /BACKEND_CONFIGURED\s*\?\s*t\('premium\.notForSale'\)\s*:\s*t\('premium\.noBackend'\)/.test(premium)
+      && /^Bu test sürümünde/.test(trT['premium.noBackend']) && (enT['premium.noBackend'] ?? '').length > 0);
     check('I10 purchases stay gated on the server policy (no local bypass, no forced Premium)',
       /if \(sales === 'not_for_sale'\) return \{ status: 'not_for_sale' \};/.test(src('src/services/subscriptionService.ts'))
       && /DEBUG_FORCE_PREMIUM\s*=\s*false/.test(src('src/utils/monetization.ts'))
@@ -1032,21 +1047,25 @@ async function main(): Promise<void> {
     check('L2 Home: streak, XP and studied words are one text element each; no goal ring on Home',
       textGroup(homeA, "t\\('home\\.streakA11y'") && textGroup(homeA, "t\\('home\\.xpA11y'")
       && textGroup(homeA, "t\\('home\\.studiedA11y'")
-      && /'home\.studiedA11y': 'Çalıştığın kelime: \{n\}'/.test(stringsA)
-      && /'home\.streakA11y': 'Çalışma serisi: \{n\} gün'/.test(stringsA)
-      && /'home\.xpA11y': 'Toplam XP: \{n\}'/.test(stringsA)
+      && trT['home.studiedA11y'] === 'Çalıştığın kelime: {n}'
+      && trT['home.streakA11y'] === 'Çalışma serisi: {n} gün'
+      && trT['home.xpA11y'] === 'Toplam XP: {n}'
       && !/<GoalRing/.test(homeA)
-      && /accessible\s+accessibilityRole="progressbar"\s+accessibilityLabel=\{GOAL_RING_LABEL\}\s+accessibilityValue=\{\{ text: model\.accessibilityValue \}\}/.test(ringA));
+      && /accessible\s+accessibilityRole="progressbar"\s+accessibilityLabel=\{goalRingLabel\(\)\}\s+accessibilityValue=\{\{ text: model\.accessibilityValue \}\}/.test(ringA));
     check('L3 Results: the ring and the earned XP are read as text with their numbers',
-      textGroup(resA, '`İlk denemede doğru: yüzde') && textGroup(resA, '`Bu testte kazanılan'));
+      textGroup(resA, "t\\('results\\.firstTryA11y'") && textGroup(resA, "t\\('results\\.xpA11y'")
+      && trT['results.firstTryA11y'].startsWith('İlk denemede doğru: yüzde') && trT['results.xpA11y'].startsWith('Bu testte kazanılan'));
     // Phase 1.1 (2026-12-16): Profile no longer shows the stage breakdown (the
     // product owner removed unverifiable progress claims).  The rule it carried
     // — a row is read once, label with its number — now applies to the two
     // word rows.  (Was: each stage row read once from its progress bar.)
     check('L4 Stats: streak and total XP tiles are text; each word row is read once — label with its number',
-      textGroup(statsA, '`Çalışma serisi') && textGroup(statsA, '`Toplam XP')
-      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{`Çalıştığın kelime: \$\{studiedCount\}`\}>/.test(statsA)
-      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{`İlk denemede doğru oranı: \$\{quizRateText\}`\}>/.test(statsA));
+      textGroup(statsA, "t\\('home\\.streakA11y'") && textGroup(statsA, "t\\('home\\.xpA11y'")
+      && trT['home.streakA11y'].startsWith('Çalışma serisi') && trT['home.xpA11y'].startsWith('Toplam XP')
+      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{t\('home\.studiedA11y', \{ n: studiedCount \}\)\}>/.test(statsA)
+      && trT['home.studiedA11y'] === 'Çalıştığın kelime: {n}'
+      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{t\('stats\.rateA11y', \{ value: quizRateText \}\)\}>/.test(statsA)
+      && trT['stats.rateA11y'] === 'İlk denemede doğru oranı: {value}');
     check('L5 Sentence Builder: the verdict card is text, and the verdict with its puan line is announced when it appears or changes',
       textGroup(sbA, 'verdictA11yLabel')
       && /AccessibilityInfo\.announceForAccessibility\(resultAnnouncement\)/.test(sbA)

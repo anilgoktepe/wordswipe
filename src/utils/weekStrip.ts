@@ -12,11 +12,10 @@
 // studyDays field of Faz 5.
 
 import { dayString } from './srs';
+import { t } from '../i18n/strings';
 
-/** Sunday-first, as Date.getDay() counts. */
-const LABELS = ['Pz', 'Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct'];
-
-export const WEEK_STRIP_LABEL = 'Son 7 gün';
+/** The strip's VoiceOver label; read at render, so it follows the UI language. */
+export const weekStripLabel = (): string => t('home.week');
 
 export type WeekDayState = 'done' | 'today' | 'unknown';
 
@@ -32,7 +31,7 @@ export interface WeekDay {
 export interface WeekStripModel {
   /** Oldest first, today last. */
   days: WeekDay[];
-  /** One Turkish sentence for VoiceOver (read after WEEK_STRIP_LABEL). */
+  /** The VoiceOver sentence, in the UI language (read after weekStripLabel()). */
   accessibilityValue: string;
 }
 
@@ -56,18 +55,19 @@ export function weekStripModel({ now, streak, lastStudyDate }: { now: number; st
     const done = lastOffset !== null && offset <= lastOffset && offset > lastOffset - run;
     days.push({
       key: dayString(now, offset),
-      label: LABELS[date.getDay()],
+      // Sunday-first, as Date.getDay() counts.
+      label: t(`weekStrip.day.${date.getDay()}` as 'weekStrip.day.0'),
       state: done ? 'done' : offset === 0 ? 'today' : 'unknown',
       isToday: offset === 0,
     });
   }
 
   const known = days.filter(d => d.state === 'done').length;
-  const todaySentence = days[6].state === 'done' ? 'Bugün çalıştın.' : 'Bugün henüz çalışmadın.';
+  const todaySentence = t(days[6].state === 'done' ? 'weekStrip.todayDone' : 'weekStrip.todayNot');
   const accessibilityValue = known === 7
-    ? 'Son 7 günün hepsinde çalıştın.'
+    ? t('weekStrip.all')
     : known === 0
-      ? `Son 7 gün için çalışma kaydı yok. ${todaySentence}`
-      : `Son 7 günde ${known} gün çalıştığın biliniyor. ${todaySentence}`;
+      ? t('weekStrip.none', { today: todaySentence })
+      : t('weekStrip.some', { n: known, today: todaySentence });
   return { days, accessibilityValue };
 }

@@ -17,6 +17,8 @@
  *   Subscriptions, then add the platform-specific offer tokens to each entry.
  */
 
+import { t } from '../i18n/strings';
+
 // ─── Product IDs ───────────────────────────────────────────────────────────────
 
 export const PRODUCT_IDS = {
@@ -41,7 +43,7 @@ export interface PlanMeta {
   productId: ProductId;
   /** Key used internally and for the plan selector. */
   key: 'monthly' | 'yearly';
-  /** Turkish display name shown in the plan card. */
+  /** Display name shown in the plan card, in the UI language. */
   displayName: string;
   /** Subscription length, shown next to the price (required disclosure). */
   periodLabel: string;
@@ -51,14 +53,15 @@ export const PLAN_META: Record<ProductId, PlanMeta> = {
   [PRODUCT_IDS.YEARLY]: {
     productId:   PRODUCT_IDS.YEARLY,
     key:         'yearly',
-    displayName: 'Yıllık Premium',
-    periodLabel: '1 yıllık abonelik, otomatik yenilenir',
+    // Getters: read at render, so they follow the UI language.
+    get displayName() { return t('plan.yearly.name'); },
+    get periodLabel() { return t('plan.yearly.period'); },
   },
   [PRODUCT_IDS.MONTHLY]: {
     productId:   PRODUCT_IDS.MONTHLY,
     key:         'monthly',
-    displayName: 'Aylık Premium',
-    periodLabel: '1 aylık abonelik, otomatik yenilenir',
+    get displayName() { return t('plan.monthly.name'); },
+    get periodLabel() { return t('plan.monthly.period'); },
   },
 };
 

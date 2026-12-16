@@ -32,6 +32,7 @@ import { BACKEND_CONFIGURED } from '../config/apiConfig';
 import type { PremiumPolicyAnswer } from '../config/premiumPolicy';
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL, MANAGE_SUBSCRIPTIONS_URL } from '../config/legalLinks';
 import { yearlySavingsPercent } from '../utils/planSavings';
+import { t } from '../i18n/strings';
 
 interface Props {
   navigation: any;
@@ -45,26 +46,28 @@ type Plan = 'monthly' | 'yearly';
 // Sprint 6 report for the code behind each line).  Planned features are not
 // listed.
 
-const BENEFITS = [
+// Built at render: t() follows the UI language, which is set after this
+// module loads.
+const benefits = () => [
   {
     icon: 'book-open-variant' as const,
     iconLib: 'mci' as const,
-    title: 'Daha uzun dersler',
-    desc: `${premiumLessonSizesText()} kelimelik dersler — ücretsiz sürümde dersler ${FREE_SESSION_CAP} kelime`,
+    title: t('premium.benefit1.title'),
+    desc: t('premium.benefit1.desc', { sizes: premiumLessonSizesText(), free: FREE_SESSION_CAP }),
   },
   // No "no daily limit" line: there is no daily limit for anyone since
   // 2026-12-15 (WordSwipe Global).  No AI line: AI is out of the product.
   {
     icon: 'dumbbell' as const,
     iconLib: 'mci' as const,
-    title: 'Kelimelerinin tamamıyla çalış',
-    desc: `Kelimelerim'de Kartlar ve Quiz tüm kelimelerini kullanır; ücretsiz sürümde oturum başına ${QUIZ_SIZE} kelime`,
+    title: t('premium.benefit2.title'),
+    desc: t('premium.benefit2.desc', { n: QUIZ_SIZE }),
   },
   {
     icon: 'ban' as const,
     iconLib: 'ion' as const,
-    title: 'Reklamsız deneyim',
-    desc: 'Hiçbir kesinti olmadan odaklanarak çalış',
+    title: t('premium.benefit3.title'),
+    desc: t('premium.benefit3.desc'),
   },
 ];
 
@@ -111,14 +114,14 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   // ── Show purchase errors as alerts ─────────────────────────────────────────
   useEffect(() => {
     if (purchaseError) {
-      Alert.alert('Satın alma başarısız', 'Satın alma tamamlanamadı. Lütfen yeniden dene.', [{ text: 'Tamam' }]);
+      Alert.alert(t('premium.alertFailTitle'), t('premium.alertFailBody'), [{ text: t('common.ok') }]);
     }
   }, [purchaseError]);
 
   // ── Show restore result as alert ───────────────────────────────────────────
   useEffect(() => {
     if (restoreMessage) {
-      Alert.alert('Satın alımları geri yükle', restoreMessage, [{ text: 'Tamam' }]);
+      Alert.alert(t('premium.restore'), restoreMessage, [{ text: t('common.ok') }]);
     }
   }, [restoreMessage]);
 
@@ -157,13 +160,13 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
 
   // Purchase status line under the button (cancelled / idle: nothing).
   const purchaseStatusText: string | null =
-    purchaseStatus === 'verifying'   ? 'Satın alma App Store ile doğrulanıyor…' :
-    purchaseStatus === 'pending'     ? 'Satın alma onay bekliyor (Satın Almak İçin Sor). Onaylandığında ve doğrulandığında Premium açılır.' :
-    purchaseStatus === 'unverified'  ? 'Satın alman alındı ancak henüz doğrulanamadı. Premium doğrulandığında açılır; uygulama bir sonraki açılışta yeniden deneyecek.' :
-    purchaseStatus === 'not_premium' ? 'Bu satın alma etkin bir abonelik olarak doğrulanamadı. Satın alımları geri yüklemeyi deneyebilirsin.' :
+    purchaseStatus === 'verifying'   ? t('premium.status.verifying') :
+    purchaseStatus === 'pending'     ? t('premium.status.pending') :
+    purchaseStatus === 'unverified'  ? t('premium.status.unverified') :
+    purchaseStatus === 'not_premium' ? t('premium.status.notPremium') :
     // not_for_sale / sales_unavailable: the sales line below says it.
-    purchaseStatus === 'failed'      ? 'Satın alma tamamlanamadı.' :
-    purchaseStatus === 'verified'    ? 'Premium etkin. Teşekkürler!' :
+    purchaseStatus === 'failed'      ? t('premium.status.failed') :
+    purchaseStatus === 'verified'    ? t('premium.status.verified') :
     null;
 
   const savingsPercent = yearlySavingsPercent(
@@ -172,10 +175,10 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
   );
 
   const purchaseTitle =
-    purchaseStatus === 'verifying' ? 'Doğrulanıyor…' : isPurchasing ? 'İşleniyor…' : 'Premium\'a Geç';
+    purchaseStatus === 'verifying' ? t('premium.verifying') : isPurchasing ? t('premium.processing') : t('premium.upgrade');
 
   // ─── Sub-component: benefit row icon ───────────────────────────────────────
-  const BenefitIcon: React.FC<{ item: typeof BENEFITS[0] }> = ({ item }) => {
+  const BenefitIcon: React.FC<{ item: ReturnType<typeof benefits>[number] }> = ({ item }) => {
     if (item.iconLib === 'ion') {
       return <Ionicons name={item.icon as any} size={iconSize.md} color={theme.primary} />;
     }
@@ -192,9 +195,9 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
 
     const a11yLabel = [
       plan.displayName,
-      isLoadingProducts ? 'fiyat yükleniyor' : price ?? 'fiyat yüklenemedi',
+      isLoadingProducts ? t('premium.priceLoadingA11y') : price ?? t('premium.priceFailedA11y'),
       plan.periodLabel,
-      savings !== null ? `aylık plana göre yüzde ${savings} tasarruf` : null,
+      savings !== null ? t('premium.savingsA11y', { n: savings }) : null,
     ].filter(Boolean).join(', ');
 
     return (
@@ -220,7 +223,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
             {savings !== null && (
               <View style={[styles.savingsChip, { backgroundColor: theme.primaryFill }]}>
                 <Text style={[styles.savingsText, { color: theme.onPrimary }]} maxFontSizeMultiplier={1.3}>
-                  %{savings} tasarruf
+                  {t('premium.savingsChip', { n: savings })}
                 </Text>
               </View>
             )}
@@ -234,7 +237,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           ) : price !== null ? (
             <Text style={[styles.planPrice, { color: theme.text }]}>{price}</Text>
           ) : (
-            <Text style={[styles.planNote, { color: theme.incorrect, marginVertical: 4 }]}>Fiyat yüklenemedi</Text>
+            <Text style={[styles.planNote, { color: theme.incorrect, marginVertical: 4 }]}>{t('premium.priceFailed')}</Text>
           )}
           <Text style={[styles.planNote, { color: theme.textSecondary }]}>{plan.periodLabel}</Text>
         </View>
@@ -258,7 +261,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
         <ScreenHeader
-          title="Premium"
+          title={t('home.premium')}
           theme={theme}
           onBack={() => navigation.goBack()}
           backIcon="close"
@@ -280,16 +283,16 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
             </View>
             {/* Capped: uncapped, "WordSwipe" and "Premium" each broke mid-word on an SE. */}
             <Text style={styles.heroTitle} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
-              WordSwipe Premium
+              {t('premium.name')}
             </Text>
             {/* The hero's lines are capped below the title's ceiling so the
                 hierarchy holds at every size; the feature list and the legal
                 text below keep full Dynamic Type. */}
             <Text style={styles.heroSub} maxFontSizeMultiplier={2}>
-              Kaydır. Eşleştir. Öğren.
+              {t('home.tagline')}
             </Text>
             <Text style={styles.heroDesc} maxFontSizeMultiplier={2}>
-              Daha uzun dersler ve reklamsız bir deneyimle daha çok kelime öğren.
+              {t('premium.heroDesc')}
             </Text>
           </BrandSurface>
 
@@ -297,8 +300,8 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           {isPremium && (
             <Notice
               tone="success"
-              title="Aboneliğin aktif"
-              message="Tüm premium özelliklere erişebilirsin."
+              title={t('premium.activeTitle')}
+              message={t('premium.activeBody')}
               theme={theme}
               style={{ marginBottom: spacing.lg }}
             />
@@ -309,17 +312,17 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
             style={[styles.sectionLabel, { color: theme.textSecondary }]}
             accessibilityRole="header"
           >
-            PREMIUM İLE AÇILAN ÖZELLİKLER
+            {t('premium.benefitsHeader')}
           </Text>
 
           <View style={[styles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            {BENEFITS.map((item, i) => (
+            {benefits().map((item, i, all) => (
               <View
                 key={i}
                 accessible
                 style={[
                   styles.benefitRow,
-                  i < BENEFITS.length - 1 && {
+                  i < all.length - 1 && {
                     borderBottomWidth: StyleSheet.hairlineWidth,
                     borderBottomColor: theme.border,
                   },
@@ -345,10 +348,10 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
                 style={[styles.sectionLabel, { color: theme.textSecondary, marginTop: spacing.lg }]}
                 accessibilityRole="header"
               >
-                PLAN SEÇ
+                {t('premium.planHeader')}
               </Text>
 
-              <View accessibilityRole="radiogroup" accessibilityLabel="Abonelik planı" style={styles.planList}>
+              <View accessibilityRole="radiogroup" accessibilityLabel={t('premium.planGroup')} style={styles.planList}>
                 {ORDERED_PLANS.map(plan => (
                   <PlanCard key={plan.productId} plan={plan} />
                 ))}
@@ -360,7 +363,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           {isPremium ? (
             /* Already premium — no purchase CTA */
             <Button
-              title="Geri Dön"
+              title={t('premium.back')}
               onPress={() => navigation.goBack()}
               theme={theme}
               size="lg"
@@ -383,16 +386,16 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               {/* Sales policy: still loading, not for sale (lasting), not reachable (temporary). */}
               {policy === null && (
                 <Text style={[styles.statusText, { color: theme.textSecondary }]}>
-                  Satış durumu kontrol ediliyor…
+                  {t('premium.checkingSales')}
                 </Text>
               )}
               {policy?.sales === 'not_for_sale' && (
                 <Notice
                   tone="neutral"
                   message={BACKEND_CONFIGURED
-                    ? 'Premium şu anda satışta değil. Mevcut aboneliğini aşağıdan geri yükleyebilir, App Store hesap ayarlarından yönetebilirsin.'
+                    ? t('premium.notForSale')
                     // Device test build: no backend to verify a purchase or a restore.
-                    : 'Bu test sürümünde Premium satın alma ve geri yükleme kullanılamıyor: uygulama sunucuya bağlı değil. Ücretsiz dersler, quiz ve kelime oyunları çalışır.'}
+                    : t('premium.noBackend')}
                   theme={theme}
                   style={styles.notice}
                 />
@@ -400,20 +403,20 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               {policy?.sales === 'unknown' && (
                 <Notice
                   tone="warning"
-                  message="Satın alma şu anda başlatılamıyor: sunucuya ulaşılamadı. Bağlantını kontrol edip yeniden dene."
+                  message={t('premium.salesUnknown')}
                   theme={theme}
                   style={styles.notice}
-                  action={{ label: 'Yeniden dene', onPress: loadPolicy, disabled: isBusy }}
+                  action={{ label: t('common.retry'), onPress: loadPolicy, disabled: isBusy }}
                 />
               )}
 
               {!isLoadingProducts && selectedPrice === null && (
                 <Notice
                   tone="neutral"
-                  message="Fiyat App Store'dan yüklenemedi. Bağlantını kontrol edip yeniden dene."
+                  message={t('premium.priceLoadFail')}
                   theme={theme}
                   style={styles.notice}
-                  action={{ label: 'Yeniden dene', onPress: reloadProducts, disabled: isBusy }}
+                  action={{ label: t('common.retry'), onPress: reloadProducts, disabled: isBusy }}
                 />
               )}
 
@@ -423,13 +426,13 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
 
               {/* Auto-renewal disclosure */}
               <Text style={[styles.disclosureText, { color: theme.textTertiary }]}>
-                {selectedPlanMeta.displayName}: {selectedPrice ?? 'fiyat yüklenemedi'} · {selectedPlanMeta.periodLabel}.{' '}
-                Ödeme, satın alma onaylandığında Apple ID hesabından alınır. Abonelik, dönem bitmeden en az 24 saat önce iptal edilmezse aynı süre için otomatik olarak yenilenir ve yenileme ücreti dönem bitmeden önceki 24 saat içinde Apple ID hesabından tahsil edilir. Aboneliğini App Store hesap ayarlarından yönetebilir veya iptal edebilirsin.
+                {selectedPlanMeta.displayName}: {selectedPrice ?? t('premium.priceFailedA11y')} · {selectedPlanMeta.periodLabel}.{' '}
+                {t('premium.disclosure')}
               </Text>
 
               {/* Restore — never depends on the sales policy */}
               <Button
-                title="Satın alımları geri yükle"
+                title={t('premium.restore')}
                 onPress={restorePurchases}
                 variant="outline"
                 size="sm"
@@ -440,17 +443,17 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               />
 
               <Button
-                title="Aboneliği yönet"
+                title={t('premium.manage')}
                 onPress={handleManageSubscription}
                 variant="ghost"
                 size="sm"
                 theme={theme}
-                accessibilityHint="App Store abonelik ayarlarını açar"
+                accessibilityHint={t('premium.manageHint')}
               />
 
               {/* Continue free */}
               <Button
-                title="Şimdilik ücretsiz devam et"
+                title={t('premium.continueFree')}
                 onPress={() => navigation.goBack()}
                 variant="ghost"
                 size="sm"
@@ -463,16 +466,16 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
           {isPremium && (
             <>
               <Button
-                title="Aboneliği yönet"
+                title={t('premium.manage')}
                 onPress={handleManageSubscription}
                 variant="outline"
                 size="sm"
                 theme={theme}
                 style={styles.secondaryBtn}
-                accessibilityHint="App Store abonelik ayarlarını açar"
+                accessibilityHint={t('premium.manageHint')}
               />
               <Button
-                title="Satın alımları geri yükle"
+                title={t('premium.restore')}
                 onPress={restorePurchases}
                 variant="ghost"
                 size="sm"
@@ -490,14 +493,14 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
               accessibilityRole="link"
               style={styles.legalTouch}
             >
-              <Text style={[styles.legalLink, { color: theme.textSecondary }]}>Gizlilik Politikası</Text>
+              <Text style={[styles.legalLink, { color: theme.textSecondary }]}>{t('common.privacyPolicy')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => openLink(TERMS_OF_USE_URL)}
               accessibilityRole="link"
               style={styles.legalTouch}
             >
-              <Text style={[styles.legalLink, { color: theme.textSecondary }]}>Kullanım Koşulları (EULA)</Text>
+              <Text style={[styles.legalLink, { color: theme.textSecondary }]}>{t('premium.terms')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -506,7 +509,7 @@ export const PremiumScreen: React.FC<Props> = ({ navigation }) => {
             <View style={styles.trustRow} accessible>
               <Ionicons name="shield-checkmark-outline" size={14} color={theme.textTertiary} />
               <Text style={[styles.trustText, { color: theme.textTertiary }]}>
-                İstediğin zaman iptal edebilirsin. Ücretsiz sürüm her zaman kullanılabilir.
+                {t('premium.trust')}
               </Text>
             </View>
           )}

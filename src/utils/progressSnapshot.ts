@@ -6,6 +6,8 @@
 // never touched.  A copy is restored with RESTORE_PROGRESS, which runs it
 // through the same migration as a cold start.
 
+import { t } from '../i18n/strings';
+
 export const SNAPSHOT_KEY_PREFIX = '@wordswipe_state_prereset_';
 export const MAX_SNAPSHOTS = 3;
 
@@ -118,7 +120,7 @@ export async function latestSnapshot(storage: SnapshotStorage): Promise<Snapshot
 /** Settings row copy: what the copy holds and when / why it was taken. */
 export function describeSnapshot(info: SnapshotInfo, savedAtText: string): { title: string; subtitle: string } {
   return {
-    title: info.xp !== null ? `Kopyaya Dön · ${info.xp} XP` : 'Kopyaya Dön',
-    subtitle: `${savedAtText} · ${info.origin === 'restore' ? 'geri yüklemeden önce' : 'sıfırlamadan önce'} kaydedildi`,
+    title: info.xp !== null ? t('snapshot.titleXp', { xp: info.xp }) : t('snapshot.title'),
+    subtitle: t(info.origin === 'restore' ? 'snapshot.subRestore' : 'snapshot.subReset', { when: savedAtText }),
   };
 }

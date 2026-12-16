@@ -218,8 +218,8 @@ console.log('\x1b[1m\x1b[36m═════════════════�
 
 const trNorm = (s: string) => s.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase().replace(/\s+/g, ' ').trim();
 const enNorm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
-const answerOf = (q: QuizQuestion) => (q.direction === 'tr-en' ? q.word.word : q.word.translation);
-const optNorm = (q: QuizQuestion) => (q.direction === 'tr-en' ? enNorm : trNorm);
+const answerOf = (q: QuizQuestion) => (q.direction === 'meaning-term' ? q.word.word : q.word.translation);
+const optNorm = (q: QuizQuestion) => (q.direction === 'meaning-term' ? enNorm : trNorm);
 const seeded = (seed: number) => ({ rng: mulberry32(seed) });
 const both = (dir: QuizDirection) => ({ directionFor: () => dir });
 
@@ -262,14 +262,14 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   ];
   const conflicts: Record<number, number[]> = { 1: [2, 3], 2: [1], 3: [1], 4: [5], 5: [4], 6: [7], 7: [6] };
   let bad = 0;
-  for (const dir of ['en-tr', 'tr-en'] as const) {
+  for (const dir of ['term-meaning', 'meaning-term'] as const) {
     for (const target of pool) {
       for (let i = 0; i < 30; i++) {
         const [q] = generateQuiz([target], 'easy', pool, both(dir));
         const shown = new Set(q.options.map(optNorm(q)));
         for (const other of conflicts[target.id] ?? []) {
           const o = pool.find(p => p.id === other)!;
-          if (shown.has(optNorm(q)(dir === 'tr-en' ? o.word : o.translation))) bad++;
+          if (shown.has(optNorm(q)(dir === 'meaning-term' ? o.word : o.translation))) bad++;
         }
       }
     }
@@ -279,11 +279,11 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   // Same English word, different meaning (a custom word next to a built-in).
   const twin = [w(1, 'run', 'işletmek'), w(2, 'run', 'koşmak'), w(3, 'eat', 'yemek'), w(4, 'read', 'okumak'), w(5, 'write', 'yazmak')];
   let twinBad = 0;
-  for (const dir of ['en-tr', 'tr-en'] as const) {
+  for (const dir of ['term-meaning', 'meaning-term'] as const) {
     for (let i = 0; i < 30; i++) {
       const [q] = generateQuiz([twin[0]], 'easy', twin, both(dir));
-      if (dir === 'en-tr' && q.options.some(o => trNorm(o) === 'koşmak')) twinBad++;
-      if (dir === 'tr-en' && q.options.filter(o => enNorm(o) === 'run').length !== 1) twinBad++;
+      if (dir === 'term-meaning' && q.options.some(o => trNorm(o) === 'koşmak')) twinBad++;
+      if (dir === 'meaning-term' && q.options.filter(o => enNorm(o) === 'run').length !== 1) twinBad++;
     }
   }
   expect('G2 a second word spelled the same is never an option', twinBad, 0);
@@ -295,7 +295,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   const pool = [w(1, 'run', 'koşmak'), w(2, 'blank', ''), w(3, '  ', 'boşluk'), w(4, 'pad', '   '),
     w(5, 'eat', 'yemek'), w(6, 'read', 'okumak'), w(7, 'write', 'yazmak')];
   let bad = 0;
-  for (const dir of ['en-tr', 'tr-en'] as const) {
+  for (const dir of ['term-meaning', 'meaning-term'] as const) {
     for (let i = 0; i < 50; i++) {
       const [q] = generateQuiz([pool[0]], 'easy', pool, both(dir));
       if (q.options.some(o => o.trim() === '')) bad++;
@@ -307,8 +307,8 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
 // ── G4: TR→EN — prompt is the meaning, options are English words ──────────────
 {
   console.log('\n\x1b[1mG4: TR→EN direction\x1b[0m');
-  const [q] = generateQuiz([POOL_WITH_DUPES[0]], 'easy', POOL_WITH_DUPES, { ...both('tr-en'), ...seeded(7) });
-  expect('G4 direction is tr-en', q.direction, 'tr-en');
+  const [q] = generateQuiz([POOL_WITH_DUPES[0]], 'easy', POOL_WITH_DUPES, { ...both('meaning-term'), ...seeded(7) });
+  expect('G4 direction is tr-en', q.direction, 'meaning-term');
   expect('G4 prompt is the Turkish meaning', q.prompt, 'başlamak');
   expect('G4 correct option is the English word', q.options[q.correctIndex], 'start');
   expect('G4 begin/commence (also "başlamak") are not options',
@@ -316,7 +316,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('G4 every option is an English word from the pool',
     q.options.every(o => POOL_WITH_DUPES.some(p => p.word === o)), true);
   const [e] = generateQuiz([POOL_WITH_DUPES[0]], 'easy', POOL_WITH_DUPES, seeded(7));
-  expect('G4 default direction stays en-tr', e.direction, 'en-tr');
+  expect('G4 default direction stays en-tr', e.direction, 'term-meaning');
   expect('G4 en-tr prompt is the English word', e.prompt, 'start');
 }
 
@@ -362,14 +362,14 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   }
   let questions = 0, multiCorrect = 0, dupes = 0, notFour = 0, wrongIndex = 0, offPos = 0, distractors = 0;
   const rng = mulberry32(2026);
-  for (const dir of ['en-tr', 'tr-en'] as const) {
+  for (const dir of ['term-meaning', 'meaning-term'] as const) {
     for (const lvl of ['easy', 'medium', 'hard'] as const) {
       const lvlPool = getWordsByLevel(lvl);
       for (const target of lvlPool) {
         const [q] = generateQuiz([target], lvl, lvlPool, { ...both(dir), rng, fallbackPool: vocabulary });
         questions++;
         const n = optNorm(q);
-        const valid = dir === 'en-tr' ? enToTr.get(enNorm(target.word))! : trToEn.get(trNorm(target.translation))!;
+        const valid = dir === 'term-meaning' ? enToTr.get(enNorm(target.word))! : trToEn.get(trNorm(target.translation))!;
         if (q.options.filter(o => valid.has(n(o))).length !== 1) multiCorrect++;
         if (new Set(q.options.map(n)).size !== q.options.length) dupes++;
         if (q.options.length !== 4) notFour++;
@@ -378,7 +378,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
           if (k === q.correctIndex) continue;
           distractors++;
           const samePos = vocabulary.some(v =>
-            (dir === 'en-tr' ? v.translation : v.word) === o && v.partOfSpeech === target.partOfSpeech);
+            (dir === 'term-meaning' ? v.translation : v.word) === o && v.partOfSpeech === target.partOfSpeech);
           if (!samePos) offPos++;
         }
       }
@@ -413,12 +413,12 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
 {
   console.log('\n\x1b[1mG8: chooseDirection — recognition first, then active recall\x1b[0m');
   const p = (over: Partial<WordProgress>): WordProgress => ({ ...emptyProgress(), ...over });
-  expect('G8 never answered → en-tr', chooseDirection(undefined), 'en-tr');
-  expect('G8 seen, never correct → en-tr', chooseDirection(p({ seenCount: 1, wrongCount: 1 })), 'en-tr');
-  expect('G8 one EN→TR success → tr-en next', chooseDirection(p({ correctCount: 1 })), 'tr-en');
-  expect('G8 balanced → en-tr', chooseDirection(p({ correctCount: 2, recallCorrect: 1 })), 'en-tr');
-  expect('G8 recall lagging → tr-en', chooseDirection(p({ correctCount: 3, recallCorrect: 1 })), 'tr-en');
-  expect('G8 difficult → en-tr (recognition scaffold)', chooseDirection(p({ correctCount: 1, isDifficult: true })), 'en-tr');
+  expect('G8 never answered → en-tr', chooseDirection(undefined), 'term-meaning');
+  expect('G8 seen, never correct → en-tr', chooseDirection(p({ seenCount: 1, wrongCount: 1 })), 'term-meaning');
+  expect('G8 one EN→TR success → tr-en next', chooseDirection(p({ correctCount: 1 })), 'meaning-term');
+  expect('G8 balanced → en-tr', chooseDirection(p({ correctCount: 2, recallCorrect: 1 })), 'term-meaning');
+  expect('G8 recall lagging → tr-en', chooseDirection(p({ correctCount: 3, recallCorrect: 1 })), 'meaning-term');
+  expect('G8 difficult → en-tr (recognition scaffold)', chooseDirection(p({ correctCount: 1, isDifficult: true })), 'term-meaning');
 }
 
 // ── G9: in-session re-ask of a missed word ────────────────────────────────────
@@ -435,7 +435,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('G9 one question left → goes to the end (one in between)', b.length === 7 && b[6].word.id === qs[4].word.id, true);
   expect('G9 last question → no re-ask (it would be back to back)', scheduleReask(qs, 5, fresh(5)).length, 6);
   expect('G9 keeps the direction it was missed in',
-    scheduleReask(qs, 0, { ...fresh(0), direction: 'tr-en' })[3].direction, 'tr-en');
+    scheduleReask(qs, 0, { ...fresh(0), direction: 'meaning-term' })[3].direction, 'meaning-term');
 }
 
 // ── P: answer scoring — Policy A (CLAUDE.md, decided 2026-11-28) ─────────────
@@ -573,6 +573,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
 // a component runner (RNTL is not installed); these cases pin the decisions.
 {
   console.log('\n\x1b[1mF: Answer feedback (Faz 2)\x1b[0m');
+  require('../src/i18n/strings').setUiLang('tr');
   let Fb: any = null;
   try { Fb = require('../src/utils/quizFeedback'); } catch {}
   const missing = 'module missing';
@@ -624,7 +625,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('F5 streak milestones are 3, 5 and 10', [2, 4, 9].map(at).join(), 'true,true,true');
   expect('F5 … and nothing in between', [0, 1, 3, 5, 6, 8, 10, 11].map(at).join(), 'false,false,false,false,false,false,false,false');
 
-  expect('F6 a wrong tap is announced with what to do next', Fb ? Fb.WRONG_ANSWER_ANNOUNCEMENT : missing, 'Yanlış. Doğru cevabı seçmeye devam et.');
+  expect('F6 a wrong tap is announced with what to do next', Fb ? Fb.wrongAnswerAnnouncement() : missing, 'Yanlış. Doğru cevabı seçmeye devam et.');
 
   // The "+N puan" bubble belongs to the question that earned it: it must be
   // gone before the 700 ms move to the next question.

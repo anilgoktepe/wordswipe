@@ -1,10 +1,13 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo } from 'react';
 import { View, ActivityIndicator, Platform } from 'react-native';
-import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
+import { NavigationContainer, useNavigationContainerRef, type NavigationState } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useApp } from '../context/AppContext';
 import { useEntitlementSync, useSentenceAwardRecovery } from '../hooks/useSubscription';
-import { getLocalWords } from '../services/vocabularyService';
+import { useVocabulary } from '../hooks/useVocabulary';
+import { deviceUiLang } from '../i18n/device';
+import { setUiLang } from '../i18n/strings';
+import { MeaningLangGate } from '../components/MeaningLangPicker';
 import { LevelSelectionScreen } from '../screens/LevelSelectionScreen';
 import { FlashcardScreen } from '../screens/FlashcardScreen';
 import { QuizScreen } from '../screens/QuizScreen';
@@ -21,8 +24,6 @@ import { TabNavigator } from './TabNavigator';
 import { useDailyReminder } from '../hooks/useDailyReminder';
 import type { LessonKind } from '../utils/activeLesson';
 import type { SessionFocus } from '../utils/adPolicy';
-
-const vocabulary = getLocalWords();
 
 export type RootStackParamList = {
   LevelSelection: undefined;
@@ -51,7 +52,22 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const AppNavigator: React.FC = () => {
   const { state, isLoaded, dispatch } = useApp();
+  // Read through a ref: the notification listener below keeps the first
+  // render's callback, from before the saved meaning language loaded.
+  const { pool } = useVocabulary();
+  const poolRef = useRef(pool);
+  poolRef.current = pool;
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
+
+  // UI language (Phase 2): the user's choice, else the device's.  Set before
+  // any screen renders, so t() is right from the first frame.  A change
+  // remounts the navigator under a new key — every screen re-reads its text —
+  // and the remount starts from the last navigation state, so the user stays
+  // where they were (Settings).
+  const deviceUi = useMemo(deviceUiLang, []);
+  const uiLang = state.uiLang ?? deviceUi;
+  setUiLang(uiLang);
+  const navState = useRef<NavigationState | undefined>(undefined);
 
   // IAP connection + server-verified Premium state (launch and foreground).
   useEntitlementSync(isLoaded);
@@ -71,7 +87,7 @@ export const AppNavigator: React.FC = () => {
   // dispatch and navigationRef are stable references (never change after mount).
   const navigateToChallenge = useCallback(
     (wordId: number) => {
-      const word = vocabulary.find(w => w.id === wordId);
+      const word = poolRef.current.find(w => w.id === wordId);
       if (!word) {
         pendingChallengeWordId.current = null;
         return;
@@ -172,7 +188,12 @@ export const AppNavigator: React.FC = () => {
   const hasLevel = !!state.level;
 
   return (
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer
+      key={uiLang}
+      ref={navigationRef}
+      initialState={navState.current}
+      onStateChange={s => { navState.current = s; }}
+    >
       <Stack.Navigator
         id="root"
         initialRouteName={hasLevel ? 'Main' : 'LevelSelection'}
@@ -240,6 +261,8 @@ export const AppNavigator: React.FC = () => {
           options={{ animation: 'slide_from_right' }}
         />
       </Stack.Navigator>
+      {/* After onboarding, a missing or no-longer-offered meaning language is asked for before any session. */}
+      <MeaningLangGate />
     </NavigationContainer>
   );
 };

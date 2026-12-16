@@ -16,13 +16,17 @@
 // Running it again on its own output changes nothing (idempotent).
 
 import { sanitizeWordProgress, emptyProgress, legacyIntervalDays, MS_PER_DAY, type WordProgress } from './srs';
-import { isValidActiveLesson } from './activeLesson';
+import { normalizeActiveLesson } from './activeLesson';
+import { parseMeaningLang, parseUiLangPref } from '../i18n/languages';
 import { isAppliedAwardList, isPendingAttemptList } from './sentenceAwardLedger';
 import { isQuizStats } from './progressStats';
 import { isReminderPrefs } from './reminderPlan';
 import { isThemePreference } from './theme';
 
-export const SCHEMA_VERSION = 2;
+// 3 (Phase 2): language settings and lesson language added, quiz directions
+// renamed.  Older builds cannot read a rewritten lesson, so the bump makes
+// readSavedState keep the untouched save in BACKUP_KEY on the first load.
+export const SCHEMA_VERSION = 3;
 
 export interface MigrationReport {
   fromSchema: number;
@@ -126,8 +130,24 @@ export function migratePersistedState(
   keep('dailyLessonBonusClaimed', v => typeof v === 'boolean');
   keep('dailyBonusSessionStarted', v => typeof v === 'boolean');
   // A paused lesson (Sprint 8.5): kept whole or dropped whole — a half-valid
-  // lesson could resume on the wrong question.
-  keep('activeLesson', isValidActiveLesson);
+  // lesson could resume on the wrong question.  Phase 2: read in the current
+  // shape (meaning language, direction names).
+  if ('activeLesson' in src && src.activeLesson !== undefined) {
+    const lesson = normalizeActiveLesson(src.activeLesson);
+    if (lesson === undefined) report.invalidFields.push('activeLesson');
+    else out.activeLesson = lesson;
+  }
+  // Languages (Phase 2).  A save from before them is a Turkish user: Turkish
+  // UI and Turkish meanings, exactly as before the update — never switched to
+  // the device language behind their back.  null is a real value: UI "follow
+  // the device", meaning "not chosen yet".  A damaged code becomes null.
+  for (const [key, parse] of [['uiLang', parseUiLangPref], ['meaningLang', parseMeaningLang]] as const) {
+    if (!(key in src) || src[key] === undefined) out[key] = 'tr';
+    else {
+      out[key] = parse(src[key]);
+      if (src[key] !== null && out[key] === null) report.invalidFields.push(key);
+    }
+  }
   // Sentence Builder awards (Sprint 8.5): an invalid list is dropped whole.
   // Dropping the applied list can at worst let an award that is still
   // replayable pay again — never lose XP already added.

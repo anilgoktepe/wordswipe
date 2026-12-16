@@ -1117,6 +1117,7 @@ async function salesScenarios(kit: Kit): Promise<void> {
     listeners: { purchase: ((p: Record<string, unknown>) => Promise<void>) | null };
   };
   let svc: any = null;
+  require('../src/i18n/strings').setUiLang('tr');
   try { svc = require('../src/services/subscriptionService'); } catch (e) { check('S62 subscriptionService loads under the store fakes', false, String(e).slice(0, 200)); return; }
   const realFetch = globalThis.fetch;
   let target: number | null = null;
@@ -1160,11 +1161,20 @@ async function salesScenarios(kit: Kit): Promise<void> {
       // A reinstalled subscriber is free until restored: Settings offers the
       // restore to everyone, not only inside the Premium branch.
       const settingsSrc = fs.readFileSync(path.join(ROOT, 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
-      const subGroup = settingsSrc.slice(settingsSrc.indexOf('title="ABONELİK"'), settingsSrc.indexOf('</SettingsGroup>', settingsSrc.indexOf('title="ABONELİK"')));
+      // Phase 2: the texts moved into src/i18n/strings.ts; the assertion keeps its
+      // shape and pins each key to the original Turkish literal.
+      const STR = require('../src/i18n/strings');
+      const subAt = settingsSrc.indexOf("title={tUpper('settings.sec.subscription')}");
+      const subGroup = settingsSrc.slice(subAt, settingsSrc.indexOf('</SettingsGroup>', subAt));
       check('S62 client: Settings shows "Satın Alımları Geri Yükle" to free users too (outside the isPremium branch)',
-        /\{isPremium \? \([\s\S]*?\) : \([\s\S]*?\)\}\s*<Divider theme=\{theme\} \/>\s*<SettingRow[\s\S]{0,200}?title="Satın Alımları Geri Yükle"[\s\S]{0,120}?onPress=\{handleRestorePurchases\}/.test(subGroup)
-        && (subGroup.match(/Satın Alımları Geri Yükle/g) ?? []).length === 1
-        && /title="WordSwipe Premium"/.test(subGroup));
+        subAt >= 0
+        && STR.tUpper('settings.sec.subscription') === 'ABONELİK'
+        && STR.STRING_TABLES.tr['settings.restorePurchases'] === 'Satın Alımları Geri Yükle'
+        && STR.STRING_TABLES.tr['premium.name'] === 'WordSwipe Premium'
+        && !!STR.STRING_TABLES.en['settings.restorePurchases']
+        && /\{isPremium \? \([\s\S]*?\) : \([\s\S]*?\)\}\s*<Divider theme=\{theme\} \/>\s*<SettingRow[\s\S]{0,200}?title=\{t\('settings\.restorePurchases'\)\}[\s\S]{0,160}?onPress=\{handleRestorePurchases\}/.test(subGroup)
+        && (subGroup.match(/settings\.restorePurchases/g) ?? []).length === 1
+        && /title=\{t\('premium\.name'\)\}/.test(subGroup));
       store.state.purchases = [];
     } finally { await off.stop(); }
 

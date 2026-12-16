@@ -10,12 +10,20 @@
 // already tried on it, the session tally and the in-quiz streak.  No word
 // text beyond the quiz options, and never a user sentence.
 //
+// Phase 2: a lesson keeps the meaning language it started in (`meaningLang`)
+// — its saved options are text in that language — so changing the meaning
+// language in Settings never turns a half-done Turkish quiz into a mixed one.
+// Saves from before Phase 2 have no such field and are Turkish; their quiz
+// directions use the old names ('en-tr' / 'tr-en').  normalizeActiveLesson
+// reads both.
+//
 // Redo sessions (Results "Tekrar Et") and Zorlandıklarım practice are not
 // saved: they use no daily right, and saving them would replace a lesson that
 // did.
 
-import type { QuizDirection } from './quizGenerator';
+import { parseQuizDirection, type QuizDirection } from './quizGenerator';
 import type { QuizTally } from './quizScoring';
+import { parseMeaningLang, type MeaningLang } from '../i18n/languages';
 
 /** Lessons that are saved and can resume — each started from Home. */
 export type SavedLessonKind = 'free-base' | 'free-bonus' | 'premium';
@@ -48,6 +56,8 @@ export interface ActiveLesson {
   kind: SavedLessonKind;
   /** Local day the lesson started (the day whose right it used). */
   day: string;
+  /** The meaning language the lesson's words and saved options are in. */
+  meaningLang: MeaningLang;
   wordIds: number[];
   cardIndex: number;
   quiz: LessonQuizState | null;
@@ -143,7 +153,7 @@ function isStoredQuestion(v: unknown): v is StoredQuestion {
   if (!v || typeof v !== 'object') return false;
   const q = v as Record<string, unknown>;
   return Number.isInteger(q.wordId)
-    && (q.direction === 'en-tr' || q.direction === 'tr-en')
+    && parseQuizDirection(q.direction) !== null
     && typeof q.prompt === 'string'
     && Array.isArray(q.options) && q.options.length > 0 && q.options.every(o => typeof o === 'string')
     && isIndex(q.correctIndex) && (q.correctIndex as number) < q.options.length
@@ -163,15 +173,36 @@ function isQuizState(v: unknown): v is LessonQuizState {
     && typeof q.xpBefore === 'number' && Number.isFinite(q.xpBefore) && q.xpBefore >= 0;
 }
 
-/** A saved lesson the app can trust, or false.  null ("no lesson") is valid. */
-export function isValidActiveLesson(v: unknown): v is ActiveLesson | null {
+/**
+ * A saved lesson the app can trust (current or pre-Phase 2 shape), or false.
+ * null ("no lesson") is valid.  Read it through normalizeActiveLesson.
+ */
+export function isValidActiveLesson(v: unknown): boolean {
   if (v === null) return true;
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const l = v as Record<string, unknown>;
   return typeof l.id === 'string' && l.id !== ''
     && isSavedLessonKind(l.kind)
     && typeof l.day === 'string'
+    && (l.meaningLang === undefined || parseMeaningLang(l.meaningLang) !== null)
     && isIdArray(l.wordIds)
     && isIndex(l.cardIndex)
     && (l.quiz === null || isQuizState(l.quiz));
+}
+
+/**
+ * A saved lesson in the current shape, null for "no lesson", or undefined
+ * when it cannot be trusted (dropped whole: a half-valid lesson could resume
+ * on the wrong question).  A lesson without meaningLang is Turkish; old
+ * direction names become term-meaning / meaning-term.
+ */
+export function normalizeActiveLesson(v: unknown): ActiveLesson | null | undefined {
+  if (!isValidActiveLesson(v)) return undefined;
+  if (v === null) return null;
+  const l = v as ActiveLesson & { meaningLang?: unknown };
+  const quiz = l.quiz && {
+    ...l.quiz,
+    questions: l.quiz.questions.map(q => ({ ...q, direction: parseQuizDirection(q.direction)! })),
+  };
+  return { ...l, meaningLang: parseMeaningLang(l.meaningLang) ?? 'tr', quiz };
 }

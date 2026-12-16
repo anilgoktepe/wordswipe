@@ -29,15 +29,14 @@ import { useApp } from '../context/AppContext';
 import { WeekStrip } from '../components/WeekStrip';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { useLessonStart } from '../hooks/useLessonStart';
-import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
+import { getEffectiveVocab } from '../services/vocabularyService';
+import { useVocabulary } from '../hooks/useVocabulary';
 import { countStudied } from '../utils/progressStats';
 import { pickPracticeWords } from '../utils/practiceQuiz';
 import { Theme, getTheme, spacing, radius, typography, minTouch, motion, elevation } from '../utils/theme';
 import { FREE_SESSION_CAP } from '../utils/monetization';
 import { premiumPromptsAllowed } from '../utils/dailyAllowance';
 import { t, tUpper } from '../i18n/strings';
-
-const vocabulary = getLocalWords();
 
 /** The quiz needs four different answer options. */
 const MIN_QUIZ_WORDS = 4;
@@ -104,6 +103,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation, onSelectTab }) => {
   const theme = getTheme(state.darkMode);
   const reduceMotion = useReduceMotion();
   const lesson = useLessonStart();
+  const { vocabulary } = useVocabulary();
 
   // Entrance: one short fade, skipped under Reduce Motion.
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -142,7 +142,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation, onSelectTab }) => {
   const openQuiz = () => {
     const words = pickPracticeWords(vocabulary, { level: state.level, wordProgress: state.wordProgress });
     if (words.length < MIN_QUIZ_WORDS) {
-      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: 'Tamam' }]);
+      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: t('common.ok') }]);
       return;
     }
     dispatch({ type: 'SET_SESSION_WORDS', words });

@@ -25,6 +25,7 @@
 
 import type { Word } from '../data/vocabulary';
 import { dayString, isNewWord, type WordProgress } from './srs';
+import { t, tn } from '../i18n/strings';
 
 export interface ReminderPrefs {
   enabled: boolean;
@@ -105,9 +106,9 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 function reminderCopy(dueCount: number): { kind: PlannedReminder['kind']; title: string; body: string } {
   if (dueCount > 0) {
-    return { kind: 'review', title: 'Tekrar zamanı', body: `${dueCount} kelimenin tekrar zamanı geldi.` };
+    return { kind: 'review', title: t('reminder.review.title'), body: tn('reminder.review.body', dueCount) };
   }
-  return { kind: 'study', title: 'Kelime zamanı', body: 'Birkaç dakikalık bir ders için iyi bir zaman.' };
+  return { kind: 'study', title: t('reminder.study.title'), body: t('reminder.study.body') };
 }
 
 export function planReminders(input: {
