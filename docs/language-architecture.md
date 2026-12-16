@@ -2,7 +2,7 @@
 
 **Durum:** Phase 2'de **altyapı** uygulandı (dal `feat/wordswipe-global-phase2`, başlangıç
 `6de339e`). Uygulamada sunulan tek anlam dili hâlâ **Türkçe** ve o da **yayına hazır değil**
-(lisans doğrulanmadı). İspanyolca, Portekizce (Brezilya), Fransızca ve Almanca için yalnızca
+(lisans doğrulanmadı). İspanyolca, Brezilya Portekizcesi, Fransızca ve Almanca için yalnızca
 **test fixture'ları** var; kullanıcıya açılmazlar. Gerçek çeviriler Phase 3'ün işidir (§ 8).
 
 Üç ayrı dil kavramı vardır ve birbirine bağlanmaz:
@@ -89,8 +89,13 @@ interface LanguagePack { format: 1; lang: MeaningLang; packVersion: string;
   biçim, desteklenen dil kodu (tam eşleşme), `coreVersion` uyumu, durum, kaynak biçimi,
   `verified` için adı konmuş lisans, bilinmeyen / tekrarlanan `senseId`, boş veya kenarı
   boşluklu anlam, kontrol ve bidi karakterleri, anlam ≤ 60, örnek çeviri ≤ 300 karakter.
-- Geçersiz paket mevcut geçerli paketin **yerine geçmez**. Paket değişince o dilin önbelleği
-  silinir. Önbellek anahtarı `lang@packVersion@coreVersion` — diller ve sürümler liste
+- Geçersiz paket mevcut geçerli paketin **yerine geçmez**. Seçilebilir bir paketin yerine
+  yalnızca yine seçilebilir **ve** kapsamı düşük olmayan bir paket geçer (`registerPack`
+  "status X cannot replace…" / "coverage … is below…" ile reddeder): bozuk veya yarım bir
+  güncelleme çalışan dili sessizce boşaltamaz. Kurulan paket JSON kopyası olarak derinlemesine
+  dondurulur; çağıranın nesnesini sonradan değiştirmesi registry'ye ulaşmaz. Paket değişince o
+  dilin önbelleği silinir. `packVersion` ve `source.name` da görünmez/bidi karakter
+  denetiminden geçer. Önbellek anahtarı `lang@packVersion@coreVersion` — diller ve sürümler liste
   paylaşmaz.
 - `src/content/` ağ erişimi yapmaz; runtime çeviri yok (`language-test` H2).
 - Fixture dosyası (`src/content/packs/fixtures.ts`) uygulama kodundan import edilmez
@@ -126,8 +131,11 @@ interface LanguagePack { format: 1; lang: MeaningLang; packVersion: string;
   ilerleme değil).
 - Dil değiştirmek XP, seri, `wordProgress`, `cardsSeenWordIds`, kişisel kelimeler, quiz
   istatistikleri, tema ve Premium durumunu değiştirmez (`language-test` G3).
-- `SCHEMA_VERSION` 2'de kaldı: migrasyon eksik alanı varsayılanla doldurur, yeni sürüm
-  gerektirmez.
+- `SCHEMA_VERSION` 2 → **3**. Migrasyon eksik alanı varsayılanla zaten dolduruyordu; sürüm
+  yükseltmesinin tek amacı, Phase 2'nin ilk açılışında mevcut tek seferlik yedeğin
+  (`BACKUP_KEY`) alınmasıdır — dil alanları eklenmeden önceki kayıt geri alınabilir kalır.
+  `sanitizeWordProgress` `fromSchema >= 2` koşulunu kullandığı için 3 ile davranışı değişmez
+  (`language-test` G1).
 
 ## 6. Arayüz metni (`src/i18n/strings.ts`)
 
