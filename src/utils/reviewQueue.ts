@@ -8,6 +8,7 @@
 import type { Word } from '../data/vocabulary';
 import { isDue, isNewWord, overdueRatio, masteryOf, MS_PER_DAY, type Mastery, type WordProgress } from './srs';
 import { isMet } from './progressStats';
+import { t, tn } from '../i18n/strings';
 
 type Progress = Record<number, WordProgress>;
 
@@ -161,11 +162,11 @@ export function buildReviewQueue(
 export function reviewSubtitle(q: ReviewQueue): string {
   if (q.mode === 'due') {
     return q.dueCount > q.words.length
-      ? `${q.dueCount} kelimenin tekrar zamanı geldi (bu oturumda ${q.words.length})`
-      : `${q.dueCount} kelimenin tekrar zamanı geldi`;
+      ? tn('review.dueCapped', q.dueCount, { session: q.words.length })
+      : tn('review.due', q.dueCount);
   }
-  if (q.mode === 'practice') return 'Tekrar zamanı gelen yok · ekstra pratik';
-  return q.poolSize > 0 ? 'Bu kelimeleri az önce tekrar ettin' : 'Önce birkaç kelime öğren';
+  if (q.mode === 'practice') return t('review.practice');
+  return q.poolSize > 0 ? t('review.justDone') : t('review.learnFirst');
 }
 
 /**

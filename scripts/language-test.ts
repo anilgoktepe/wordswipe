@@ -648,6 +648,224 @@ test('H2 the content layer works offline: no network, no runtime translation', (
   eq(net.map(f => path.relative(SRC, f)), [], 'files with network access');
 });
 
+// ═══ J. No hard-coded text on active surfaces ════════════════════════════════
+// A scan of the screens, components and text-producing helpers a user sees in
+// the four features.  Out of scope on purpose (they stay Turkish): Sentence
+// Builder, Difficult Words, Discover Words, Word Hunt and the sentence/AI
+// analysis services.
+
+const TSC = require('typescript') as typeof import('typescript');
+type TSNode = import('typescript').Node;
+
+const ACTIVE_FILES = [
+  'screens/HomeScreen.tsx', 'screens/LevelSelectionScreen.tsx', 'screens/FlashcardScreen.tsx',
+  'screens/QuizScreen.tsx', 'screens/ResultsScreen.tsx', 'screens/WordMatchScreen.tsx',
+  'screens/MyWordsScreen.tsx', 'screens/AddWordScreen.tsx', 'screens/StatsScreen.tsx',
+  'screens/SettingsScreen.tsx', 'screens/PremiumScreen.tsx',
+  'navigation/TabNavigator.tsx', 'navigation/AppNavigator.tsx',
+  'components/ActionRow.tsx', 'components/AdBanner.tsx', 'components/AdBanner.native.tsx',
+  'components/BrandSurface.tsx', 'components/Button.tsx', 'components/ConfettiEffect.tsx',
+  'components/GoalRing.tsx', 'components/MeaningLangPicker.tsx', 'components/ModalScroll.tsx',
+  'components/MonetizationModals.tsx', 'components/Notice.tsx', 'components/ProgressBar.tsx',
+  'components/ScreenHeader.tsx', 'components/StageBadge.tsx', 'components/WeekStrip.tsx',
+  'components/XPPopup.tsx',
+  'utils/weekStrip.ts', 'utils/goalRing.ts', 'utils/quizFeedback.ts', 'utils/goalFeedback.ts',
+  'utils/progressSnapshot.ts', 'utils/reviewQueue.ts', 'utils/reminderPlan.ts',
+  'utils/planSavings.ts', 'utils/studyActivity.ts', 'utils/progressStats.ts', 'utils/monetization.ts',
+  'services/streakNotification.ts', 'services/curiosityNotification.ts',
+  'services/subscriptionService.ts', 'services/entitlementService.ts',
+  'services/rewardedAdService.ts', 'services/rewardedAdService.native.ts',
+  'services/adConsent.ts', 'services/adConsent.native.ts',
+  'config/subscriptionProducts.ts',
+];
+
+/** file + exact literal + reason.  Keep this short: it is the list of text that is allowed to be a literal. */
+const TEXT_ALLOWLIST: { file: string; literal: string; reason: string }[] = [
+  { file: 'screens/WordMatchScreen.tsx', literal: 'left', reason: 'column side id, never shown' },
+  { file: 'screens/WordMatchScreen.tsx', literal: 'right', reason: 'column side id, never shown' },
+  { file: 'screens/AddWordScreen.tsx', literal: 'ı', reason: 'the character in the Turkish lower-casing rule (I → ı), not text' },
+  { file: 'components/XPPopup.tsx', literal: 'XP', reason: 'the unit symbol is the same in every language' },
+  { file: 'components/AdBanner.tsx', literal: 'SPONSORED', reason: 'web-only development placeholder; the iOS build uses AdBanner.native.tsx' },
+  { file: 'components/AdBanner.tsx', literal: 'Ad placeholder — here an ad will appear.', reason: 'web-only development placeholder; the iOS build uses AdBanner.native.tsx' },
+];
+
+const TEXT_PROPS = new Set([
+  'title', 'label', 'placeholder', 'subtitle', 'hint', 'message', 'body', 'caption', 'description',
+  'headerTitle', 'tabBarLabel', 'accessibilityLabel', 'accessibilityHint', 'accessibilityValue', 'text',
+]);
+const I18N_FNS = new Set(['t', 'tn', 'tUpper']);
+const HAS_LETTER = /\p{L}/u;
+const TURKISH = /[çğıöşüÇĞİÖŞÜ]/;
+
+type Finding = { rule: string; text: string; line: number };
+
+/** Hard-coded user-facing text in one source file; comments never count (the AST has none). */
+function scanHardCoded(rel: string): Finding[] {
+  const src = read(rel);
+  const sf = TSC.createSourceFile(rel, src, TSC.ScriptTarget.Latest, true, rel.endsWith('x') ? TSC.ScriptKind.TSX : TSC.ScriptKind.TS);
+  const out: Finding[] = [];
+  const seen = new Set<TSNode>();
+  const line = (n: TSNode) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const add = (rule: string, n: TSNode, text: string) => {
+    if (seen.has(n)) return;
+    seen.add(n);
+    const lit = text.replace(/\s+/g, ' ').trim();
+    if (TEXT_ALLOWLIST.some(a => a.file === rel && a.literal === lit)) return;
+    out.push({ rule, text: lit, line: line(n) });
+  };
+  /** A string that is (part of) the key argument of t()/tn()/tUpper(), also through ?: / as / template wrappers. */
+  const isKeyArg = (n: TSNode) => {
+    let c: TSNode = n;
+    while (c.parent && (TSC.isConditionalExpression(c.parent) || TSC.isAsExpression(c.parent) || TSC.isParenthesizedExpression(c.parent)
+        || TSC.isTemplateExpression(c.parent) || TSC.isTemplateSpan(c.parent))) c = c.parent;
+    const p = c.parent;
+    return !!p && TSC.isCallExpression(p) && TSC.isIdentifier(p.expression) && I18N_FNS.has(p.expression.text) && p.arguments[0] === c;
+  };
+  const isStyleValue = (n: TSNode) => {
+    const p = n.parent;
+    return !!p && TSC.isPropertyAssignment(p) && TSC.isIdentifier(p.name) && (p.name.text === 'style' || p.name.text === 'type');
+  };
+  /** A code used as a lookup index (`NAMES[lang ?? 'tr']`), not shown text. */
+  const isIndex = (n: TSNode) => {
+    for (let c: TSNode | undefined = n; c && c.parent; c = c.parent) {
+      if (TSC.isElementAccessExpression(c.parent) && c.parent.argumentExpression === c) return true;
+      if (TSC.isJsxAttribute(c.parent) || TSC.isJsxExpression(c.parent)) return false;
+    }
+    return false;
+  };
+  const isCallArg = (n: TSNode) => !!n.parent && TSC.isCallExpression(n.parent) && n.parent.arguments.includes(n as never);
+  const isComparison = (n: TSNode) => {
+    const p = n.parent;
+    return !!p && TSC.isBinaryExpression(p) && [TSC.SyntaxKind.EqualsEqualsEqualsToken, TSC.SyntaxKind.ExclamationEqualsEqualsToken,
+      TSC.SyntaxKind.EqualsEqualsToken, TSC.SyntaxKind.ExclamationEqualsToken].includes(p.operatorToken.kind);
+  };
+  /** String and template pieces inside `root` that carry letters and are not an i18n key or a comparison operand. */
+  const literalsIn = (root: TSNode, rule: string, skipCallArgs = false) => {
+    const visit = (n: TSNode) => {
+      if (skipCallArgs && TSC.isTemplateExpression(n) && isCallArg(n)) return;
+      if ((TSC.isStringLiteral(n) || TSC.isNoSubstitutionTemplateLiteral(n)) && HAS_LETTER.test(n.text)
+          && !isKeyArg(n) && !isStyleValue(n) && !isComparison(n) && !isIndex(n) && !TSC.isLiteralTypeNode(n.parent)
+          && !(skipCallArgs && (isCallArg(n) || TSC.isArrayLiteralExpression(n.parent)))) add(rule, n, n.text);
+      else if ((TSC.isTemplateHead(n) || TSC.isTemplateMiddle(n) || TSC.isTemplateTail(n)) && HAS_LETTER.test(n.text) && !isKeyArg(n)) add(rule, n, n.text);
+      // nested JSX is scanned by the main walk, with its own rules
+      if (TSC.isJsxElement(n) || TSC.isJsxSelfClosingElement(n) || TSC.isJsxFragment(n)) return;
+      TSC.forEachChild(n, visit);
+    };
+    visit(root);
+  };
+  const visit = (n: TSNode) => {
+    // (a) JSX text children and literals inside {…} children
+    if (TSC.isJsxText(n) && HAS_LETTER.test(n.text)) add('a:jsx-text', n, n.text);
+    if (TSC.isJsxExpression(n) && n.expression && (TSC.isJsxElement(n.parent) || TSC.isJsxFragment(n.parent))) literalsIn(n.expression, 'a:jsx-child', true);
+    // (b) user-facing props and calls
+    if (TSC.isJsxAttribute(n) && TEXT_PROPS.has(n.name.getText(sf)) && n.initializer) literalsIn(n.initializer, 'b:prop');
+    if (TSC.isPropertyAssignment(n) && TEXT_PROPS.has(n.name.getText(sf).replace(/['"]/g, '')) && !TSC.isObjectLiteralExpression(n.initializer)) literalsIn(n.initializer, 'b:field');
+    // Alert.alert(title, message, buttons): the first two arguments and each button's `text`; handlers are code.
+    if (TSC.isCallExpression(n) && /^Alert\.alert$/.test(n.expression.getText(sf))) {
+      n.arguments.slice(0, 2).forEach(a => literalsIn(a, 'b:alert'));
+      const buttons = n.arguments[2];
+      if (buttons && TSC.isArrayLiteralExpression(buttons)) {
+        for (const b of buttons.elements) {
+          if (!TSC.isObjectLiteralExpression(b)) continue;
+          for (const prop of b.properties) {
+            if (TSC.isPropertyAssignment(prop) && prop.name.getText(sf) === 'text') literalsIn(prop.initializer, 'b:alert');
+          }
+        }
+      }
+    }
+    // (c) any string with a Turkish letter
+    if ((TSC.isStringLiteral(n) || TSC.isNoSubstitutionTemplateLiteral(n) || TSC.isTemplateHead(n) || TSC.isTemplateMiddle(n) || TSC.isTemplateTail(n))
+        && TURKISH.test(n.text)) add('c:turkish', n, n.text);
+    TSC.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+for (const rel of ACTIVE_FILES) {
+  test(`J1 ${rel}: no hard-coded user-facing text`, () => {
+    const found = scanHardCoded(rel);
+    ok(found.length === 0, `${found.length} hard-coded literal(s):\n      ` + found.map(f => `${rel}:${f.line} [${f.rule}] ${JSON.stringify(f.text)}`).join('\n      '));
+  });
+}
+
+// ═══ K. Every key a screen asks for exists ═══════════════════════════════════
+// A typo in t('…') would render the raw key (the lookup falls back to it).  The
+// static first-argument keys of t / tn / tUpper anywhere in src/ must exist in
+// both tables; tn needs its `.one` and `.other` forms.  Keys built at run time
+// are checked as explicit families below.
+
+type KeyUse = { file: string; line: number; fn: string; key: string; prefix: boolean };
+
+function staticKeyUses(file: string): KeyUse[] {
+  const src = fs.readFileSync(file, 'utf8');
+  const sf = TSC.createSourceFile(file, src, TSC.ScriptTarget.Latest, true, file.endsWith('x') ? TSC.ScriptKind.TSX : TSC.ScriptKind.TS);
+  const out: KeyUse[] = [];
+  const keysIn = (n: TSNode): { key: string; prefix: boolean }[] => {
+    if (TSC.isStringLiteral(n) || TSC.isNoSubstitutionTemplateLiteral(n)) return [{ key: n.text, prefix: false }];
+    if (TSC.isTemplateExpression(n)) return [{ key: n.head.text, prefix: true }];
+    if (TSC.isConditionalExpression(n)) return [...keysIn(n.whenTrue), ...keysIn(n.whenFalse)];
+    if (TSC.isAsExpression(n) || TSC.isParenthesizedExpression(n)) return keysIn(n.expression);
+    return [];
+  };
+  const visit = (n: TSNode) => {
+    if (TSC.isCallExpression(n) && TSC.isIdentifier(n.expression) && I18N_FNS.has(n.expression.text) && n.arguments.length > 0) {
+      const line = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+      for (const k of keysIn(n.arguments[0])) out.push({ file, line, fn: n.expression.text, ...k });
+    }
+    TSC.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+const KEY_FILES = walk(SRC).filter(f => f !== path.join(SRC, 'i18n', 'strings.ts'));
+const KEY_USES = KEY_FILES.flatMap(staticKeyUses);
+
+test('K1 the scan finds the t() calls it is meant to check', () => {
+  ok(KEY_USES.length > 500, `only ${KEY_USES.length} static key uses found`);
+  ok(KEY_USES.some(u => u.fn === 'tn') && KEY_USES.some(u => u.fn === 'tUpper'), 'tn and tUpper calls are seen');
+});
+
+test('K2 every static t() / tn() / tUpper() key exists in both tables', () => {
+  const tables = S.STRING_TABLES as Record<string, Record<string, string>>;
+  const missing: string[] = [];
+  for (const u of KEY_USES) {
+    const where = `${path.relative(SRC, u.file)}:${u.line} ${u.fn}('${u.key}${u.prefix ? '${…}' : ''}')`;
+    for (const [lang, table] of Object.entries(tables)) {
+      const names = u.fn === 'tn' ? [`${u.key}.one`, `${u.key}.other`] : [u.key];
+      if (u.prefix) {
+        if (!Object.keys(table).some(k => k.startsWith(u.key))) missing.push(`${lang}: ${where} (no key with this prefix)`);
+      } else {
+        for (const name of names) if (!(name in table)) missing.push(`${lang}: ${where} -> ${name}`);
+      }
+    }
+  }
+  eq(missing, [], 'keys used by the app but missing from a table');
+});
+
+test('K3 the keys built at run time exist in both tables', () => {
+  const want: string[] = [];
+  for (let i = 0; i < 7; i++) want.push(`weekStrip.day.${i}`);
+  for (let i = 0; i < 12; i++) want.push(`month.${i}`);
+  for (const pos of ['noun', 'verb', 'adjective', 'adverb', 'phrase']) want.push(`word.pos.${pos}`);
+  for (const lvl of ['easy', 'medium', 'hard']) want.push(`word.level.${lvl}`);
+  for (const [lang, table] of Object.entries(S.STRING_TABLES as Record<string, Record<string, string>>)) {
+    eq(want.filter(k => !(k in table)), [], `${lang}: run-time keys missing`);
+  }
+});
+
+test('K4 the stage badge, curiosity notification and results message families are complete', () => {
+  const tables = S.STRING_TABLES as Record<string, Record<string, string>>;
+  for (const [lang, table] of Object.entries(tables)) {
+    const stages = Object.keys(table).filter(k => /^stage\.[a-z]+$/.test(k));
+    ok(stages.length >= 2, `${lang}: stage names found`);
+    eq(stages.filter(k => !(`${k}.hint` in table)), [], `${lang}: a stage without its hint`);
+    for (let i = 1; i <= 5; i++) eq(['title', 'body'].filter(f => !(`curiosity.${i}.${f}` in table)), [], `${lang}: curiosity.${i}`);
+    ok(Object.keys(table).some(k => k.startsWith('results.msg.')), `${lang}: results messages`);
+  }
+});
+
 // ─── Report ──────────────────────────────────────────────────────────────────
 
 console.log(`\nLanguage architecture: ${passed} passed, ${failed} failed`);

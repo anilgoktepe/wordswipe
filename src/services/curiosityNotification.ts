@@ -15,31 +15,17 @@
 
 import { Word, getWordsByLevel } from '../data/vocabulary';
 import { AppState } from '../context/AppContext';
+import { t } from '../i18n/strings';
 
 // ── Notification text templates ────────────────────────────────────────────────
 // Each template is a function that receives the English word and returns
-// title + body strings (all in Turkish, the app's UI language).
+// title + body strings in the UI language at the moment it is built.
 const TEMPLATES: Array<(word: string) => { title: string; body: string }> = [
-  w => ({
-    title: '🤔 Bu kelimeyi biliyor musun?',
-    body: `"${w}" ne anlama geliyor? Test etmek için dokun!`,
-  }),
-  w => ({
-    title: '📚 Günün Kelimesi',
-    body: `"${w}" kelimesinin Türkçe karşılığını biliyor musun?`,
-  }),
-  w => ({
-    title: '🧠 Hızlı Kelime Testi',
-    body: `"${w}" — anlamını tahmin edebilir misin?`,
-  }),
-  w => ({
-    title: '✨ Bugünün Meydan Okuması',
-    body: `"${w}" kelimesini cümlede kullanabilir misin?`,
-  }),
-  w => ({
-    title: '🎯 Hızlı Soru',
-    body: `"${w}" Türkçede ne demek? Hemen öğren!`,
-  }),
+  w => ({ title: t('curiosity.1.title'), body: t('curiosity.1.body', { word: w }) }),
+  w => ({ title: t('curiosity.2.title'), body: t('curiosity.2.body', { word: w }) }),
+  w => ({ title: t('curiosity.3.title'), body: t('curiosity.3.body', { word: w }) }),
+  w => ({ title: t('curiosity.4.title'), body: t('curiosity.4.body', { word: w }) }),
+  w => ({ title: t('curiosity.5.title'), body: t('curiosity.5.body', { word: w }) }),
 ];
 
 // ── Word selection ─────────────────────────────────────────────────────────────

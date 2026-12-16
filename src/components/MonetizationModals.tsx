@@ -26,6 +26,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { spacing, radius, typography, minTouch, iconSize, lightTheme, elevation } from '../utils/theme';
 import { ModalScroll } from './ModalScroll';
+import { t } from '../i18n/strings';
 
 // ─── Shared token type (subset of the full theme, avoids circular imports) ────
 export interface ModalTheme {
@@ -54,7 +55,7 @@ const CloseButton: React.FC<{ theme: ModalTheme; onPress: () => void }> = ({ the
     onPress={onPress}
     style={styles.closeBtn}
     accessibilityRole="button"
-    accessibilityLabel="Kapat"
+    accessibilityLabel={t('common.close')}
   >
     <Ionicons name="close" size={iconSize.lg} color={theme.textSecondary} />
   </TouchableOpacity>
@@ -116,7 +117,7 @@ export const PremiumGateModal: React.FC<PremiumGateModalProps> = ({
           {/* Dialog headings are capped (the description is not): uncapped,
               "Premium" broke mid-word on an SE at the largest text size. */}
           <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
-            Premium Özellik
+            {t('premiumGate.title')}
           </Text>
           <Text style={[styles.cardFeature, { color: theme.primary }]} maxFontSizeMultiplier={2}>
             {featureTitle}
@@ -131,16 +132,16 @@ export const PremiumGateModal: React.FC<PremiumGateModalProps> = ({
             style={[styles.primaryBtn, { backgroundColor: fillOf(theme) }]}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityLabel="Premium'a Geç"
+            accessibilityLabel={t('premium.upgrade')}
           >
             <MaterialCommunityIcons name="crown" size={18} color={onFillOf(theme)} style={{ marginRight: 8 }} />
-            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Premium'a Geç</Text>
+            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>{t('premium.upgrade')}</Text>
           </TouchableOpacity>
 
           {/* Dismiss */}
           <TouchableOpacity onPress={onClose} style={styles.textBtn} accessibilityRole="button">
             <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
-              Şimdi değil
+              {t('common.notNow')}
             </Text>
           </TouchableOpacity>
         </ModalScroll>
@@ -182,16 +183,16 @@ export const AiConsentModal: React.FC<AiConsentModalProps> = ({
 
         <ModalScroll contentStyle={styles.cardContent}>
           <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={2}>
-            Yapay zekâ analizi için onay
+            {t('aiConsent.title')}
           </Text>
           <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-            Ayrıntılı analiz için yazdığın cümle ve hedef kelime WordSwipe sunucusuna, oradan da analiz için OpenAI'ye gönderilir. Temel dilbilgisi kontrolü cihazında yapılır; cümlen başka bir dilbilgisi hizmetine gönderilmez.{'\n\n'}
-            Cümlen adınla ilişkilendirilmez ve kayıtlara yazılmaz; aynı isteğin iki kez ücretlendirilmemesi için analiz sonucu, aboneliğinle birlikte sunucuda yaklaşık bir saat tutulur ve sonra silinir.
+            {t('aiConsent.body1')}{'\n\n'}
+            {t('aiConsent.body2')}
           </Text>
 
           <TouchableOpacity onPress={onOpenPrivacyPolicy} style={styles.textBtn} accessibilityRole="link">
             <Text style={[styles.textBtnText, { color: theme.primary, textDecorationLine: 'underline' }]}>
-              Gizlilik Politikası
+              {t('common.privacyPolicy')}
             </Text>
           </TouchableOpacity>
 
@@ -201,12 +202,12 @@ export const AiConsentModal: React.FC<AiConsentModalProps> = ({
             activeOpacity={0.85}
             accessibilityRole="button"
           >
-            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>Kabul ediyorum</Text>
+            <Text style={[styles.primaryBtnText, { color: onFillOf(theme) }]}>{t('aiConsent.accept')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity onPress={onDecline} style={styles.textBtn} accessibilityRole="button">
             <Text style={[styles.textBtnText, { color: theme.textSecondary }]}>
-              Şimdi değil
+              {t('common.notNow')}
             </Text>
           </TouchableOpacity>
         </ModalScroll>

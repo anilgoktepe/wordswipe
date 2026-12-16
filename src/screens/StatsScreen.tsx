@@ -16,7 +16,7 @@ import { useVocabulary } from '../hooks/useVocabulary';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { getTheme, spacing, radius, typography } from '../utils/theme';
 import { quizStatsRate, countStudied } from '../utils/progressStats';
-import { t } from '../i18n/strings';
+import { t, tn } from '../i18n/strings';
 
 // At this text size the two tiles stack (as My Words' buttons do).
 const COMPACT_FONT_SCALE = 1.35;
@@ -37,7 +37,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   // Only answers counted since this version: earlier counts may be made up by
   // the pre-Sprint 7 migration (A9, utils/progressStats.ts).
   const quizRate = quizStatsRate(state.quizStats);
-  const quizRateText = quizRate.percent !== null ? `%${quizRate.percent}` : 'Yeterli veri yok';
+  const quizRateText = quizRate.percent !== null ? t('stats.rateValue', { n: quizRate.percent }) : t('stats.rateNone');
 
   const card = [styles.card, { backgroundColor: theme.surface, borderColor: theme.border }];
 
@@ -47,7 +47,7 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
         {/* WordSwipe Global: this is the Profile tab; Settings opens from here. */}
         <ScreenHeader
           title={t('profile.title')}
-          subtitle="Öğrenme yolculuğun"
+          subtitle={t('stats.subtitle')}
           theme={theme}
           right={
             <TouchableOpacity
@@ -68,29 +68,29 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
               accessibilityRole="text"
-              accessibilityLabel={`Çalışma serisi: ${state.streak} gün`}
+              accessibilityLabel={t('home.streakA11y', { n: state.streak })}
             >
               <Ionicons name="flame" size={20} color={theme.streak} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View style={styles.metricText}>
-                <Text style={[styles.metricValue, { color: theme.text }]}>{state.streak} gün</Text>
-                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Çalışma serisi</Text>
+                <Text style={[styles.metricValue, { color: theme.text }]}>{tn('home.streakValue', state.streak)}</Text>
+                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>{t('stats.streakLabel')}</Text>
               </View>
             </View>
             <View
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
               accessibilityRole="text"
-              accessibilityLabel={`Toplam XP: ${state.xp}`}
+              accessibilityLabel={t('home.xpA11y', { n: state.xp })}
             >
               <Ionicons name="star" size={20} color={theme.xp} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View style={styles.metricText}>
-                <Text style={[styles.metricValue, { color: theme.text }]}>{state.xp} XP</Text>
-                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Toplam</Text>
+                <Text style={[styles.metricValue, { color: theme.text }]}>{t('common.xpValue', { n: state.xp })}</Text>
+                <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>{t('stats.total')}</Text>
               </View>
             </View>
           </View>
           <Text style={[styles.note, { color: theme.textSecondary }]}>
-            Kart, Quiz veya Eşleştir bitirdiğin her gün seriye sayılır. XP yalnızca Quiz'de ilk denemede doğru cevaptan gelir. İkisi de İngilizce seviyeni ölçmez.
+            {t('stats.note')}
           </Text>
         </View>
 
@@ -98,10 +98,10 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
           <View style={[card, styles.emptyCard]}>
             <Ionicons name="stats-chart-outline" size={40} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text style={[styles.emptyTitle, { color: theme.text }]} accessibilityRole="header">
-              Henüz istatistik yok
+              {t('stats.emptyTitle')}
             </Text>
             <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-              Bir kart oturumu veya Quiz bitirdiğinde çalıştığın kelimeler ve doğru oranın burada görünür.
+              {t('stats.emptySub')}
             </Text>
           </View>
         ) : (
@@ -109,22 +109,22 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
             {/* ── Words studied + first-attempt rate ── */}
             <View style={card}>
               <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
-                Kelimelerin
+                {t('stats.wordsTitle')}
               </Text>
-              <View style={styles.statRow} accessible accessibilityRole="text" accessibilityLabel={`Çalıştığın kelime: ${studiedCount}`}>
-                <Text style={[styles.label, { color: theme.textSecondary }]}>Çalıştığın kelime</Text>
+              <View style={styles.statRow} accessible accessibilityRole="text" accessibilityLabel={t('home.studiedA11y', { n: studiedCount })}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>{t('stats.studied')}</Text>
                 <Text style={[styles.value, { color: theme.text }]}>{studiedCount}</Text>
               </View>
-              <View style={styles.statRow} accessible accessibilityRole="text" accessibilityLabel={`İlk denemede doğru oranı: ${quizRateText}`}>
-                <Text style={[styles.label, { color: theme.textSecondary }]}>İlk denemede doğru oranı</Text>
+              <View style={styles.statRow} accessible accessibilityRole="text" accessibilityLabel={t('stats.rateA11y', { value: quizRateText })}>
+                <Text style={[styles.label, { color: theme.textSecondary }]}>{t('stats.rateLabel')}</Text>
                 <Text style={[styles.value, { color: theme.text }]}>{quizRateText}</Text>
               </View>
               <Text style={[styles.note, { color: theme.textSecondary }]}>
                 {quizRate.percent !== null
-                  ? 'Her sorunun yalnızca ilk cevabı sayılır.'
-                  : `Oran, en az ${quizRate.needed} test cevabından sonra görünür (şu an ${quizRate.answered}).`}
+                  ? t('stats.rateNoteOk')
+                  : t('stats.rateNoteWait', { needed: quizRate.needed, answered: quizRate.answered })}
                 {state.quizStats.since
-                  ? ' Bu sürümden önceki cevaplar dahil değil.'
+                  ? ` ${t('stats.sinceNote')}`
                   : ''}
               </Text>
             </View>

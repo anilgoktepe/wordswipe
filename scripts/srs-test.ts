@@ -70,6 +70,7 @@ function now(): number { return Date.now(); }
 // ─── Production modules ──────────────────────────────────────────────────────
 // required (not imported) so they load after the fake clock is installed.
 const App = require('../src/context/AppContext') as typeof import('../src/context/AppContext');
+require('../src/i18n/strings').setUiLang('tr');
 const Srs = require('../src/utils/srs') as typeof import('../src/utils/srs');
 const Mig = require('../src/utils/progressMigration') as typeof import('../src/utils/progressMigration');
 const Queue = require('../src/utils/reviewQueue') as typeof import('../src/utils/reviewQueue');
@@ -2570,7 +2571,7 @@ test('RS12 [review P2]: Settings offers every stored copy by its content, not as
   const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
   assert(/listSnapshots\(/.test(settings), 'Settings lists the stored copies');
   assert(/describeSnapshot\(/.test(settings), 'rows are labelled by content');
-  assert(!/Sıfırlamayı Geri Al/.test(settings), 'no row or alert still claims to undo the reset');
+  assert(!/Sıfırlamayı Geri Al/.test(withText(settings)), 'no row or alert still claims to undo the reset');
   assert(/'restore'\)/.test(settings), 'the copy taken before a restore is marked as such');
 });
 
@@ -2823,7 +2824,7 @@ test('GR7: past the goal the real count is kept and read out', () => {
 test('GR4: VoiceOver reads the lesson count in Turkish, with no colour needed', () => {
   const G = goalRingModule();
   const v = (completed: number, target: number) => G.goalRingModel({ completed, target }).accessibilityValue;
-  eq(G.GOAL_RING_LABEL, 'Günlük ders hedefi', 'label');
+  eq(G.goalRingLabel(), 'Günlük ders hedefi', 'label');
   eq(v(0, 2), '2 dersten hiçbiri henüz tamamlanmadı', '0/2');
   eq(v(1, 2), '2 dersten 1 tanesi tamamlandı', '1/2');
   eq(v(2, 2), 'Hedef tamam, 2 ders tamamlandı', '2/2');
@@ -2879,6 +2880,19 @@ test('GR8: Home feeds the ring the real count — Premium 0/1, 1/1, over; free 0
 // Profile shows only what is measured.
 const scr = (f: string) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')
   .replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\/.*$/gm, '');
+// Phase 2: user-facing text lives in src/i18n/strings.ts.  A source assertion on
+// a Turkish literal becomes: the source uses that key, tr[key] is the original
+// literal, and en[key] exists.
+const STR = require('../src/i18n/strings') as typeof import('../src/i18n/strings');
+const usesKey = (src: string, key: string, trText: string, label: string): void => {
+  assert(src.includes(`'${key}'`), `${label}: source uses t('${key}')`);
+  eq((STR.STRING_TABLES.tr as Record<string, string>)[key], trText, `${label}: tr[${key}]`);
+  assert(((STR.STRING_TABLES.en as Record<string, string>)[key] ?? '').length > 0, `${label}: en[${key}] exists`);
+};
+// A source plus the Turkish text of every table key it names: a "the screen
+// never says X" assertion keeps its force after the copy moved out of the file.
+const withText = (src: string): string =>
+  src + '\n' + Object.entries(STR.STRING_TABLES.tr).filter(([k]) => src.includes(`'${k}'`)).map(([, v]) => v).join('\n');
 const activity = () => require('../src/utils/studyActivity');
 const practice = () => require('../src/utils/practiceQuiz');
 
@@ -2956,7 +2970,7 @@ test('ST1: studied words = graded in a quiz or shown as a card; orphan ids ignor
 
 test('ST2: Profile shows only measured numbers — no daily lesson goal, stages or Zorlu', () => {
   const stats = scr('screens/StatsScreen.tsx');
-  assert(!/Günlük hedef|dailyGoal\(|StageBadge|STAGE_ORDER|Zorlu| ders\b/.test(stats), 'old lesson-model copy');
+  assert(!/Günlük hedef|dailyGoal\(|StageBadge|STAGE_ORDER|Zorlu| ders\b/.test(withText(stats)), 'old lesson-model copy');
   assert(/countStudied\(/.test(stats) && /quizStatsRate\(/.test(stats), 'studied words and real quiz accuracy');
   assert(/countStudied\(/.test(scr('screens/HomeScreen.tsx')), 'Home counts the same studied words');
   const strings = scr('i18n/strings.ts');
@@ -3008,19 +3022,23 @@ test('CR4: My Words starts Kartlar and Quiz from the rotation; Premium still tak
 test('P11a: "Yeni Quiz" explains a short pool; only a Home quiz replays as a general quiz', () => {
   const res = scr('screens/ResultsScreen.tsx');
   const h = res.slice(res.indexOf('const handleNewQuiz'), res.indexOf('const leavingRef'));
-  assert(/words\.length < 4\) \{\s*Alert\.alert\(t\('quiz\.notEnough'\), t\('quiz\.notEnoughBody'\), \[\{ text: 'Tamam' \}\]\)/.test(h), 'an alert with a Turkish button, not a silent no-op');
+  assert(/words\.length < 4\) \{\s*Alert\.alert\(t\('quiz\.notEnough'\), t\('quiz\.notEnoughBody'\), \[\{ text: t\('common\.ok'\) \}\]\)/.test(h), 'an alert with an OK button, not a silent no-op');
+  usesKey(h, 'common.ok', 'Tamam', 'the alert button reads Tamam');
   assert(/replay: route\?\.params\?\.source === 'practice' \? 'quiz' : undefined/.test(scr('screens/QuizScreen.tsx')), 'a My Words quiz never replays as a general one');
 });
 
 test('P11b: copy follows the real configuration; the reset says what happens to Word Match', () => {
   const prem = scr('screens/PremiumScreen.tsx');
-  assert(!/\b(5|10) kelime|8, 10, 15 ve 20/.test(prem), 'no hard-coded sizes in Premium');
+  assert(!/\b(5|10) kelime|8, 10, 15 ve 20/.test(withText(prem)), 'no hard-coded sizes in Premium');
   assert(/FREE_SESSION_CAP/.test(prem) && /QUIZ_SIZE/.test(prem), 'Premium reads the caps');
   const set = scr('screens/SettingsScreen.tsx');
-  assert(!/8, 10, 15 ve 20/.test(set), 'no hard-coded sizes in Settings');
+  assert(!/8, 10, 15 ve 20/.test(withText(set)), 'no hard-coded sizes in Settings');
   const reset = set.slice(set.indexOf('const handleReset'), set.indexOf("dispatch({ type: 'RESET_PROGRESS' })"));
   assert(!/ders hakları|zorlandığın/.test(reset), 'no lesson rights or Zorlu wording');
-  assert(/Eşleştir/.test(reset), 'Word Match record is mentioned');
+  assert(/settings\.resetBody1/.test(reset) && /settings\.resetBody2/.test(reset), 'the reset alert is built from the body keys');
+  const T = STR.STRING_TABLES.tr as Record<string, string>;
+  assert(/Eşleştir/.test(T['settings.resetBody2']), 'Word Match record is mentioned');
+  assert(!/ders hakları|zorlandığın/.test(T['settings.resetBody1'] + T['settings.resetBody2'] + T['settings.resetBody3'] + T['settings.resetBody4']), 'no lesson rights or Zorlu wording in the alert text');
 });
 
 test('P11c: no third-party dictionary call from Flashcard; AddWord keeps Kaydet reachable', () => {
@@ -3046,7 +3064,7 @@ test('P11e: the card screen goes home by popping back to Main, not by pushing a 
 // already removed (CR4), the card chip carried the same claim.
 test('P11f: the card shows no level chip for a personal word', () => {
   const fc = scr('screens/FlashcardScreen.tsx');
-  assert(/\{word\.source !== 'custom' \? \(\s*<View style=\{\[styles\.chip[\s\S]{0,200}\{LEVEL_LABEL\[word\.level\]\}/.test(fc), 'level chip only for built-in words');
+  assert(/\{word\.source !== 'custom' \? \(\s*<View style=\{\[styles\.chip[\s\S]{0,200}\{levelLabelOf\(word\.level\)\}/.test(fc), 'level chip only for built-in words');
 });
 
 // Device QA 2026-12-16 (accessibility extra large): Profile's two tiles cut
@@ -3105,7 +3123,7 @@ test('P12b: Results ends the first session on leaving, also through popTo', () =
 // there — no new automatic permission flow anywhere.
 test('P12c: Results makes no automatic reminder offer; Settings still manages the reminder', () => {
   const res = scr('screens/ResultsScreen.tsx');
-  assert(!/shouldOfferReminderAfterSession|requestReminderPermission|Günlük hatırlatma|SET_REMINDER/.test(res), 'no reminder prompt on Results');
+  assert(!/shouldOfferReminderAfterSession|requestReminderPermission|Günlük hatırlatma|SET_REMINDER/.test(withText(res)), 'no reminder prompt on Results');
   const set = scr('screens/SettingsScreen.tsx');
   assert(/const permission = await requestReminderPermission\(\);/.test(set) && /type: 'SET_REMINDER', patch: \{ enabled: true, prompted: true \}/.test(set), 'Settings turns it on with the permission');
   const offenders = fs.readdirSync(path.join(__dirname, '..', 'src', 'screens'))
@@ -3137,8 +3155,10 @@ test('P12d: the XP value is called XP wherever Phase 1 shows it', () => {
   const strings = scr('i18n/strings.ts');
   assert(/'home\.xpA11y': 'Toplam XP: \{n\}'/.test(strings) && /'home\.xpA11y': 'Total XP: \{n\}'/.test(strings), 'Home tile is read as "Toplam XP" / "Total XP"');
   assert(!/'summary\.note': '[^']*([Pp]uan|[Pp]oints)/.test(strings), 'card summary note says XP');
-  assert(/<Text style=\{\[styles\.metricValue, \{ color: theme\.text \}\]\}>\{state\.xp\} XP<\/Text>/.test(scr('screens/StatsScreen.tsx')), 'Profile tile: "N XP"');
-  assert(/\{sessionXp\} XP<\/Text>/.test(scr('screens/ResultsScreen.tsx')), 'Results: "N XP"');
+  const T = STR.STRING_TABLES.tr as Record<string, string>;
+  eq(T['common.xpValue'], '{n} XP', 'common.xpValue is "N XP"');
+  assert(/<Text style=\{\[styles\.metricValue, \{ color: theme\.text \}\]\}>\{t\('common\.xpValue', \{ n: state\.xp \}\)\}<\/Text>/.test(scr('screens/StatsScreen.tsx')), 'Profile tile: "N XP"');
+  assert(/\{t\('common\.xpValue', \{ n: sessionXp \}\)\}<\/Text>/.test(scr('screens/ResultsScreen.tsx')), 'Results: "N XP"');
   assert(/\+\{amount\} XP<\/Text>/.test(scr('components/XPPopup.tsx')), 'Quiz bubble: "+N XP"');
 });
 
@@ -3148,12 +3168,13 @@ test('P12d: the XP value is called XP wherever Phase 1 shows it', () => {
 // "öğrendiğin" (glossary WM8).
 test('P12e: Profile notes are short and keep their meaning', () => {
   const st = scr('screens/StatsScreen.tsx');
-  const notes = [...st.matchAll(/<Text style=\{\[styles\.note, \{ color: theme\.textSecondary \}\]\}>\s*([^<{]+?)\s*<\/Text>/g)].map(m => m[1].trim());
-  const streak = notes.find(n => /Eşleştir/.test(n)) ?? '';
+  usesKey(st, 'stats.note', STR.STRING_TABLES.tr['stats.note'], 'the streak note comes from the table');
+  assert(/<Text style=\{\[styles\.note, \{ color: theme\.textSecondary \}\]\}>\s*\{t\('stats\.note'\)\}\s*<\/Text>/.test(st), 'the streak note is rendered');
+  const streak = STR.STRING_TABLES.tr['stats.note'];
   assert(streak.length > 0 && streak.length <= 150, `streak note ≤ 150 chars (is ${streak.length}): ${streak}`);
   for (const must of ['Kart', 'Quiz', 'Eşleştir', 'XP yalnızca', 'ilk denemede', 'seviyeni']) assert(streak.includes(must), `streak note keeps "${must}"`);
-  assert(!/öğren(ilen|diğin)|pekiştir/i.test(st), 'no learned/consolidated claim');
-  assert(!/tekrar denemeler dahil değildir/.test(st), 'first-attempt note is the short one');
+  assert(!/öğren(ilen|diğin)|pekiştir/i.test(withText(st)), 'no learned/consolidated claim');
+  assert(!/tekrar denemeler dahil değildir/.test(st + Object.values(STR.STRING_TABLES.tr).join('\n')), 'first-attempt note is the short one');
 });
 
 // Device/simulator QA: with the keyboard up the bottom Kaydet sat under it on
@@ -3177,12 +3198,14 @@ test('P12f: AddWord can be saved with the keyboard up; fields never select-all o
 // pinned here (the pure rules are in quiz-test P/T/F).
 test('P12g: Quiz header counts first attempts and says so; retries and re-asks are not scored', () => {
   const qz = scr('screens/QuizScreen.tsx');
-  assert(/accessibilityLabel=\{`İlk denemede: \$\{tally\.correct\} doğru, \$\{tally\.incorrect\} yanlış`\}/.test(qz), 'header pills read as first-attempt counts');
+  assert(/accessibilityLabel=\{t\('quiz\.firstTry', \{ correct: tally\.correct, wrong: tally\.incorrect \}\)\}/.test(qz), 'header pills read as first-attempt counts');
+  usesKey(qz, 'quiz.firstTry', 'İlk denemede: {correct} doğru, {wrong} yanlış', 'first-attempt pill label');
   assert(/computeAnswerXp\(\{ isFirstAttempt: isFirstAttempt && graded,/.test(qz), 'XP and combo only for a graded first attempt');
   assert(/const graded = !q\.reask;/.test(qz), 'a re-ask is not graded');
   eq((qz.match(/commitTally\(tallyAnswer\(tallyRef\.current, \{ wordId: q\.word\.id, graded, isFirstAttempt, correct: (true|false) \}\)\)/g) ?? []).length, 2, 'both taps go through tallyAnswer');
   assert(/if \(score\.newStreak !== null\) setStreak\(score\.newStreak\);/.test(qz), 'a retry leaves the combo alone');
-  assert(/valueText=\{`Soru \$\{currentQ \+ 1\} \/ \$\{questions\.length\}`\}/.test(qz), 'progress counts questions (re-asks included), not the score');
+  assert(/valueText=\{t\('quiz\.questionOf', \{ n: currentQ \+ 1, total: questions\.length \}\)\}/.test(qz), 'progress counts questions (re-asks included), not the score');
+  usesKey(qz, 'quiz.questionOf', 'Soru {n} / {total}', 'progress value text');
 });
 
 // Simulator QA (final gate): editing "bridge", the first tap on the meaning
@@ -3214,8 +3237,9 @@ test('P12i: large text — Profile values stay in the card, Results words do not
   assert(/  label: \{ \.\.\.typography\.body, fontSize: 15, flexShrink: 1 \},/.test(st), 'Profile row label wraps');
   const res = scr('screens/ResultsScreen.tsx');
   assert(/<Text style=\{\[styles\.heading, \{ color: theme\.text \}\]\} accessibilityRole="header" maxFontSizeMultiplier=\{1\.6\}>/.test(res), 'Results heading capped');
-  assert(/<Text maxFontSizeMultiplier=\{1\.6\} style=\{\[styles\.xpLabel, \{ color: theme\.text \}\]\}>Bu testte kazanılan<\/Text>/.test(res)
-    && /<Text maxFontSizeMultiplier=\{1\.6\} style=\{\[styles\.xpValue, \{ color: theme\.text \}\]\}>\{sessionXp\} XP<\/Text>/.test(res), 'Results XP row capped');
+  assert(/<Text maxFontSizeMultiplier=\{1\.6\} style=\{\[styles\.xpLabel, \{ color: theme\.text \}\]\}>\{t\('results\.xpLabel'\)\}<\/Text>/.test(res)
+    && /<Text maxFontSizeMultiplier=\{1\.6\} style=\{\[styles\.xpValue, \{ color: theme\.text \}\]\}>\{t\('common\.xpValue', \{ n: sessionXp \}\)\}<\/Text>/.test(res), 'Results XP row capped');
+  usesKey(res, 'results.xpLabel', 'Bu testte kazanılan', 'Results XP label');
 });
 
 test('P11d: award recovery asks the server only for Premium with real pending attempts', () => {
@@ -3537,11 +3561,11 @@ test('FL9 [C1, C3]: neither Stats nor Home shows a daily goal; Premium claims no
   const stats = read('StatsScreen.tsx');
   assert(!/dailyGoal\(/.test(stats), 'Stats shows no daily goal');
   assert(!/dailyProgress, goalTotal|todayProgress/.test(stats), 'Stats does not count words for a goal');
-  assert(!/Günlük hedef|ders`/.test(stats), 'Stats has no lesson-goal label');
+  assert(!/Günlük hedef|ders`/.test(withText(stats)), 'Stats has no lesson-goal label');
   const home = read('HomeScreen.tsx');
   assert(!/dailyGoal\(|<GoalRing/.test(home), 'Home shows no daily goal');
   const premium = read('PremiumScreen.tsx');
-  assert(!/günde iki ders|günde bir ders|Günlük ders sınırı yok/.test(premium), 'Premium claims no daily lesson limit');
+  assert(!/günde iki ders|günde bir ders|Günlük ders sınırı yok/.test(withText(premium)), 'Premium claims no daily lesson limit');
 });
 
 test('X8 [C4]: a wrong-words redo cannot pay a word already paid today; a missed word pays once', () => {

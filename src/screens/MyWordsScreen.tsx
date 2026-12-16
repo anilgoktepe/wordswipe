@@ -18,7 +18,7 @@ import { Button } from '../components/Button';
 import { getTheme, spacing, radius, typography, minTouch } from '../utils/theme';
 import { QUIZ_SIZE, pickCustomSession } from '../utils/practiceQuiz';
 import { MIN_PAIRS } from '../games/wordmatch/engine';
-import { getUiLang, t } from '../i18n/strings';
+import { getUiLang, t, tn } from '../i18n/strings';
 import { LANGUAGE_NAMES, langBadge, wordMeaningLang, type MeaningLang } from '../i18n/languages';
 import { useVocabulary } from '../hooks/useVocabulary';
 import { customWordsIn } from '../utils/meaningVocab';
@@ -90,7 +90,7 @@ function WordCard({
           onPress={onDelete}
           style={styles.deleteBtn}
           accessibilityRole="button"
-          accessibilityLabel={`${word.word} kelimesini sil`}
+          accessibilityLabel={t('myWords.deleteA11y', { word: word.word })}
         >
           <Ionicons name="trash-outline" size={20} color={theme.textSecondary} />
         </TouchableOpacity>
@@ -147,12 +147,12 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleDelete = (word: Word) => {
     Alert.alert(
-      'Kelimeyi sil',
-      `"${word.word}" kelimesini listenden kaldırmak istiyor musun?`,
+      t('myWords.deleteTitle'),
+      t('myWords.deleteBody', { word: word.word }),
       [
-        { text: 'İptal', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Sil',
+          text: t('myWords.delete'),
           style: 'destructive',
           onPress: () => dispatch({ type: 'DELETE_CUSTOM_WORD', wordId: word.id }),
         },
@@ -210,7 +210,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
         </Text>
       ) : null}
       <Text style={[styles.count, { color: theme.textSecondary }]}>
-        {listed.length} kendi kelimen · En yeni en üstte
+        {tn('myWords.listCount', listed.length)}
       </Text>
     </View>
   ) : null;
@@ -218,13 +218,13 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   const listEmpty = (
     <View style={styles.empty}>
       <Ionicons name="bookmark-outline" size={48} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-      <Text style={[styles.emptyTitle, { color: theme.text }]}>Henüz kelime eklemedin</Text>
+      <Text style={[styles.emptyTitle, { color: theme.text }]}>{t('myWords.emptyTitle')}</Text>
       <Text style={[styles.emptyDesc, { color: theme.textSecondary }]}>
-        Dışarıda karşılaştığın İngilizce kelimeleri buraya ekle.{'\n'}
-        Öğrenme akışında otomatik olarak karşına çıkarız.
+        {t('myWords.emptyDesc1')}{'\n'}
+        {t('myWords.emptyDesc2')}
       </Text>
       <Button
-        title="İlk kelimeni ekle"
+        title={t('myWords.addFirst')}
         onPress={() => navigation.navigate('AddWord')}
         theme={theme}
         size="lg"
@@ -236,15 +236,15 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: theme.background }]}>
       <ScreenHeader
-        title="Kelimelerim"
+        title={t('feature.myWords.title')}
         theme={theme}
         right={
           <Button
-            title="Ekle"
+            title={t('myWords.add')}
             size="sm"
             theme={theme}
             onPress={() => navigation.navigate('AddWord')}
-            accessibilityLabel="Kelime ekle"
+            accessibilityLabel={t('myWords.addA11y')}
             maxFontSizeMultiplier={1.5}
             icon={<Ionicons name="add" size={20} color={theme.onPrimary} />}
           />

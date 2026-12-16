@@ -32,10 +32,10 @@ const { width } = Dimensions.get('window');
 
 // Based on the first-attempt rate; never shames, always points to the next step.
 const motivationalMessages = [
-  { min: 90, text: 'Çok güzel bir tur. Böyle devam!' },
-  { min: 70, text: 'İyi gidiyorsun. Düzenli tekrar işe yarar.' },
-  { min: 50, text: 'İyi bir başlangıç. Yanlış bildiklerini birlikte tekrar edebilirsin.' },
-  { min: 0, text: 'Yeni kelimeler en çok tekrarla yerleşir. İstersen yanlışlarını hemen bir daha çalış.' },
+  { min: 90, text: () => t('results.msg.90') },
+  { min: 70, text: () => t('results.msg.70') },
+  { min: 50, text: () => t('results.msg.50') },
+  { min: 0, text: () => t('results.msg.0') },
 ];
 
 const MAX_WRONG_CHIPS = 6;
@@ -116,8 +116,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   const successRate = total > 0 ? Math.round((correct / total) * 100) : 0;
 
   const message =
-    motivationalMessages.find(m => successRate >= m.min)?.text ??
-    motivationalMessages[motivationalMessages.length - 1].text;
+    (motivationalMessages.find(m => successRate >= m.min) ?? motivationalMessages[motivationalMessages.length - 1]).text();
 
   // ── Ad eligibility ──────────────────────────────────────────────────────────
   // Frozen in a ref at mount so the banner stays visible for the entire screen
@@ -234,7 +233,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   const handleNewQuiz = () => {
     const words = pickPracticeWords(vocabulary, { level: state.level, wordProgress: state.wordProgress });
     if (words.length < 4) {
-      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: 'Tamam' }]);
+      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: t('common.ok') }]);
       return;
     }
     dispatch({ type: 'SET_SESSION_WORDS', words });
@@ -269,7 +268,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <Animated.View style={{ opacity: fadeAnim }}>
             <Text style={[styles.heading, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={1.6}>
-              Test tamamlandı
+              {t('results.title')}
             </Text>
 
             {/* First-attempt result — the real rate, as a ring on the brand surface */}
@@ -277,21 +276,21 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
               <View
                 accessible
                 accessibilityRole="text"
-                accessibilityLabel={`İlk denemede doğru: yüzde ${successRate}. ${correct} doğru, ${incorrect} yanlış.`}
+                accessibilityLabel={t('results.firstTryA11y', { rate: successRate, correct, wrong: incorrect })}
                 style={styles.summaryInner}
               >
                 <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                   <FirstAttemptRing percent={successRate} />
                 </View>
-                <Text style={styles.summaryLabel}>İlk denemede doğru</Text>
+                <Text style={styles.summaryLabel}>{t('results.firstTry')}</Text>
                 <View style={styles.countRow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                   <View style={styles.countChip}>
                     <Ionicons name="checkmark-circle" size={18} color={brand.onBrand} />
-                    <Text style={styles.countText} maxFontSizeMultiplier={1.4}>{correct} doğru</Text>
+                    <Text style={styles.countText} maxFontSizeMultiplier={1.4}>{t('results.correctCount', { n: correct })}</Text>
                   </View>
                   <View style={styles.countChip}>
                     <Ionicons name="close-circle" size={18} color={brand.onBrand} />
-                    <Text style={styles.countText} maxFontSizeMultiplier={1.4}>{incorrect} yanlış</Text>
+                    <Text style={styles.countText} maxFontSizeMultiplier={1.4}>{t('results.wrongCount', { n: incorrect })}</Text>
                   </View>
                 </View>
               </View>
@@ -306,15 +305,15 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
                   style={[styles.xpRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
                   accessible
                   accessibilityRole="text"
-                  accessibilityLabel={`Bu testte kazanılan: ${sessionXp} XP`}
+                  accessibilityLabel={t('results.xpA11y', { n: sessionXp })}
                 >
                   <Ionicons name="star" size={22} color={theme.xp} />
-                  <Text maxFontSizeMultiplier={1.6} style={[styles.xpLabel, { color: theme.text }]}>Bu testte kazanılan</Text>
-                  <Text maxFontSizeMultiplier={1.6} style={[styles.xpValue, { color: theme.text }]}>{sessionXp} XP</Text>
+                  <Text maxFontSizeMultiplier={1.6} style={[styles.xpLabel, { color: theme.text }]}>{t('results.xpLabel')}</Text>
+                  <Text maxFontSizeMultiplier={1.6} style={[styles.xpValue, { color: theme.text }]}>{t('common.xpValue', { n: sessionXp })}</Text>
                 </View>
                 {sessionXp === 0 && correct > 0 && (
                   <Text style={[styles.note, { color: theme.textSecondary }]}>
-                    Bu kelimelerin XP'si bugün zaten alındı.
+                    {t('results.xpAlready')}
                   </Text>
                 )}
               </View>
@@ -325,7 +324,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
               <View style={styles.noteRow}>
                 <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                 <Text style={[styles.note, styles.noteFlex, { color: theme.textSecondary }]}>
-                  Yanlıştan sonra bulduğun doğru cevaplar XP kazandırmaz ve üst üste doğru sayılmaz.
+                  {t('results.policyA')}
                 </Text>
               </View>
             )}
@@ -334,7 +333,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
             {wrongCount > 0 && (
               <View style={styles.wrongBlock}>
                 <Text style={[styles.sectionTitle, { color: theme.text }]} accessibilityRole="header">
-                  Yanlış bildiklerin ({wrongCount})
+                  {t('results.wrongTitle', { n: wrongCount })}
                 </Text>
                 <View style={styles.chips}>
                   {wrongWords.slice(0, MAX_WRONG_CHIPS).map(w => (
@@ -356,7 +355,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
             {/* Next step: one filled primary; every other path is a quiet ghost button */}
             <View style={styles.buttons}>
               <Button
-                title="Devam Et"
+                title={t('common.continue')}
                 onPress={handleNewLesson}
                 theme={theme}
                 size="lg"
@@ -364,7 +363,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
               />
               {wrongCount > 0 && (
                 <Button
-                  title={`Yanlışlarını Yeniden Çalış (${wrongCount})`}
+                  title={t('results.retryWrong', { n: wrongCount })}
                   onPress={handleRetryWrong}
                   variant="ghost"
                   theme={theme}
@@ -383,7 +382,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
               {/* Extra practice — free for everyone, no ad (2026-12-15).  Only a
                   lesson quiz is a lesson; any other quiz offers its words as cards. */}
               <Button
-                title={isSavedLessonKind(route?.params?.kind) ? 'Dersi Yeniden Çalış' : t('results.studyCards')}
+                title={isSavedLessonKind(route?.params?.kind) ? t('results.redoLesson') : t('results.studyCards')}
                 onPress={handleRetry}
                 variant="ghost"
                 theme={theme}

@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Theme, brand, typography } from '../utils/theme';
-import { WEEK_STRIP_LABEL, weekStripModel } from '../utils/weekStrip';
+import { weekStripLabel, weekStripModel } from '../utils/weekStrip';
 
 interface WeekStripProps {
   now: number;
@@ -39,7 +39,7 @@ export const WeekStrip: React.FC<WeekStripProps> = ({ now, streak, lastStudyDate
     <View
       accessible
       accessibilityRole="text"
-      accessibilityLabel={`${WEEK_STRIP_LABEL}. ${model.accessibilityValue}`}
+      accessibilityLabel={`${weekStripLabel()}. ${model.accessibilityValue}`}
       style={styles.row}
     >
       {model.days.map(day => (

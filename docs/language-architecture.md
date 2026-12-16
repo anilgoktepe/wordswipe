@@ -144,7 +144,34 @@ interface LanguagePack { format: 1; lang: MeaningLang; packVersion: string;
 
 ## 7. Ekran entegrasyonu
 
-_(Phase 2 ekran bağlantısı tamamlandığında doldurulacak.)_
+- **Tek kelime yolu:** `src/utils/meaningVocab.ts` (saf) + `src/hooks/useVocabulary.ts`.
+  `sessionPool(lang, customWords)` = sunulan paketin kelimeleri + **yalnızca o dildeki**
+  kişisel kelimeler. Etiketsiz eski kişisel kelime Türkçe sayılır; bozuk etiketli kelime hiçbir
+  oturuma girmez ama Kelimelerim'de `?` rozetiyle görünür. Aktif ekranlardaki modül düzeyi
+  `getLocalWords()` kaldırıldı (`language-test` I7 bunu korur).
+- **Arayüz dili:** `AppNavigator` `state.uiLang ?? cihaz dili` ile `setUiLang` çağırır;
+  değişimde `NavigationContainer` yeni anahtarla yeniden kurulur ve son gezinme durumundan
+  başlar (kullanıcı Ayarlar'da kalır; kaydırma konumu sıfırlanır).
+- **Anlam dili seçimi:** onboarding'de (`LevelSelectionScreen`) anlam dili açıkça gösterilir;
+  tek dil sunuluyorsa metin olarak ("Kelime anlamları: Türkçe"), birden fazlaysa seçim
+  listesi. Cihaz dili sunulan bir paketle eşleşiyorsa önceden seçilir, yoksa seçilmeden
+  ilerlenemez. Kayıtlı dil artık sunulmuyorsa `MeaningLangGate` oturumdan önce yeniden sorar.
+- **Ayarlar:** "Uygulama dili" (Cihaz dili / Türkçe / English) ve "Kelime anlamlarının dili"
+  (yalnızca sunulan paketler, endonim ile). Duraklatılmış dersin dili farklıysa not gösterilir.
+- **Dersler:** `START_LESSON` dersi **kelimelerin diline** sabitler; devam eden ders kendi
+  dilinin havuzundan çözülür. Dili artık sunulmayan ders güvenle atılır; ilerleme İngilizce
+  kelime id'sine bağlı olduğu için kaybolmaz.
+- **Quiz:** çeldiriciler oturumun dil paketinden; rozet, yönerge ve erişilebilirlik metni
+  anlam dilinin adını kullanır. Çok kelimeli seçenekler satır sınırı olmadan sarar.
+- **Flashcard:** anlam ve varsa örnek çevirisi seçili dilden; çeviri yoksa hiçbir örnek
+  çevirisi gösterilmez. TTS her zaman İngilizce (`en-US`).
+- **Word Match:** havuz ve sağ sütun başlığı anlam diline göre; başka dildeki kişisel
+  kelimeler dışarıda kaldığında boş durum bunu açıklar; 3 satır sınırı kaldırıldı.
+- **Kelimelerim / AddWord:** tüm kişisel kelimeler listelenir, farklı dildekiler metin
+  rozetiyle; yeni kelime seçili anlam dilini kaydeder, düzenleme kelimenin kendi dilini
+  korur; tekrar denetimi dil başınadır; Türkçe I/İ küçültmesi yalnızca Türkçe kelimelerde.
+- **Sayılar:** Ana sayfa / Profil / Ayarlar sayaçları = geçerli dilin yerleşik kelimeleri +
+  tüm kişisel kelimeler.
 
 ## 8. Phase 3: gerçek dil paketi ekleme
 

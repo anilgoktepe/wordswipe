@@ -573,6 +573,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
 // a component runner (RNTL is not installed); these cases pin the decisions.
 {
   console.log('\n\x1b[1mF: Answer feedback (Faz 2)\x1b[0m');
+  require('../src/i18n/strings').setUiLang('tr');
   let Fb: any = null;
   try { Fb = require('../src/utils/quizFeedback'); } catch {}
   const missing = 'module missing';
@@ -624,7 +625,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('F5 streak milestones are 3, 5 and 10', [2, 4, 9].map(at).join(), 'true,true,true');
   expect('F5 … and nothing in between', [0, 1, 3, 5, 6, 8, 10, 11].map(at).join(), 'false,false,false,false,false,false,false,false');
 
-  expect('F6 a wrong tap is announced with what to do next', Fb ? Fb.WRONG_ANSWER_ANNOUNCEMENT : missing, 'Yanlış. Doğru cevabı seçmeye devam et.');
+  expect('F6 a wrong tap is announced with what to do next', Fb ? Fb.wrongAnswerAnnouncement() : missing, 'Yanlış. Doğru cevabı seçmeye devam et.');
 
   // The "+N puan" bubble belongs to the question that earned it: it must be
   // gone before the 700 ms move to the next question.

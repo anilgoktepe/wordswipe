@@ -25,7 +25,7 @@ import { getUiLang, t } from '../i18n/strings';
 import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
 import { computeAnswerXp, wrongAnswerStreak, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
 import {
-  correctAnswerFeedback, xpPopupAnchor, hintFitsAbove, createAnswerAdvance, ANSWER_ADVANCE_MS, WRONG_ANSWER_ANNOUNCEMENT,
+  correctAnswerFeedback, xpPopupAnchor, hintFitsAbove, createAnswerAdvance, ANSWER_ADVANCE_MS, wrongAnswerAnnouncement,
 } from '../utils/quizFeedback';
 import { getTheme, toneColors, spacing, radius, typography, elevation, minTouch, motion } from '../utils/theme';
 import { SoundService } from '../utils/sound';
@@ -333,7 +333,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       shake();
       haptic('error');
       SoundService.playWrong();
-      AccessibilityInfo.announceForAccessibility(WRONG_ANSWER_ANNOUNCEMENT);
+      AccessibilityInfo.announceForAccessibility(wrongAnswerAnnouncement());
       const wrongStreak = wrongAnswerStreak({ graded });
       if (wrongStreak !== null) setStreak(wrongStreak);
       setWrongIndices(prev => [...prev, index]);
@@ -379,7 +379,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   if (questions.length === 0) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background, alignItems: 'center', justifyContent: 'center' }]}>
-        <Text style={{ color: theme.text, fontSize: 16 }}>Quiz hazırlanıyor...</Text>
+        <Text style={{ color: theme.text, fontSize: 16 }}>{t('quiz.preparing')}</Text>
       </View>
     );
   }
@@ -407,7 +407,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const hasWrongAttempt = wrongIndices.length > 0;
   const showHint = hasWrongAttempt && !isAnsweredCorrectly;
   const hintAbove = hintFitsAbove({ room: hintRoom, hintHeight });
-  const hint = <Notice tone="neutral" icon="bulb-outline" message="Doğru cevabı seçmeye devam et" theme={theme} />;
+  const hint = <Notice tone="neutral" icon="bulb-outline" message={t('quiz.keepGoing')} theme={theme} />;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -419,7 +419,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             onPress={openExitModal}
             style={styles.backBtn}
             accessibilityRole="button"
-            accessibilityLabel="Testten çık"
+            accessibilityLabel={t('quiz.exit')}
           >
             <Ionicons name="close" size={22} color={theme.textSecondary} />
           </TouchableOpacity>
@@ -428,11 +428,11 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               value={currentQ + 1}
               max={questions.length}
               theme={theme}
-              accessibilityLabel="Test ilerlemesi"
-              valueText={`Soru ${currentQ + 1} / ${questions.length}`}
+              accessibilityLabel={t('quiz.progressLabel')}
+              valueText={t('quiz.questionOf', { n: currentQ + 1, total: questions.length })}
             />
             <Text maxFontSizeMultiplier={1.5} style={[styles.progressCount, { color: theme.textSecondary }]}>
-              Soru {currentQ + 1} / {questions.length}
+              {t('quiz.questionOf', { n: currentQ + 1, total: questions.length })}
             </Text>
           </View>
           <View
@@ -440,7 +440,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             accessible
             // First attempts only (tallyAnswer): a retry turns its option
             // green but does not move ✓ — the label says what is counted.
-            accessibilityLabel={`İlk denemede: ${tally.correct} doğru, ${tally.incorrect} yanlış`}
+            accessibilityLabel={t('quiz.firstTry', { correct: tally.correct, wrong: tally.incorrect })}
           >
             <View style={[styles.scorePill, { backgroundColor: theme.correctLight }]}>
               <Ionicons name="checkmark" size={14} color={theme.correct} />
@@ -466,15 +466,15 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               <View
                 style={styles.reaskRow}
                 accessible
-                accessibilityLabel="Yeniden soru, XP yok"
-                accessibilityHint="Bu soru tekrar için soruluyor; XP kazandırmaz, üst üste doğru sayını değiştirmez."
+                accessibilityLabel={t('quiz.reaskA11y')}
+                accessibilityHint={t('quiz.reaskHint')}
               >
                 <View style={[styles.reaskChip, { backgroundColor: toneColors(theme, 'info').bg }]}>
                   <Ionicons name="repeat" size={14} color={toneColors(theme, 'info').fg} />
-                  <Text maxFontSizeMultiplier={1.5} style={[styles.reaskChipText, { color: toneColors(theme, 'info').fg }]}>Yeniden soru</Text>
+                  <Text maxFontSizeMultiplier={1.5} style={[styles.reaskChipText, { color: toneColors(theme, 'info').fg }]}>{t('quiz.reaskChip')}</Text>
                 </View>
                 <View style={[styles.reaskChip, { backgroundColor: theme.surfaceSecondary }]}>
-                  <Text maxFontSizeMultiplier={1.5} style={[styles.reaskChipText, { color: theme.textSecondary }]}>XP yok</Text>
+                  <Text maxFontSizeMultiplier={1.5} style={[styles.reaskChipText, { color: theme.textSecondary }]}>{t('quiz.noXp')}</Text>
                 </View>
               </View>
             )}
@@ -513,11 +513,11 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               {streak >= 3 && (
                 <Animated.View
                   accessible
-                  accessibilityLabel={`Üst üste ${streak} doğru`}
+                  accessibilityLabel={t('quiz.streakA11y', { n: streak })}
                   style={[styles.streakBadge, { backgroundColor: theme.reward.ember.fill, transform: [{ scale: streakPulse }] }]}
                 >
                   <MaterialCommunityIcons name="fire" size={16} color={theme.reward.ember.ink} />
-                  <Text maxFontSizeMultiplier={1.5} style={[styles.streakBadgeText, { color: theme.reward.ember.ink }]}>{streak} doğru üst üste</Text>
+                  <Text maxFontSizeMultiplier={1.5} style={[styles.streakBadgeText, { color: theme.reward.ember.ink }]}>{t('quiz.streakBadge', { n: streak })}</Text>
                 </Animated.View>
               )}
             </View>
@@ -552,7 +552,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                   onLayout={e => { optionFrames.current[index] = e.nativeEvent.layout; }}
                   activeOpacity={isDisabled ? 1 : 0.85}
                   accessibilityRole="button"
-                  accessibilityLabel={`${letter}: ${option}${isCorrectPick ? ', doğru' : isWrongPick ? ', yanlış' : ''}`}
+                  accessibilityLabel={`${letter}: ${option}${isCorrectPick ? t('quiz.optionCorrect') : isWrongPick ? t('quiz.optionWrong') : ''}`}
                   accessibilityState={{ disabled: isDisabled, selected: isCorrectPick || isWrongPick }}
                   style={[
                     styles.option,
@@ -657,23 +657,23 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                     accessibilityRole="button"
                     style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
                   >
-                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>Teste Devam Et</Text>
+                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>{t('quiz.continue')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={confirmExit}
                     accessibilityRole="button"
                     style={styles.modalBtnSecondary}
                   >
-                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>Yine de çık</Text>
+                    <Text maxFontSizeMultiplier={1.5} style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>{t('common.exitAnyway')}</Text>
                   </TouchableOpacity>
                 </>
               }
             >
-              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>Testten çıkılsın mı?</Text>
+              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>{t('quiz.exitTitle')}</Text>
               <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 {lessonId
-                  ? 'Kaldığın yer kaydedildi; Ana Sayfa\'dan devam edebilirsin.'
-                  : 'Çıkarsan bu test tamamlanmayacak. Devam etmek ister misin?'}
+                  ? t('quiz.exitSaved')
+                  : t('quiz.exitLost')}
               </Text>
             </ModalScroll>
           </View>

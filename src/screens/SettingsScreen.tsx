@@ -37,24 +37,35 @@ import { adConsent, usePrivacyOptionsRequired } from '../services/adConsent';
 import { offeredMeaningLangs } from '../content/registry';
 import { UI_LANGS, ENDONYMS, LANGUAGE_NAMES, langLabel, type UiLang } from '../i18n/languages';
 import { deviceUiLang } from '../i18n/device';
-import { getUiLang, t, tUpper } from '../i18n/strings';
+import { getUiLang, t, tn, tUpper } from '../i18n/strings';
 
-const levelLabels: Record<Level, string> = {
+// Built at render: t() follows the UI language, which is set after this
+// module loads.
+const levelLabels = (): Record<Level, string> => ({
   // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
   // wrapped as "C1-" / "C2)" (A7).  The joiner itself is invisible.
-  easy: 'Başlangıç (A1-\u2060A2)',
-  medium: 'Orta (B1-\u2060B2)',
-  hard: 'İleri (C1-\u2060C2)',
-};
+  easy: `${t('level.easy')} (A1-\u2060A2)`,
+  medium: `${t('level.medium')} (B1-\u2060B2)`,
+  hard: `${t('level.hard')} (C1-\u2060C2)`,
+});
 
-const themeLabels: Record<ThemePreference, string> = {
-  system: 'Sistem',
-  light: 'Açık',
-  dark: 'Koyu',
-};
+const themeLabels = (): Record<ThemePreference, string> => ({
+  system: t('settings.themeSystem'),
+  light: t('settings.themeLight'),
+  dark: t('settings.themeDark'),
+});
 
-const formatSavedAt = (ms: number) =>
-  new Date(ms).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+// Month names from the string table, not Intl: Hermes' locale data is not
+// something to rely on.
+const formatSavedAt = (ms: number) => {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return t('snapshot.savedAt', {
+    day: d.getDate(),
+    month: t(`month.${d.getMonth()}` as 'month.0'),
+    time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  });
+};
 
 type AppTheme = ReturnType<typeof getTheme>;
 
@@ -181,6 +192,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const pinnedLang = state.activeLesson && state.activeLesson.meaningLang !== meaningLang
     ? state.activeLesson.meaningLang : null;
 
+  const levelLabelText = levelLabels();
+  const themeLabelText = themeLabels();
   const isPremium = state.isPremium;
   const reminder = state.reminder;
   const hhmm = (hour: number, minute = 0) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -201,12 +214,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     dispatch({ type: 'SET_REMINDER', patch: { prompted: true } });
     if (permission === 'denied') {
       Alert.alert(
-        'Bildirimler kapalı',
-        "Hatırlatma için iPhone Ayarları'nda WordSwipe bildirimlerine izin verebilirsin.",
-        [{ text: 'Tamam', style: 'cancel' }, { text: 'Ayarları Aç', onPress: () => { Linking.openSettings().catch(() => {}); } }],
+        t('settings.notifOffTitle'),
+        t('settings.notifOffBody'),
+        [{ text: t('common.ok'), style: 'cancel' }, { text: t('settings.openSettings'), onPress: () => { Linking.openSettings().catch(() => {}); } }],
       );
     } else {
-      Alert.alert('Bildirim kullanılamıyor', 'Bu cihazda hatırlatma kurulamadı.', [{ text: 'Tamam' }]);
+      Alert.alert(t('settings.notifUnavailableTitle'), t('settings.notifUnavailableBody'), [{ text: t('common.ok') }]);
     }
   };
   const lessonSize = state.lessonSize ?? 20;
@@ -222,7 +235,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       body  = content.body;
     } else {
       title = 'WordSwipe';
-      body  = "Do you know what 'reluctant' means?";
+      body  = t('settings.testFallbackBody');
     }
 
     // ── Web path: use browser Notification API ─────────────────────────────
@@ -262,9 +275,9 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       }
       if (status !== 'granted') {
         Alert.alert(
-          'İzin Gerekli',
-          'Bildirim göndermek için lütfen ayarlardan bildirim iznini etkinleştirin.',
-          [{ text: 'Tamam' }],
+          t('settings.permissionTitle'),
+          t('settings.permissionBody'),
+          [{ text: t('common.ok') }],
         );
         return;
       }
@@ -282,7 +295,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       setTestNotifStatus('sent');
       setTimeout(() => setTestNotifStatus('idle'), 4000);
     } catch (_) {
-      Alert.alert('Hata', 'Bildirim gönderilemedi.', [{ text: 'Tamam' }]);
+      Alert.alert(t('common.error'), t('settings.notifFailed'), [{ text: t('common.ok') }]);
     }
   };
 
@@ -303,22 +316,19 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   // The lists below follow RESET_PROGRESS in context/AppContext.tsx.
   const handleReset = () => {
     Alert.alert(
-      'İlerlemeyi Sıfırla',
-      'Silinir: XP, seri, kelime ilerlemen (doğru bildiğin kelimeler dahil), çalıştığın kartların kaydı, istatistikler ve yarım kalan ders. Ders boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
-        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve Eşleştir kayıtların (tamamladığın tur sayısı).\n\n' +
-        'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Kopyaya Dön" ile geri dönebilirsin.\n\n' +
-        'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
+      t('settings.resetTitle'),
+      [t('settings.resetBody1'), t('settings.resetBody2'), t('settings.resetBody3'), t('settings.resetBody4')].join('\n\n'),
       [
-        { text: 'İptal', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Sıfırla',
+          text: t('settings.reset'),
           style: 'destructive',
           onPress: async () => {
             const ok = await snapshotThen(AsyncStorage, persistableState(state), Date.now(), () => {
               dispatch({ type: 'RESET_PROGRESS' });
             });
             if (!ok) {
-              Alert.alert('Sıfırlanmadı', 'İlerlemenin kopyası kaydedilemedi, bu yüzden hiçbir şey silinmedi. Lütfen tekrar dene.', [{ text: 'Tamam' }]);
+              Alert.alert(t('settings.resetFailTitle'), t('settings.resetFailBody'), [{ text: t('common.ok') }]);
               return;
             }
             clearEnrichmentCache(); // also wipe optional API cache
@@ -332,21 +342,23 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const handleRestoreCopy = (snap: SnapshotInfo) => {
-    const copyXp = snap.xp !== null ? ` (${snap.xp} XP)` : '';
-    const why = snap.origin === 'restore' ? 'geri yüklemeden önce' : 'sıfırlamadan önce';
+    const copyXp = snap.xp !== null ? ` (${t('common.xpValue', { n: snap.xp })})` : '';
+    const why = t(snap.origin === 'restore' ? 'settings.whyRestore' : 'settings.whyReset');
     Alert.alert(
-      'Kopyaya Dön',
-      `${formatSavedAt(snap.savedAt)} tarihinde, ${why} kaydedilen ilerleme${copyXp} geri yüklenir.\n\n` +
-        `Şu anki ilerlemen (${state.xp} XP) bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
-        'Eklediğin kelimeler, adın, seviyen ve ayarların değişmez.',
+      t('snapshot.title'),
       [
-        { text: 'İptal', style: 'cancel' },
+        t('settings.restoreBody1', { when: formatSavedAt(snap.savedAt), why, copy: copyXp }),
+        t('settings.restoreBody2', { xp: state.xp }),
+        t('settings.restoreBody3'),
+      ].join('\n\n'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Geri Yükle',
+          text: t('settings.restoreBtn'),
           onPress: async () => {
             const saved = await readSnapshot(AsyncStorage, snap.key);
             if (!saved) {
-              Alert.alert('Geri yüklenemedi', 'Kopya okunamadı. İlerlemen değişmedi.', [{ text: 'Tamam' }]);
+              Alert.alert(t('settings.restoreFailTitle'), t('settings.restoreReadFail'), [{ text: t('common.ok') }]);
               refreshSnapshot();
               return;
             }
@@ -355,9 +367,9 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             }, 'restore');
             refreshSnapshot();
             Alert.alert(
-              ok ? 'Geri yüklendi' : 'Geri yüklenemedi',
-              ok ? 'İlerlemen kopyadan geri yüklendi.' : 'Şu anki ilerlemenin kopyası kaydedilemedi, bu yüzden hiçbir şey değişmedi.',
-              [{ text: 'Tamam' }],
+              ok ? t('settings.restoredTitle') : t('settings.restoreFailTitle'),
+              ok ? t('settings.restoredBody') : t('settings.restoreSaveFail'),
+              [{ text: t('common.ok') }],
             );
           },
         },
@@ -370,7 +382,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     setIsRestoringPurchases(true);
     try {
       // SET_PREMIUM is dispatched by the app-level callback with the answer.
-      Alert.alert('Satın Alımları Geri Yükle', restoreResultMessage(await restoreSubscriptions()), [{ text: 'Tamam' }]);
+      Alert.alert(t('settings.restorePurchases'), restoreResultMessage(await restoreSubscriptions()), [{ text: t('common.ok') }]);
     } finally {
       setIsRestoringPurchases(false);
     }
@@ -387,7 +399,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
         {/* Pushed from Profile (WordSwipe Global): back chevron. */}
-        <ScreenHeader title="Ayarlar" theme={theme} onBack={() => navigation.goBack()} />
+        <ScreenHeader title={t('profile.settings')} theme={theme} onBack={() => navigation.goBack()} />
 
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -413,17 +425,17 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     onChangeText={setNameInput}
                     autoFocus
                     maxLength={30}
-                    placeholder="Adını gir"
+                    placeholder={t('settings.namePlaceholder')}
                     placeholderTextColor={theme.textTertiary}
                     returnKeyType="done"
-                    accessibilityLabel="Adın"
+                    accessibilityLabel={t('settings.nameLabel')}
                     onSubmitEditing={saveName}
                   />
                   <TouchableOpacity
                     onPress={saveName}
                     style={styles.iconBtn}
                     accessibilityRole="button"
-                    accessibilityLabel="Adı kaydet"
+                    accessibilityLabel={t('settings.nameSave')}
                   >
                     <Ionicons name="checkmark-circle" size={26} color={theme.primary} />
                   </TouchableOpacity>
@@ -431,7 +443,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     onPress={() => setEditingName(false)}
                     style={styles.iconBtn}
                     accessibilityRole="button"
-                    accessibilityLabel="Düzenlemeyi iptal et"
+                    accessibilityLabel={t('settings.nameCancel')}
                   >
                     <Ionicons name="close-circle-outline" size={26} color={theme.textTertiary} />
                   </TouchableOpacity>
@@ -445,16 +457,16 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                   }}
                   activeOpacity={0.7}
                   accessibilityRole="button"
-                  accessibilityLabel={`${state.profileName || 'Kelime Öğrencisi'}, adını düzenle`}
+                  accessibilityLabel={t('settings.nameEditA11y', { name: state.profileName || t('settings.defaultName') })}
                 >
                   <Text style={[styles.profileTitle, { color: theme.text }]}>
-                    {state.profileName || 'Kelime Öğrencisi'}
+                    {state.profileName || t('settings.defaultName')}
                   </Text>
                   <Ionicons name="pencil-outline" size={16} color={theme.textTertiary} style={{ marginLeft: 6 }} />
                 </TouchableOpacity>
               )}
               <Text style={[styles.profileSub, { color: theme.textSecondary }]}>
-                {state.xp} XP · {state.streak} gün serisi · {knownCorrectCount} doğru bildiğin kelime
+                {t('settings.profileSub', { xp: state.xp, streak: state.streak, known: knownCorrectCount })}
               </Text>
             </View>
           </View>
@@ -548,15 +560,15 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             />
           )}
 
-          <SettingsGroup title="ÖĞRENME" theme={theme}>
+          <SettingsGroup title={tUpper('settings.sec.learning')} theme={theme}>
             {/* Level */}
             <SettingRow
               icon={state.level
                 ? <LevelIcon levelKey={state.level} color={theme.primary} />
                 : <MaterialCommunityIcons name="target" size={iconSize.md} color={theme.primary} />
               }
-              title="Seviye"
-              subtitle={state.level ? levelLabels[state.level] : 'Seçilmedi'}
+              title={t('settings.level')}
+              subtitle={state.level ? levelLabelText[state.level] : t('settings.levelNone')}
               onPress={() => setShowLevelPicker(!showLevelPicker)}
               accessibilityState={{ expanded: showLevelPicker }}
               theme={theme}
@@ -564,7 +576,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
             {/* Level Picker */}
             {showLevelPicker && (
-              <View accessibilityRole="radiogroup" accessibilityLabel="Seviye seç">
+              <View accessibilityRole="radiogroup" accessibilityLabel={t('settings.levelPick')}>
                 {(['easy', 'medium', 'hard'] as Level[]).map(lvl => {
                   const isSelected = state.level === lvl;
                   return (
@@ -573,7 +585,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                       <TouchableOpacity
                         onPress={() => handleChangeLevel(lvl)}
                         accessibilityRole="radio"
-                        accessibilityLabel={levelLabels[lvl]}
+                        accessibilityLabel={levelLabelText[lvl]}
                         accessibilityState={{ selected: isSelected, checked: isSelected }}
                         style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
                       >
@@ -581,7 +593,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                           <LevelIcon levelKey={lvl} color={theme.primary} />
                         </View>
                         <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
-                          {levelLabels[lvl]}
+                          {levelLabelText[lvl]}
                         </Text>
                         {isSelected && <Ionicons name="checkmark" size={20} color={theme.primary} />}
                       </TouchableOpacity>
@@ -596,8 +608,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             {/* Session size (lessons and the difficult-word quiz) */}
             <SettingRow
               icon={<MaterialCommunityIcons name="cards-outline" size={iconSize.md} color={theme.primary} />}
-              title="Ders Boyutu"
-              subtitle={`${isPremium ? lessonSize : FREE_SESSION_CAP} kelime`}
+              title={t('settings.lessonSize')}
+              subtitle={tn('settings.sizeWords', isPremium ? lessonSize : FREE_SESSION_CAP)}
               onPress={() => setShowSizePicker(!showSizePicker)}
               accessibilityState={{ expanded: showSizePicker }}
               theme={theme}
@@ -605,7 +617,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
             {/* Size Picker */}
             {showSizePicker && (
-              <View accessibilityRole="radiogroup" accessibilityLabel="Ders boyutu">
+              <View accessibilityRole="radiogroup" accessibilityLabel={t('settings.lessonSizeA11y')}>
                 {(ALL_LESSON_SIZES as number[]).map(size => {
                   const isLocked = !isPremium && size > FREE_SESSION_CAP;
                   const isSelected = isPremium
@@ -619,8 +631,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                           if (isLocked) {
                             setPremiumModal({
                               visible: true,
-                              featureTitle: 'Daha Uzun Dersler',
-                              featureDescription: `${premiumLessonSizesText()} kelimelik dersler Premium ile açılır.`,
+                              featureTitle: t('settings.gateTitle'),
+                              featureDescription: t('settings.gateBody', { sizes: premiumLessonSizesText() }),
                             });
                             return;
                           }
@@ -628,18 +640,18 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                           setShowSizePicker(false);
                         }}
                         accessibilityRole="radio"
-                        accessibilityLabel={isLocked ? `${size} kelime, Premium ile açılır` : `${size} kelime`}
+                        accessibilityLabel={isLocked ? tn('settings.sizeLocked', size) : tn('settings.sizeWords', size)}
                         accessibilityState={{ selected: isSelected, checked: isSelected }}
                         style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
                       >
                         <Text style={[styles.optionText, { color: isLocked ? theme.textSecondary : isSelected ? theme.primary : theme.text }]}>
-                          {size} kelime
+                          {tn('settings.sizeWords', size)}
                         </Text>
                         {isLocked && (
                           <View style={styles.lockTag}>
                             <Ionicons name="lock-closed" size={14} color={theme.textSecondary} />
                             <Text style={[styles.lockText, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
-                              Premium
+                              {t('home.premium')}
                             </Text>
                           </View>
                         )}
@@ -652,17 +664,17 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             )}
           </SettingsGroup>
 
-          <SettingsGroup title="GÖRÜNÜM" theme={theme}>
+          <SettingsGroup title={tUpper('settings.sec.appearance')} theme={theme}>
             <SettingRow
               icon={<MaterialCommunityIcons name="moon-waning-crescent" size={iconSize.md} color={theme.primary} />}
-              title="Tema"
-              subtitle={themeLabels[state.themePreference]}
+              title={t('settings.theme')}
+              subtitle={themeLabelText[state.themePreference]}
               onPress={() => setShowThemePicker(!showThemePicker)}
               accessibilityState={{ expanded: showThemePicker }}
               theme={theme}
             />
             {showThemePicker && (
-              <View accessibilityRole="radiogroup" accessibilityLabel="Tema seç">
+              <View accessibilityRole="radiogroup" accessibilityLabel={t('settings.themePick')}>
                 {(['system', 'light', 'dark'] as ThemePreference[]).map(pref => {
                   const isSelected = state.themePreference === pref;
                   return (
@@ -674,12 +686,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                           setShowThemePicker(false);
                         }}
                         accessibilityRole="radio"
-                        accessibilityLabel={pref === 'system' ? 'Sistem, cihazın görünüm ayarını izler' : themeLabels[pref]}
+                        accessibilityLabel={pref === 'system' ? t('settings.themeSystemA11y') : themeLabelText[pref]}
                         accessibilityState={{ selected: isSelected, checked: isSelected }}
                         style={[styles.option, isSelected && { backgroundColor: theme.primaryLight }]}
                       >
                         <Text style={[styles.optionText, { color: isSelected ? theme.primary : theme.text }]}>
-                          {themeLabels[pref]}
+                          {themeLabelText[pref]}
                         </Text>
                         {isSelected && <Ionicons name="checkmark" size={20} color={theme.primary} />}
                       </TouchableOpacity>
@@ -690,15 +702,15 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             )}
           </SettingsGroup>
 
-          <SettingsGroup title="BİLDİRİMLER" theme={theme}>
+          <SettingsGroup title={tUpper('settings.sec.notifications')} theme={theme}>
             {Platform.OS !== 'web' && (
               <>
                 <SettingRow
                   icon={<Ionicons name="alarm-outline" size={iconSize.md} color={theme.primary} />}
-                  title="Günlük hatırlatma"
+                  title={t('settings.reminder')}
                   subtitle={reminder.enabled
-                    ? `Her gün ${hhmm(reminder.hour, reminder.minute)} · o gün çalıştıysan gelmez`
-                    : 'Kapalı'}
+                    ? t('settings.reminderOn', { time: hhmm(reminder.hour, reminder.minute) })
+                    : t('settings.reminderOff')}
                   theme={theme}
                   rightElement={
                     <Switch
@@ -708,8 +720,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                       thumbColor={theme.onPrimary}
                       ios_backgroundColor={theme.border}
                       accessibilityRole="switch"
-                      accessibilityLabel="Günlük hatırlatma"
-                      accessibilityHint="Günde en fazla bir hatırlatma; o gün çalıştıysan gelmez"
+                      accessibilityLabel={t('settings.reminder')}
+                      accessibilityHint={t('settings.reminderHint')}
                       accessibilityState={{ checked: reminder.enabled }}
                     />
                   }
@@ -719,14 +731,14 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     <Divider theme={theme} />
                     <SettingRow
                       icon={<Ionicons name="time-outline" size={iconSize.md} color={theme.primary} />}
-                      title="Hatırlatma saati"
+                      title={t('settings.reminderTime')}
                       subtitle={hhmm(reminder.hour, reminder.minute)}
                       onPress={() => setShowReminderTimes(!showReminderTimes)}
                       accessibilityState={{ expanded: showReminderTimes }}
                       theme={theme}
                     />
                     {showReminderTimes && (
-                      <View accessibilityRole="radiogroup" accessibilityLabel="Hatırlatma saati">
+                      <View accessibilityRole="radiogroup" accessibilityLabel={t('settings.reminderTime')}>
                         {REMINDER_HOURS.map(hour => {
                           const isSelected = reminder.hour === hour && reminder.minute === 0;
                           return (
@@ -759,32 +771,32 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             )}
             <SettingRow
               icon={<Ionicons name="notifications-outline" size={iconSize.md} color={theme.primary} />}
-              title="Test Bildirimi"
-              subtitle="3 saniye sonra örnek bir bildirim gönderir. İzin verilmemişse önce izin ister."
+              title={t('settings.testNotif')}
+              subtitle={t('settings.testNotifSub')}
               onPress={handleTestNotification}
               theme={theme}
             />
           </SettingsGroup>
           {testNotifStatus === 'sent' && (
-            <Notice tone="success" message="Test bildirimi gönderildi." theme={theme} style={styles.notice} />
+            <Notice tone="success" message={t('settings.testSent')} theme={theme} style={styles.notice} />
           )}
           {testNotifStatus === 'unsupported' && (
-            <Notice tone="error" message="Tarayıcın bildirimleri desteklemiyor." theme={theme} style={styles.notice} />
+            <Notice tone="error" message={t('settings.testUnsupported')} theme={theme} style={styles.notice} />
           )}
           {testNotifStatus === 'denied' && (
             <Notice
               tone="error"
-              message="Bildirim izni reddedildi. Tarayıcı ayarlarından izin verin."
+              message={t('settings.testDenied')}
               theme={theme}
               style={styles.notice}
             />
           )}
 
-          <SettingsGroup title="HAKKINDA" theme={theme}>
+          <SettingsGroup title={tUpper('settings.sec.about')} theme={theme}>
             <SettingRow
               icon={<Ionicons name="star-outline" size={iconSize.md} color={theme.primary} />}
-              title="Uygulamayı Değerlendir"
-              subtitle="App Store'da yorum bırak"
+              title={t('settings.rate')}
+              subtitle={t('settings.rateSub')}
               onPress={() => {
                 const url = Platform.OS === 'ios'
                   ? APP_STORE_REVIEW_URL
@@ -796,8 +808,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <Divider theme={theme} />
             <SettingRow
               icon={<MaterialCommunityIcons name="email-outline" size={iconSize.md} color={theme.primary} />}
-              title="Geri Bildirim Gönder"
-              subtitle="Görüşlerini paylaş"
+              title={t('settings.feedback')}
+              subtitle={t('settings.feedbackSub')}
               onPress={() => Linking.openURL('mailto:support@wordswipe.app').catch(() => {})}
               theme={theme}
             />
@@ -806,10 +818,10 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                 <Divider theme={theme} />
                 <SettingRow
                   icon={<Ionicons name="shield-checkmark-outline" size={iconSize.md} color={theme.primary} />}
-                  title="Gizlilik Tercihleri"
+                  title={t('settings.privacyPrefs')}
                   subtitle={privacyRow === 'ump-form'
-                    ? 'Reklam izinlerini değiştir'
-                    : Platform.OS === 'ios' ? "iPhone Ayarları'nda WordSwipe izinlerini açar" : 'Uygulama ayarlarını açar'}
+                    ? t('settings.privacyAds')
+                    : Platform.OS === 'ios' ? t('settings.privacyIos') : t('settings.privacyApp')}
                   onPress={() => {
                     if (privacyRow === 'ump-form') void adConsent.showPrivacyOptions();
                     else Linking.openSettings().catch(() => {});
@@ -821,26 +833,26 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <Divider theme={theme} />
             <SettingRow
               icon={<Ionicons name="document-text-outline" size={iconSize.md} color={theme.primary} />}
-              title="Gizlilik Politikası"
+              title={t('common.privacyPolicy')}
               onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => {})}
               theme={theme}
             />
           </SettingsGroup>
 
-          <SettingsGroup title="ABONELİK" theme={theme}>
+          <SettingsGroup title={tUpper('settings.sec.subscription')} theme={theme}>
             {isPremium ? (
               <SettingRow
                 icon={<Ionicons name="card-outline" size={iconSize.md} color={theme.primary} />}
-                title="Aboneliği Yönet"
-                subtitle="App Store'da açılır"
+                title={t('settings.manage')}
+                subtitle={t('settings.manageSub')}
                 onPress={() => Linking.openURL(MANAGE_SUBSCRIPTIONS_URL).catch(() => {})}
                 theme={theme}
               />
             ) : (
               <SettingRow
                 icon={<Ionicons name="sparkles-outline" size={iconSize.md} color={theme.primary} />}
-                title="WordSwipe Premium"
-                subtitle="Planları gör"
+                title={t('premium.name')}
+                subtitle={t('settings.premiumSub')}
                 onPress={() => navigation.navigate('Premium')}
                 theme={theme}
               />
@@ -848,15 +860,15 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <Divider theme={theme} />
             <SettingRow
               icon={<Ionicons name="refresh-outline" size={iconSize.md} color={theme.primary} />}
-              title="Satın Alımları Geri Yükle"
-              subtitle={isRestoringPurchases ? 'Kontrol ediliyor…' : undefined}
+              title={t('settings.restorePurchases')}
+              subtitle={isRestoringPurchases ? t('settings.checking') : undefined}
               onPress={handleRestorePurchases}
               accessibilityState={{ busy: isRestoringPurchases }}
               theme={theme}
             />
           </SettingsGroup>
 
-          <SettingsGroup title="VERİ" theme={theme}>
+          <SettingsGroup title={tUpper('settings.sec.data')} theme={theme}>
             {snapshots.map(snap => {
               const label = describeSnapshot(snap, formatSavedAt(snap.savedAt));
               return (
@@ -866,7 +878,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     title={label.title}
                     subtitle={label.subtitle}
                     onPress={() => handleRestoreCopy(snap)}
-                    accessibilityHint="Geri yüklemeden önce onay ister"
+                    accessibilityHint={t('settings.snapshotHint')}
                     theme={theme}
                   />
                   <Divider theme={theme} />
@@ -875,10 +887,10 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             })}
             <SettingRow
               icon={<MaterialCommunityIcons name="delete-outline" size={iconSize.md} color={theme.incorrect} />}
-              title="İlerlemeyi Sıfırla"
-              subtitle="XP, seri ve kelime ilerlemen silinir"
+              title={t('settings.resetTitle')}
+              subtitle={t('settings.resetSub')}
               onPress={handleReset}
-              accessibilityHint="Silmeden önce onay ister"
+              accessibilityHint={t('settings.resetHint')}
               theme={theme}
               danger
             />
@@ -886,12 +898,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
           {/* App Info */}
           <View style={styles.infoFooter} accessible>
-            <Text style={[styles.infoTitle, { color: theme.text }]}>WordSwipe</Text>
+            <Text style={[styles.infoTitle, { color: theme.text }]}>{t('home.brand')}</Text>
             <Text style={[styles.infoVersion, { color: theme.textSecondary }]}>
-              Versiyon 1.0.0
+              {t('settings.version')}
             </Text>
             <Text style={[styles.infoDesc, { color: theme.textSecondary }]}>
-              {vocabulary.length} kelime · 3 seviye · Sevgiyle yapıldı
+              {tn('settings.footer', vocabulary.length)}
             </Text>
           </View>
         </ScrollView>

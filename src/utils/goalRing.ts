@@ -10,10 +10,13 @@
 // always measured against the real goal, never against what the ring can
 // draw, and an invalid goal never completes.
 
+import { t, tn } from '../i18n/strings';
+
 /** More segments than this no longer read as lessons at ring size. */
 const MAX_SEGMENTS = 4;
 
-export const GOAL_RING_LABEL = 'Günlük ders hedefi';
+/** The ring's VoiceOver label; read at render, so it follows the UI language. */
+export const goalRingLabel = (): string => t('goalRing.label');
 
 export interface GoalRingModel {
   /** The real goal in lessons; 0 when the goal given is not a whole number ≥ 1. */
@@ -29,7 +32,7 @@ export interface GoalRingModel {
   /** "+N" beside the ring past the goal, else null. */
   extraLabel: string | null;
   complete: boolean;
-  /** What VoiceOver reads after GOAL_RING_LABEL. */
+  /** What VoiceOver reads after goalRingLabel(). */
   accessibilityValue: string;
 }
 
@@ -41,7 +44,7 @@ export function goalRingModel({ completed, target }: { completed: number; target
   if (!isGoal(target)) {
     return {
       target: 0, done: finished, segments: 1, filled: 0, extra: 0, extraLabel: null, complete: false,
-      accessibilityValue: `Günlük hedef bilinmiyor, bugün ${finished} ders tamamlandı`,
+      accessibilityValue: tn('goalRing.unknown', finished),
     };
   }
   const done = Math.min(finished, target);
@@ -52,9 +55,9 @@ export function goalRingModel({ completed, target }: { completed: number; target
   const filled = complete ? segments : Math.floor((done * segments) / target);
   const extra = finished - done;
   const accessibilityValue = complete
-    ? `Hedef tamam, ${finished} ders tamamlandı`
+    ? tn('goalRing.reached', finished)
     : done === 0
-      ? (target === 1 ? 'Bugünkü ders henüz tamamlanmadı' : `${target} dersten hiçbiri henüz tamamlanmadı`)
-      : `${target} dersten ${done} tanesi tamamlandı`;
+      ? (target === 1 ? t('goalRing.noneOne') : t('goalRing.none', { target }))
+      : t('goalRing.some', { target, done });
   return { target, done, segments, filled, extra, extraLabel: extra > 0 ? `+${extra}` : null, complete, accessibilityValue };
 }

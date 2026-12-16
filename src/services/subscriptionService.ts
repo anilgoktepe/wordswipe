@@ -50,6 +50,7 @@ import {
 } from 'react-native-iap';
 import type { Purchase, EventSubscription } from 'react-native-iap';
 import { ALL_PRODUCT_IDS } from '../config/subscriptionProducts';
+import { t } from '../i18n/strings';
 import { clearSession, fetchPremiumPolicy, lastKnownAccessUntil, setTransactionSource, verifyTransactions } from './entitlementService';
 import { offlinePremiumLapsed, type PremiumSales } from '../config/premiumPolicy';
 
@@ -498,9 +499,9 @@ export async function restoreSubscriptions(): Promise<RestoreResult> {
 
 /** The restore result as shown to the user (paywall and Settings). */
 export function restoreResultMessage(result: RestoreResult): string {
-  if (result.status === 'restored') return 'Aboneliğiniz başarıyla geri yüklendi!';
-  if (result.status === 'none') return 'Aktif abonelik bulunamadı.';
-  return 'Abonelik şu anda doğrulanamıyor. Lütfen biraz sonra tekrar dene.';
+  if (result.status === 'restored') return t('restore.restored');
+  if (result.status === 'none') return t('restore.none');
+  return t('restore.unavailable');
 }
 
 /**

@@ -383,7 +383,9 @@ test('Q2: Results copy does not point to removed modes', () => {
   const results = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'ResultsScreen.tsx'), 'utf8');
   // Case-insensitive: simulator QA (2026-12-15) found "Zorlu kelimeler …" in a
   // headline that the capitalised pattern let through.
-  ok(!/zorlu kelime|Kelime Havuzu|Akıllı Tekrar|Cümle Kur/i.test(results.replace(/\/\/.*$/gm, '')), 'no removed-mode copy');
+  const trText = Object.entries(strings().STRING_TABLES.tr as Record<string, string>)
+    .filter(([k]) => results.includes(`'${k}'`)).map(([, v]) => v).join('\n');
+  ok(!/zorlu kelime|Kelime Havuzu|Akıllı Tekrar|Cümle Kur/i.test(results.replace(/\/\/.*$/gm, '') + '\n' + trText), 'no removed-mode copy');
 });
 
 test('Q3: My Words stays readable at the largest text sizes', () => {
@@ -393,7 +395,9 @@ test('Q3: My Words stays readable at the largest text sizes', () => {
   const path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'MyWordsScreen.tsx'), 'utf8');
   ok(/fontScale >= COMPACT_FONT_SCALE/.test(src), 'large text stacks the practice buttons');
-  ok(/title="Ekle"[\s\S]{0,200}maxFontSizeMultiplier=\{1\.5\}/.test(src), 'header Ekle is capped like the header title');
+  ok(/title=\{t\('myWords\.add'\)\}[\s\S]{0,200}maxFontSizeMultiplier=\{1\.5\}/.test(src), 'header Ekle is capped like the header title');
+  eq(strings().STRING_TABLES.tr['myWords.add'], 'Ekle', 'the header button reads Ekle');
+  ok(!!strings().STRING_TABLES.en['myWords.add'], 'the header button has an English text');
   ok(/styles\.playTitle[^>]*maxFontSizeMultiplier=\{1\.6\}/.test(src), '"Kelimelerinle çalış" does not break mid-word');
 });
 

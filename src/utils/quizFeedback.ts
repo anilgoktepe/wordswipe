@@ -6,6 +6,7 @@
 // announce points that the scoring did not give.
 
 import type { AnswerScore } from './quizScoring';
+import { t } from '../i18n/strings';
 
 /** Pause after a correct tap before the next question (unchanged since Sprint 7). */
 export const ANSWER_ADVANCE_MS = 700;
@@ -19,7 +20,7 @@ export const XP_POPUP_TIMING = { in: 150, hold: 300, out: 200 } as const;
 /** Streak counts that get the Kor pill pulse. */
 const STREAK_MILESTONES: ReadonlySet<number> = new Set([3, 5, 10]);
 
-export const WRONG_ANSWER_ANNOUNCEMENT = 'Yanlış. Doğru cevabı seçmeye devam et.';
+export const wrongAnswerAnnouncement = (): string => t('quiz.wrongAnnounce');
 
 export interface CorrectAnswerFeedback {
   /** XP this tap really earned: the "+N XP" bubble and the XP announcement.  0 = say nothing about points. */
@@ -52,7 +53,7 @@ export function correctAnswerFeedback({ score, alreadyPaidToday }: {
     rewardFlash: shownXp > 0,
     streakMilestone,
     haptic: shownXp > 0 || streakMilestone ? 'success' : 'light',
-    announcement: shownXp > 0 ? `Doğru, ${shownXp} XP` : 'Doğru',
+    announcement: shownXp > 0 ? t('quiz.correctAnnounceXp', { xp: shownXp }) : t('quiz.correctAnnounce'),
   };
 }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Theme, spacing, typography, minTouch } from '../utils/theme';
+import { t } from '../i18n/strings';
 
 interface ScreenHeaderProps {
   title: string;
@@ -56,7 +57,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
         onPress={onBack}
         style={styles.side}
         accessibilityRole="button"
-        accessibilityLabel={backLabel ?? (backIcon === 'close' ? 'Kapat' : 'Geri')}
+        accessibilityLabel={backLabel ?? (backIcon === 'close' ? t('common.close') : t('common.back'))}
         hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
       >
         <Ionicons

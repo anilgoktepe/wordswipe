@@ -33,7 +33,7 @@ export function useDailyReminder(isLoaded: boolean): void {
       // study copy, never "N words are due".  The schedule data stays.
       reviewTimes: [],
     }),
-    [state.reminder, state.lastStudyDate, foregrounds],
+    [state.reminder, state.lastStudyDate, state.uiLang, foregrounds],
   );
   const planKey = plan.map(p => `${p.id}@${p.fireAt}:${p.body}`).join('|');
 

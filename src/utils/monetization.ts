@@ -8,6 +8,8 @@
 // Callers (HomeScreen, ResultsScreen) import showRewardedAd and
 // isRewardedAdReady from here — the platform split is invisible to them.
 
+import { t } from '../i18n/strings';
+
 // ─── Free-tier caps ──────────────────────────────────────────────────────────
 
 /** Lesson sizes available without a subscription. Only 5 for free users; 8+ require Premium. */
@@ -20,11 +22,11 @@ export const ALL_LESSON_SIZES: readonly number[] = [5, 8, 10, 15, 20];
  *  Free users get 5-word lessons. The rewarded +5 bonus raises this to 10 for one session. */
 export const FREE_SESSION_CAP = 5;
 
-/** The Premium-only lesson sizes as Turkish copy ("8, 10, 15 ve 20"), so no
+/** The Premium-only lesson sizes as copy in the UI language ("8, 10, 15 ve 20" / "8, 10, 15 and 20"), so no
  *  screen repeats the numbers by hand (Phase 1.1). */
 export function premiumLessonSizesText(): string {
   const sizes = ALL_LESSON_SIZES.filter(n => n > FREE_SESSION_CAP).map(String);
-  return sizes.length > 1 ? `${sizes.slice(0, -1).join(', ')} ve ${sizes[sizes.length - 1]}` : sizes.join('');
+  return sizes.length > 1 ? `${sizes.slice(0, -1).join(', ')} ${t('common.and')} ${sizes[sizes.length - 1]}` : sizes.join('');
 }
 
 /** Max words in a Sentence Builder queue for free users. */

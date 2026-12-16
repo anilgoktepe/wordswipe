@@ -48,52 +48,54 @@ function LevelIcon({ levelKey, color, size = 28 }: { levelKey: Level; color: str
   return <MaterialCommunityIcons name="fire" size={size} color={color} />;
 }
 
-const LEVELS: { key: Level; label: string; range: string; description: string }[] = [
+// Built at render: t() follows the UI language, which is set after this
+// module loads.
+const levels = (): { key: Level; label: string; range: string; description: string }[] => [
   // \u2060 (word joiner) after the hyphen: at large text sizes the CEFR range
   // wrapped as "C1-" / "C2)" (A7).  The joiner itself is invisible.
-  { key: 'easy',   label: 'Başlangıç', range: 'A1-\u2060A2', description: 'Temel günlük kelimeler' },
-  { key: 'medium', label: 'Orta',      range: 'B1-\u2060B2', description: 'Daha gelişmiş kelimeler' },
-  { key: 'hard',   label: 'İleri',     range: 'C1-\u2060C2', description: 'Önce C1, ardından C2 kelimeleri' },
+  { key: 'easy',   label: t('level.easy'),   range: 'A1-\u2060A2', description: t('level.easy.desc') },
+  { key: 'medium', label: t('level.medium'), range: 'B1-\u2060B2', description: t('level.medium.desc') },
+  { key: 'hard',   label: t('level.hard'),   range: 'C1-\u2060C2', description: t('level.hard.desc') },
 ];
 
 // ─── Onboarding data ──────────────────────────────────────────────────────────
 
-const BENEFITS = [
+const benefits = () => [
   {
     iconLib: 'ion' as const,
     icon: 'flash' as const,
-    title: 'Günlük kelimelerle öğren',
-    desc: 'Seviyene göre seçilen kartlarla hızlıca ilerle',
+    title: t('onboarding.benefit1.title'),
+    desc: t('onboarding.benefit1.desc'),
   },
   {
     iconLib: 'mci' as const,
     icon: 'pencil-outline' as const,
-    title: 'Kendi kelimeni ekle',
-    desc: 'Merak ettiğin kelimeleri listene kaydet ve çalış',
+    title: t('onboarding.benefit2.title'),
+    desc: t('onboarding.benefit2.desc'),
   },
   {
     iconLib: 'ion' as const,
     icon: 'git-compare-outline' as const,
-    title: 'Eşleştirerek hatırla',
-    desc: 'Kelimeyi anlamıyla eşleştir; süre yok, can yok',
+    title: t('onboarding.benefit3.title'),
+    desc: t('onboarding.benefit3.desc'),
   },
 ];
 
-const HOW_IT_WORKS = [
+const howItWorks = () => [
   {
     num: '1',
-    title: 'Kartı çevir',
-    desc: 'Kelimeyi gör, anlamını öğren. Biliyorsan sola, öğrenmek istiyorsan sağa kaydır.',
+    title: t('onboarding.how1.title'),
+    desc: t('onboarding.how1.desc'),
   },
   {
     num: '2',
-    title: 'Quiz ile kendini dene',
-    desc: 'Kelimeleri test et, zorlandığın kelimeleri yeniden çalış.',
+    title: t('onboarding.how2.title'),
+    desc: t('onboarding.how2.desc'),
   },
   {
     num: '3',
-    title: 'Eşleştir',
-    desc: 'Kelimeleri anlamlarıyla eşleştir. Kendi kelimelerinle de oynayabilirsin.',
+    title: t('onboarding.how3.title'),
+    desc: t('onboarding.how3.desc'),
   },
 ];
 
@@ -113,7 +115,7 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
   const [meaning, setMeaning] = useState<MeaningLang | null>(() => suggestedMeaningLang(state.meaningLang));
 
   const isLastStep   = step === TOTAL_STEPS - 1;
-  const buttonTitle  = isLastStep ? 'Hadi Başlayalım' : 'Devam Et';
+  const buttonTitle  = isLastStep ? t('onboarding.start') : t('common.continue');
   const buttonDisabled = isLastStep && (!selected || !meaning);
 
   const handleNext = () => {
@@ -144,10 +146,10 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
               onPress={handleBack}
               style={styles.sideBtn}
               accessibilityRole="button"
-              accessibilityLabel="Geri"
+              accessibilityLabel={t('common.back')}
             >
               <Ionicons name="chevron-back" size={22} color={theme.textSecondary} />
-              <Text style={[styles.sideText, { color: theme.textSecondary }]}>Geri</Text>
+              <Text style={[styles.sideText, { color: theme.textSecondary }]}>{t('common.back')}</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.stepSpacer} />
@@ -156,7 +158,7 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
           <View
             style={styles.dots}
             accessible
-            accessibilityLabel={`Sayfa ${step + 1} / ${TOTAL_STEPS}`}
+            accessibilityLabel={t('onboarding.page', { n: step + 1, total: TOTAL_STEPS })}
           >
             {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
               <View
@@ -176,10 +178,10 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
               onPress={handleSkipIntro}
               style={[styles.sideBtn, { justifyContent: 'flex-end' }]}
               accessibilityRole="button"
-              accessibilityLabel="Tanıtımı geç"
-              accessibilityHint="Seviye seçimine gider"
+              accessibilityLabel={t('onboarding.skipA11y')}
+              accessibilityHint={t('onboarding.skipHint')}
             >
-              <Text style={[styles.sideText, { color: theme.primary }]}>Geç</Text>
+              <Text style={[styles.sideText, { color: theme.primary }]}>{t('onboarding.skip')}</Text>
             </TouchableOpacity>
           ) : (
             <View style={styles.stepSpacer} />
@@ -215,11 +217,11 @@ export const LevelSelectionScreen: React.FC<Props> = ({ navigation }) => {
             theme={theme}
             size="lg"
             style={styles.button}
-            accessibilityHint={buttonDisabled ? 'Önce bir seviye seç' : undefined}
+            accessibilityHint={buttonDisabled ? t('onboarding.needLevel') : undefined}
           />
           {step === 0 && (
             <Text style={[styles.freeLine, { color: theme.textSecondary }]}>
-              Ücretsiz başla · İstediğinde premium'a geç
+              {t('onboarding.freeLine')}
             </Text>
           )}
         </View>
@@ -242,22 +244,22 @@ const WelcomeStep: React.FC<{ theme: AppTheme }> = ({ theme }) => (
         <MaterialCommunityIcons name="cards-outline" size={iconSize.xl} color={theme.primary} />
       </View>
       <Text style={[stepStyles.welcomeTitle, { color: theme.text }]} accessibilityRole="header">
-        WordSwipe'a{'\n'}Hoş Geldin
+        {t('onboarding.welcome')}
       </Text>
       <Text style={[stepStyles.welcomeSub, { color: theme.textSecondary }]}>
-        İngilizce kelime öğrenmenin en akıllı yolu
+        {t('onboarding.welcomeSub')}
       </Text>
     </View>
 
     {/* Benefit rows */}
     <View style={[stepStyles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-      {BENEFITS.map((b, i) => (
+      {benefits().map((b, i, all) => (
         <View
           key={i}
           accessible
           style={[
             stepStyles.benefitRow,
-            i < BENEFITS.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
+            i < all.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
           ]}
         >
           <View style={[stepStyles.benefitIcon, { backgroundColor: theme.primaryLight }]}>
@@ -282,22 +284,22 @@ const HowItWorksStep: React.FC<{ theme: AppTheme }> = ({ theme }) => (
   <View style={stepStyles.wrapper}>
     <View style={stepStyles.stepHeader}>
       <Text style={[stepStyles.stepTitle, { color: theme.text }]} accessibilityRole="header">
-        Nasıl Çalışır?
+        {t('onboarding.howTitle')}
       </Text>
       <Text style={[stepStyles.stepSubtitle, { color: theme.textSecondary }]}>
-        3 adımda İngilizce kelime öğren
+        {t('onboarding.howSub')}
       </Text>
     </View>
 
     <View style={[stepStyles.group, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-      {HOW_IT_WORKS.map((item, i) => (
+      {howItWorks().map((item, i, all) => (
         <View
           key={i}
           accessible
-          accessibilityLabel={`Adım ${item.num}: ${item.title}. ${item.desc}`}
+          accessibilityLabel={t('onboarding.stepA11y', { num: item.num, title: item.title, desc: item.desc })}
           style={[
             stepStyles.howRow,
-            i < HOW_IT_WORKS.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
+            i < all.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
           ]}
         >
           <View style={[stepStyles.howNum, { backgroundColor: theme.primaryLight }]}>
@@ -329,15 +331,15 @@ const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSe
   <View style={stepStyles.wrapper}>
     <View style={stepStyles.stepHeader}>
       <Text style={[stepStyles.stepTitle, { color: theme.text }]} accessibilityRole="header">
-        Seviyeni Seç
+        {t('onboarding.levelTitle')}
       </Text>
       <Text style={[stepStyles.stepSubtitle, { color: theme.textSecondary }]}>
-        Sana uygun kelimeleri gösterebilmemiz için seviyeni seç.
+        {t('onboarding.levelSub')}
       </Text>
     </View>
 
-    <View style={stepStyles.levelCards} accessibilityRole="radiogroup" accessibilityLabel="Seviye">
-      {LEVELS.map(lvl => {
+    <View style={stepStyles.levelCards} accessibilityRole="radiogroup" accessibilityLabel={t('onboarding.levelGroup')}>
+      {levels().map(lvl => {
         const isChosen = selected === lvl.key;
         return (
           <TouchableOpacity

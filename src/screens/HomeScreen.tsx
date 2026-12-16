@@ -142,7 +142,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation, onSelectTab }) => {
   const openQuiz = () => {
     const words = pickPracticeWords(vocabulary, { level: state.level, wordProgress: state.wordProgress });
     if (words.length < MIN_QUIZ_WORDS) {
-      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: 'Tamam' }]);
+      Alert.alert(t('quiz.notEnough'), t('quiz.notEnoughBody'), [{ text: t('common.ok') }]);
       return;
     }
     dispatch({ type: 'SET_SESSION_WORDS', words });
