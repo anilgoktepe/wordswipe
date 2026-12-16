@@ -9,7 +9,7 @@
  *   Errors (block merge):
  *     • id is not "auto"
  *     • duplicate word within candidate file
- *     • word already exists in content/vocabulary.csv
+ *     • word already exists in the English core (content/core/senses.csv)
  *     • missing or too-short fields
  *     • unknown level / cefrLevel / partOfSpeech / topic values
  *     • level inconsistent with cefrLevel
@@ -30,7 +30,7 @@ import * as path from 'path';
 // ─── Paths ────────────────────────────────────────────────────────────────────
 
 const ROOT        = path.join(__dirname, '..');
-const MAIN_CSV    = path.join(ROOT, 'content', 'vocabulary.csv');
+const CORE_CSV    = path.join(ROOT, 'content', 'core', 'senses.csv');
 
 // ─── Known enum values ────────────────────────────────────────────────────────
 
@@ -109,13 +109,15 @@ function parseCSV(content: string): CSVRow[] {
   return rows;
 }
 
-// ─── Load existing words from vocabulary.csv ──────────────────────────────────
+// ─── Load existing lemmas from the English core ───────────────────────────────
 
 function loadExistingWords(): Set<string> {
-  if (!fs.existsSync(MAIN_CSV)) return new Set();
-  const content = fs.readFileSync(MAIN_CSV, 'utf-8');
-  const rows = parseCSV(content);
-  return new Set(rows.map(r => r.word.toLowerCase().trim()));
+  if (!fs.existsSync(CORE_CSV)) {
+    console.error(`\n❌ English core not found: ${CORE_CSV}\n`);
+    process.exit(1);
+  }
+  const rows = parseCSV(fs.readFileSync(CORE_CSV, 'utf-8')) as unknown as Record<string, string>[];
+  return new Set(rows.map(r => (r.lemma ?? '').toLowerCase().trim()).filter(Boolean));
 }
 
 // ─── Formatting helpers ───────────────────────────────────────────────────────
@@ -202,7 +204,7 @@ for (let i = 0; i < rows.length; i++) {
 
   // Duplicate vs. main vocabulary
   if (existingWords.has(key)) {
-    errors.push(`${ctx}: "${r.word}" already exists in content/vocabulary.csv.`);
+    errors.push(`${ctx}: "${r.word}" already exists in the English core (content/core/senses.csv).`);
   }
 
   // ── translation ────────────────────────────────────────────────────────────
@@ -326,10 +328,11 @@ if (warnings.length === 0) {
 // Summary
 console.log(`\n${hr}`);
 if (errors.length === 0) {
-  console.log('🎉 Candidate file is valid. Ready to merge:');
-  console.log(`   npm run merge:candidates -- ${candidatePath}`);
+  console.log('🎉 Candidate file is valid.');
+  console.log('   merge:candidates is retired: stage the words through content/core/ and content/packs/<lang>/');
+  console.log('   (allocate ids in content/core/id-ledger.csv), then npm run vocab:generate -- --write.');
 } else {
-  console.log(`❌ ${errors.length} error(s) found. Fix before running merge:candidates.`);
+  console.log(`❌ ${errors.length} error(s) found.`);
 }
 console.log(`${hr}\n`);
 

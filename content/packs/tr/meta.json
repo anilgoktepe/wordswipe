@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "lang": "tr",
+  "packVersion": "tr-legacy.1",
+  "coreVersion": "1",
+  "status": "prototype",
+  "source": {
+    "name": "Turkish meanings and example translations: Claude Sonnet 4.6 via Claude Code (817 meanings, all example translations); 183 meanings of undocumented origin from the March 2026 set",
+    "licence": null,
+    "licenceStatus": "unverified"
+  },
+  "sources": {
+    "claude-code-2026": {
+      "name": "Written by Claude Sonnet 4.6 in Claude Code for WordSwipe (2026-04-24 .. 2026-05-26)",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Sonnet 4.6 via Claude Code"
+    },
+    "legacy-2026-03": {
+      "name": "March 2026 legacy set from the initial commit 91920b9; origin undocumented. The owner reports a ChatGPT-prepared 300-word JSON/CSV of 2026-03-13; that file was not matched (supporting evidence only)",
+      "licence": "unknown: origin not documented",
+      "licenceStatus": "unverified",
+      "method": "unknown"
+    }
+  }
+}

@@ -253,7 +253,7 @@ export async function getWords(options?: GetWordsOptions): Promise<Word[]> {
  * IDs start at 100_000 — no collision with local vocabulary IDs (1-based, low hundreds).
  * A word's stable ID within a session = API_ID_OFFSET + its index in _API_WORD_POOL.
  */
-const API_ID_OFFSET = 100_000;
+export const API_ID_OFFSET = 100_000;
 
 /** How many words to randomly pick from the pool on each call. */
 const API_WORD_PICK_COUNT = 10;

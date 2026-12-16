@@ -462,6 +462,38 @@ test('J7 the committed fixture sample cannot be promoted to verified by editing 
 
 // ═══ K. registry and file-level problems ══════════════════════════════════════
 
+test('J8 prototype packs: accepted by parseMeta, rank like draft, never strict', () => {
+  ok(P.parseMeta({ ...meta({ status: 'prototype' }) }).meta !== null, 'parseMeta accepts prototype');
+  const clean = check(meta({ status: 'prototype' }), rows());
+  eq(codes(clean.errors), [], 'clean prototype pack has no errors');
+  const gaps = check(meta({ status: 'prototype' }), patch(rows().slice(1), 's2', { meaning: '' }));
+  ok(has(gaps.warnings, 'ID_MISSING') && !has(gaps.errors, 'ID_MISSING'), 'ID_MISSING is a warning, as in draft');
+  ok(has(gaps.warnings, 'EMPTY_MEANING') && !has(gaps.errors, 'EMPTY_MEANING'), 'EMPTY_MEANING is a warning, as in draft');
+  ok(has(check(meta({ status: 'prototype' }), patch(rows(), 's1', { status: 'prototype' })).errors, 'STATUS_RANK', 's1'), 'prototype is not a row status');
+  ok(has(check(meta({ status: 'prototype' }), patch(rows(), 's1', { status: 'fixture' })).errors, 'STATUS_RANK', 's1'), 'no fixture rows in a prototype pack');
+  const fxSrc = { name: 'f', licence: 'CC0-1.0', licenceStatus: 'unverified', method: 'fixture' } as const;
+  ok(has(check(meta({ status: 'prototype', sources: { editor: fxSrc } }), rows()).errors, 'SOURCE_FIXTURE'), 'no fixture source in a prototype pack');
+});
+
+test('J9 UNKNOWN_ORIGIN: a source of unknown method backs draft / prototype rows only', () => {
+  const unknownSrc = { name: 'legacy', licence: 'unknown', licenceStatus: 'unverified', method: 'unknown' } as const;
+  const withUnknown = (status: PackMeta['status']) => meta({ status, sources: { editor: { name: 'e', licence: 'CC0-1.0', licenceStatus: 'unverified', method: 'human' }, legacy: unknownSrc } });
+  ok(!has(check(withUnknown('draft'), rows()).errors, 'SOURCE_META'), 'unknown is a valid method');
+  for (const status of ['draft', 'prototype'] as const) {
+    const r = check(withUnknown(status), patch(rows(), 's1', { source: 'legacy' }));
+    ok(!has(r.errors, 'UNKNOWN_ORIGIN'), `${status} row of unknown origin is allowed`);
+  }
+  const reviewedRow = patch(rows(), 's1', { source: 'legacy', status: 'reviewed', reviewer: 'Reviewer A' });
+  ok(has(check(withUnknown('draft'), reviewedRow).errors, 'UNKNOWN_ORIGIN', 's1'), 'reviewed row of unknown origin');
+  const verifiedRow = patch(rows(), 's1', { source: 'legacy', status: 'verified', reviewer: 'Reviewer A' });
+  ok(has(check(withUnknown('draft'), verifiedRow).errors, 'UNKNOWN_ORIGIN', 's1'), 'verified row of unknown origin');
+  const reviewedPack = patch(asStatus(rows(), 'reviewed'), 's2', { source: 'legacy' });
+  ok(has(check(withUnknown('reviewed'), reviewedPack).errors, 'UNKNOWN_ORIGIN', 's2'), 'reviewed pack using an unknown-origin source');
+  ok(!has(check(withUnknown('reviewed'), asStatus(rows(), 'reviewed')).errors, 'UNKNOWN_ORIGIN'), 'declared but unused is not an error');
+  const fx = meta({ status: 'fixture', sources: { fixture: unknownSrc } });
+  ok(has(check(fx, rows().map(r => ({ ...r, source: 'fixture', status: 'fixture' }))).errors, 'SOURCE_FIXTURE'), 'a fixture pack may not use an unknown-method source');
+});
+
 test('K1 REGISTRY: the registry\'s own validatePack errors are surfaced', () => {
   ok(has(check(meta({ packVersion: '' }), rows()).errors, 'REGISTRY'), 'empty packVersion');
   ok(has(check(meta({ lang: 'xx' as never }), rows()).errors, 'REGISTRY'), 'unsupported lang');
@@ -474,7 +506,8 @@ test('K2 checkPackFiles: bad JSON, bad meta, bad CSV become errors, never except
   eq(good.errors, [], 'good');
   ok(has(P.checkPackFiles('{nope', csv, MINI).errors, 'META'), 'invalid JSON');
   ok(has(P.checkPackFiles('[]', csv, MINI).errors, 'META'), 'not an object');
-  ok(has(P.checkPackFiles(JSON.stringify({ ...meta(), status: 'prototype' }), csv, MINI).errors, 'META'), 'status not authorable');
+  ok(has(P.checkPackFiles(JSON.stringify({ ...meta(), status: 'published' }), csv, MINI).errors, 'META'), 'status not authorable');
+  ok(!has(P.checkPackFiles(JSON.stringify({ ...meta(), status: 'prototype' }), csv, MINI).errors, 'META'), 'prototype is authorable since Phase 3B.0');
   ok(has(P.checkPackFiles(JSON.stringify({ ...meta(), sources: undefined }), csv, MINI).errors, 'META'), 'no sources');
   ok(has(P.checkPackFiles(JSON.stringify(meta()), 'a,b\n1,2\n', MINI).errors, 'CSV_FORMAT'), 'bad csv');
 });

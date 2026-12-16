@@ -28,9 +28,11 @@ export const HUMAN_REVIEW_NOTICE =
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-export type AuthorStatus = 'fixture' | 'draft' | 'reviewed' | 'verified';
-export const AUTHOR_STATUSES: readonly AuthorStatus[] = ['fixture', 'draft', 'reviewed', 'verified'];
-export const SOURCE_METHODS = ['human', 'ai-assisted', 'licensed-dataset', 'fixture'] as const;
+/** prototype: pack-level only — content shipped before review (the Turkish pack); its rows are draft and it ranks like draft. */
+export type AuthorStatus = 'fixture' | 'prototype' | 'draft' | 'reviewed' | 'verified';
+export const AUTHOR_STATUSES: readonly AuthorStatus[] = ['fixture', 'prototype', 'draft', 'reviewed', 'verified'];
+/** unknown: origin not documented; may back draft rows only (UNKNOWN_ORIGIN). */
+export const SOURCE_METHODS = ['human', 'ai-assisted', 'licensed-dataset', 'fixture', 'unknown'] as const;
 
 export interface SourceMeta {
   name: string;
@@ -303,7 +305,7 @@ function unicodeProblem(s: string): string | null {
   return null;
 }
 
-const RANK: Record<string, number> = { draft: 0, reviewed: 1, verified: 2 };
+const RANK: Record<string, number> = { prototype: 0, draft: 0, reviewed: 1, verified: 2 };
 const isStrict = (status: string) => status === 'reviewed' || status === 'verified';
 const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -341,7 +343,7 @@ export function checkPack(meta: PackMeta, rows: readonly SenseRow[], core: CoreC
     quiz: { total: 0, playable: 0, ratio: 0 },
   };
   const validRowStatuses = fixturePack ? ['fixture'] : ['draft', 'reviewed', 'verified'];
-  const rowRanks: { rank: number; senseId: string }[] = [];
+  const rowRanks: { rank: number; senseId: string; status: string }[] = [];
   const verifiedSources = new Map<string, { first: string; count: number }>();
 
   for (const row of rows) {
@@ -362,7 +364,7 @@ export function checkPack(meta: PackMeta, rows: readonly SenseRow[], core: CoreC
     const rowStrict = isStrict(row.status);
     if (!validRowStatuses.includes(row.status)) {
       E('STATUS_RANK', `row status ${JSON.stringify(row.status)} is not allowed in a ${meta.status} pack (${validRowStatuses.join(' | ')})`, id);
-    } else if (!fixturePack) rowRanks.push({ rank: RANK[row.status], senseId: id });
+    } else if (!fixturePack) rowRanks.push({ rank: RANK[row.status], senseId: id, status: row.status });
     if (rowStrict && !row.reviewer.trim()) E('REVIEWER_MISSING', `${row.status} row has no reviewer`, id);
 
     const meaning = row.meaning;
@@ -375,6 +377,9 @@ export function checkPack(meta: PackMeta, rows: readonly SenseRow[], core: CoreC
     stats.translated++;
     stats.bySource[row.source] = (stats.bySource[row.source] ?? 0) + 1;
     if (row.source.trim() === '' || !hasOwn(sources, row.source)) E('SOURCE_UNKNOWN', `source ${JSON.stringify(row.source)} is not a key of meta.sources`, id);
+    else if ((rowStrict || strictPack) && sources[row.source]?.method === 'unknown') {
+      E('UNKNOWN_ORIGIN', `source ${JSON.stringify(row.source)} has an undocumented origin and cannot back a ${rowStrict ? row.status : meta.status} ${rowStrict ? 'row' : 'pack'}`, id);
+    }
     if (row.status === 'verified' || (meta.status === 'verified')) {
       const v = verifiedSources.get(row.source);
       if (v) v.count++; else verifiedSources.set(row.source, { first: id, count: 1 });
@@ -430,8 +435,7 @@ export function checkPack(meta: PackMeta, rows: readonly SenseRow[], core: CoreC
   if (!fixturePack && hasOwn(RANK, meta.status) && rowRanks.length) {
     const low = rowRanks.reduce((a, b) => (b.rank < a.rank ? b : a));
     if (RANK[meta.status] > low.rank) {
-      const lowName = Object.keys(RANK).find(k => RANK[k] === low.rank);
-      E('STATUS_RANK', `pack is ${meta.status} but row ${low.senseId} is ${lowName}`, low.senseId);
+      E('STATUS_RANK', `pack is ${meta.status} but row ${low.senseId} is ${low.status}`, low.senseId);
     }
   }
 

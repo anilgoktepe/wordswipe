@@ -51,3 +51,6 @@ google-play-service-account.json
 # Claude Code: agent definitions and the automation doc ARE tracked on purpose.
 # Only the per-machine permission cache is not.
 .claude/settings.local.json
+
+# External source files fetched by `npm run sources:fetch` (hash-checked, never committed).
+content/sources/cache/

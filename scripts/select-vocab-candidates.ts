@@ -5,7 +5,8 @@
  * vocabulary pipeline.
  *
  * Reads a source word list (.txt or .csv), removes words already present in
- * content/vocabulary.csv, and prints the next N available headwords to stdout.
+ * the English core (content/core/senses.csv), and prints the next N available
+ * headwords to stdout.
  * It does NOT generate translations, write CSV rows, or call any API.
  *
  * ─── Usage ────────────────────────────────────────────────────────────────────
@@ -23,10 +24,10 @@
  *   content/sources/ngsl_words.txt         ← frequency-ordered source list
  *     ↓  npm run select:candidates -- ... --count 50
  *   stdout: 50 headwords
- *     ↓  AI enrichment (translation, example, exampleTr, level, POS, topic)
- *   content/candidates/vocab_batch_XXX.csv
- *     ↓  npm run validate:candidates -- content/candidates/vocab_batch_XXX.csv
- *     ↓  npm run merge:candidates    -- content/candidates/vocab_batch_XXX.csv
+ *     ↓  staging (Phase 3B.0): allocate ids in content/core/id-ledger.csv,
+ *        add English rows to content/core/senses.csv and meanings to
+ *        content/packs/<lang>/senses.csv, then npm run vocab:generate -- --write
+ *   (The legacy content/candidates/ batch format and merge:candidates are retired.)
  */
 
 import * as fs   from 'fs';
@@ -35,7 +36,7 @@ import * as path from 'path';
 // ─── Paths ────────────────────────────────────────────────────────────────────
 
 const ROOT     = path.join(__dirname, '..');
-const MAIN_CSV = path.join(ROOT, 'content', 'vocabulary.csv');
+const CORE_CSV = path.join(ROOT, 'content', 'core', 'senses.csv');
 
 // ─── Argument parsing ─────────────────────────────────────────────────────────
 
@@ -131,14 +132,20 @@ function readCsv(filePath: string): string[] {
 // ─── Existing vocabulary loader ───────────────────────────────────────────────
 
 function loadExistingWords(): Set<string> {
-  if (!fs.existsSync(MAIN_CSV)) return new Set();
-  const content = fs.readFileSync(MAIN_CSV, 'utf-8');
+  if (!fs.existsSync(CORE_CSV)) {
+    console.error(`\n❌ English core not found: ${CORE_CSV}\n`);
+    process.exit(1);
+  }
+  const content = fs.readFileSync(CORE_CSV, 'utf-8');
   const lines   = content.split(/\r?\n/).filter(l => l.trim().length > 0);
   if (lines.length < 2) return new Set();
 
   const headers  = parseCSVLine(lines[0]).map(h => h.trim());
-  const wordIdx  = headers.indexOf('word');
-  if (wordIdx === -1) return new Set();
+  const wordIdx  = headers.indexOf('lemma');
+  if (wordIdx === -1) {
+    console.error(`\n❌ ${CORE_CSV} has no "lemma" column\n`);
+    process.exit(1);
+  }
 
   const words = new Set<string>();
   for (let i = 1; i < lines.length; i++) {
@@ -247,7 +254,7 @@ const existingWords = loadExistingWords();
 const teachableWords = uniqueSourceWords.filter(isTeachable);
 const stopwordSkipped = uniqueSourceWords.length - teachableWords.length;
 
-// Filter: remove words already in vocabulary.csv
+// Filter: remove words already in the English core
 const available = teachableWords.filter(w => !existingWords.has(w));
 
 // Select up to count words
@@ -273,7 +280,7 @@ console.log(`   Remaining available      : ${available.length}`);
 console.log(`   Selected                 : ${selected.length}`);
 
 if (selected.length === 0) {
-  console.log('\n⚠️  No new candidates available. All source words are already in vocabulary.csv.\n');
+  console.log('\n⚠️  No new candidates available. All source words are already in the English core.\n');
   process.exit(0);
 }
 
@@ -290,6 +297,6 @@ for (const w of selected) {
 }
 console.log('');
 console.log(`${hr}`);
-console.log('  Next step: enrich these words with AI, then save to:');
-console.log('  content/candidates/vocab_batch_XXX.csv');
+console.log('  Next step: stage these words: allocate ids in content/core/id-ledger.csv,');
+console.log('  add rows to content/core/senses.csv and content/packs/<lang>/senses.csv.');
 console.log(`${hr}\n`);

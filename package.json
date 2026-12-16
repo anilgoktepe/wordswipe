@@ -22,6 +22,7 @@
     "test:wordmatch": "tsx scripts/wordmatch-test.ts",
     "test:language": "tsx --require ./scripts/support/store-fakes.cjs scripts/language-test.ts",
     "test:content": "tsx scripts/content-test.ts",
+    "test:core": "tsx scripts/core-test.ts",
     "validate:vocab": "tsx scripts/validate-vocabulary.ts",
     "validate:release-content": "tsx scripts/validate-release-content.ts",
     "pack:template": "tsx scripts/export-pack-template.ts",
@@ -31,7 +32,10 @@
     "vocab:sync": "npm run vocab:generate -- --write && npm run validate:vocab",
     "validate:candidates": "tsx scripts/validate-vocab-candidates.ts",
     "merge:candidates": "tsx scripts/merge-vocab-candidates.ts",
-    "select:candidates": "tsx scripts/select-vocab-candidates.ts"
+    "select:candidates": "tsx scripts/select-vocab-candidates.ts",
+    "sources:verify": "tsx scripts/sources.ts verify",
+    "sources:fetch": "tsx scripts/sources.ts fetch",
+    "sources:attributions": "tsx scripts/sources.ts attributions"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.0",

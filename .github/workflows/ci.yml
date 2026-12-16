@@ -158,3 +158,15 @@ jobs:
       - name: Content pack pipeline tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:content
+
+      # Vocabulary engine (Phase 3B.0): canonical English core, id ledger,
+      # Turkish authoring pack, generated files in sync, source registry rules.
+      - name: Core vocabulary tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:core
+
+      # Committed external sources must match their registered sha256 and size;
+      # cache-only sources are reported as not fetched.
+      - name: Source registry verify
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run sources:verify
