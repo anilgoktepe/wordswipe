@@ -357,7 +357,7 @@ test('I4: upper-case labels follow the UI language (İngilizce → İNGİLİZCE)
   const fs = require('fs');
   const path = require('path');
   const s = strings();
-  eq(s.tUpper('match.left'), 'İNGİLİZCE', 'tr upper');
+  eq(s.tUpper('match.left', 'tr'), 'İNGİLİZCE', 'tr upper');
   eq(s.tUpper('match.left', 'en'), 'ENGLISH', 'en upper');
   const offenders = ['HomeScreen.tsx', 'WordMatchScreen.tsx'].filter(f =>
     /textTransform:\s*'uppercase'/.test(fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', f), 'utf8')));

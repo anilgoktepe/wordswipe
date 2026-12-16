@@ -1571,7 +1571,7 @@ const reloadState = (s: AppState) =>
 const lessonOf = (s: AppState) => (s as any).activeLesson ?? null;
 function storedQuiz(ids: number[], xpBefore = 0) {
   return {
-    questions: ids.map(i => ({ wordId: i, direction: 'en-tr', prompt: `w${i}`, options: [`t${i}`, 'a', 'b', 'c'], correctIndex: 0 })),
+    questions: ids.map(i => ({ wordId: i, direction: 'term-meaning', prompt: `w${i}`, options: [`t${i}`, 'a', 'b', 'c'], correctIndex: 0 })),
     currentQ: 0, tried: [] as number[], answered: false,
     tally: { correct: 0, incorrect: 0, wrongWordIds: [] as number[] }, streak: 0, xpBefore,
   };
@@ -1762,8 +1762,8 @@ test('P16 [A10]: restoring the saved quiz — words resolve by id; a word delete
   const cur = L.restoreQuestions(quiz, new Map([[1, word(1)], [2, word(2)]]));
   eq(cur.done, true, 'nothing left after the deleted current question');
   // Round trip: a live question saves as ids, never the word object.
-  const stored = L.toStoredQuestion({ word: word(5, { example: 'Secret.' }), direction: 'tr-en', prompt: 't5', options: ['w5', 'x'], correctIndex: 0, reask: true });
-  sameJSON(stored, { wordId: 5, direction: 'tr-en', prompt: 't5', options: ['w5', 'x'], correctIndex: 0, reask: true }, 'stored question');
+  const stored = L.toStoredQuestion({ word: word(5, { example: 'Secret.' }), direction: 'meaning-term', prompt: 't5', options: ['w5', 'x'], correctIndex: 0, reask: true });
+  sameJSON(stored, { wordId: 5, direction: 'meaning-term', prompt: 't5', options: ['w5', 'x'], correctIndex: 0, reask: true }, 'stored question');
 });
 
 test('P17 [A10]: a lesson started on a stale state past midnight uses the new day\'s right', () => {

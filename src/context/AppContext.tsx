@@ -17,6 +17,8 @@ import { startQuizStats, countQuizFirstAnswer, isKnownCorrect, type QuizStats } 
 import { DEFAULT_REMINDER, isReminderPrefs, type ReminderPrefs } from '../utils/reminderPlan';
 import { isThemePreference, resolveDarkMode, type ThemePreference } from '../utils/theme';
 import { type AdFormat } from '../utils/adPolicy';
+import { parseMeaningLang, parseUiLangPref, type MeaningLang, type UiLang } from '../i18n/languages';
+import { isMeaningLangOffered } from '../content/registry';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -195,6 +197,18 @@ export interface AppState {
   quizStats: QuizStats;
   /** Daily reminder setting (§5) — a setting, kept across a progress reset. */
   reminder: ReminderPrefs;
+  /**
+   * UI language picked in Settings; null = follow the device (Phase 2).  A
+   * setting: kept across a progress reset and an undo.  Saves from before
+   * Phase 2 load as 'tr' (utils/progressMigration).
+   */
+  uiLang: UiLang | null;
+  /**
+   * Language meanings are shown in; null = not chosen yet (a new user whose
+   * device language has no offered pack picks one first).  A setting, like
+   * uiLang.  Never changes the meaning of a custom word (Word.meaningLang).
+   */
+  meaningLang: MeaningLang | null;
 }
 
 // ─── Actions (unchanged surface API so all screens keep working) ─────────────
@@ -245,7 +259,9 @@ export type Action =
   | { type: 'SENTENCE_ATTEMPTS_RESOLVED'; attemptIds: string[] }
   // Stats first-answer counter (Sprint 8.5, A9)
   | { type: 'COUNT_QUIZ_ANSWER'; correct: boolean }
-  | { type: 'SET_REMINDER'; patch: Partial<ReminderPrefs> };
+  | { type: 'SET_REMINDER'; patch: Partial<ReminderPrefs> }
+  | { type: 'SET_UI_LANG'; lang: UiLang | null }
+  | { type: 'SET_MEANING_LANG'; lang: MeaningLang };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -292,6 +308,8 @@ export const initialState: AppState = {
   pendingSentenceAttempts: [],
   quizStats: { answered: 0, correct: 0, since: null },
   reminder: DEFAULT_REMINDER,
+  uiLang: null,
+  meaningLang: null,
 };
 
 /**
@@ -542,6 +560,9 @@ export function reducer(state: AppState, action: Action): AppState {
         // A save from before the setting (or a malformed one, dropped by the
         // migration): reminders off until the user turns them on.
         reminder: loaded.reminder ?? DEFAULT_REMINDER,
+        // Languages: the migration fills both ('tr' for a pre-Phase 2 save).
+        uiLang:      loaded.uiLang !== undefined ? loaded.uiLang : state.uiLang,
+        meaningLang: loaded.meaningLang !== undefined ? loaded.meaningLang : state.meaningLang,
       };
     }
 
@@ -620,6 +641,7 @@ export function reducer(state: AppState, action: Action): AppState {
           id: action.id,
           kind: action.kind,
           day: day.todayDate,
+          meaningLang: day.meaningLang ?? 'tr',
           wordIds: action.words.map(w => w.id),
           cardIndex: 0,
           quiz: null,
@@ -707,6 +729,19 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, quizStats: countQuizFirstAnswer(state.quizStats, action.correct) };
 
     // An invalid time (or field) leaves the setting as it was.
+    // Languages (Phase 2).  Settings only: a lesson in progress keeps its own
+    // meaning language (ActiveLesson.meaningLang).  A meaning language whose
+    // pack is not offered is refused, so the state never names one the app
+    // cannot show.
+    case 'SET_UI_LANG': {
+      const lang = action.lang === null ? null : parseUiLangPref(action.lang);
+      return lang === null && action.lang !== null ? state : { ...state, uiLang: lang };
+    }
+    case 'SET_MEANING_LANG': {
+      const lang = parseMeaningLang(action.lang);
+      return lang && isMeaningLangOffered(lang) ? { ...state, meaningLang: lang } : state;
+    }
+
     case 'SET_REMINDER': {
       const reminder = { ...state.reminder, ...action.patch };
       return isReminderPrefs(reminder) ? { ...state, reminder } : state;
@@ -808,6 +843,8 @@ export function reducer(state: AppState, action: Action): AppState {
         customWords: state.customWords, // preserve user's own word list across resets
         profileName: state.profileName, // preserve display name across learning resets
         reminder:    state.reminder,    // a setting, like dark mode
+        uiLang:      state.uiLang,      // settings, like dark mode
+        meaningLang: state.meaningLang,
         // The first-session experience (no ads, no consent form) is not repeated.
         firstSessionComplete: state.firstSessionComplete,
         // An award applied before the reset must not pay again into the new start.
@@ -854,6 +891,8 @@ export function reducer(state: AppState, action: Action): AppState {
         customWords:           cur.customWords,
         profileName:           cur.profileName,
         reminder:              cur.reminder,
+        uiLang:                cur.uiLang,
+        meaningLang:           cur.meaningLang,
         appliedSentenceAwards: cur.appliedSentenceAwards,
         pendingSentenceAttempts: cur.pendingSentenceAttempts,
         activeLesson:          cur.activeLesson ?? restored.activeLesson,

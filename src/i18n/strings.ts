@@ -1,18 +1,20 @@
 /**
- * UI strings for the WordSwipe Global screens (Phase 1) — a small key layer,
- * no library.  New screens read their text through t(); they hold no
- * hard-coded Turkish.
+ * UI strings — a small key layer, no library.  Active screens read their text
+ * through t(); they hold no hard-coded Turkish.
  *
- * Phase 1 ships Turkish only: the rest of the app is still Turkish, and a
- * half-English UI on an English phone would be worse than one language.
- * UI_LANG flips to the device language (pickUiLang, games/wordhunt/strings)
- * in Phase 2, when the older screens move to these keys too.  The `en` table
- * exists now so every key is proven translatable (scripts/wordmatch-test.ts
- * checks both tables have the same keys and placeholders).
+ * Phase 2: the UI language is chosen at run time (src/i18n/languages.ts):
+ * the user's choice, else the device's preferred languages, else English.
+ * The app root calls setUiLang() before rendering and remounts the screens
+ * when it changes, so t() needs no hook.  Every table has the same keys
+ * (the compiler checks `Record<Key, string>`; scripts/wordmatch-test.ts I1
+ * checks placeholders); a key missing at run time falls back to English.
  *
- * Placeholders: {name}.  Keep strings free of plural logic; phrase them so
- * one form reads right for every count ("Eşleşen çift: 3").
+ * Placeholders: {name}.  Counted text uses plural keys: `<base>.one` and
+ * `<base>.other`, read with tn(base, n) — every table has both, even where
+ * the forms are the same (Turkish: "1 gün", "3 gün").
  */
+
+import { FALLBACK_UI_LANG, type UiLang } from './languages';
 
 const tr = {
   'tabs.home': 'Ana Sayfa',
@@ -23,7 +25,8 @@ const tr = {
   'home.tagline': 'Kaydır. Eşleştir. Öğren.',
   'home.week': 'Son 7 gün',
   'home.streak': 'Seri',
-  'home.streakValue': '{n} gün',
+  'home.streakValue.one': '{n} gün',
+  'home.streakValue.other': '{n} gün',
   'home.xp': 'XP',
   'home.studied': 'Çalıştığın',
   'home.streakA11y': 'Çalışma serisi: {n} gün',
@@ -126,7 +129,8 @@ const en: Record<Key, string> = {
   'home.tagline': 'Swipe. Match. Learn.',
   'home.week': 'Last 7 days',
   'home.streak': 'Streak',
-  'home.streakValue': '{n} days',
+  'home.streakValue.one': '{n} day',
+  'home.streakValue.other': '{n} days',
   'home.xp': 'XP',
   'home.studied': 'Studied',
   'home.streakA11y': 'Study streak: {n} days',
@@ -218,22 +222,47 @@ const en: Record<Key, string> = {
   'profile.settingsA11y': 'Open settings',
 };
 
-export type UiLang = 'tr' | 'en';
+export type { UiLang };
 export type StringKey = Key;
 
 export const STRING_TABLES: Record<UiLang, Record<Key, string>> = { tr, en };
 
-/** Phase 1: Turkish only — see the header. */
-export const UI_LANG: UiLang = 'tr';
+let currentUiLang: UiLang = FALLBACK_UI_LANG;
 
-export function t(key: Key, params?: Record<string, string | number>, lang: UiLang = UI_LANG): string {
-  const raw = STRING_TABLES[lang][key] ?? STRING_TABLES.tr[key];
+/** Called by the app root before it renders (and in tests). */
+export function setUiLang(lang: UiLang): void {
+  currentUiLang = lang;
+}
+
+/** The UI language t() uses right now. */
+export function getUiLang(): UiLang {
+  return currentUiLang;
+}
+
+export function t(key: Key, params?: Record<string, string | number>, lang: UiLang = currentUiLang): string {
+  const raw = STRING_TABLES[lang]?.[key] ?? STRING_TABLES[FALLBACK_UI_LANG][key] ?? key;
   if (!params) return raw;
   return raw.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m));
 }
 
+/** CLDR "one" for whole numbers: 1 in tr/en/es/de; 0 and 1 in fr and pt. */
+export function pluralCategory(lang: string, n: number): 'one' | 'other' {
+  if (!Number.isInteger(n)) return 'other';
+  const i = Math.abs(n);
+  if (lang === 'fr' || lang.startsWith('pt')) return i === 0 || i === 1 ? 'one' : 'other';
+  return i === 1 ? 'one' : 'other';
+}
+
+type PluralBase = Key extends infer K ? (K extends `${infer B}.other` ? B : never) : never;
+
+/** Counted text: `<base>.one` / `<base>.other` by the UI language's rule, with {n} filled. */
+export function tn(base: PluralBase, n: number, params?: Record<string, string | number>, lang: UiLang = currentUiLang): string {
+  const key = `${base}.${pluralCategory(lang, n)}` as Key;
+  return t(key, { ...params, n }, lang);
+}
+
 /** Upper-case label in the UI language's own rules.  Use this, never
  *  textTransform 'uppercase': that one ignores Turkish (İngilizce → İNGILIZCE). */
-export function tUpper(key: Key, lang: UiLang = UI_LANG): string {
+export function tUpper(key: Key, lang: UiLang = currentUiLang): string {
   return t(key, undefined, lang).toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US');
 }

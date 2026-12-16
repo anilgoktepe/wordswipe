@@ -140,3 +140,12 @@ jobs:
       - name: Word Match engine and string table tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:wordmatch
+
+      # Global language architecture (Phase 2): English core + meaning-language
+      # packs with the Turkish content pinned to its Phase 2 start fingerprint,
+      # pack validation and the registry (fixtures refused unless allowed),
+      # per-language normalisation and conflicts, quiz / Word Match with every
+      # pack, UI-language fallback and plurals, saved-state migration.
+      - name: Language architecture tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:language

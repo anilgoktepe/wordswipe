@@ -297,7 +297,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         dispatch({
           type: 'MARK_WORD_LEARNED',
           wordId: q.word.id,
-          evidence: q.direction === 'tr-en' ? 'recall' : 'recognition',
+          evidence: q.direction === 'meaning-term' ? 'recall' : 'recognition',
         });
       } else if (graded) {
         // Wrong first, eventually correct — word stays difficult but move review to tomorrow
@@ -471,16 +471,16 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
             <View style={[styles.questionCard, { backgroundColor: theme.family.iris.fill, borderColor: theme.family.iris.line }]}>
               <View
                 accessible
-                accessibilityLabel={`Soru ${currentQ + 1} / ${questions.length}. ${q.prompt}. ${q.direction === 'tr-en' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}`}
+                accessibilityLabel={`Soru ${currentQ + 1} / ${questions.length}. ${q.prompt}. ${q.direction === 'meaning-term' ? 'Bu anlamın İngilizcesi hangisi?' : 'Bu kelimenin Türkçe anlamı nedir?'}`}
                 style={styles.questionGroup}
               >
                 <View style={styles.directionRow}>
                   <Text maxFontSizeMultiplier={1.5} style={[styles.directionText, { color: theme.family.iris.ink }]}>
-                    {q.direction === 'tr-en' ? 'TR' : 'EN'}
+                    {q.direction === 'meaning-term' ? 'TR' : 'EN'}
                   </Text>
                   <Ionicons name="arrow-forward" size={12} color={theme.family.iris.ink} />
                   <Text maxFontSizeMultiplier={1.5} style={[styles.directionText, { color: theme.family.iris.ink }]}>
-                    {q.direction === 'tr-en' ? 'EN' : 'TR'}
+                    {q.direction === 'meaning-term' ? 'EN' : 'TR'}
                   </Text>
                 </View>
                 {/* A single long word shrinks rather than breaking mid-word. */}
@@ -494,7 +494,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                   {q.prompt}
                 </Text>
                 <Text maxFontSizeMultiplier={2} style={[styles.instruction, { color: theme.textSecondary }]}>
-                  {q.direction === 'tr-en' ? 'İngilizcesi hangisi?' : 'Türkçesi hangisi?'}
+                  {q.direction === 'meaning-term' ? 'İngilizcesi hangisi?' : 'Türkçesi hangisi?'}
                 </Text>
               </View>
               {streak >= 3 && (

@@ -20,6 +20,7 @@
     "test:theme": "tsx scripts/theme-test.ts",
     "test:wordhunt": "tsx scripts/wordhunt-test.ts",
     "test:wordmatch": "tsx scripts/wordmatch-test.ts",
+    "test:language": "tsx --require ./scripts/support/store-fakes.cjs scripts/language-test.ts",
     "validate:vocab": "tsx scripts/validate-vocabulary.ts",
     "vocab:export": "tsx scripts/export-vocabulary.ts",
     "vocab:generate": "tsx scripts/generate-vocabulary.ts",

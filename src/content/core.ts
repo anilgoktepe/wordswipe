@@ -1,0 +1,34 @@
+// ─── English core (Phase 2) ──────────────────────────────────────────────────
+//
+// The core is a view over src/data/vocabulary.ts — the one generated copy of
+// the content (content/vocabulary.csv → npm run vocab:generate).  It reads
+// only the English fields; the Turkish fields of that file are the Turkish
+// pack (packs/tr.ts).  Nothing is copied, so the two cannot drift apart.
+// Phase 3 may move the Turkish columns into their own generated pack file;
+// the core's shape and ids stay as they are.
+
+import { vocabulary } from '../data/vocabulary';
+import type { CoreContent, LexemeSense } from './types';
+
+export const senseIdFor = (id: number) => `s${id}`;
+
+const senses: LexemeSense[] = vocabulary.map(w => ({
+  id: w.id,
+  senseId: senseIdFor(w.id),
+  lemma: w.word,
+  level: w.level,
+  example: w.example,
+  ...(w.partOfSpeech ? { pos: w.partOfSpeech } : {}),
+  ...(w.cefrLevel ? { cefr: w.cefrLevel } : {}),
+  ...(w.topic ? { topic: w.topic } : {}),
+}));
+
+export const CORE: CoreContent = {
+  coreVersion: '1',
+  source: {
+    name: 'NGSL 1.2 (word selection); English examples: origin not documented',
+    licence: null,
+    licenceStatus: 'unverified',
+  },
+  senses,
+};
