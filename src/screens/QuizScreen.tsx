@@ -55,7 +55,7 @@ function haptic(type: 'success' | 'error' | 'light') {
 
 interface Props {
   navigation: any;
-  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; exitTarget?: 'myWords'; source?: 'lesson' | 'review' | 'difficult' | 'myWords' | 'practice'; kind?: LessonKind; focus?: SessionFocus } };
+  route?: { params?: { selfRatings?: Record<number, 'know' | 'dont_know'>; source?: 'lesson' | 'review' | 'difficult' | 'myWords' | 'practice'; kind?: LessonKind; focus?: SessionFocus } };
 }
 
 export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -128,7 +128,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const streakPulse = useRef(new Animated.Value(1)).current; // Kor pill at 3 / 5 / 10
   const flashAnim  = useRef(new Animated.Value(0)).current;  // green overlay flash
   const xpPopupRef = useRef<XPPopupHandle>(null);
-  // Each option's frame in the options container (onLayout).  The "+N puan"
+  // Each option's frame in the options container (onLayout).  The "+N XP"
   // bubble renders in that container, so the frame is its anchor as is.
   const optionFrames = useRef<(LayoutRectangle | undefined)[]>([]);
   // The wrong-answer hint goes above the options only if it fits in the free
@@ -136,18 +136,15 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const [hintHeight, setHintHeight] = useState(0);
   const [hintRoom, setHintRoom] = useState(NaN);
 
-  const exitTarget = route?.params?.exitTarget;
   // A1: only a new-word lesson earns the streak bonus — not a redo session.
   const streakBonusEnabled = route?.params?.source === 'lesson' && lessonEarnsStreakBonus(lessonKind);
 
   const confirmExit = () => {
     advance.cancel();
     setShowExitModal(false);
-    if (exitTarget === 'myWords') {
-      navigation.replace('Main', { initialTab: 'myWords' });
-    } else {
-      navigation.replace('Main');
-    }
+    // Back to the one Main, on the tab the quiz was started from (My Words or
+    // Home): replace would leave a second Main on the stack.
+    navigation.popTo('Main');
   };
 
   // Distractors come from the user's level; the whole built-in vocabulary is
@@ -365,8 +362,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       type: 'SET_SESSION_RESULTS',
       results: { correct, incorrect, wrongWordIds, xpBefore: xpBeforeRef.current },
     });
-    // Results needs the kind and focus: a redo shows no ad and offers no
-    // reminder; Zorlu Kelimeler shows no ad (utils/adPolicy adFreeSession).
+    // Results needs the kind and focus: a redo and Zorlu Kelimeler show no
+    // ad (utils/adPolicy adFreeSession).
     navigation.replace('Results', { kind: lessonKind, focus: route?.params?.focus, replay: route?.params?.source === 'practice' ? 'quiz' : undefined });
   };
 
@@ -429,7 +426,9 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
           <View
             style={styles.scoreRow}
             accessible
-            accessibilityLabel={`${tally.correct} doğru, ${tally.incorrect} yanlış`}
+            // First attempts only (tallyAnswer): a retry turns its option
+            // green but does not move ✓ — the label says what is counted.
+            accessibilityLabel={`İlk denemede: ${tally.correct} doğru, ${tally.incorrect} yanlış`}
           >
             <View style={[styles.scorePill, { backgroundColor: theme.correctLight }]}>
               <Ionicons name="checkmark" size={14} color={theme.correct} />
@@ -455,15 +454,15 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
               <View
                 style={styles.reaskRow}
                 accessible
-                accessibilityLabel="Yeniden soru, puan yok"
-                accessibilityHint="Bu soru tekrar için soruluyor; puan kazandırmaz, üst üste doğru sayını değiştirmez."
+                accessibilityLabel="Yeniden soru, XP yok"
+                accessibilityHint="Bu soru tekrar için soruluyor; XP kazandırmaz, üst üste doğru sayını değiştirmez."
               >
                 <View style={[styles.reaskChip, { backgroundColor: toneColors(theme, 'info').bg }]}>
                   <Ionicons name="repeat" size={14} color={toneColors(theme, 'info').fg} />
                   <Text maxFontSizeMultiplier={1.5} style={[styles.reaskChipText, { color: toneColors(theme, 'info').fg }]}>Yeniden soru</Text>
                 </View>
                 <View style={[styles.reaskChip, { backgroundColor: theme.surfaceSecondary }]}>
-                  <Text maxFontSizeMultiplier={1.5} style={[styles.reaskChipText, { color: theme.textSecondary }]}>Puan yok</Text>
+                  <Text maxFontSizeMultiplier={1.5} style={[styles.reaskChipText, { color: theme.textSecondary }]}>XP yok</Text>
                 </View>
               </View>
             )}
@@ -592,7 +591,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                 </TouchableOpacity>
               );
             })}
-            {/* "+N puan" rises from the tapped option; same coordinates as the
+            {/* "+N XP" rises from the tapped option; same coordinates as the
                 frames above, drawn over them, never touchable. */}
             <XPPopup ref={xpPopupRef} theme={theme} />
           </Animated.View>

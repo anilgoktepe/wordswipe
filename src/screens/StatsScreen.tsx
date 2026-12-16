@@ -80,17 +80,17 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
               style={[styles.metric, { backgroundColor: theme.surfaceSecondary }]}
               accessible
               accessibilityRole="text"
-              accessibilityLabel={`Toplam puan: ${state.xp}`}
+              accessibilityLabel={`Toplam XP: ${state.xp}`}
             >
               <Ionicons name="star" size={20} color={theme.xp} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <View style={styles.metricText}>
-                <Text style={[styles.metricValue, { color: theme.text }]}>{state.xp} puan</Text>
+                <Text style={[styles.metricValue, { color: theme.text }]}>{state.xp} XP</Text>
                 <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Toplam</Text>
               </View>
             </View>
           </View>
           <Text style={[styles.note, { color: theme.textSecondary }]}>
-            Çalışma serisi, bir kart oturumu, Quiz veya Eşleştir turu bitirdiğin günleri sayar. Puan yalnızca Quiz'de ilk denemede doğru cevaplardan gelir; kartlar ve Eşleştir puan vermez. İngilizce seviyeni göstermez.
+            Kart, Quiz veya Eşleştir bitirdiğin her gün seriye sayılır. XP yalnızca Quiz'de ilk denemede doğru cevaptan gelir. İkisi de İngilizce seviyeni ölçmez.
           </Text>
         </View>
 
@@ -121,10 +121,10 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
               </View>
               <Text style={[styles.note, { color: theme.textSecondary }]}>
                 {quizRate.percent !== null
-                  ? 'Testlerde her sorunun yalnızca ilk cevabı sayılır; tekrar denemeler dahil değildir.'
+                  ? 'Her sorunun yalnızca ilk cevabı sayılır.'
                   : `Oran, en az ${quizRate.needed} test cevabından sonra görünür (şu an ${quizRate.answered}).`}
                 {state.quizStats.since
-                  ? ' Eski kayıtlarda bu ayrım olmadığı için yalnızca bu sürümden sonraki cevaplar sayılır.'
+                  ? ' Bu sürümden önceki cevaplar dahil değil.'
                   : ''}
               </Text>
             </View>
@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  label: { ...typography.body, fontSize: 15 },
+  label: { ...typography.body, fontSize: 15, flexShrink: 1 },
   value: { ...typography.bodyBold },
   note: { ...typography.caption, lineHeight: 19 },
 

@@ -119,6 +119,19 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
           title={editing ? t('addWord.editTitle') : t('addWord.title')}
           theme={theme}
           onBack={() => navigation.goBack()}
+          right={
+            // Always above the keyboard (an iOS navigation-bar save): on small
+            // screens and at large text the bottom Kaydet sits under the
+            // keyboard while typing.  Same handler — validation included.
+            <Button
+              title={t('addWord.save')}
+              size="sm"
+              variant="secondary"
+              theme={theme}
+              onPress={handleSave}
+              maxFontSizeMultiplier={1.5}
+            />
+          }
         />
 
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
@@ -135,6 +148,8 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
               onChangeText={setWordEn}
               autoCapitalize="none"
               autoCorrect={false}
+              // Off explicitly: an underlined word is selected on tap (iOS).
+              spellCheck={false}
               returnKeyType="next"
               maxLength={60}
               autoFocus={!editing}
@@ -153,6 +168,9 @@ export const AddWordScreen: React.FC<Props> = ({ navigation, route }) => {
               onChangeText={setMeaning}
               autoCapitalize="none"
               autoCorrect={false}
+              // Off explicitly: iOS underlined the Turkish meaning and a tap
+              // selected all of it, so one typed letter replaced the meaning.
+              spellCheck={false}
               returnKeyType="next"
               maxLength={80}
               accessibilityLabel={t('addWord.meaning')}

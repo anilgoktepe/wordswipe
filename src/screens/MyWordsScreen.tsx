@@ -108,7 +108,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleStartCustomSession = () => {
     dispatch({ type: 'SET_SESSION_WORDS', words: sessionWords() });
-    navigation.navigate('Quiz', { exitTarget: 'myWords', source: 'myWords' });
+    navigation.navigate('Quiz', { source: 'myWords' });
   };
 
   // Cards of your own words: a practice deck (not saved as a lesson).

@@ -235,7 +235,7 @@ for (const [mode, t] of MODES) {
   atLeast(`Q5 ${mode} "Puan yok" chip`, t.textSecondary, t.surfaceSecondary, TEXT);
   const info = toneColors(t, 'info');
   atLeast(`Q5 ${mode} "Yeniden soru" chip`, info.fg, info.bg, TEXT);
-  atLeast(`Q6 ${mode} "+N puan" on its pill`, '#FFFFFF', t.primaryFill, TEXT);
+  atLeast(`Q6 ${mode} "+N XP" on its pill`, '#FFFFFF', t.primaryFill, TEXT);
 }
 
 section('C  Flashcard 2.0 back face');

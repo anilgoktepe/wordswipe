@@ -2561,7 +2561,8 @@ test('RS11 [review P2]: a copy records why it was taken; old copies read as take
 test('RS12 [review P2]: Settings offers every stored copy by its content, not as "undo the reset"', () => {
   const Snap = snapshotModule();
   const before = Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: 422, origin: 'reset' }, '3 Aralık 14:05');
-  eq(before.title, 'Kopyaya Dön · 422 puan', 'title names the content');
+  // Phase 1 final gate (2026-12-16): the XP value is called "XP".  (Was: "422 puan".)
+  eq(before.title, 'Kopyaya Dön · 422 XP', 'title names the content');
   eq(before.subtitle, '3 Aralık 14:05 · sıfırlamadan önce kaydedildi', 'reset copy');
   const undo = Snap.describeSnapshot({ key: 'k', savedAt: T0, xp: 5, origin: 'restore' }, '3 Aralık 14:06');
   eq(undo.subtitle, '3 Aralık 14:06 · geri yüklemeden önce kaydedildi', 'restore copy');
@@ -3061,6 +3062,158 @@ test('P11g: Profile metric text wraps inside its tile and the tiles stack at lar
   assert(/const COMPACT_FONT_SCALE = 1\.35;/.test(st) && /metricColumn: \{ gap: spacing\.sm, marginTop: spacing\.xs \}/.test(st), 'stacked layout');
 });
 
+// ─── P12: Phase 1 final gate (2026-12-16) ────────────────────────────────────
+//
+// P11e fixed the card screen; Results and Quiz still left with replace('Main'),
+// which in React Navigation 7 replaces only the top route — the Main below
+// stays, so every quiz → Results → Devam Et added one more Main to the stack.
+// The rule is now by category: a session screen never pushes or replaces
+// Main; it pops back to the one Main (whose tab state is the tab the session
+// started from).  LevelSelection (first launch: no Main below it yet) and
+// Settings' reset (rebuilds the whole stack) are the only other ways in.
+test('P12a: no session screen pushes or replaces Main — they pop back to it', () => {
+  const dir = path.join(__dirname, '..', 'src', 'screens');
+  const offenders: string[] = [];
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.tsx'))) {
+    if (f === 'LevelSelectionScreen.tsx') continue;
+    const s = scr(`screens/${f}`);
+    if (/navigation\.(replace|push)\('Main'/.test(s)) offenders.push(`${f}: replace/push`);
+    // Home is Main's own tab: its navigate('Main', …) is the no-tab-callback fallback.
+    if (f !== 'HomeScreen.tsx' && /navigation\.navigate\('Main'/.test(s)) offenders.push(`${f}: navigate`);
+  }
+  eq(offenders.join('; '), '', 'screens that add a Main');
+  eq((scr('screens/ResultsScreen.tsx').match(/navigation\.popTo\('Main'\)/g) ?? []).length, 1, 'Results: Devam Et pops back to Main');
+  eq((scr('screens/QuizScreen.tsx').match(/navigation\.popTo\('Main'\)/g) ?? []).length, 1, 'Quiz: the exit dialog pops back to Main');
+  // popTo keeps the existing Main and its tab, so a My Words quiz returns to
+  // My Words without a param; the param it used to carry is gone everywhere.
+  const nav = scr('navigation/AppNavigator.tsx') + scr('screens/MyWordsScreen.tsx') + scr('screens/QuizScreen.tsx');
+  assert(!/exitTarget/.test(nav), 'no exitTarget param left');
+});
+
+test('P12b: Results ends the first session on leaving, also through popTo', () => {
+  const res = scr('screens/ResultsScreen.tsx');
+  // The unmount cleanup is what ends the first session: popTo unmounts Results
+  // like replace did, so the cleanup must still be the only place it happens.
+  assert(/return \(\) => \{ if \(resultsExitEndsFirstSession\(exitRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\); \};/.test(res), 'cleanup dispatches COMPLETE_FIRST_SESSION');
+  const leave = res.slice(res.indexOf('const handleNewLesson'), res.indexOf('const handleRetryWrong'));
+  assert(leave.indexOf('await showInterstitial()') >= 0 && leave.indexOf('await showInterstitial()') < leave.indexOf("navigation.popTo('Main')"), 'the ad break (if any) comes before leaving');
+});
+
+// The reminder offer used to pop over Results from the second session on and
+// interrupt the moment of success.  Results offers nothing now; the reminder
+// stays a choice in Settings (on/off and time), with its permission request
+// there — no new automatic permission flow anywhere.
+test('P12c: Results makes no automatic reminder offer; Settings still manages the reminder', () => {
+  const res = scr('screens/ResultsScreen.tsx');
+  assert(!/shouldOfferReminderAfterSession|requestReminderPermission|Günlük hatırlatma|SET_REMINDER/.test(res), 'no reminder prompt on Results');
+  const set = scr('screens/SettingsScreen.tsx');
+  assert(/const permission = await requestReminderPermission\(\);/.test(set) && /type: 'SET_REMINDER', patch: \{ enabled: true, prompted: true \}/.test(set), 'Settings turns it on with the permission');
+  const offenders = fs.readdirSync(path.join(__dirname, '..', 'src', 'screens'))
+    .filter(f => f !== 'SettingsScreen.tsx' && /requestReminderPermission/.test(scr(`screens/${f}`)));
+  eq(offenders.join(), '', 'no other screen asks for the notification permission');
+  // Review nit: the screen scan alone would miss a hook or service asking on
+  // its own.  The OS prompt is requested in exactly two places: the reminder
+  // helper and Settings' user-tapped test notification.
+  const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true })
+    .flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : /\.(tsx?|js)$/.test(e.name) ? [path.join(d, e.name)] : []);
+  const srcDir = path.join(__dirname, '..', 'src');
+  const askers = walk(srcDir).filter(f => /requestPermissionsAsync\(/.test(scr(path.relative(srcDir, f)))).map(f => path.relative(srcDir, f)).sort();
+  eq(askers.join(), 'screens/SettingsScreen.tsx,services/streakNotification.ts', 'only Settings and the reminder helper request the notification permission');
+});
+
+// The XP total was "XP" on Home and "puan" on Profile, Results and in Quiz —
+// one value, two names.  The product owner chose "XP" (2026-12-16).  Every
+// place that shows this value says XP.  Word Hunt's "puan" is a different
+// value (a puzzle score) and keeps its name; Sentence Builder is off (AI
+// features off in Global) and is not part of this pass.
+test('P12d: the XP value is called XP wherever Phase 1 shows it', () => {
+  const files = [
+    'screens/HomeScreen.tsx', 'screens/StatsScreen.tsx', 'screens/ResultsScreen.tsx', 'screens/QuizScreen.tsx',
+    'screens/SettingsScreen.tsx', 'screens/FlashcardScreen.tsx', 'components/XPPopup.tsx',
+    'utils/quizFeedback.ts', 'utils/progressSnapshot.ts',
+  ];
+  const offenders = files.filter(f => /[Pp]uan/.test(scr(f)));
+  eq(offenders.join(', '), '', 'files that still call XP "puan"');
+  const strings = scr('i18n/strings.ts');
+  assert(/'home\.xpA11y': 'Toplam XP: \{n\}'/.test(strings) && /'home\.xpA11y': 'Total XP: \{n\}'/.test(strings), 'Home tile is read as "Toplam XP" / "Total XP"');
+  assert(!/'summary\.note': '[^']*([Pp]uan|[Pp]oints)/.test(strings), 'card summary note says XP');
+  assert(/<Text style=\{\[styles\.metricValue, \{ color: theme\.text \}\]\}>\{state\.xp\} XP<\/Text>/.test(scr('screens/StatsScreen.tsx')), 'Profile tile: "N XP"');
+  assert(/\{sessionXp\} XP<\/Text>/.test(scr('screens/ResultsScreen.tsx')), 'Results: "N XP"');
+  assert(/\+\{amount\} XP<\/Text>/.test(scr('components/XPPopup.tsx')), 'Quiz bubble: "+N XP"');
+});
+
+// Phase 1.1 left the streak card with a three-sentence paragraph.  Same
+// meaning, shorter: what counts as a study day, where XP comes from, and
+// that neither measures English level.  Studied stays "çalıştığın", never
+// "öğrendiğin" (glossary WM8).
+test('P12e: Profile notes are short and keep their meaning', () => {
+  const st = scr('screens/StatsScreen.tsx');
+  const notes = [...st.matchAll(/<Text style=\{\[styles\.note, \{ color: theme\.textSecondary \}\]\}>\s*([^<{]+?)\s*<\/Text>/g)].map(m => m[1].trim());
+  const streak = notes.find(n => /Eşleştir/.test(n)) ?? '';
+  assert(streak.length > 0 && streak.length <= 150, `streak note ≤ 150 chars (is ${streak.length}): ${streak}`);
+  for (const must of ['Kart', 'Quiz', 'Eşleştir', 'XP yalnızca', 'ilk denemede', 'seviyeni']) assert(streak.includes(must), `streak note keeps "${must}"`);
+  assert(!/öğren(ilen|diğin)|pekiştir/i.test(st), 'no learned/consolidated claim');
+  assert(!/tekrar denemeler dahil değildir/.test(st), 'first-attempt note is the short one');
+});
+
+// Device/simulator QA: with the keyboard up the bottom Kaydet sat under it on
+// small screens.  An always-visible header Kaydet (iOS navigation-bar save,
+// as Kelimelerim's header "Ekle") runs the same handleSave — validation and
+// the duplicate check included; the bottom button stays.  No field selects
+// its text on focus (a tap must never prime the meaning for deletion).
+test('P12f: AddWord can be saved with the keyboard up; fields never select-all on focus', () => {
+  const aw = scr('screens/AddWordScreen.tsx');
+  const header = aw.slice(aw.indexOf('<ScreenHeader'), aw.indexOf('<ScrollView'));
+  assert(/right=\{[\s\S]*<Button[\s\S]*title=\{t\('addWord\.save'\)\}[\s\S]*onPress=\{handleSave\}/.test(header), 'header Kaydet runs handleSave');
+  assert(/maxFontSizeMultiplier=\{1\.5\}/.test(header), 'header action is capped like bar chrome');
+  eq((aw.match(/onPress=\{handleSave\}/g) ?? []).length, 2, 'header and bottom Kaydet');
+  assert(!/selectTextOnFocus|clearTextOnFocus|selection=/.test(aw), 'no select-all / clear on focus');
+  assert(/keyboardDismissMode="interactive"/.test(aw) && /submitBehavior="blurAndSubmit"/.test(aw), 'drag and Return still dismiss the keyboard');
+});
+
+// The header ✓ / ✗ count first attempts only (tallyAnswer, Policy A): a retry
+// turns its option green but does not move ✓.  The pills now say so to
+// VoiceOver, and the wiring that keeps a retry or a re-ask from scoring is
+// pinned here (the pure rules are in quiz-test P/T/F).
+test('P12g: Quiz header counts first attempts and says so; retries and re-asks are not scored', () => {
+  const qz = scr('screens/QuizScreen.tsx');
+  assert(/accessibilityLabel=\{`İlk denemede: \$\{tally\.correct\} doğru, \$\{tally\.incorrect\} yanlış`\}/.test(qz), 'header pills read as first-attempt counts');
+  assert(/computeAnswerXp\(\{ isFirstAttempt: isFirstAttempt && graded,/.test(qz), 'XP and combo only for a graded first attempt');
+  assert(/const graded = !q\.reask;/.test(qz), 'a re-ask is not graded');
+  eq((qz.match(/commitTally\(tallyAnswer\(tallyRef\.current, \{ wordId: q\.word\.id, graded, isFirstAttempt, correct: (true|false) \}\)\)/g) ?? []).length, 2, 'both taps go through tallyAnswer');
+  assert(/if \(score\.newStreak !== null\) setStreak\(score\.newStreak\);/.test(qz), 'a retry leaves the combo alone');
+  assert(/valueText=\{`Soru \$\{currentQ \+ 1\} \/ \$\{questions\.length\}`\}/.test(qz), 'progress counts questions (re-asks included), not the score');
+});
+
+// Simulator QA (final gate): editing "bridge", the first tap on the meaning
+// field selected all of "köprü" (iOS "No Replacements Found") and one typed
+// letter replaced it.  No selectTextOnFocus exists: iOS spell-check had
+// underlined the Turkish word, and a tap on an underlined word selects it.
+// The English field (a correctly spelled word) only got a caret.  Both
+// fields switch spell-check off explicitly (it did not follow autoCorrect).
+test('P12h: AddWord fields have no spell-check, so a tap never selects the meaning', () => {
+  const aw = scr('screens/AddWordScreen.tsx');
+  for (const key of ['addWord.en', 'addWord.meaning']) {
+    const at = aw.indexOf(`accessibilityLabel={t('${key}')}`);
+    const field = aw.slice(aw.lastIndexOf('<TextInput', at), at);
+    assert(/spellCheck=\{false\}/.test(field), `${key}: spellCheck off`);
+  }
+});
+
+// Simulator QA (final gate) at accessibility-extra-large: Profile's word rows
+// pushed the value ("%…") past the card edge — the label did not shrink;
+// Results broke "tamamlandı" and "kazanılan" mid-word.  The label now wraps
+// beside its value, and the Results heading and XP row are capped like the
+// app's other bar-like text (≤ 1.6).
+test('P12i: large text — Profile values stay in the card, Results words do not break mid-word', () => {
+  const st = scr('screens/StatsScreen.tsx');
+  assert(/  label: \{ \.\.\.typography\.body, fontSize: 15, flexShrink: 1 \},/.test(st), 'Profile row label wraps');
+  const res = scr('screens/ResultsScreen.tsx');
+  assert(/<Text style=\{\[styles\.heading, \{ color: theme\.text \}\]\} accessibilityRole="header" maxFontSizeMultiplier=\{1\.6\}>/.test(res), 'Results heading capped');
+  assert(/<Text maxFontSizeMultiplier=\{1\.6\} style=\{\[styles\.xpLabel, \{ color: theme\.text \}\]\}>Bu testte kazanılan<\/Text>/.test(res)
+    && /<Text maxFontSizeMultiplier=\{1\.6\} style=\{\[styles\.xpValue, \{ color: theme\.text \}\]\}>\{sessionXp\} XP<\/Text>/.test(res), 'Results XP row capped');
+});
+
 test('P11d: award recovery asks the server only for Premium with real pending attempts', () => {
   eq(Reward && require('../src/utils/sentenceAwardLedger').attemptsToRecover([], Date.now()).length, 0, 'nothing pending → nothing asked');
   const hook = scr('hooks/useSubscription.ts');
@@ -3358,9 +3511,13 @@ test('NR11 [C2]: the reminder is not offered on the first Results or after a red
   eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: true, redo: false }), true, 'the next session\'s Results');
   eq(offer(R.DEFAULT_REMINDER, { firstSessionComplete: true, redo: true }), false, 'not after a redo');
   eq(offer({ ...R.DEFAULT_REMINDER, prompted: true }, { firstSessionComplete: true, redo: false }), false, 'asked once');
+  // Phase 1 final gate (2026-12-16): the product owner removed the automatic
+  // offer from Results (it interrupted the quiz success); the reminder is
+  // managed in Settings, P12c pins that.  The rule above stays the record of
+  // when an offer would be allowed.  (Was: Results asked with
+  // firstSessionAtMount.)
   const results = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'ResultsScreen.tsx'), 'utf8');
-  assert(/shouldOfferReminderAfterSession\(state\.reminder,\s*\{\s*firstSessionComplete:\s*firstSessionAtMount/.test(results),
-    'Results asks with the flag as it was when the screen opened');
+  assert(!/shouldOfferReminderAfterSession\(/.test(results), 'Results makes no reminder offer');
 });
 
 test('FL9 [C1, C3]: neither Stats nor Home shows a daily goal; Premium claims no daily limit', () => {

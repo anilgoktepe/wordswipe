@@ -584,15 +584,17 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   // only come with XP this tap really earned; a real streak milestone gets
   // the Kor pill pulse on its own, whether or not XP was paid.
 
+  // Phase 1 final gate (2026-12-16): the XP value is called "XP" everywhere
+  // (product owner); the announcement says "N XP".  (Was: "N puan".)
   const first = fb(computeAnswerXp({ isFirstAttempt: true, streak: 0, streakBonusEnabled: true }));
   expect('F1 first-try correct shows the XP it earns', first.shownXp, BASE_QUIZ_XP);
-  expect('F1 … announces it once', first.announcement, `Doğru, ${BASE_QUIZ_XP} puan`);
+  expect('F1 … announces it once', first.announcement, `Doğru, ${BASE_QUIZ_XP} XP`);
   expect('F1 … with the reward flash', first.rewardFlash, true);
   expect('F1 … with the success haptic', first.haptic, 'success');
 
   const third = fb(computeAnswerXp({ isFirstAttempt: true, streak: 2, streakBonusEnabled: true }));
   expect('F2 the third in a row shows base + streak bonus', third.shownXp, BASE_QUIZ_XP + 3);
-  expect('F2 … and announces that amount', third.announcement, `Doğru, ${BASE_QUIZ_XP + 3} puan`);
+  expect('F2 … and announces that amount', third.announcement, `Doğru, ${BASE_QUIZ_XP + 3} XP`);
 
   // QuizScreen scores a retry and a re-ask as not-first (isFirstAttempt && graded).
   const retry = fb(computeAnswerXp({ isFirstAttempt: false, streak: 2, streakBonusEnabled: true }));
@@ -904,6 +906,76 @@ console.log('\n\x1b[1mStandalone Quiz picker\x1b[0m');
     }
     expect('PQ8 real vocabulary: 4 distinct options in every picked question (90 quizzes)', bad, 0);
   }
+}
+
+// ── R: one whole quiz — wrong → re-ask → correct → Results (Phase 1 final gate) ─
+//
+// P/T/F pin each rule alone.  This plays one five-word quiz through the same
+// decisions QuizScreen.handleSelect makes, tap by tap, with the real helpers:
+// graded = !reask, XP and combo from computeAnswerXp(isFirstAttempt && graded),
+// a graded wrong first tap resets the combo and schedules one re-ask, and the
+// header ✓ / ✗ and Results come from tallyAnswer.  srs-test P12g pins that the
+// screen still calls these helpers with these arguments.
+{
+  console.log('\n\x1b[1mR: Whole quiz — wrong → re-ask → correct → Results\x1b[0m');
+  const words = getWordsByLevel('easy').slice(0, 5);
+  let questions = generateQuiz(words, 'easy', undefined, { rng: mulberry32(7) });
+  let streak = 0;
+  let xp = 0;
+  let tally = EMPTY_TALLY;
+  const streaks: number[] = [];
+  const progress: string[] = [];
+  const header: string[] = [];
+  // taps per question: 'c' = the correct option, 'w' = a wrong one
+  const play = (i: number, taps: ('c' | 'w')[]) => {
+    const q = questions[i];
+    const graded = !q.reask;
+    let tried = 0;
+    progress.push(`${i + 1}/${questions.length}`);
+    for (const tap of taps) {
+      const isFirstAttempt = tried === 0;
+      if (tap === 'c') {
+        const score = computeAnswerXp({ isFirstAttempt: isFirstAttempt && graded, streak, streakBonusEnabled: true });
+        if (score.newStreak !== null) streak = score.newStreak;
+        xp += score.baseXp + score.bonusXp;
+        tally = tallyAnswer(tally, { wordId: q.word.id, graded, isFirstAttempt, correct: true });
+      } else {
+        tried++;
+        const ws = wrongAnswerStreak({ graded });
+        if (ws !== null) streak = ws;
+        tally = tallyAnswer(tally, { wordId: q.word.id, graded, isFirstAttempt, correct: false });
+        if (graded && isFirstAttempt) {
+          const fresh = generateQuiz([q.word], 'easy', undefined, { rng: mulberry32(99), directionFor: () => q.direction })[0];
+          questions = scheduleReask(questions, i, fresh);
+        }
+      }
+      header.push(`${tally.correct}✓${tally.incorrect}✗`);
+    }
+    streaks.push(streak);
+  };
+  play(0, ['c']);            // word A right
+  play(1, ['w', 'c']);       // word B wrong, then right (retry) → re-ask scheduled
+  play(2, ['c']);            // word C right
+  play(3, ['c']);            // word D right
+  const reaskAt = questions.findIndex(q => q.reask);
+  expect('R1 one re-ask was added for the missed word', questions.filter(q => q.reask).map(q => q.word.id).join(), String(words[1].id));
+  expect('R1 … spaced, not right after the miss', reaskAt > 2, true);
+  for (let i = 4; i < questions.length; i++) play(i, i === reaskAt ? ['w', 'c'] : ['c']);
+
+  expect('R2 the header ✓ / ✗ moves only on first attempts (retry and re-ask do not)',
+    header.join(' '), '1✓0✗ 1✓1✗ 1✓1✗ 2✓1✗ 3✓1✗ ' + (reaskAt === 4 ? '3✓1✗ 3✓1✗ 4✓1✗' : '4✓1✗ 4✓1✗ 4✓1✗'));
+  expect('R3 Results: 4 first-try correct, 1 wrong, the missed word listed once',
+    `${tally.correct}/${tally.incorrect}/${tally.wrongWordIds.join()}`, `4/1/${words[1].id}`);
+  expect('R4 progress counts questions, re-ask included (6), separate from the score (5 graded)',
+    `${questions.length}|${tally.correct + tally.incorrect}`, '6|5');
+  expect('R4 … and the denominator grows when the re-ask is added', progress.slice(0, 3).join(), '1/5,2/5,3/6');
+  // Combo: A=1, B wrong → 0 (retry leaves it), C=1, D=2, then the re-ask
+  // (missed once, then right) never touches it, and the last word makes 3.
+  expect('R5 the combo: retry and the re-ask (even missed) never move it',
+    streaks.join(), reaskAt === 4 ? '1,0,1,2,2,3' : '1,0,1,2,3,3');
+  // XP: four first-try corrects at +5, plus the +3 streak bonus on the third
+  // in a row.  The retry and the re-ask pay nothing.
+  expect('R6 XP: only the four first-try corrects (+ one streak bonus)', xp, 4 * BASE_QUIZ_XP + 3);
 }
 
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);

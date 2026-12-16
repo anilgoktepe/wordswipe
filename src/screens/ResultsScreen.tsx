@@ -9,8 +9,6 @@ import {
   ScrollView,
   Alert,
   Dimensions,
-  Linking,
-  Platform,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { getLocalWords, getEffectiveVocab } from '../services/vocabularyService';
@@ -24,10 +22,8 @@ import { ConfettiEffect } from '../components/ConfettiEffect';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { hapticSuccess } from '../utils/haptics';
 import { adConsent } from '../services/adConsent';
-import { shouldOfferReminderAfterSession } from '../utils/reminderPlan';
 import { useInterstitialAd } from '../hooks/useInterstitialAd';
 import { isSavedLessonKind, type LessonKind } from '../utils/activeLesson';
-import { requestReminderPermission } from '../services/streakNotification';
 import { pickPracticeWords } from '../utils/practiceQuiz';
 import { t } from '../i18n/strings';
 
@@ -124,7 +120,6 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
   // No consent, no banner unit or ads off in this build → no banner and no
   // counted impression.  The first session's Results and an ad-free session's
   // Results (a redo, Zorlu Kelimeler) are not an ad break (utils/adPolicy).
-  const isRedo = route?.params?.kind === 'redo';
   const adFree = adFreeSession(route?.params);
   const firstSessionAtMount = useRef(state.firstSessionComplete).current;
   const adBreak = useRef(
@@ -192,38 +187,10 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // §5: the daily reminder is offered once, here — from the second session
-  // on, never on the first Results or after a redo, never at launch.  Either
-  // answer is final; Settings can change it.
-  useEffect(() => {
-    if (Platform.OS === 'web' || total === 0
-      || !shouldOfferReminderAfterSession(state.reminder, { firstSessionComplete: firstSessionAtMount, redo: isRedo })) return;
-    const timer = setTimeout(() => {
-      const time = `${String(state.reminder.hour).padStart(2, '0')}:${String(state.reminder.minute).padStart(2, '0')}`;
-      Alert.alert(
-        'Günlük hatırlatma',
-        `Günde en fazla bir hatırlatma gönderelim mi (saat ${time})? O gün çalıştıysan gelmez. Saati Ayarlar'dan değiştirebilirsin.`,
-        [
-          { text: 'Şimdi değil', style: 'cancel', onPress: () => dispatch({ type: 'SET_REMINDER', patch: { prompted: true } }) },
-          {
-            text: 'Hatırlat',
-            onPress: async () => {
-              const permission = await requestReminderPermission();
-              dispatch({ type: 'SET_REMINDER', patch: { prompted: true, enabled: permission === 'granted' } });
-              if (permission === 'denied') {
-                Alert.alert(
-                  'Bildirimler kapalı',
-                  "Hatırlatma için iPhone Ayarları'nda WordSwipe bildirimlerine izin verebilirsin.",
-                  [{ text: 'Tamam', style: 'cancel' }, { text: 'Ayarları Aç', onPress: () => { Linking.openSettings().catch(() => {}); } }],
-                );
-              }
-            },
-          },
-        ],
-      );
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // No reminder offer here (Phase 1 final gate, 2026-12-16): an alert over
+  // Results interrupted the moment of success.  The reminder is a choice in
+  // Settings (on/off, time, the permission request); its saved preference is
+  // unchanged.  reminderPlan.shouldOfferReminderAfterSession stays, unused.
 
   // The full redo is free for everyone (WordSwipe Global, decision
   // 2026-12-15: no rewarded ad in front of learning).  adPolicy.fullRedoOffer
@@ -276,7 +243,9 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
     leavingRef.current = true;
     await showInterstitial();
     dispatch({ type: 'SET_SESSION_RESULTS', results: null });
-    navigation.replace('Main');
+    // Back to the one Main (and the tab the session started from): replace
+    // would swap only Results and leave a second Main on the stack.
+    navigation.popTo('Main');
   };
 
   // Wrong-words redo: no rewarded ad for Free or Premium (decision 2026-12-06).
@@ -292,7 +261,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
       <SafeAreaView style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <Animated.View style={{ opacity: fadeAnim }}>
-            <Text style={[styles.heading, { color: theme.text }]} accessibilityRole="header">
+            <Text style={[styles.heading, { color: theme.text }]} accessibilityRole="header" maxFontSizeMultiplier={1.6}>
               Test tamamlandı
             </Text>
 
@@ -330,15 +299,15 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
                   style={[styles.xpRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
                   accessible
                   accessibilityRole="text"
-                  accessibilityLabel={`Bu testte kazanılan: ${sessionXp} puan`}
+                  accessibilityLabel={`Bu testte kazanılan: ${sessionXp} XP`}
                 >
                   <Ionicons name="star" size={22} color={theme.xp} />
-                  <Text style={[styles.xpLabel, { color: theme.text }]}>Bu testte kazanılan</Text>
-                  <Text style={[styles.xpValue, { color: theme.text }]}>{sessionXp} puan</Text>
+                  <Text maxFontSizeMultiplier={1.6} style={[styles.xpLabel, { color: theme.text }]}>Bu testte kazanılan</Text>
+                  <Text maxFontSizeMultiplier={1.6} style={[styles.xpValue, { color: theme.text }]}>{sessionXp} XP</Text>
                 </View>
                 {sessionXp === 0 && correct > 0 && (
                   <Text style={[styles.note, { color: theme.textSecondary }]}>
-                    Bu kelimelerin puanı bugün zaten alındı.
+                    Bu kelimelerin XP'si bugün zaten alındı.
                   </Text>
                 )}
               </View>
@@ -349,7 +318,7 @@ export const ResultsScreen: React.FC<Props> = ({ navigation, route }) => {
               <View style={styles.noteRow}>
                 <Ionicons name="information-circle-outline" size={18} color={theme.textSecondary} style={styles.noteIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                 <Text style={[styles.note, styles.noteFlex, { color: theme.textSecondary }]}>
-                  Yanlıştan sonra bulduğun doğru cevaplar puan kazandırmaz ve üst üste doğru sayılmaz.
+                  Yanlıştan sonra bulduğun doğru cevaplar XP kazandırmaz ve üst üste doğru sayılmaz.
                 </Text>
               </View>
             )}

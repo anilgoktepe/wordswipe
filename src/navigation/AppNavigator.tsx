@@ -30,7 +30,6 @@ export type RootStackParamList = {
   Flashcard: { kind?: 'redo' | 'practice'; focus?: SessionFocus } | undefined;
   Quiz: {
     selfRatings?: Record<number, 'know' | 'dont_know'>;
-    exitTarget?: 'myWords';
     source?: 'lesson' | 'review' | 'difficult' | 'myWords' | 'practice';
     kind?: LessonKind;
     focus?: SessionFocus;

@@ -285,7 +285,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Silinir: puan, seri, kelime ilerlemen (doğru bildiğin kelimeler dahil), çalıştığın kartların kaydı, istatistikler ve yarım kalan ders. Ders boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
+      'Silinir: XP, seri, kelime ilerlemen (doğru bildiğin kelimeler dahil), çalıştığın kartların kaydı, istatistikler ve yarım kalan ders. Ders boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
         'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve Eşleştir kayıtların (tamamladığın tur sayısı).\n\n' +
         'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Kopyaya Dön" ile geri dönebilirsin.\n\n' +
         'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
@@ -313,12 +313,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const handleRestoreCopy = (snap: SnapshotInfo) => {
-    const copyXp = snap.xp !== null ? ` (${snap.xp} puan)` : '';
+    const copyXp = snap.xp !== null ? ` (${snap.xp} XP)` : '';
     const why = snap.origin === 'restore' ? 'geri yüklemeden önce' : 'sıfırlamadan önce';
     Alert.alert(
       'Kopyaya Dön',
       `${formatSavedAt(snap.savedAt)} tarihinde, ${why} kaydedilen ilerleme${copyXp} geri yüklenir.\n\n` +
-        `Şu anki ilerlemen (${state.xp} puan) bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
+        `Şu anki ilerlemen (${state.xp} XP) bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
         'Eklediğin kelimeler, adın, seviyen ve ayarların değişmez.',
       [
         { text: 'İptal', style: 'cancel' },
@@ -435,7 +435,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                 </TouchableOpacity>
               )}
               <Text style={[styles.profileSub, { color: theme.textSecondary }]}>
-                {state.xp} puan · {state.streak} gün serisi · {knownCorrectCount} doğru bildiğin kelime
+                {state.xp} XP · {state.streak} gün serisi · {knownCorrectCount} doğru bildiğin kelime
               </Text>
             </View>
           </View>
@@ -768,7 +768,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <SettingRow
               icon={<MaterialCommunityIcons name="delete-outline" size={iconSize.md} color={theme.incorrect} />}
               title="İlerlemeyi Sıfırla"
-              subtitle="Puan, seri ve kelime ilerlemen silinir"
+              subtitle="XP, seri ve kelime ilerlemen silinir"
               onPress={handleReset}
               accessibilityHint="Silmeden önce onay ister"
               theme={theme}
