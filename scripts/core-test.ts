@@ -179,7 +179,7 @@ test('L1 ledger: header, round trip, committed ledger shape', () => {
 });
 
 test('L2 validateLedger: unique ids, senseId, positive integer ids in the built-in range, known states', () => {
-  eq(L.validateLedger([lrow(1), lrow(2, 'staged', 'b1')]), [], 'clean');
+  eq(L.validateLedger([lrow(1), lrow(2, 'reserved', 'b1')]), [], 'clean');
   ok(L.validateLedger([lrow(1), lrow(1)]).length > 0, 'duplicate id');
   ok(L.validateLedger([{ ...lrow(1), senseId: 's2' }]).length > 0, 'senseId mismatch');
   ok(L.validateLedger([lrow(0)]).length > 0, 'id 0');
@@ -191,17 +191,17 @@ test('L2 validateLedger: unique ids, senseId, positive integer ids in the built-
   ok(L.parseLedger('id,senseId,state,batch,note\nx,sx,active,legacy,\n').issues.length > 0, 'non-numeric id is a parse issue');
 });
 
-test('L3 transitions: staged→active, staged→retired, active→retired; retired never returns; rows never vanish', () => {
-  const before = [lrow(1), lrow(2, 'staged', 'b1'), lrow(3, 'retired', 'legacy', 'gone')];
+test('L3 transitions: reserved→active, reserved→retired, active→retired; retired never returns; rows never vanish', () => {
+  const before = [lrow(1), lrow(2, 'reserved', 'b1'), lrow(3, 'retired', 'legacy', 'gone')];
   eq(L.checkTransitions(before, before), [], 'unchanged');
-  eq(L.checkTransitions(before, [lrow(1, 'retired', 'legacy', 'dup'), lrow(2, 'active', 'b1'), lrow(3, 'retired', 'legacy', 'gone')]), [], 'active→retired, staged→active');
-  eq(L.checkTransitions(before, [lrow(1), lrow(2, 'retired', 'b1', 'dropped'), lrow(3, 'retired', 'legacy', 'gone')]), [], 'staged→retired');
-  ok(L.checkTransitions(before, [lrow(1, 'staged'), before[1], before[2]]).length > 0, 'active→staged');
+  eq(L.checkTransitions(before, [lrow(1, 'retired', 'legacy', 'dup'), lrow(2, 'active', 'b1'), lrow(3, 'retired', 'legacy', 'gone')]), [], 'active→retired, reserved→active');
+  eq(L.checkTransitions(before, [lrow(1), lrow(2, 'retired', 'b1', 'dropped'), lrow(3, 'retired', 'legacy', 'gone')]), [], 'reserved→retired');
+  ok(L.checkTransitions(before, [lrow(1, 'reserved'), before[1], before[2]]).length > 0, 'active→reserved');
   ok(L.checkTransitions(before, [before[0], before[1], lrow(3, 'active')]).length > 0, 'retired→active');
-  ok(L.checkTransitions(before, [before[0], before[1], lrow(3, 'staged')]).length > 0, 'retired→staged');
+  ok(L.checkTransitions(before, [before[0], before[1], lrow(3, 'reserved')]).length > 0, 'retired→reserved');
   ok(L.checkTransitions(before, [before[0], before[1]]).length > 0, 'a row removed (its id could be reused)');
-  ok(L.checkTransitions(before, [...before, lrow(4, 'active', 'b2')]).length > 0, 'a new id must enter as staged');
-  eq(L.checkTransitions(before, [...before, lrow(4, 'staged', 'b2')]), [], 'a new staged id');
+  ok(L.checkTransitions(before, [...before, lrow(4, 'active', 'b2')]).length > 0, 'a new id must enter as reserved');
+  eq(L.checkTransitions(before, [...before, lrow(4, 'reserved', 'b2')]), [], 'a new reserved id');
   ok(L.checkTransitions(before, [before[0], { ...before[1], batch: 'other' }, before[2]]).length > 0, 'batch is immutable');
 });
 
@@ -211,7 +211,7 @@ test('L4 allocate: contiguous ids after the highest ever used, never reusing a r
   eq(ids, [1003, 1004, 1005], 'next ids');
   ok(!ids.includes(164) && !ids.includes(460), 'retired ids are never reused');
   ok(ids.every(id => !rows.some(r => r.id === id)), 'no existing id reused');
-  eq(next.slice(-3), ids.map(id => lrow(id, 'staged', 'batch-001')), 'appended as staged in the batch');
+  eq(next.slice(-3), ids.map(id => lrow(id, 'reserved', 'batch-001')), 'appended as reserved in the batch');
   eq(L.validateLedger(next), [], 'still valid');
   eq(L.checkTransitions(rows, next), [], 'a legal transition');
   const topRetired = [lrow(1), lrow(9, 'retired', 'legacy', 'gone')];
@@ -227,10 +227,10 @@ test('L4 allocate: contiguous ids after the highest ever used, never reusing a r
 test('L5 core ↔ ledger: every core id active in the ledger and every active id in the core', () => {
   const ids = coreRows().map(r => Number(r.id));
   eq(L.crossCheckCore(ledgerRows(), ids), [], 'committed');
-  const base = [lrow(1), lrow(2), lrow(3, 'staged', 'b'), lrow(4, 'retired', 'legacy', 'x')];
+  const base = [lrow(1), lrow(2), lrow(3, 'reserved', 'b'), lrow(4, 'retired', 'legacy', 'x')];
   eq(L.crossCheckCore(base, [1, 2]), [], 'clean');
   ok(L.crossCheckCore(base, [1]).length > 0, 'active id missing from the core');
-  ok(L.crossCheckCore(base, [1, 2, 3]).length > 0, 'staged id in the core');
+  ok(L.crossCheckCore(base, [1, 2, 3]).length > 0, 'reserved id in the core');
   ok(L.crossCheckCore(base, [1, 2, 4]).length > 0, 'retired id in the core');
   ok(L.crossCheckCore(base, [1, 2, 5]).length > 0, 'core id not in the ledger');
 });

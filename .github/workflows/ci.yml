@@ -165,6 +165,18 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:core
 
+      # Candidate engine, id allocation, staging batches and core versioning
+      # (Phase 3B.0).  The staging CLI cases run on a temp copy of content/.
+      - name: Vocabulary engine tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:engine
+
+      # EAS production content gate: profile decision matrix and release
+      # evaluation on isolated fixtures (independent of today's blockers)
+      - name: Release gate tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:release-gate
+
       # Committed external sources must match their registered sha256 and size;
       # cache-only sources are reported as not fetched.
       - name: Source registry verify

@@ -172,14 +172,14 @@ function wordToLine(w: GeneratedWord): string {
   return `  { ${parts.join(', ')} },`;
 }
 
-// The header lines are kept byte-identical to the pre-3B.0 output so the
-// migration could be proven lossless with `git diff --exit-code`.
+// Only the header comment changed after the lossless 3B.0 migration (it named
+// the retired content/vocabulary.csv); the data lines are unchanged.
 export function renderVocabularyBlock(words: readonly GeneratedWord[]): string {
   const of = (level: string) => words.filter(w => w.level === level).map(wordToLine);
   return [
     `// ─── VOCABULARY DATA START ────────────────────────────────────────────────────`,
     `// This block is managed by scripts/generate-vocabulary.ts.`,
-    `// Edit content/vocabulary.csv, then run: npm run vocab:generate -- --write`,
+    `// Edit content/core/ (English) and content/packs/tr/ (Turkish), then run: npm run vocab:generate -- --write`,
     `// Do not edit this section by hand — your changes will be overwritten.`,
     `// ──────────────────────────────────────────────────────────────────────────────`,
     `export const vocabulary: Word[] = [`,

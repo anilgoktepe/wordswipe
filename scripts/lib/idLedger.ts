@@ -13,14 +13,15 @@ import { parseCsv, toCsv } from './packPipeline';
 
 export const BUILTIN_ID_MAX = 99_999;
 
-export type LedgerState = 'staged' | 'active' | 'retired';
-export const LEDGER_STATES: readonly LedgerState[] = ['staged', 'active', 'retired'];
+/** reserved: handed to a staging batch (content/staging/<batch>/), not in the active core yet. */
+export type LedgerState = 'reserved' | 'active' | 'retired';
+export const LEDGER_STATES: readonly LedgerState[] = ['reserved', 'active', 'retired'];
 export const LEDGER_COLUMNS = ['id', 'senseId', 'state', 'batch', 'note'] as const;
 
 export interface LedgerRow { id: number; senseId: string; state: LedgerState; batch: string; note: string }
 
 const LEGAL: Record<LedgerState, readonly LedgerState[]> = {
-  staged: ['staged', 'active', 'retired'],
+  reserved: ['reserved', 'active', 'retired'],
   active: ['active', 'retired'],
   retired: ['retired'],
 };
@@ -58,7 +59,7 @@ export function validateLedger(rows: readonly LedgerRow[]): string[] {
   return errors;
 }
 
-/** before → after of the same ledger: rows never vanish, new ids enter staged, states only move forward, batch never changes. */
+/** before → after of the same ledger: rows never vanish, new ids enter reserved, states only move forward, batch never changes. */
 export function checkTransitions(before: readonly LedgerRow[], after: readonly LedgerRow[]): string[] {
   const errors: string[] = [];
   const next = new Map(after.map(r => [r.id, r]));
@@ -70,19 +71,19 @@ export function checkTransitions(before: readonly LedgerRow[], after: readonly L
     if (a.batch !== b.batch) errors.push(`ledger id ${b.id}: batch changed from ${JSON.stringify(b.batch)} to ${JSON.stringify(a.batch)}`);
   }
   for (const a of after) {
-    if (!prev.has(a.id) && a.state !== 'staged') errors.push(`ledger id ${a.id} is new and must enter as staged, not ${a.state}`);
+    if (!prev.has(a.id) && a.state !== 'reserved') errors.push(`ledger id ${a.id} is new and must enter as reserved, not ${a.state}`);
   }
   return errors;
 }
 
-/** n contiguous staged ids after the highest id ever recorded (retired included), so nothing is reused. */
+/** n contiguous reserved ids after the highest id ever recorded (retired included), so nothing is reused. */
 export function allocate(rows: readonly LedgerRow[], n: number, batch: string): { ids: number[]; rows: LedgerRow[] } {
   if (!Number.isInteger(n) || n < 1) throw new Error(`allocate: n must be a positive integer, got ${n}`);
   if (batch.trim() === '') throw new Error('allocate: batch is required');
   const start = rows.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   if (start + n - 1 > BUILTIN_ID_MAX) throw new Error(`allocate: ${n} id(s) from ${start} would pass BUILTIN_ID_MAX ${BUILTIN_ID_MAX}`);
   const ids = Array.from({ length: n }, (_, i) => start + i);
-  return { ids, rows: [...rows, ...ids.map(id => ({ id, senseId: `s${id}`, state: 'staged' as const, batch, note: '' }))] };
+  return { ids, rows: [...rows, ...ids.map(id => ({ id, senseId: `s${id}`, state: 'reserved' as const, batch, note: '' }))] };
 }
 
 export function crossCheckCore(rows: readonly LedgerRow[], coreIds: readonly number[]): string[] {
@@ -96,4 +97,37 @@ export function crossCheckCore(rows: readonly LedgerRow[], coreIds: readonly num
   }
   for (const r of rows) if (r.state === 'active' && !core.has(r.id)) errors.push(`ledger id ${r.id} is active but not in the core`);
   return errors;
+}
+
+
+export const CANDIDATE_NOTE = 'candidate:';
+export const isBatchId = (s: string): boolean => /^[a-z0-9][a-z0-9._-]{0,63}$/.test(s);
+
+/**
+ * Ids for one staging batch, one per candidate key (e.g. "ngsl-1.2:mother").
+ * The key is recorded in the note of the reserved row, so asking again for the
+ * same batch and the same keys returns the same ids and appends nothing.  Ids
+ * come from the ledger only (max ever used + 1), never from a rank or the text.
+ */
+export function allocateForBatch(rows: readonly LedgerRow[], batch: string, keys: readonly string[]): { ids: number[]; rows: LedgerRow[]; reused: boolean } {
+  if (!isBatchId(batch)) throw new Error(`allocateForBatch: batch id ${JSON.stringify(batch)} must match [a-z0-9][a-z0-9._-]*`);
+  if (keys.length === 0) throw new Error('allocateForBatch: at least one candidate key is required');
+  if (new Set(keys).size !== keys.length) throw new Error('allocateForBatch: duplicate candidate key');
+  if (keys.some(k => k.trim() === '' || /[\r\n,]/.test(k))) throw new Error('allocateForBatch: a candidate key is empty or contains a comma or newline');
+  const keyOf = (r: LedgerRow) => (r.note.startsWith(CANDIDATE_NOTE) ? r.note.slice(CANDIDATE_NOTE.length) : null);
+
+  const mine = rows.filter(r => r.batch === batch);
+  if (mine.length > 0) {
+    const byKey = new Map(mine.map(r => [keyOf(r), r.id]));
+    const same = mine.length === keys.length && keys.every(k => byKey.has(k));
+    if (!same) throw new Error(`allocateForBatch: batch ${batch} already holds ${mine.length} id(s) for other candidates; use a new batch id`);
+    return { ids: keys.map(k => byKey.get(k)!), rows: [...rows], reused: true };
+  }
+  for (const r of rows) {
+    const k = keyOf(r);
+    if (k !== null && keys.includes(k) && r.state !== 'retired') throw new Error(`allocateForBatch: ${k} is already reserved or active as id ${r.id} (batch ${r.batch})`);
+  }
+  const { ids, rows: next } = allocate(rows, keys.length, batch);
+  const fresh = new Map(ids.map((id, i) => [id, keys[i]]));
+  return { ids, rows: next.map(r => (fresh.has(r.id) ? { ...r, note: `${CANDIDATE_NOTE}${fresh.get(r.id)}` } : r)), reused: false };
 }

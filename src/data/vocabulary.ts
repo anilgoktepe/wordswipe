@@ -65,7 +65,7 @@ export interface Word {
 
 // ─── VOCABULARY DATA START ────────────────────────────────────────────────────
 // This block is managed by scripts/generate-vocabulary.ts.
-// Edit content/vocabulary.csv, then run: npm run vocab:generate -- --write
+// Edit content/core/ (English) and content/packs/tr/ (Turkish), then run: npm run vocab:generate -- --write
 // Do not edit this section by hand — your changes will be overwritten.
 // ──────────────────────────────────────────────────────────────────────────────
 export const vocabulary: Word[] = [
