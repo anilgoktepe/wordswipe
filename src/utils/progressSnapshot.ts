@@ -118,7 +118,7 @@ export async function latestSnapshot(storage: SnapshotStorage): Promise<Snapshot
 /** Settings row copy: what the copy holds and when / why it was taken. */
 export function describeSnapshot(info: SnapshotInfo, savedAtText: string): { title: string; subtitle: string } {
   return {
-    title: info.xp !== null ? `Kopyaya Dön · ${info.xp} puan` : 'Kopyaya Dön',
+    title: info.xp !== null ? `Kopyaya Dön · ${info.xp} XP` : 'Kopyaya Dön',
     subtitle: `${savedAtText} · ${info.origin === 'restore' ? 'geri yüklemeden önce' : 'sıfırlamadan önce'} kaydedildi`,
   };
 }

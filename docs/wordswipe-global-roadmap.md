@@ -1,0 +1,277 @@
+# WordSwipe Global — Resmi Yol Haritası
+
+**Karar:** ürün sahibi, 2026-12-15 ("WordSwipe Global — Final Product Strategy").
+**Güncelleme:** ürün sahibi, 2026-12-16 ("Roadmap Update: XP, Level & League System") —
+Phase 4 kapsamı ve geliştirme / QA politikası.
+**Slogan:** *Swipe. Match. Learn.*
+
+WordSwipe Global: global pazara hitap eden, sade, eğlenceli, oyunlaştırılmış ve düşük işletme
+maliyetli bir İngilizce kelime öğrenme uygulaması. **Yeni bir ana öğrenme modu eklenmez.**
+Gelir modeli: ücretsiz temel kullanım, rahatsız etmeyen reklamlar, aylık ve yıllık Premium
+(reklamsız deneyim ve sürdürülebilir Premium avantajları).
+
+Bu belge **tek aktif yol haritasıdır**. Daha önceki ürün yol haritaları tarih kaydı olarak
+kalır; aktif geliştirme kapsamı olarak kullanılmaz:
+
+- Sprint 6–8.5 kararları: `docs/product/*.md`, `docs/launch-readiness.md`
+- UI/UX 2.0 önerileri: `docs/design-proposals/`
+- Global 3.0 (dört oyun modu, Word Hunt): PR #22, taslak, merge edilmedi
+
+Bir faz, kalite kapıları (aşağıda, "Geliştirme ve QA politikası") tamamlanmadan bitmiş
+sayılmaz. **Sonraki faza otomatik geçiş yoktur**: her faz, ürün sahibinin ayrı geliştirme
+talimatıyla başlar. Fiziksel cihazın bağlı olmaması tek başına faz geçişini engellemez
+(2026-12-16 kararı; önceki "her faz sonunda fiziksel cihaz değerlendirmesi" kuralının yerine
+geçer).
+
+---
+
+## Ürün: dört özellik
+
+| Özellik | Özü |
+|---|---|
+| **Kartlar (Flashcard)** | Bağımsız kart oturumu. Sonunda zorunlu Quiz yok; özet ekranı, isteğe bağlı Quiz. Kartlar XP veya ilerleme yazmaz. |
+| **Quiz** | Home'dan doğrudan, 10 soru, 4 farklı seçenek, süre ve can yok, sınırsız tekrar. |
+| **Eşleştir (Word Match)** | İngilizce ↔ anlam, dokun-dokun eşleştirme, 4 çiftten 5–6'ya. Ayrı kayıt; XP / SRS yazmaz. |
+| **Kelimelerim** | Kendi kelimen: ekle, düzenle, sil, anlam, isteğe bağlı örnek cümle, telaffuz. Kartlar / Quiz / Eşleştir kendi kelimelerinle. |
+
+**Ürün yüzeyinden kaldırılanlar** (kod ve veri korunur, silinmez): Cümle Kur ve AI analizi,
+AI sohbet / roleplay, Akıllı Tekrar, Zorlu Kelimeler ve Kelime Havuzu ayrı mod olarak,
+Word Hunt ve diğer oyun konseptleri, zorunlu ders sonu Quiz'i, günlük 2 ders sınırı,
+öğrenmenin önüne konan ödüllü reklam.
+
+---
+
+## Phase 1 — Core Product Final
+
+**Durum:** teknik geliştirme tamamlandı (PR #23, taslak; merge edilmedi).
+
+Dört özellik, yeni Home (2×2 kart), bağımsız Flashcard ve Quiz, Word Match, Kelimelerim;
+üç sekme (Ana Sayfa / Kelimelerim / Profil); küçük bir metin anahtarı katmanı
+(`src/i18n/strings.ts`).
+
+Phase 1 kapsamında yazılan hazırlık belgeleri:
+
+- Dil mimarisi: `docs/language-architecture.md` (Phase 2'nin girdisi)
+- İçerik ve lisans envanteri: `docs/content-inventory.md` (**yayın blokerleri** içerir)
+- Analitik olay sözleşmesi: `docs/product/analytics-event-plan.md` § 7
+
+**Çıkış kapısı:** CI yeşil, simülatör QA, bağımsız QA ve güvenlik incelemesi — karşılandı.
+Fiziksel cihaz değerlendirmesi 2026-12-16'dan beri faz geçişi için zorunlu değil; cihazda
+doğrulanmamış davranışlar **NOT TESTED** olarak kalır.
+
+## Phase 1.1 — Stabilization & Final Gate
+
+**Durum:** teknik geliştirme ve CI tamamlandı. Son kod checkpoint'i `abb5364`
+(CI 49762590110 başarılı). Fiziksel cihaz doğrulaması **bekliyor**; sonraki geliştirme
+fazı için zorunlu engel değildir, ama App Store hazırlığı için gereklidir (Phase 6).
+
+Navigasyon, istatistik doğruluğu, kullanıcı verilerinin korunması, Quiz Policy A,
+erişilebilirlik ve temel ürün stabilizasyonu; yeni özellik yok. Verilen yorum kararları:
+
+- **Çalışılan gün:** bitmiş bir Quiz, en az `min(deste, 5)` kart görülmüş bir kart oturumu
+  (`src/utils/studyActivity.ts`) veya bütün çiftleri eşleşmiş bir Word Match turu. Hepsi aynı
+  `UPDATE_STREAK`'i gönderir; seri günde en fazla bir kez ilerler, haftalık şerit aynı
+  kayıttan türetilir. Geçmiş kayıtlar yeniden hesaplanmadı.
+- **İlk oturum:** sayılan bir kart özeti Quiz'e geçmeden bırakıldığında, Quiz Sonuçları'ndan
+  çıkıldığında veya en az bir Word Match turu bitip ekran kapandığında tamamlanır.
+- **"Çalıştığın kelime":** Quiz'de en az bir kez cevaplanmış **veya** kart olarak gösterilmiş
+  kelimeler. "Öğrenildi" anlamına gelmez; kalıcı öğrenilmişlik Phase 4'te.
+- **Kelimelerim oturumları** tüm koleksiyonu döndürür (`customRotation`): önce hiç
+  çalışılmamış kelimeler, sonra en eski çalışılanlar. Ücretsiz oturum boyutu ve Premium
+  hakları değişmedi.
+- **Word Match kaydı ilerleme sıfırlamasında korunur** ve sıfırlama metninde açıkça yazar.
+  Sıfırlamaya dahil edilip edilmeyeceği Phase 4'te kararlaştırılır.
+- Kartların sözlük ön-yüklemesi (`api.dictionaryapi.dev`) kaldırıldı: sonucu gösterilmiyordu ve
+  kişisel kelimeleri dışarı gönderiyordu.
+
+## Phase 2 — Global Language Architecture
+
+**Durum:** başlamadı; ürün sahibinin ayrı talimatını bekliyor. Girdi:
+`docs/language-architecture.md`.
+
+- Arayüz dili ile kullanıcının ana dilinin ayrılması.
+- İngilizce kelime çekirdeği; stabil kelime ve anlam kimlikleri.
+- Dil paketleri altyapısı ve lokalizasyon sistemi (eski ekranların metinleri `t()`
+  anahtarlarına taşınır; `UI_LANG` cihaz diline bağlanır).
+- Dil seçimi.
+- Mevcut kullanıcı verilerinin korunması.
+- Dil bazlı Quiz ve Word Match doğrulaması.
+
+## Phase 3 — International Content
+
+İlk hedef diller: Türkçe, İspanyolca, Brezilya Portekizcesi, Fransızca, Almanca. Kelime
+anlamları, örnek cümle çevirileri, arayüz metinleri, içerik lisansları ve dil kalite
+kontrolleri. Doğrulanmamış dil paketi yayına girmez.
+
+## Phase 4 — Gamification & Engagement
+
+**Durum: PLANLANDI — geliştirilmedi.** Aşağıdaki Level, lig, rozet ve ödül sistemlerinin
+**hiçbiri** bugün uygulamada yok. Karar: ürün sahibi, 2026-12-16.
+
+Bu sistem **beşinci bir ana özellik değildir**; dört temel özelliği birbirine bağlayan ortak
+motivasyon katmanıdır. Kullanıcının kazandığı XP'nin somut bir karşılığı olmalı: ilerlemesini
+görmek, seviye atlamak ve düzenli çalışmak keyif vermeli. Ticari hedef D1 / D7 / D30
+bağlılığı, oturum sıklığı ve uzun vadeli kullanıcı değeri; başarı **gerçek analitik
+verisiyle** ölçülür (analitik altyapısı Phase 6'da, yani Phase 4'ün etkisi o zamana kadar
+ölçülemez).
+
+Önceki öğrenme kalitesi hedefleri (gerçek günlük aktivite, öğrenme ilerlemesi, istatistik
+doğruluğu, kişisel koleksiyon deneyimi, erişilebilirlik, etkileşim kalitesi) **kaldırılmadı**;
+oyunlaştırma katmanıyla bütünleştirilir.
+
+### Bugünkü durum (2026-12-16, `abb5364`) — tasarımın başlangıç noktası
+
+- XP yalnızca **Quiz'de ilk denemede doğru** cevaptan gelir (Policy A; retry ve yeniden
+  sorulan soru XP vermez). Aynı kelime için XP günde bir kez ödenir.
+- Kartlar ve Word Match XP yazmaz; ikisi de yalnızca seriye sayılır.
+- Quiz içi kombo bonusu yalnızca ders kaynaklı Quiz'de açık.
+- Premium'a bağlı doğrudan XP çarpanı yok. Premium'a özgü oturum boyutu gibi **dolaylı**
+  farkların haftalık lige etkisi Phase 4'te incelenir.
+- Kalıcı Level, unvan, rozet, haftalık lig ve sıralama **yok**.
+
+### A. XP ve Level sistemi
+
+- Toplam XP'ye bağlı kalıcı kullanıcı seviyesi; kademeli artan XP eşikleri.
+- Seviye unvanları ve rozetleri. Önerilen unvanlar: Beginner, Explorer, Challenger,
+  Expert, Master, Champion, Legend. **Kesin seviye aralıkları Phase 4'te belirlenir.**
+- Sonraki seviyeye kalan XP göstergesi; Home ve Profil'de Level ve ilerleme çubuğu.
+- Kartlar, Quiz ve Word Match için dengeli XP kazanımı.
+- Kısa, tatmin edici seviye atlama animasyonları.
+- Günlük seri ödülleri; 7, 30 ve daha uzun seriler için başarı rozetleri.
+- Gerçek kullanıcı performansına dayanan başarılar.
+- Mevcut XP kayıtlarının ve öğrenme ilerlemesinin korunması.
+- **Oyun içi Level, gerçek İngilizce yeterliliğini ifade etmez**; CEFR'den ve kelime zorluk
+  seviyesinden bağımsızdır, arayüz metinleri de bunu ima etmez.
+
+### B. Haftalık lig ve sıralama
+
+Profil ve istatistiklerde haftalık sıralama. Önerilen lig kademeleri: Bronz, Gümüş, Altın,
+Platin, Elmas, Master, Legend.
+
+- Haftalık kazanılan XP üzerinden sıralama; kullanıcının güncel sırası.
+- Bir üst sıraya ulaşmak için gereken XP; üst lige yükselme bölgeleri.
+- Haftalık lig sonuçları ve haftalık yenilenme.
+- **Kalıcı toplam XP ile haftalık lig XP'si ayrı tutulur.**
+- Geçmiş lig başarıları korunur.
+
+**İlk aşama: çevrimdışı Pratik Ligi** — yeni sunucu maliyeti yok.
+
+- Farklı isim ve avatarlara sahip sanal rakipler; dengeli, anlaşılır rakip puanları.
+- Uygulama yeniden açıldığında tutarlı lig durumu.
+- Arayüz, **sanal rakiplerle oynandığını açıkça belirtir**. Sanal rakipler gerçek insan veya
+  aktif çevrim içi kullanıcı olarak sunulmaz.
+- Gerçek çevrim içi sıralama yalnızca yeterli kullanıcı tabanı oluştuğunda değerlendirilir.
+  **Şimdilik multiplayer ve yeni backend yok.**
+
+### C. XP ekonomisi ve güvenlik
+
+XP gerçek öğrenme aktivitesini ödüllendirir.
+
+- Aynı işlemi tekrarlayarak sınırsız XP kazanılamaz (XP farming koruması).
+- Çift ödül koruması; oturum sonuçları yalnızca bir kez işlenir.
+- Kartlar, Quiz ve Word Match arasında dengeli ödül dağılımı.
+- Mevcut Quiz Policy A kuralları yeniden değerlendirilir (bugün yürürlükte; değişiklik ayrı
+  karar ister).
+- Kullanıcıya kazandığı XP miktarı anlaşılır biçimde açıklanır (bugün Sonuçlar ekranı günde
+  bir kez ödeme yüzünden oluşan kısmi XP'yi açıklamıyor — açık konu).
+- **Premium sıralamada haksız avantaj sağlamaz.**
+- Level ve XP kayıtları uygulama kapatılıp açıldığında korunur.
+- Haftalık lig dönemleri güvenli yönetilir (cihaz saati, saat dilimi, hafta sınırı).
+- İlerleme sıfırlama ve yedekten geri yükleme ile tutarlılık.
+- Mevcut XP kayıtları geriye uyumlu biçimde yeni Level sistemine bağlanır.
+
+**Kesin XP ödülleri, Level eşikleri, bonuslar, lig yükselme kuralları ve haftalık puan dengesi
+Phase 4'te, mevcut kod ekonomisi incelendikten sonra belirlenir.**
+
+### Phase 1'den bu faza bırakılan kararlar
+
+- **Seri** Phase 1.1'den beri Quiz, kart oturumu ve Word Match turuyla ilerliyor (yukarıda).
+  Eşiklerin (5 kart, tam tur) ürün verisiyle doğrulanması burada.
+- **Word Match ilerleme yazmıyor** (XP / SRS yok; yalnızca seriye sayılır ve kendi kaydı
+  `@wordswipe_wordmatch_record_v1` var). XP / SRS etkisi ve **kaydın ilerleme sıfırlamasına
+  dahil edilip edilmeyeceği** burada kararlaştırılır.
+- **Günlük hedef** Phase 1.1'de Profil'den kaldırıldı (ders sayısıyla ölçülüyordu). Yeniden
+  gelecekse yeni bir anlamla burada tasarlanır.
+- Home'da sayılar: seri, XP, çalıştığın kelime ve son 7 gün. Kart görüntüleme, "biliyorum"
+  işareti, Quiz doğrusu ve Word Match eşleşmesi **ayrı** anlamlar taşır; ortak bir ilerleme
+  ekonomisi burada tasarlanır (büyük reducer refactor'ı Phase 1'de yapılmadı).
+
+## Phase 5 — Monetization
+
+Ücretsiz temel kullanım, seyrek ve kullanıcı dostu reklamlar, aylık / yıllık Premium,
+sürekli değer sağlayan abonelik avantajları, entitlement ve restore, Sandbox satın alma
+doğrulaması, reklam ve abonelik ekonomisi. Apple abonelik gereksinimleri, mağaza fiyatları ve
+nihai Premium avantajları burada doğrulanır. Mevcut abonelerin hakları korunur.
+
+## Phase 6 — Analytics & Release QA
+
+Analitik (SDK kararı dahil), veri güvenliği, **içerik lisansı**, gizlilik, **kapsamlı fiziksel
+cihaz testleri**, yayın engellerinin kapatılması, mağaza hazırlığı. D1 / D7 / D30 retention,
+reklam geliri, Premium dönüşümü, ülke bazlı ölçüm.
+
+## Phase 7 — Global Launch
+
+TestFlight, App Store, yerelleştirilmiş mağaza içerikleri, ASO, kontrollü pazarlama, global
+lansman.
+
+## Phase 8 — Data-Driven Growth
+
+İlk 60–90 günün gerçek kullanıcı verisiyle ürün, içerik, reklam ve abonelik optimizasyonu.
+
+---
+
+## Geliştirme ve QA politikası (2026-12-16)
+
+Ürün sahibi, her faz sonunda fiziksel iPhone testi ve manuel cihaz onayı zorunluluğunu
+kaldırdı. Bu bölüm önceki belgelerdeki ve promptlardaki zorunlu cihaz değerlendirmesi
+hükümlerinin **yerine geçer**. Yürütme mevcut beş ajanla yapılır (yeni ajan yok); roller
+`CLAUDE.md` → "Faz kalite kapıları ve otonom QA" bölümünde.
+
+### Faz kalite kapıları
+
+Her geliştirme fazının sonunda:
+
+1. Kabul kriterleri tamamlanmış.
+2. `npx tsc --noEmit` başarılı.
+3. Regresyon testleri başarılı.
+4. Mevcut CI kapıları yeşil.
+5. Değişen kullanıcı akışları bağımsız `mobile-qa` tarafından simülatörde doğrulanmış.
+6. Riskli değişiklikler `code-security-reviewer` incelemesinden geçmiş; engelleyici bulgu açık
+   değil.
+7. Arayüz değişiklikleri Impeccable ile değerlendirilmiş (launcher yoksa yazılı Assessment,
+   Craft Floor ve Critique yöntemi).
+8. Engelleyici hatalar çözülmüş.
+9. Güncel hafıza checkpoint'i ve teslimat raporu hazır.
+
+Fiziksel cihazın bağlı olmaması tek başına sonraki faza geçişi engellemez; ürün sahibinden
+her faz sonunda manuel cihaz testi istenmez. **Sonraki faza otomatik geçiş yoktur**: kapılar
+tamamlandıktan sonra ürün sahibinin ayrı talimatıyla başlar.
+
+### Fiziksel cihaz QA
+
+Yalnızca şu durumlarda:
+
+- Simülatörde güvenilir doğrulanamayan kritik native davranışlar.
+- Haptics, gerçek VoiceOver, cihaz performansı gibi gerçek donanım gerektiren kontroller.
+- Satın alma ve Sandbox doğrulamaları.
+- AdMob production yapılandırması ve gerçek cihazda reklam kontrolleri.
+- Önemli bütünleşik ürün kilometre taşları.
+- TestFlight ve App Store öncesi kapsamlı QA.
+
+Önerilen cihaz değerlendirme noktaları: **Phase 4, Phase 5 ve yayın öncesi Phase 6**
+(mümkünse birleştirilir). Her faz için ayrı Release build ve cihaz kurulumu zorunlu değildir.
+Cihazda doğrulanmamış davranışlar **NOT TESTED** raporlanır; `mobile-qa` simülatörde
+doğrulanamayan davranışa PASS vermez. Gereksiz native build, provisioning değişikliği ve
+kurulumdan kaçınılır; ürün sahibinin mevcut kullanıcı verisi korunur. **App Store hazır olma
+koşulları gevşetilmez.**
+
+---
+
+## Kesin olarak kapsam dışı (Phase 1)
+
+Beşinci özellik, Word Hunt geliştirme, Word Connect, yeni imza oyun mekanikleri, AI cümle
+analizi, yeni SRS algoritması, multiplayer, turnuva / global (çevrim içi) leaderboard —
+Phase 4'teki çevrimdışı Pratik Ligi bunun istisnası değil, ayrı ve planlı bir kapsamdır —
+karmaşık ekonomi,
+widget, beş dilin çeviri paketleri, yeni backend mimarisi, runtime AI çevirisi, yeni analytics
+veya reklam SDK'sı, production fiyat değişikliği, production deploy, main'e merge.

@@ -426,17 +426,6 @@ export const DifficultWordsScreen: React.FC<Props> = ({ navigation, route }) => 
             icon={<MaterialCommunityIcons name="dumbbell" size={20} color={theme.onPrimary} />}
           />
         )}
-        {activeTab === 'difficult' && difficultList.length > 0 && (
-          <Button
-            title="Zorlu kelimelerle cümle kur"
-            variant="ghost"
-            onPress={() => navigation.navigate('SentenceBuilder', { wordIds: difficultList.map(w => w.id) })}
-            theme={theme}
-            size="sm"
-            maxFontSizeMultiplier={1.5}
-            icon={<MaterialCommunityIcons name="pencil-outline" size={18} color={theme.primary} />}
-          />
-        )}
       </View>
     </SafeAreaView>
   );

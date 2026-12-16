@@ -27,7 +27,7 @@ import { clearEnrichmentCache } from '../services/wordEnrichment';
 import { pickChallengeWord, buildChallengeContent } from '../services/curiosityNotification';
 import { requestReminderPermission } from '../services/streakNotification';
 import { REMINDER_HOURS } from '../utils/reminderPlan';
-import { ALL_LESSON_SIZES, FREE_SESSION_CAP } from '../utils/monetization';
+import { ALL_LESSON_SIZES, FREE_SESSION_CAP, premiumLessonSizesText } from '../utils/monetization';
 import { PremiumGateModal } from '../components/MonetizationModals';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Notice } from '../components/Notice';
@@ -285,8 +285,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const handleReset = () => {
     Alert.alert(
       'İlerlemeyi Sıfırla',
-      'Silinir: puan, seri, doğru bildiğin ve zorlandığın kelimeler, tekrar takvimi, istatistikler ve yarım kalan ders. Tekrar Et boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
-        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve bugün kullandığın ders hakları.\n\n' +
+      'Silinir: XP, seri, kelime ilerlemen (doğru bildiğin kelimeler dahil), çalıştığın kartların kaydı, istatistikler ve yarım kalan ders. Ders boyutu ve ilk kullanım ipuçları da baştan başlar.\n\n' +
+        'Kalır: eklediğin kelimeler, adın, seviyen, tema ve hatırlatma ayarın, Premium aboneliğin ve Eşleştir kayıtların (tamamladığın tur sayısı).\n\n' +
         'Sıfırlamadan önce ilerlemenin bir kopyası kaydedilir; Ayarlar\'daki "Kopyaya Dön" ile geri dönebilirsin.\n\n' +
         'Yalnızca seviyeni değiştirmek istiyorsan Seviye ayarını kullan.',
       [
@@ -303,9 +303,9 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               return;
             }
             clearEnrichmentCache(); // also wipe optional API cache
-            if (navigation && navigation.replace) {
-              navigation.replace('Main'); // level is kept (see the alert), so no level selection
-            }
+            // Settings is pushed over Main: reset to a single Main instead of
+            // stacking a second one. Level is kept (see the alert).
+            navigation?.reset?.({ index: 0, routes: [{ name: 'Main' }] });
           },
         },
       ]
@@ -313,12 +313,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const handleRestoreCopy = (snap: SnapshotInfo) => {
-    const copyXp = snap.xp !== null ? ` (${snap.xp} puan)` : '';
+    const copyXp = snap.xp !== null ? ` (${snap.xp} XP)` : '';
     const why = snap.origin === 'restore' ? 'geri yüklemeden önce' : 'sıfırlamadan önce';
     Alert.alert(
       'Kopyaya Dön',
       `${formatSavedAt(snap.savedAt)} tarihinde, ${why} kaydedilen ilerleme${copyXp} geri yüklenir.\n\n` +
-        `Şu anki ilerlemen (${state.xp} puan) bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
+        `Şu anki ilerlemen (${state.xp} XP) bu kopyayla değiştirilir. Değiştirilmeden önce onun da bir kopyası kaydedilir.\n\n` +
         'Eklediğin kelimeler, adın, seviyen ve ayarların değişmez.',
       [
         { text: 'İptal', style: 'cancel' },
@@ -367,8 +367,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
-        {/* Tab screen: large title, no back button */}
-        <ScreenHeader title="Ayarlar" theme={theme} />
+        {/* Pushed from Profile (WordSwipe Global): back chevron. */}
+        <ScreenHeader title="Ayarlar" theme={theme} onBack={() => navigation.goBack()} />
 
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -435,7 +435,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                 </TouchableOpacity>
               )}
               <Text style={[styles.profileSub, { color: theme.textSecondary }]}>
-                {state.xp} puan · {state.streak} gün serisi · {knownCorrectCount} doğru bildiğin kelime
+                {state.xp} XP · {state.streak} gün serisi · {knownCorrectCount} doğru bildiğin kelime
               </Text>
             </View>
           </View>
@@ -485,10 +485,10 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
             <Divider theme={theme} />
 
-            {/* Review session size */}
+            {/* Session size (lessons and the difficult-word quiz) */}
             <SettingRow
-              icon={<MaterialCommunityIcons name="refresh" size={iconSize.md} color={theme.primary} />}
-              title="Tekrar Et Boyutu"
+              icon={<MaterialCommunityIcons name="cards-outline" size={iconSize.md} color={theme.primary} />}
+              title="Ders Boyutu"
               subtitle={`${isPremium ? lessonSize : FREE_SESSION_CAP} kelime`}
               onPress={() => setShowSizePicker(!showSizePicker)}
               accessibilityState={{ expanded: showSizePicker }}
@@ -497,7 +497,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
             {/* Size Picker */}
             {showSizePicker && (
-              <View accessibilityRole="radiogroup" accessibilityLabel="Tekrar et boyutu">
+              <View accessibilityRole="radiogroup" accessibilityLabel="Ders boyutu">
                 {(ALL_LESSON_SIZES as number[]).map(size => {
                   const isLocked = !isPremium && size > FREE_SESSION_CAP;
                   const isSelected = isPremium
@@ -511,8 +511,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                           if (isLocked) {
                             setPremiumModal({
                               visible: true,
-                              featureTitle: 'Daha Uzun Tekrar Seansları',
-                              featureDescription: '8, 10, 15 ve 20 kelimelik tekrar seansları Premium ile açılır.',
+                              featureTitle: 'Daha Uzun Dersler',
+                              featureDescription: `${premiumLessonSizesText()} kelimelik dersler Premium ile açılır.`,
                             });
                             return;
                           }
@@ -601,7 +601,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                       ios_backgroundColor={theme.border}
                       accessibilityRole="switch"
                       accessibilityLabel="Günlük hatırlatma"
-                      accessibilityHint="Günde en fazla bir hatırlatma; tekrar zamanı gelen kelime varsa sayısını söyler"
+                      accessibilityHint="Günde en fazla bir hatırlatma; o gün çalıştıysan gelmez"
                       accessibilityState={{ checked: reminder.enabled }}
                     />
                   }
@@ -768,7 +768,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <SettingRow
               icon={<MaterialCommunityIcons name="delete-outline" size={iconSize.md} color={theme.incorrect} />}
               title="İlerlemeyi Sıfırla"
-              subtitle="Puan, seri ve kelime ilerlemen silinir"
+              subtitle="XP, seri ve kelime ilerlemen silinir"
               onPress={handleReset}
               accessibilityHint="Silmeden önce onay ister"
               theme={theme}

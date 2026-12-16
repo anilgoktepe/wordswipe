@@ -51,6 +51,12 @@ export interface Word {
   source?: 'default' | 'custom';
   /** Unix-ms timestamp set when the word was added (custom words only). */
   addedAt?: number;
+  /**
+   * Language of `translation` for a custom word (BCP-47, e.g. 'tr').  Set on
+   * new custom words; older ones have none and are Turkish.  A meaning is
+   * never translated or swapped when the app's meaning language changes.
+   */
+  meaningLang?: string;
   /** Grammatical category — set by content pipeline, used for future filtering. */
   partOfSpeech?: PartOfSpeech;
   /** Thematic group — set by content pipeline, used for future topic-based lessons. */

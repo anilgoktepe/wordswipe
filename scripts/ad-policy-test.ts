@@ -649,9 +649,12 @@ async function main(): Promise<void> {
   }
   const eas = readJson('eas.json');
   check('F6 EAS production profile asks for production ads', eas.build?.production?.env?.EXPO_PUBLIC_AD_MODE === 'production');
-  check('F7 EAS testflight profile: store build with test ads',
-    eas.build?.testflight?.env?.EXPO_PUBLIC_AD_MODE === 'test' && eas.build?.testflight?.distribution === 'store');
-  check('F8 EAS preview profile: test ads', eas.build?.preview?.env?.EXPO_PUBLIC_AD_MODE === 'test');
+  // Global 3.0 (2026-12-14): the prototype is ad-free — every non-production
+  // profile builds with ads off; production keeps its own decision (F6).
+  check('F7 EAS testflight profile: store build with ads off (ad-free prototype)',
+    eas.build?.testflight?.env?.EXPO_PUBLIC_AD_MODE === 'off' && eas.build?.testflight?.distribution === 'store');
+  check('F8 EAS preview and development profiles: ads off (ad-free prototype)',
+    eas.build?.preview?.env?.EXPO_PUBLIC_AD_MODE === 'off' && eas.build?.development?.env?.EXPO_PUBLIC_AD_MODE === 'off');
   const pkg = readJson('package.json');
   check('F9 package.json engines: Node ≥ 22.13 (node:sqlite)', pkg.engines?.node === '>=22.13.0', String(pkg.engines?.node));
   check('F10 this suite is wired as test:ads', /ad-policy-test\.ts/.test(pkg.scripts?.['test:ads'] ?? ''));
@@ -716,18 +719,23 @@ async function main(): Promise<void> {
     && !/installId|getInstallId|deviceId/i.test(adCode));
   const results = src('src/screens/ResultsScreen.tsx');
   const home = src('src/screens/HomeScreen.tsx');
-  check('G10 Results: the wrong-words redo never touches a rewarded ad (decision 2026-12-06); the full redo stays ad-funded',
+  // WordSwipe Global (decision 2026-12-15): no rewarded ad in front of
+  // learning.  G10–G12 used to require the ad-funded full redo (Results) and
+  // the ad-funded +5 bonus with its daily lesson gate (Home); both are gone, so
+  // they now require that no learning action waits on an ad.
+  check('G10 Results: both redos are free for everyone — no rewarded ad (decisions 2026-12-06, 2026-12-15)',
     /const handleRetryWrong = (\(\) => )?_execRetryWrong(\(\))?;/.test(results)
-    && !/_withRewardedAd\(\s*'wrong'/.test(results)
     && /\{wrongCount > 0 && \(\s*<Button\s+title=\{`Yanlışlarını Yeniden Çalış/.test(results)
-    && /_withRewardedAd\('retry',\s*_execRetry\)/.test(results)
-    && !/freeWhenNoAds/.test(results + home + src('src/utils/adPolicy.ts'))
-    && /offerFullRedo\s*&&\s*\(\s*<Button\s+title=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
-    && /consent:\s*adConsent\.status\(\)/.test(results) && /consent:\s*adConsent\.status\(\)/.test(home));
-  check('G11 Home bonus goes through rewardedChoice without a free path and is hidden when ads cannot come',
-    /rewardedChoice\(\{[\s\S]{0,300}?\}\)\)\s*\{\s*case 'unavailable':\s*return;/.test(home) && /canOfferLessonBonusAd\s*&&\s*!bonusUnavailable/.test(home));
-  check('G12 "Reklam Hazır Değil" is only shown for the temporary state',
-    [results, home].every(t => (t.match(/Reklam Hazır Değil/g) ?? []).length === 1 && /case 'wait'[\s\S]{0,200}Reklam Hazır Değil/.test(t)));
+    && /const handleRetry = \(\) => _execRetry\(\);/.test(results)
+    // The label is conditional since 2026-12-15 (only a lesson quiz says
+    // "Dersi Yeniden Çalış"); the button still runs the free handleRetry.
+    && /<Button\s+title=\{isSavedLessonKind\(route\?\.params\?\.kind\) \? 'Dersi Yeniden Çalış' : t\('results\.studyCards'\)\}\s+onPress=\{handleRetry\}/.test(results)
+    && !/_withRewardedAd|showRewardedAd|rewardedChoice|rewardedLabel\(/.test(results)
+    && !/freeWhenNoAds/.test(results + home + src('src/utils/adPolicy.ts')));
+  check('G11 Home has no ad-funded bonus and no daily lesson gate',
+    !/rewardedChoice|showRewardedAd|CLAIM_LESSON_BONUS|lessonLocked|canOfferLessonBonus|bonusWordsActive/.test(home));
+  check('G12 "Reklam Hazır Değil" is gone with the rewarded entries it belonged to',
+    [results, home].every(t => !/Reklam Hazır Değil/.test(t)));
   // Sprint A: the row's condition moved into privacyEntry (null for Premium, B11).
   check('G7 the ad privacy row is never shown to Premium',
     /privacyEntry\(\{[^}]*isPremium:\s*state\.isPremium[^}]*\}\)/.test(src('src/screens/SettingsScreen.tsx'))
@@ -739,10 +747,13 @@ async function main(): Promise<void> {
   const quiz = src('src/screens/QuizScreen.tsx');
   check('G13 no interstitial between flashcards and the quiz (or inside the quiz)',
     !/useInterstitialAd|showInterstitial/.test(flash + quiz));
+  // Phase 1 final gate (2026-12-16): Results leaves with popTo('Main') — replace
+  // left a second Main on the stack.  The rule is unchanged: the ad (if any)
+  // first, then Home.  (Was: navigation.replace('Main') within 200 chars.)
   check('G14 the interstitial comes when Results is left for Home, only for an ad break, and Home waits for it to close',
     /useInterstitialAd\(\s*adBreak\s*\)/.test(results)
     && /const adBreak = useRef\(\s*adBreakAllowed\(\{[^}]*firstSessionComplete:\s*firstSessionAtMount[^}]*redo:\s*adFree/.test(results)
-    && /const handleNewLesson = async \(\) => \{\s*if \(leavingRef\.current\) return;\s*leavingRef\.current = true;\s*await showInterstitial\(\);[\s\S]{0,200}navigation\.replace\('Main'\)/.test(results));
+    && /const handleNewLesson = async \(\) => \{\s*if \(leavingRef\.current\) return;\s*leavingRef\.current = true;\s*await showInterstitial\(\);[\s\S]{0,400}navigation\.popTo\('Main'\)/.test(results));
   check('G15 the interstitial hook neither preloads nor shows outside an ad break',
     (inter.match(/if \(!eligible\) return/g) ?? []).length === 2);
   check('G16 the Results banner needs an ad break as well as consent; the ad bootstrap waits for the first session',
@@ -750,11 +761,12 @@ async function main(): Promise<void> {
     && /startAds\(\s*shouldStartAds\(\{[^}]*firstSessionComplete[^}]*\}\)/.test(src('src/hooks/useAdBootstrap.ts'))
     && !/adConsent\.ensure\(\)/.test(src('src/hooks/useAdBootstrap.ts'))
     && /useAdBootstrap\(isLoaded,\s*state\.isPremium,\s*useEntitlementChecked\(\),\s*state\.firstSessionComplete\)/.test(src('App.js')));
-  check('G17 every rewarded entry says it shows an ad (title and accessibility label)',
-    /title=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
-    && /accessibilityLabel=\{rewardedLabel\('Dersi Yeniden Çalış',\s*isPremium\)\}/.test(results)
-    && /rewardedLabel\('\+5 Bonus Kelime',\s*isPremium\)/.test(home)
-    && (home.match(/rewardedLabel\(/g) ?? []).length >= 2);
+  // 2026-12-15: no rewarded entry is left in Home or Results.  If one comes
+  // back it must again say it shows an ad: any showRewardedAd in a screen
+  // requires a rewardedLabel in that screen.
+  check('G17 every rewarded entry says it shows an ad (none left in Home / Results)',
+    [results, home].every(t => !/showRewardedAd\(/.test(t) || /rewardedLabel\(/.test(t))
+    && /`\$\{title\} · Reklam izle`/.test(src('src/utils/adPolicy.ts')));
   check('G18 leaving the first Results ends the first session; Home hides Premium entries until then',
     /return \(\) => \{\s*if \(resultsExitEndsFirstSession\(exitRef\.current\)\) dispatch\(\{ type: 'COMPLETE_FIRST_SESSION' \}\)/.test(results)
     && /premiumPromptsAllowed\(state\)/.test(home)
@@ -767,8 +779,9 @@ async function main(): Promise<void> {
     && !/MAX_DAILY_ADS|MAX_SESSION_INTERSTITIALS|sessionInterstitialsShown|dailyAdsShown/.test(inter + results + home + adConfigs));
   const recorded = (t: string, f: string) => (t.match(new RegExp(`type: 'RECORD_AD_SHOWN', format: '${f}'`, 'g')) ?? []).length;
   check('G20 every impression names its format: Results banner, the interstitial, both rewarded entries',
+    // 2026-12-15: the two rewarded entries are gone (G10/G11), so none is counted.
     recorded(results, 'banner') === 1 && recorded(inter, 'interstitial') === 1
-    && recorded(results, 'rewarded') === 1 && recorded(home, 'rewarded') === 1
+    && recorded(results, 'rewarded') === 0 && recorded(home, 'rewarded') === 0
     && !/type: 'RECORD_AD_SHOWN' \}/.test(results + home + inter));
   // Review 2026-12-11: counted on CLOSED, an interstitial left open past the
   // 60 s wait (Results gone, listener removed) or a killed app was never
@@ -776,16 +789,21 @@ async function main(): Promise<void> {
   check('G22 a full-screen ad counts (and starts the gap) as it is shown, not when it closes or pays out',
     /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'interstitial' \}\);\s*Promise\.resolve\(ad\.show\(\)\)/.test(inter)
     && !/AdEventType\.CLOSED, \(\) => \{[^}]*RECORD_AD_SHOWN/.test(inter)
-    && [results, home].every(t => /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'rewarded' \}\);\s*showRewardedAd\(/.test(t)));
+    // A screen that shows a rewarded ad counts it first; since 2026-12-15 none does.
+    && [results, home].every(t => !/showRewardedAd\(/.test(t)
+      || /dispatch\(\{ type: 'RECORD_AD_SHOWN', format: 'rewarded' \}\);\s*showRewardedAd\(/.test(t)));
   // Device QA 2026-12-11: Home's Zorlu Kelimeler test showed a banner on its
   // Results.  Both entries mark the session; Flashcard and Quiz pass it on.
-  check('G23 Zorlu Kelimeler (Home test, Kelime Havuzu "Zorlu" practice) reaches Results as ad-free: no banner, interstitial or ad-funded redo',
+  // 2026-12-15: Zorlu Kelimeler is no longer a Home mode and the full redo is
+  // no longer ad-funded; the session that still reaches it (the DifficultWords
+  // screen, kept in code) stays ad-free on Results.
+  check('G23 Zorlu Kelimeler (Kelime Havuzu "Zorlu" practice) reaches Results as ad-free: no banner or interstitial; Home has no Zorlu entry',
     /const adFree = adFreeSession\(route\?\.params\);/.test(results)
-    && /fullRedoOffer\(\{[^}]*redo:\s*adFree/.test(results)
-    && /navigation\.navigate\('Quiz', \{ source: 'difficult', focus: 'difficult' \}\)/.test(home)
+    && /adBreakAllowed\(\{[^}]*redo:\s*adFree/.test(results)
+    && !/source: 'difficult'/.test(home)
     && /navigation\.navigate\('Flashcard', \{ kind: 'practice', focus: activeTab === 'difficult' \? 'difficult' : undefined \}\)/.test(src('src/screens/DifficultWordsScreen.tsx'))
     && /navigation\.navigate\('Quiz', \{[^}]*focus: route\?\.params\?\.focus,?[^}]*\}\)/.test(src('src/screens/FlashcardScreen.tsx'))
-    && /navigation\.replace\('Results', \{ kind: lessonKind, focus: route\?\.params\?\.focus \}\)/.test(src('src/screens/QuizScreen.tsx')));
+    && /navigation\.replace\('Results', \{ kind: lessonKind, focus: route\?\.params\?\.focus[,} ]/.test(src('src/screens/QuizScreen.tsx')));
   check('G21 flashcards and the quiz carry no ad of any format',
     !/AdBanner|showRewardedAd|RECORD_AD_SHOWN|useInterstitialAd/.test(flash + quiz));
 
@@ -999,15 +1017,36 @@ async function main(): Promise<void> {
     const resA = src('src/screens/ResultsScreen.tsx');
     const statsA = src('src/screens/StatsScreen.tsx');
     const sbA = src('src/screens/SentenceBuilderScreen.tsx');
-    check('L2 Home: streak and puan are one text element each; the daily goal is a labelled progress bar',
-      textGroup(homeA, '`Çalışma serisi') && textGroup(homeA, '`Toplam puan')
-      && /<ProgressBar[\s\S]{0,300}accessibilityLabel="Günlük hedef"\s*valueText=/.test(homeA));
-    check('L3 Results: the ring and the earned puan are read as text with their numbers',
+    // Home 2.0 (Phase 4): the daily goal is the GoalRing, one progressbar
+    // element with a label and a spoken value (utils/goalRing).
+    const ringA = src('src/components/GoalRing.tsx');
+    // WordSwipe Global (2026-12-15): Home shows no goal ring ("no fake goal
+    // ring"); the labels come from the string table.  The ring component keeps
+    // its accessible progress bar for when it returns.
+    const stringsA = src('src/i18n/strings.ts');
+    // Phase 1.1 (2026-12-16): the third tile counts studied words (quiz-graded
+    // or shown as a card), so its label key is home.studiedA11y.  (Was:
+    // home.metA11y, quiz-graded words only.)
+    // Phase 1 final gate (2026-12-16): the XP value is called "XP" on Home,
+    // Profile and Results (product owner).  (Was: 'Toplam puan'.)
+    check('L2 Home: streak, XP and studied words are one text element each; no goal ring on Home',
+      textGroup(homeA, "t\\('home\\.streakA11y'") && textGroup(homeA, "t\\('home\\.xpA11y'")
+      && textGroup(homeA, "t\\('home\\.studiedA11y'")
+      && /'home\.studiedA11y': 'Çalıştığın kelime: \{n\}'/.test(stringsA)
+      && /'home\.streakA11y': 'Çalışma serisi: \{n\} gün'/.test(stringsA)
+      && /'home\.xpA11y': 'Toplam XP: \{n\}'/.test(stringsA)
+      && !/<GoalRing/.test(homeA)
+      && /accessible\s+accessibilityRole="progressbar"\s+accessibilityLabel=\{GOAL_RING_LABEL\}\s+accessibilityValue=\{\{ text: model\.accessibilityValue \}\}/.test(ringA));
+    check('L3 Results: the ring and the earned XP are read as text with their numbers',
       textGroup(resA, '`İlk denemede doğru: yüzde') && textGroup(resA, '`Bu testte kazanılan'));
-    check('L4 Stats: streak and total puan tiles are text; a stage row is read once — stage, count and total from its bar',
-      textGroup(statsA, '`Çalışma serisi') && textGroup(statsA, '`Toplam puan')
-      && /<View style=\{styles\.stageTop\} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">/.test(statsA)
-      && /accessibilityLabel=\{`\$\{STAGE_META\[stage\]\.label\} aşaması`\}\s*valueText=\{`\$\{count\} \/ \$\{metCount\} kelime`\}/.test(statsA));
+    // Phase 1.1 (2026-12-16): Profile no longer shows the stage breakdown (the
+    // product owner removed unverifiable progress claims).  The rule it carried
+    // — a row is read once, label with its number — now applies to the two
+    // word rows.  (Was: each stage row read once from its progress bar.)
+    check('L4 Stats: streak and total XP tiles are text; each word row is read once — label with its number',
+      textGroup(statsA, '`Çalışma serisi') && textGroup(statsA, '`Toplam XP')
+      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{`Çalıştığın kelime: \$\{studiedCount\}`\}>/.test(statsA)
+      && /<View style=\{styles\.statRow\} accessible accessibilityRole="text" accessibilityLabel=\{`İlk denemede doğru oranı: \$\{quizRateText\}`\}>/.test(statsA));
     check('L5 Sentence Builder: the verdict card is text, and the verdict with its puan line is announced when it appears or changes',
       textGroup(sbA, 'verdictA11yLabel')
       && /AccessibilityInfo\.announceForAccessibility\(resultAnnouncement\)/.test(sbA)

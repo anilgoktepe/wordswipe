@@ -61,6 +61,13 @@ export interface AppState {
     xpBefore?: number;
   } | null;
   lastLessonWordIds: number[];
+  /** Words shown as cards, oldest first (bounded).  Not progress: no XP, no
+   *  SRS.  Lets a card-only learner get new decks (selectNewLessonWords). */
+  cardsSeenWordIds: number[];
+  /** My Words sessions started, oldest first (bounded, Phase 1.1): free
+   *  sessions walk the collection instead of always taking the newest words
+   *  (utils/practiceQuiz pickCustomSession).  Not progress. */
+  customRotation: number[];
   lastReviewWordIds: number[];
   lessonSize: number;
 
@@ -217,6 +224,9 @@ export type Action =
   | { type: 'ADD_CUSTOM_WORD'; word: Word }
   | { type: 'CHECK_NEW_DAY' }
   | { type: 'DELETE_CUSTOM_WORD'; wordId: number }
+  /** Edit the text of a user's own word (My Words); id, addedAt and progress stay. */
+  | { type: 'UPDATE_CUSTOM_WORD'; wordId: number; word: string; translation: string; example?: string }
+  | { type: 'MARK_CUSTOM_PRACTICED'; wordIds: number[] }
   | { type: 'SCHEDULE_WORD_REVIEW'; wordId: number }
   | { type: 'MARK_KNOW_HINT_SEEN' }
   | { type: 'MARK_SWIPE_HINT_SEEN' }
@@ -253,6 +263,8 @@ export const initialState: AppState = {
   sessionWords: [],
   sessionResults: null,
   lastLessonWordIds: [],
+  cardsSeenWordIds: [],
+  customRotation: [],
   lastReviewWordIds: [],
   lessonSize: 20,
   dailyProgress: 0,
@@ -483,6 +495,8 @@ export function reducer(state: AppState, action: Action): AppState {
         themePreference,
         darkMode:          resolveDarkMode(themePreference, state.systemDark),
         lastLessonWordIds: loaded.lastLessonWordIds ?? state.lastLessonWordIds,
+        cardsSeenWordIds:  loaded.cardsSeenWordIds ?? state.cardsSeenWordIds, // validated by migratePersistedState
+        customRotation:    loaded.customRotation ?? state.customRotation,     // validated by migratePersistedState
         lessonSize:        loaded.lessonSize        ?? state.lessonSize,
         wordProgress,
         ...derived,
@@ -648,6 +662,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return {
         ...seen,
         lastLessonWordIds: wordIds,
+        cardsSeenWordIds: rememberSeenCards(state.cardsSeenWordIds, wordIds),
         ...(l && l.id === action.id && !l.quiz
           ? { activeLesson: { ...l, wordIds, cardIndex: Math.min(l.cardIndex, wordIds.length - 1) } }
           : {}),
@@ -710,6 +725,32 @@ export function reducer(state: AppState, action: Action): AppState {
     // ── User-added custom words ───────────────────────────────────────────────
     case 'ADD_CUSTOM_WORD':
       return { ...state, customWords: [...state.customWords, action.word] };
+
+    // Only the text changes: the id (and with it the learning record), the
+    // added date and the source stay, so an edit never loses progress.  Blank
+    // word or meaning, or an id that is not a custom word → no change.
+    case 'UPDATE_CUSTOM_WORD': {
+      const word = action.word.trim();
+      const translation = action.translation.trim();
+      if (!word || !translation) return state;
+      const i = state.customWords.findIndex(w => w.id === action.wordId);
+      if (i < 0) return state;
+      const prev = state.customWords[i];
+      const example = (action.example ?? prev.example).trim();
+      const next = { ...prev, word, translation, example };
+      // A translation of the old example would now describe a different sentence.
+      if (example !== prev.example.trim()) delete next.exampleTr;
+      const customWords = [...state.customWords];
+      customWords[i] = next;
+      return { ...state, customWords };
+    }
+
+    // A My Words session started with these words: they go to the back of the
+    // rotation.  Ids of deleted words are ignored by the pick and age out at the
+    // MAX_CARDS_SEEN cap.
+    case 'MARK_CUSTOM_PRACTICED':
+      if (action.wordIds.length === 0) return state;
+      return { ...state, customRotation: rememberSeenCards(state.customRotation, action.wordIds) };
 
     case 'DELETE_CUSTOM_WORD': {
       const { [action.wordId]: _removed, ...remainingProgress } = state.wordProgress;
@@ -862,6 +903,13 @@ export const CORRUPT_KEY_PREFIX = '@wordswipe_state_corrupt_';
  * (sessionWords / sessionResults) and the arrays derived from wordProgress
  * (learnedWordIds / difficultWords), which LOAD_STATE recomputes.
  */
+/** Seen-cards memory (also the My Words rotation): a re-seen word moves to the end; the oldest drop off. */
+export const MAX_CARDS_SEEN = 2000;
+function rememberSeenCards(prev: number[] | undefined, ids: number[]): number[] {
+  const fresh = new Set(ids);
+  return [...(prev ?? []).filter(id => !fresh.has(id)), ...fresh].slice(-MAX_CARDS_SEEN);
+}
+
 export function persistableState(state: AppState) {
   const { sessionWords, sessionResults, learnedWordIds, difficultWords, systemDark, ...persistable } = state;
   return persistable;
@@ -973,6 +1021,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       level:             state.level,
       wordProgress:      state.wordProgress,
       lastLessonWordIds: state.lastLessonWordIds,
+      cardsSeenWordIds:  state.cardsSeenWordIds,
       lessonSize:        state.lessonSize ?? 20,
     });
 

@@ -22,10 +22,13 @@ function uniqueById(words: Word[]): Word[] {
  * excluding the previous lesson (an abandoned lesson leaves its words seeded
  * but unanswered — they should not be the very next lesson again).
  * Hard level: C1 before C2, id order within each tier.
+ * Words already shown as cards (cardsSeenWordIds, oldest first) go after the
+ * unseen ones, oldest first — cards are not progress, but a card-only learner
+ * must still get new decks (WordSwipe Global, 2026-12-15).
  */
 export function selectNewLessonWords(
   vocab: Word[],
-  opts: { level: Word['level'] | null; wordProgress: Progress; lastLessonWordIds: number[]; lessonSize: number },
+  opts: { level: Word['level'] | null; wordProgress: Progress; lastLessonWordIds: number[]; lessonSize: number; cardsSeenWordIds?: number[] },
 ): Word[] {
   if (!opts.level) return [];
   const lastLesson = new Set(opts.lastLessonWordIds);
@@ -42,7 +45,10 @@ export function selectNewLessonWords(
       return a.id - b.id;
     });
   }
-  return newWords.slice(0, opts.lessonSize);
+  const seenAt = new Map((opts.cardsSeenWordIds ?? []).map((id, i) => [id, i] as const));
+  const unseen = newWords.filter(w => !seenAt.has(w.id));
+  const seen = newWords.filter(w => seenAt.has(w.id)).sort((a, b) => seenAt.get(a.id)! - seenAt.get(b.id)!);
+  return [...unseen, ...seen].slice(0, opts.lessonSize);
 }
 
 /** Zorlandıklarım: difficult words, due ones first (most overdue first). */

@@ -1,5 +1,5 @@
 /**
- * XPPopup — imperative floating "+N puan" reward badge.
+ * XPPopup — imperative floating "+N XP" reward badge.
  *
  * xpPopupRef.current?.show(amount, anchor?) triggers it; hide() clears it.
  * With an anchor (utils/quizFeedback xpPopupAnchor) the badge rises from that
@@ -9,7 +9,7 @@
  *
  * The badge is never an accessibility element: the caller announces the
  * result once (QuizScreen), so VoiceOver neither reads it twice nor finds an
- * invisible "+N puan" after it faded.  Runs on the native thread.
+ * invisible "+N XP" after it faded.  Runs on the native thread.
  */
 import React, {
   forwardRef,
@@ -110,7 +110,7 @@ export const XPPopup = forwardRef<XPPopupHandle, { theme?: { castsShadow?: boole
           if (h > 0 && h !== pillHeight) setPillHeight(h);
         }}
       >
-        <Text maxFontSizeMultiplier={1.5} style={styles.text}>+{amount} puan</Text>
+        <Text maxFontSizeMultiplier={1.5} style={styles.text}>+{amount} XP</Text>
         <Ionicons name="star" size={16} color="#FDE68A" />
       </View>
     </Animated.View>

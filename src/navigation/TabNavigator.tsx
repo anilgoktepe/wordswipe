@@ -4,13 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { HomeScreen } from '../screens/HomeScreen';
 import { StatsScreen } from '../screens/StatsScreen';
-import { SettingsScreen } from '../screens/SettingsScreen';
-import { SentenceBuilderScreen } from '../screens/SentenceBuilderScreen';
 import { MyWordsScreen } from '../screens/MyWordsScreen';
 import { useApp } from '../context/AppContext';
 import { getTheme, radius } from '../utils/theme';
+import { t } from '../i18n/strings';
 
-type TabName = 'home' | 'sentenceBuilder' | 'myWords' | 'stats' | 'settings';
+// WordSwipe Global (Phase 1): three tabs.  Stats is the Profile tab; Settings
+// opens from it as a pushed screen (AppNavigator).
+type TabName = 'home' | 'myWords' | 'profile';
 
 interface Tab {
   name: TabName;
@@ -20,11 +21,9 @@ interface Tab {
 }
 
 const TABS: Tab[] = [
-  { name: 'home',            iconFocused: 'home',      iconUnfocused: 'home-outline',        label: 'Öğren' },
-  { name: 'sentenceBuilder', iconFocused: 'create',    iconUnfocused: 'create-outline',      label: 'Cümle Kur' },
-  { name: 'myWords',         iconFocused: 'bookmark',  iconUnfocused: 'bookmark-outline',    label: 'Kelimelerim' },
-  { name: 'stats',           iconFocused: 'bar-chart', iconUnfocused: 'bar-chart-outline',   label: 'İstatistik' },
-  { name: 'settings',        iconFocused: 'settings',  iconUnfocused: 'settings-outline',    label: 'Ayarlar' },
+  { name: 'home',    iconFocused: 'home',          iconUnfocused: 'home-outline',          label: t('tabs.home') },
+  { name: 'myWords', iconFocused: 'bookmark',      iconUnfocused: 'bookmark-outline',      label: t('tabs.myWords') },
+  { name: 'profile', iconFocused: 'person-circle', iconUnfocused: 'person-circle-outline', label: t('tabs.profile') },
 ];
 
 // Bar content height; the bottom safe-area inset (home indicator) is added on
@@ -46,11 +45,9 @@ export const TabNavigator: React.FC<Props> = ({ navigation, route }) => {
 
   const renderScreen = () => {
     switch (activeTab) {
-      case 'home':            return <HomeScreen navigation={navigation} />;
-      case 'sentenceBuilder': return <SentenceBuilderScreen navigation={navigation} onBack={() => setActiveTab('home')} />;
+      case 'home':            return <HomeScreen navigation={navigation} onSelectTab={setActiveTab} />;
       case 'myWords':         return <MyWordsScreen navigation={navigation} />;
-      case 'stats':           return <StatsScreen />;
-      case 'settings':        return <SettingsScreen navigation={navigation} />;
+      case 'profile':         return <StatsScreen navigation={navigation} />;
     }
   };
 

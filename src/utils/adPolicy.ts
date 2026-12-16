@@ -185,6 +185,22 @@ export function resultsExitEndsFirstSession(exit: 'home' | 'redo'): boolean {
   return exit !== 'redo';
 }
 
+/**
+ * The card summary (FlashcardScreen) ends the first session when it is left —
+ * unless it is left into its own optional quiz, whose Results end it then, or
+ * into another deck ("more cards"), whose own summary ends it then.  Ending it
+ * on "more cards" would let the ad bootstrap (consent form) start while the
+ * user is on the first card of the next deck.
+ */
+export function cardsSummaryExitEndsFirstSession(exit: 'home' | 'more' | 'quiz'): boolean {
+  return exit === 'home';
+}
+
+/** Word Match ends the first session when it is left after a finished round. */
+export function matchExitEndsFirstSession(roundsDone: number): boolean {
+  return roundsDone > 0;
+}
+
 /** How long Results waits for an interstitial's CLOSED / ERROR before going on. */
 export const INTERSTITIAL_TIMEOUT_MS = 60_000;
 

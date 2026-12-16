@@ -151,3 +151,46 @@ hiçbir olaya girmez (kelime metni, kullanıcının neyi çalıştığını cüm
   karıştırılmaz ve bu planda hiç ölçülmez.
 - Gerçek kullanıcı verisi olmadan elde tutma (retention), dönüşüm veya gelir etkisi iddia
   edilmez.
+
+---
+
+## 7. WordSwipe Global — olay sözleşmesi (Phase 1, 2026-12-15)
+
+**Durum:** yalnızca sözleşme. SDK yok, hiçbir olay gönderilmiyor. Bağlama Phase 6'nın işidir;
+o zaman tek bir `track(name, props)` fonksiyonu bu tabloya göre yazılır ve sağlayıcı onun
+arkasına konur. § 1'deki yasaklar aynen geçerlidir; ek olarak **kullanıcının kelimeleri,
+anlamları, örnek cümleleri ve hiçbir serbest metin** olaya girmez — kelime içeriği yerine
+yalnızca sayılar ve kaynak türü (`general` / `mine`) gönderilir.
+
+Ortak alanlar (her olayda): `app_version`, `ui_lang`, `platform`, `is_premium` (bool).
+Kimlik yok; cihaz / reklam kimliği yok.
+
+| Olay | Ne zaman | Alanlar |
+|---|---|---|
+| `first_open` | Uygulamanın ilk açılışı (kurulum başına bir kez) | — |
+| `onboarding_completed` | Seviye seçilip Home'a geçildi | `level` |
+| `session_started` | Dört özellikten biri açıldı | `feature` (`flashcard` \| `quiz` \| `word_match`), `source` (`general` \| `mine`) |
+| `session_completed` | O oturum sonuna ulaştı (yarıda bırakma sayılmaz) | `feature`, `source`, `duration_s` (tamsayı, üstten 3600 ile kırpılır) |
+| `flashcard_started` | Kart destesi açıldı | `source`, `card_count` |
+| `flashcard_completed` | Özet ekranı göründü | `source`, `cards_seen`, `marked_known`, `next` (`quiz` \| `more` \| `home` \| `none`) |
+| `quiz_started` | Quiz'in ilk sorusu göründü | `source` (`home` \| `cards` \| `mine` \| `redo`), `question_count` |
+| `quiz_completed` | Sonuç ekranı göründü | `source`, `question_count`, `first_try_correct` |
+| `word_match_started` | Bir tur başladı | `source`, `pairs` |
+| `word_match_completed` | Tur tamamlandı (kayıt bir kez yazıldığı anda) | `source`, `pairs`, `mistakes`, `perfect` (bool) |
+| `custom_word_added` | Kelimelerim'e kelime eklendi | `has_example` (bool), `meaning_lang` |
+| `premium_viewed` | Premium ekranı açıldı | `entry` (`home` \| `settings` \| `other`) |
+| `purchase_completed` | Sunucu doğrulaması başarılı | `plan` (`monthly` \| `yearly`) — fiyat, para birimi, transaction id **yok** |
+| `ad_impression` | Bir reklam gösterildi (`RECORD_AD_SHOWN` ile aynı an) | `format` (`banner` \| `interstitial` \| `rewarded`) |
+
+**Kurallar**
+
+- `*_completed` olayı, ilgili kaydın yazıldığı **aynı** işleyiciden ve **bir kez** gönderilir
+  (Word Match: `recordRound` id koruması; Quiz: `SET_SESSION_RESULTS`). Yeniden render,
+  çift dokunuş veya geri dönüş ikinci olay üretmez.
+- Kart oturumu "öğrenme" olayı değildir: `flashcard_completed` XP veya öğrenilmiş kelime
+  anlamı taşımaz (§ 5'teki öğrenme metrikleri Quiz cevaplarından hesaplanır).
+- Phase 6 soruları: D1 / D7 / D30 retention, ilk oturumda başarıya ulaşma süresi
+  (`first_open` → ilk `session_completed`), özellik başına tekrar kullanım, Premium dönüşümü,
+  ülke bazlı performans (ülke sağlayıcı tarafında, istemci göndermez).
+- **İlk oturum başarı süresi hedefi:** henüz ölçülemez (SDK yok). Phase 6'da ilk ölçümle
+  belirlenir; Phase 1 bir değer iddia etmez.

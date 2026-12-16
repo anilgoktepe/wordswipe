@@ -80,6 +80,7 @@ export function isQuizStats(v: unknown): v is QuizStats {
 //                          or wrong.  A record seeded by SET_SESSION_WORDS is
 //                          not enough: nothing records that a flashcard was
 //                          actually shown, so a flashcard-only word is not met.
+//   Çalıştığın (studied)   met, or shown as a card (countStudied, Phase 1.1).
 //   Doğru bildiğin         answered correctly on the first attempt at least
 //   (known correct)        once (a verified Sentence Builder use counts, as it
 //                          always did).  This is the Sentence Builder pool.
@@ -104,6 +105,17 @@ export function metWords<W extends { id: number }>(words: W[], wp: Rec): W[] {
 
 export function countMet(words: { id: number }[], wp: Rec): number {
   return metWords(words, wp).length;
+}
+
+/**
+ * Çalıştığın (studied, Phase 1.1): met in a quiz, or shown as a card
+ * (cardsSeenWordIds, recorded since 2026-12-15).  Home and Profile show this.
+ * A save from before the card record counts exactly its met words, so the
+ * number never drops below what was shown before.
+ */
+export function countStudied(words: { id: number }[], wp: Rec, cardsSeenWordIds: readonly number[] | undefined): number {
+  const seen = new Set(cardsSeenWordIds ?? []);
+  return words.filter(w => isMet(wp[w.id]) || seen.has(w.id)).length;
 }
 
 export function knownCorrectWords<W extends { id: number }>(words: W[], wp: Rec): W[] {

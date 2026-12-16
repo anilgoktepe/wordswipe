@@ -11,7 +11,7 @@ import type { AnswerScore } from './quizScoring';
 export const ANSWER_ADVANCE_MS = 700;
 
 /**
- * The "+N puan" bubble: fade in, hold, fade out.  It ends before
+ * The "+N XP" bubble: fade in, hold, fade out.  It ends before
  * ANSWER_ADVANCE_MS, so a bubble never lands on the next question.
  */
 export const XP_POPUP_TIMING = { in: 150, hold: 300, out: 200 } as const;
@@ -22,7 +22,7 @@ const STREAK_MILESTONES: ReadonlySet<number> = new Set([3, 5, 10]);
 export const WRONG_ANSWER_ANNOUNCEMENT = 'Yanlış. Doğru cevabı seçmeye devam et.';
 
 export interface CorrectAnswerFeedback {
-  /** XP this tap really earned: the "+N puan" bubble and the points announcement.  0 = say nothing about points. */
+  /** XP this tap really earned: the "+N XP" bubble and the XP announcement.  0 = say nothing about points. */
   shownXp: number;
   /** The full-screen reward flash: only together with shownXp > 0. */
   rewardFlash: boolean;
@@ -52,7 +52,7 @@ export function correctAnswerFeedback({ score, alreadyPaidToday }: {
     rewardFlash: shownXp > 0,
     streakMilestone,
     haptic: shownXp > 0 || streakMilestone ? 'success' : 'light',
-    announcement: shownXp > 0 ? `Doğru, ${shownXp} puan` : 'Doğru',
+    announcement: shownXp > 0 ? `Doğru, ${shownXp} XP` : 'Doğru',
   };
 }
 

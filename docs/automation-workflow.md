@@ -81,6 +81,15 @@ Her adım zorunlu değildir. Sadece dokümantasyon değişikliği 2-5'i atlar. K
 
 Simulator tek bir paylaşılan kaynaktır. `mobile-qa` çalışırken hiçbir ajan build/install/launch yapmamalı.
 
+### Faz sonu kalite kapıları (2026-12-16)
+
+Bir **ürün fazının** sonunda yukarıdaki akış dokuz kapıyla kapanır ve fiziksel iPhone onayı
+artık zorunlu değildir. Kapılar, roller ve fiziksel cihaz QA'nın hangi durumlarda yapıldığı
+tek yerde yazılı: `docs/wordswipe-global-roadmap.md` → "Geliştirme ve QA politikası" (özeti
+`CLAUDE.md` → "Faz kalite kapıları ve otonom QA"). Burada tekrarlanmaz; iki kopya ayrışır.
+`mobile-qa` simülatörde doğrulayamadığı davranışa PASS vermez; o davranış **NOT TESTED**
+kalır.
+
 ---
 
 ## 3. Araç seçimi

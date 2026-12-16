@@ -60,8 +60,8 @@ export function mulberry32(seed: number): () => number {
 
 // Explicit Turkish casing: 'I'→'ı' and 'İ'→'i' before toLowerCase, so the
 // result does not depend on the JS engine's locale support (Hermes).
-const trNorm = (s: string) => s.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase().replace(/\s+/g, ' ').trim();
-const enNorm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+const trNorm = (s: string) => s.normalize('NFC').replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase().replace(/\s+/g, ' ').trim();
+const enNorm = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
 function meanings(field: string, norm: (s: string) => string): string[] {
   const parts = field.replace(/\([^)]*\)/g, ' ').split(/[,;/]/).map(norm).filter(Boolean);
@@ -78,6 +78,17 @@ function toCandidate(word: Word): Candidate | null {
 
 const overlaps = (a: string[], b: string[]) => a.some(x => b.includes(x));
 const conflict = (a: Candidate, b: Candidate) => overlaps(a.en, b.en) || overlaps(a.tr, b.tr);
+
+/**
+ * True when two words cannot share one question or one Word Match round: they
+ * share an English or a Turkish sense (house/home → ev), after case, spacing,
+ * Unicode form and Turkish I/İ casing are normalised.  A word whose text is
+ * blank conflicts with nothing (callers skip blank words themselves).
+ */
+export function wordsConflict(a: Word, b: Word): boolean {
+  const ca = toCandidate(a), cb = toCandidate(b);
+  return ca !== null && cb !== null && conflict(ca, cb);
+}
 
 function shuffled<T>(items: T[], rng: () => number): T[] {
   const out = [...items];

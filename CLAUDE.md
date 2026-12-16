@@ -17,6 +17,9 @@ Alakasız klasörlere, eski proje kopyalarına, Flashcard klasörlerine, Drive k
 ## Product Overview
 WordSwipe bir İngilizce kelime öğrenme uygulamasıdır.
 
+> **Tarih kaydı.** Aşağıdaki akış Global öncesi üründür. Aktif ürün kapsamı yalnızca
+> `docs/wordswipe-global-roadmap.md`'dir (dört özellik; yeni ana öğrenme modu yok).
+
 Temel kullanıcı akışı:
 1. Kullanıcı önce seviyesini seçer
 2. Sonra öğrenmek istediği kelime sayısını seçer
@@ -30,7 +33,20 @@ Temel kullanıcı akışı:
 10. Sonuç olarak verdict, feedback, correction/example, XP ve ilerleme etkileri belirlenir
 
 ## Current Priorities
-Şu an aktif öncelikler:
+
+**Aktif yol haritası: `docs/wordswipe-global-roadmap.md`** (WordSwipe Global, ürün sahibi
+kararı 2026-12-15). Ürün dört özelliktir: Kartlar, Quiz, Eşleştir (Word Match), Kelimelerim.
+Cümle Kur / AI analizi, Akıllı Tekrar, Zorlu Kelimeler ve Kelime Havuzu ayrı mod olarak,
+Word Hunt, zorunlu ders sonu Quiz'i, günlük ders sınırı ve öğrenme için ödüllü reklam **UX'ten
+kaldırıldı**; kodları ve verileri korunur, silinmez. Fazlar arasında otomatik geçiş yoktur.
+
+Phase 4 (Gamification & Engagement: kalıcı Level, unvan/rozet, çevrimdışı haftalık Pratik
+Ligi, XP ekonomisi güvenliği) ürün sahibince **karara bağlandı ama geliştirilmedi**
+(2026-12-16). Kesin eşikler ve ödüller o fazda belirlenir; tamamlanmış özellik gibi anlatma.
+
+Aşağıdaki Sentence Builder ve SRS öncelikleri **tarih kaydıdır**; o kodlar korunur ve bu
+dosyadaki kuralları (structural fail, correction trust, XP gating) geçerliliğini sürdürür,
+ama aktif geliştirme kapsamı değildir.
 
 1. **Sentence Builder**
    - sentence evaluation
@@ -307,6 +323,38 @@ Tanımlar `.claude/agents/` altında. Ana oturum koordinatör olarak çalışır
 - Pratik sonuç: bu dosyayı değiştirdikten sonra kuralın ajanda geçerli olmasını istiyorsan ya oturumu yeniden başlat, ya ajana kuralı görev metninde ver, ya da ona `CLAUDE.md`'yi diskten okumasını söyle. İlk olumsuz probe sonucunu kesin kabul etme, tekrarla.
 
 Tam akış: `docs/automation-workflow.md`
+
+## Faz kalite kapıları ve otonom QA — 2026-12-16 kararı
+
+Her faz sonunda **fiziksel iPhone testi ve manuel cihaz onayı zorunlu değil**; bu karar önceki
+"faz sonu cihaz değerlendirmesi" hükümlerinin yerine geçer. Tam metin:
+`docs/wordswipe-global-roadmap.md` → "Geliştirme ve QA politikası".
+
+- **Koordinatör (ana oturum):** kapsam ve mimari bütünlük, görev dağıtımı, dosya sahipliği,
+  bulguların kapanması, kabul kriterleri, teslimat raporu.
+- **`app-developer`:** faz kodu, mevcut mimari ve Design System v2, regresyon testleri; QA ve
+  güvenlik bulgularını düzeltir.
+- **`mobile-qa`:** her fazın değişen akışlarını simülatörde **gerçek etkileşimle** doğrular
+  (açılış, geçişler, dört özellik, Profil/Ayarlar, dil değişikliği, kalıcılık, hızlı/tekrarlı
+  dokunuş, açık/koyu tema, büyük yazı, erişilebilirlik ağacı); ekran görüntüsü alır. Kaynak
+  kod okumak yetmez. Bulguyu kendisi düzeltmez, iletir; düzeltmeden sonra bağımsız yeniden
+  doğrular. **Gerçek cihaz gerektiren davranışa PASS vermez** → NOT TESTED.
+- **`code-security-reviewer`:** state/reducer, persistence, migrasyon, XP/ödül ekonomisi, dil
+  paketleri, kullanıcı verisi, entitlement, reklam/satın alma, çift işlem ve yarış koşulları.
+  Engelleyici bulgu açıkken faz bitmiş sayılmaz.
+- **Impeccable:** arayüz değişikliklerinde, Design System v2 ile; launcher yoksa yazılı
+  Assessment / Craft Floor / Critique. Çalışan tasarımı baştan kurma.
+- **Hafıza:** her anlamlı görevden sonra checkpoint (commit, biten işler, test sonuçları, açık
+  sorunlar, sonraki adım, ürün kararları). Kesintiden sonra biten işi yeniden yapma.
+
+Kapılar: kabul kriterleri, `tsc`, regresyon süitleri, CI yeşil, bağımsız `mobile-qa`, riskli
+alanda güvenlik incelemesi, arayüzde Impeccable, engelleyici hata yok, checkpoint + rapor.
+Cihaz bağlı değil diye faz geçişi bloklanmaz; **sonraki faza otomatik geçiş yine yoktur**.
+
+Fiziksel cihaz yalnızca: simülatörde güvenilmez native davranış, haptics / gerçek VoiceOver /
+performans, Sandbox satın alma, AdMob production, büyük kilometre taşları, TestFlight / App
+Store öncesi kapsamlı QA. Önerilen noktalar Phase 4, 5 ve 6. App Store hazır olma koşulları
+**gevşetilmez**.
 
 ## Proje Skills
 

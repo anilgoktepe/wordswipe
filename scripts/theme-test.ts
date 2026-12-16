@@ -235,7 +235,7 @@ for (const [mode, t] of MODES) {
   atLeast(`Q5 ${mode} "Puan yok" chip`, t.textSecondary, t.surfaceSecondary, TEXT);
   const info = toneColors(t, 'info');
   atLeast(`Q5 ${mode} "Yeniden soru" chip`, info.fg, info.bg, TEXT);
-  atLeast(`Q6 ${mode} "+N puan" on its pill`, '#FFFFFF', t.primaryFill, TEXT);
+  atLeast(`Q6 ${mode} "+N XP" on its pill`, '#FFFFFF', t.primaryFill, TEXT);
 }
 
 section('C  Flashcard 2.0 back face');
@@ -253,6 +253,60 @@ for (const [mode, t] of MODES) {
   atLeast(`C3 ${mode} well fill apart from the back face`, w.bg, t.surfaceRaised, 1.2);
   atLeast(`C3 ${mode} well edge apart from the back face`, w.line, t.surfaceRaised, 1.5);
   atLeast(`C4 ${mode} "Teste geç" (primary) on the page`, t.primary, t.background, TEXT);
+}
+
+// ─── H: Home 2.0 (Faz 4) — every new pair the home screen draws ──────────────
+//
+// Text ≥ 4.5; graphics that carry state (week-day disc / ring / dot, goal
+// ring fill, family icons) ≥ 3.  The brand field is the same in both modes,
+// so its pairs run once against BOTH stops; the flat hero (theme.surface,
+// while the celebration panel holds the gradient) runs per mode.
+
+section('H  Home 2.0 pairs');
+for (const stop of brand.gradient) {
+  atLeast(`H1 brand ${stop} week day done disc (white)`, brand.onBrand, stop, GRAPHIC);
+  atLeast(`H1 brand ${stop} today's open ring (white)`, brand.onBrand, stop, GRAPHIC);
+  atLeast(`H1 brand ${stop} no-record dot (onBrandSecondary)`, brand.onBrandSecondary, stop, GRAPHIC);
+  atLeast(`H1 brand ${stop} day labels and "Nasıl sayılır?" (onBrandSecondary)`, brand.onBrandSecondary, stop, TEXT);
+  atLeast(`H1 brand ${stop} "+N ders" chip text (white on tint)`, brand.onBrand, over('#FFFFFF', 0.16, stop), TEXT);
+}
+atLeast('H1 brand week day check (indigo) on its white disc', brand.gradient[0], brand.onBrand, GRAPHIC);
+for (const stop of brand.celebrationGradient) {
+  atLeast(`H2 celebration ${stop} white CTA against the panel`, brand.onBrand, stop, GRAPHIC);
+}
+atLeast('H2 celebration CTA label (indigo) on white', brand.gradient[0], brand.onBrand, TEXT);
+for (const [mode, t] of MODES) {
+  const ember = t.reward.ember;
+  const honey = t.reward.honey;
+  // Flat hero
+  atLeast(`H3 ${mode} flat hero week day done disc (Kor ink) on surface`, ember.ink, t.surface, GRAPHIC);
+  atLeast(`H3 ${mode} flat hero week day check (surface) on its disc`, t.surface, ember.ink, GRAPHIC);
+  atLeast(`H3 ${mode} flat hero today's ring (primary) on surface`, t.primary, t.surface, GRAPHIC);
+  atLeast(`H3 ${mode} flat hero no-record dot (textTertiary) on surface`, t.textTertiary, t.surface, GRAPHIC);
+  atLeast(`H3 ${mode} flat hero day labels (textSecondary) on surface`, t.textSecondary, t.surface, TEXT);
+  atLeast(`H3 ${mode} flat hero goal ring fill (primary) on surface`, t.primary, t.surface, GRAPHIC);
+  atLeast(`H3 ${mode} flat hero streak chip text (Kor)`, ember.ink, ember.fill, TEXT);
+  atLeast(`H3 ${mode} flat hero streak icon on its chip`, t.streak, ember.fill, GRAPHIC);
+  atLeast(`H3 ${mode} flat hero points chip text (Bal)`, honey.ink, honey.fill, TEXT);
+  atLeast(`H3 ${mode} flat hero points icon on its chip`, t.xp, honey.fill, GRAPHIC);
+  atLeast(`H3 ${mode} flat hero "+N ders" chip (primary on primaryLight)`, t.primary, t.primaryLight, TEXT);
+  // Plan card
+  atLeast(`H4 ${mode} plan title and status (text) on surface`, t.text, t.surface, TEXT);
+  atLeast(`H4 ${mode} plan subtitle (textSecondary) on surface`, t.textSecondary, t.surface, TEXT);
+  atLeast(`H4 ${mode} plan text buttons (primary) on surface`, t.primary, t.surface, TEXT);
+  atLeast(`H4 ${mode} plan "done" icon (correct) on surface`, t.correct, t.surface, GRAPHIC);
+  atLeast(`H4 ${mode} plan "welcome back" icon (info) on surface`, t.info, t.surface, GRAPHIC);
+  // Practice cards: family fill, line edge and icon tile, ink icon and count
+  for (const k of ['sky', 'apricot', 'blackberry', 'seaGreen'] as const) {
+    const f = t.family[k];
+    atLeast(`H5 ${mode} ${k} card title (text) on its fill`, t.text, f.fill, TEXT);
+    atLeast(`H5 ${mode} ${k} card subtitle (textSecondary) on its fill`, t.textSecondary, f.fill, TEXT);
+    atLeast(`H5 ${mode} ${k} icon (ink) on its tile (line)`, f.ink, f.line, GRAPHIC);
+    atLeast(`H5 ${mode} ${k} count badge (ink) on surface`, f.ink, t.surface, TEXT);
+  }
+  // A card with nothing to do is neutral: surface, border, grey icon.
+  atLeast(`H6 ${mode} calm card subtitle (textSecondary) on surface`, t.textSecondary, t.surface, TEXT);
+  atLeast(`H6 ${mode} calm card icon (textSecondary) on its tile`, t.textSecondary, t.surfaceSecondary, GRAPHIC);
 }
 
 // ─── Summary ──────────────────────────────────────────────────────────────────
