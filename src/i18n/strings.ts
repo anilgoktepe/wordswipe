@@ -299,6 +299,9 @@ const tr = {
   'word.level.hard': 'Zor',
   // Quiz
   'quiz.preparing': 'Quiz hazırlanıyor...',
+  'quiz.unavailable.title': 'Bu test şu an hazırlanamadı',
+  'quiz.unavailable.body': 'Bu kelimeler için yeterince farklı seçenek bulunamadı. Başka bir derse ya da kelime listesine geçebilirsin.',
+  'quiz.unavailable.back': 'Ana sayfaya dön',
   'quiz.keepGoing': 'Doğru cevabı seçmeye devam et',
   'quiz.exit': 'Testten çık',
   'quiz.progressLabel': 'Test ilerlemesi',
@@ -795,6 +798,9 @@ const en: Record<Key, string> = {
   'word.level.hard': 'Hard',
   // Quiz
   'quiz.preparing': 'Preparing the quiz...',
+  'quiz.unavailable.title': 'This quiz can\'t be prepared right now',
+  'quiz.unavailable.body': 'There aren\'t enough different answer choices for these words. Try another lesson or word list.',
+  'quiz.unavailable.back': 'Back to home',
   'quiz.keepGoing': 'Keep choosing until you find the right answer',
   'quiz.exit': 'Leave the quiz',
   'quiz.progressLabel': 'Quiz progress',

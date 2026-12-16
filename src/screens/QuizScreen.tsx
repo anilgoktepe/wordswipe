@@ -22,7 +22,7 @@ import { Word } from '../data/vocabulary';
 import { vocabularyFor } from '../utils/meaningVocab';
 import { LANGUAGE_NAMES, langBadge, wordMeaningLang } from '../i18n/languages';
 import { getUiLang, t } from '../i18n/strings';
-import { generateQuiz, chooseDirection, scheduleReask, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
+import { generateQuiz, chooseDirection, scheduleReask, isPlayableQuestion, playableQuestions, QuizQuestion, QuizDirection } from '../utils/quizGenerator';
 import { computeAnswerXp, wrongAnswerStreak, tallyAnswer, EMPTY_TALLY, type QuizTally } from '../utils/quizScoring';
 import {
   correctAnswerFeedback, xpPopupAnchor, hintFitsAbove, createAnswerAdvance, ANSWER_ADVANCE_MS, wrongAnswerAnnouncement,
@@ -34,6 +34,7 @@ import { dayString } from '../utils/srs';
 import { XPPopup, XPPopupHandle } from '../components/XPPopup';
 import { ProgressBar } from '../components/ProgressBar';
 import { Notice } from '../components/Notice';
+import { Button } from '../components/Button';
 import { ModalScroll } from '../components/ModalScroll';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import {
@@ -86,6 +87,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const [questions, setQuestions] = useState<QuizQuestion[]>(() => restored?.questions ?? []);
+  // Set when a new session has no playable question (never for a restored lesson).
+  const [unavailable, setUnavailable] = useState(false);
   const [currentQ, setCurrentQ] = useState(() => restored?.currentQ ?? 0);
   // Fix 3: track which wrong indices have been tried per question
   const [wrongIndices, setWrongIndices] = useState<number[]>(() => restored?.tried ?? []);
@@ -168,9 +171,16 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
       return;
     }
     const words = state.sessionWords;
-    if (words.length > 0 && state.level) {
-      // Recognition (EN→TR) first; TR→EN once the word has been recognised.
-      const qs = questionsFor(words, w => chooseDirection(state.wordProgress[w.id]));
+    // Recognition (EN→TR) first; TR→EN once the word has been recognised.
+    const qs = words.length > 0 && state.level
+      ? playableQuestions(questionsFor(words, w => chooseDirection(state.wordProgress[w.id])))
+      : [];
+    if (qs.length === 0) {
+      setUnavailable(true);
+      // Home would resume this saved lesson into the same dead end.  Only when
+      // it had words: an empty session is not proof the lesson is unplayable.
+      if (lessonId && words.length > 0) dispatch({ type: 'DISCARD_LESSON', id: lessonId });
+    } else {
       replaceQuestions(qs);
       if (lessonId) {
         dispatch({
@@ -185,24 +195,26 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, []);
 
-  // Hardware back button — show modal instead of immediate exit
+  // Hardware back button — show modal instead of immediate exit (nothing to
+  // lose, and no dialog rendered, when the quiz could not be prepared)
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (unavailable) return false;
       openExitModal();
       return true;
     });
     return () => sub.remove();
-  }, []);
+  }, [unavailable]);
 
   // iOS gesture / React Navigation back — intercept before screen pops
   useEffect(() => {
     const unsub = navigation.addListener('beforeRemove', (e: any) => {
-      if (e.data.action.type !== 'GO_BACK') return;
+      if (unavailable || e.data.action.type !== 'GO_BACK') return;
       e.preventDefault();
       openExitModal();
     });
     return unsub;
-  }, [navigation]);
+  }, [navigation, unavailable]);
 
   // At the largest text sizes the question and four options do not fit on an
   // iPhone SE, so the body scrolls; each new question starts at the top.
@@ -343,7 +355,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         dispatch({ type: 'ADD_DIFFICULT_WORD', wordId: q.word.id });
         // Ask it once more a couple of questions later, with fresh options.
         const fresh = questionsFor([q.word], () => q.direction)[0];
-        replaceQuestions(scheduleReask(questionsRef.current, currentQ, fresh));
+        replaceQuestions(scheduleReask(questionsRef.current, currentQ, isPlayableQuestion(fresh) ? fresh : q));
       }
       saveLesson({
         tried: [...attempt.tried],
@@ -375,6 +387,16 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     // ad (utils/adPolicy adFreeSession).
     navigation.replace('Results', { kind: lessonKind, focus: route?.params?.focus, replay: route?.params?.source === 'practice' ? 'quiz' : undefined });
   };
+
+  if (questions.length === 0 && unavailable) {
+    return (
+      <View style={[styles.container, styles.unavailable, { backgroundColor: theme.background }]}>
+        <Text accessibilityRole="header" style={[typography.h3, { color: theme.text, textAlign: 'center' }]}>{t('quiz.unavailable.title')}</Text>
+        <Text style={[typography.body, { color: theme.textSecondary, textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg }]}>{t('quiz.unavailable.body')}</Text>
+        <Button title={t('quiz.unavailable.back')} onPress={confirmExit} theme={theme} size="lg" />
+      </View>
+    );
+  }
 
   if (questions.length === 0) {
     return (
@@ -685,6 +707,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  unavailable: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.lg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

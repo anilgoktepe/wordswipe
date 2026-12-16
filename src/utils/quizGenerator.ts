@@ -168,6 +168,25 @@ export function generateQuiz(
 }
 
 /**
+ * Can this question be shown?  generateQuiz degrades to fewer than four options
+ * when the pool has no more safe distractors; the screen asks only questions
+ * with exactly four different options, one of them the word's own text.
+ */
+export function isPlayableQuestion(q: QuizQuestion): boolean {
+  const { options, correctIndex, word, direction } = q;
+  if (!Array.isArray(options) || options.length !== 4) return false;
+  if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= 4) return false;
+  const lang = wordMeaningLang(word);
+  if (!lang) return false;
+  const toKey = direction === 'meaning-term' ? normalizeTerm : (o: string) => normalizeMeaning(o, lang);
+  const keys = options.map(o => (typeof o === 'string' ? toKey(o) : ''));
+  if (keys.some(k => !k) || new Set(keys).size !== 4) return false;
+  return options[correctIndex] === (direction === 'meaning-term' ? word.word : word.translation).trim();
+}
+
+export const playableQuestions = (qs: QuizQuestion[]): QuizQuestion[] => qs.filter(isPlayableQuestion);
+
+/**
  * Recognition first, then active recall.  A word that was never answered
  * correctly, or is currently difficult, is asked term→meaning; otherwise
  * meaning→term whenever those successes lag behind the term→meaning ones.
