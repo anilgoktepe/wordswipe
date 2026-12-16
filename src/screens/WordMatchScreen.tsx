@@ -265,7 +265,7 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
         <View style={styles.columns}>
           {(['left', 'right'] as Side[]).map(side => (
             <View key={side} style={styles.column}>
-              <Text style={[styles.colHead, { color: theme.textTertiary }]} importantForAccessibility="no" accessibilityElementsHidden maxFontSizeMultiplier={1.4}>
+              <Text style={[styles.colHead, { color: theme.textTertiary }]} importantForAccessibility="no" accessibilityElementsHidden maxFontSizeMultiplier={1.4} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {side === 'left' ? tUpper('match.left') : toUiUpper(meaningName)}
               </Text>
               {(side === 'left' ? game.round.left : game.round.right).map(id => {

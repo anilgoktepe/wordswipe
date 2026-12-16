@@ -947,6 +947,41 @@ test('K4 the stage badge, curiosity notification and results message families ar
   }
 });
 
+// ─── L. Simulator QA findings (Phase 2) ──────────────────────────────────────
+
+test('L1 a language label never nests parentheses ("Português (Brasil) (Portuguese (Brazil))")', () => {
+  for (const ui of L.UI_LANGS) {
+    for (const lang of [...L.UI_LANGS, ...L.MEANING_LANGS]) {
+      const label = L.langLabel(lang, ui);
+      ok((label.match(/\(/g) ?? []).length <= 1, `${ui}: "${label}"`);
+    }
+  }
+});
+
+test('L2 the meaning-language gate does not promise kept progress on a first run', () => {
+  const tables = S.STRING_TABLES as Record<string, Record<string, string>>;
+  for (const [lang, table] of Object.entries(tables)) {
+    ok(!/korunur|kept|preserved/i.test(table['meaningLang.gateBody']), `${lang}: "${table['meaningLang.gateBody']}"`);
+  }
+});
+
+test('L3 the three My Words play buttons share a row: no label word longer than 8 letters', () => {
+  const tables = S.STRING_TABLES as Record<string, Record<string, string>>;
+  for (const [lang, table] of Object.entries(tables)) {
+    for (const key of ['myWords.flashcard', 'myWords.quiz', 'myWords.match']) {
+      const longest = Math.max(...table[key].split(/\s+/).map(w => [...w].length));
+      ok(longest <= 8, `${lang} ${key}: "${table[key]}" breaks mid-word in a third of a 322 pt row`);
+    }
+  }
+});
+
+test('L4 the Word Match column headers stay on one line, so both columns start level', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/screens/WordMatchScreen.tsx'), 'utf8');
+  const head = src.match(/<Text\s[^>]*styles\.colHead[^>]*>/);
+  ok(!!head, 'column header Text found');
+  ok(/numberOfLines=\{1\}/.test(head![0]) && /adjustsFontSizeToFit/.test(head![0]), head![0]);
+});
+
 // ─── Report ──────────────────────────────────────────────────────────────────
 
 console.log(`\nLanguage architecture: ${passed} passed, ${failed} failed`);

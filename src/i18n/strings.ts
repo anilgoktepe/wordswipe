@@ -139,7 +139,7 @@ const tr = {
   'meaningLang.pick': 'Kelime anlamları hangi dilde gösterilsin?',
   'meaningLang.changeLater': 'Ayarlar\'dan değiştirebilirsin.',
   'meaningLang.gateTitle': 'Kelime anlamlarının dilini seç',
-  'meaningLang.gateBody': 'Çalışmaya devam etmeden önce kelime anlamlarının hangi dilde gösterileceğini seç. İlerlemen korunur.',
+  'meaningLang.gateBody': 'Çalışmaya başlamadan önce kelime anlamlarının hangi dilde gösterileceğini seç. Bunu daha sonra Ayarlar\'dan değiştirebilirsin.',
   'meaningLang.continue': 'Devam et',
   // Shared, utils, notifications
   'common.ok': 'Tamam',
@@ -591,7 +591,7 @@ const en: Record<Key, string> = {
   'match.source.mine': 'From My Words',
 
   'myWords.play': 'Practise your words',
-  'myWords.flashcard': 'Flashcards',
+  'myWords.flashcard': 'Cards',
   'myWords.quiz': 'Quiz',
   'myWords.match': 'Word Match',
   'myWords.needMore': 'Word Match needs at least {n} words.',
@@ -635,7 +635,7 @@ const en: Record<Key, string> = {
   'meaningLang.pick': 'Which language should word meanings be shown in?',
   'meaningLang.changeLater': 'You can change this in Settings.',
   'meaningLang.gateTitle': 'Choose the word meaning language',
-  'meaningLang.gateBody': 'Before you continue, choose the language word meanings are shown in. Your progress is kept.',
+  'meaningLang.gateBody': 'Before you start, choose the language word meanings are shown in. You can change it later in Settings.',
   'meaningLang.continue': 'Continue',
   // Shared, utils, notifications
   'common.ok': 'OK',

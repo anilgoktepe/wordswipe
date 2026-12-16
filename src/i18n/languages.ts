@@ -29,15 +29,15 @@ export const ENDONYMS: Record<UiLang | MeaningLang, string> = {
   tr: 'Türkçe',
   en: 'English',
   es: 'Español',
-  'pt-BR': 'Português (Brasil)',
+  'pt-BR': 'Português do Brasil',
   fr: 'Français',
   de: 'Deutsch',
 };
 
 /** Language names as read inside a UI language ("Almanca" in a Turkish UI). */
 export const LANGUAGE_NAMES: Record<UiLang, Record<UiLang | MeaningLang, string>> = {
-  tr: { tr: 'Türkçe', en: 'İngilizce', es: 'İspanyolca', 'pt-BR': 'Portekizce (Brezilya)', fr: 'Fransızca', de: 'Almanca' },
-  en: { tr: 'Turkish', en: 'English', es: 'Spanish', 'pt-BR': 'Portuguese (Brazil)', fr: 'French', de: 'German' },
+  tr: { tr: 'Türkçe', en: 'İngilizce', es: 'İspanyolca', 'pt-BR': 'Brezilya Portekizcesi', fr: 'Fransızca', de: 'Almanca' },
+  en: { tr: 'Turkish', en: 'English', es: 'Spanish', 'pt-BR': 'Brazilian Portuguese', fr: 'French', de: 'German' },
 };
 
 /**
