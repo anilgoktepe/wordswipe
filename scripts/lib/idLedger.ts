@@ -9,7 +9,7 @@
 //   legacy API words API_ID_OFFSET + index            (src/services/vocabularyService.ts)
 //   custom words     Date.now() at creation, ~1.7e12  (AddWordScreen, WordHuntScreen)
 
-import { parseCsv, toCsv } from './packPipeline';
+import { scanCsv, toCsv } from './packPipeline';
 
 export const BUILTIN_ID_MAX = 99_999;
 
@@ -27,15 +27,15 @@ const LEGAL: Record<LedgerState, readonly LedgerState[]> = {
 };
 
 export function parseLedger(text: string): { rows: LedgerRow[]; issues: string[] } {
-  const table = parseCsv(text);
-  const issues: string[] = [];
+  const { table, problems } = scanCsv(text);
+  const issues = problems.map(m => `ledger: ${m}`);
   if (table.length === 0 || table[0].join(',') !== LEDGER_COLUMNS.join(',')) {
-    return { rows: [], issues: [`ledger header must be exactly: ${LEDGER_COLUMNS.join(',')}`] };
+    return { rows: [], issues: [...issues, `ledger header must be exactly: ${LEDGER_COLUMNS.join(',')}`] };
   }
   const rows: LedgerRow[] = [];
   table.slice(1).forEach((rec, i) => {
     if (rec.length !== LEDGER_COLUMNS.length) { issues.push(`ledger record ${i + 2} has ${rec.length} columns, expected ${LEDGER_COLUMNS.length}`); return; }
-    if (!/^\d+$/.test(rec[0])) { issues.push(`ledger record ${i + 2}: id ${JSON.stringify(rec[0])} is not a positive integer`); return; }
+    if (!/^[1-9]\d*$/.test(rec[0])) { issues.push(`ledger record ${i + 2}: id ${JSON.stringify(rec[0])} is not a canonical positive integer`); return; }
     rows.push({ id: Number(rec[0]), senseId: rec[1], state: rec[2] as LedgerState, batch: rec[3], note: rec[4] });
   });
   return { rows, issues };
@@ -74,6 +74,15 @@ export function checkTransitions(before: readonly LedgerRow[], after: readonly L
     if (!prev.has(a.id) && a.state !== 'reserved') errors.push(`ledger id ${a.id} is new and must enter as reserved, not ${a.state}`);
   }
   return errors;
+}
+
+/** ledger:check — the ledger at a base ref → the working ledger: both parse cleanly, the transition is legal, the result is valid. */
+export function compareLedgers(beforeCsv: string, afterCsv: string): string[] {
+  const before = parseLedger(beforeCsv);
+  const after = parseLedger(afterCsv);
+  const errors = [...before.issues.map(m => `base: ${m}`), ...after.issues.map(m => `head: ${m}`)];
+  if (errors.length) return errors;
+  return [...checkTransitions(before.rows, after.rows), ...validateLedger(after.rows)];
 }
 
 /** n contiguous reserved ids after the highest id ever recorded (retired included), so nothing is reused. */
@@ -121,6 +130,8 @@ export function allocateForBatch(rows: readonly LedgerRow[], batch: string, keys
     const byKey = new Map(mine.map(r => [keyOf(r), r.id]));
     const same = mine.length === keys.length && keys.every(k => byKey.has(k));
     if (!same) throw new Error(`allocateForBatch: batch ${batch} already holds ${mine.length} id(s) for other candidates; use a new batch id`);
+    const retired = mine.filter(r => r.state !== 'reserved');
+    if (retired.length) throw new Error(`allocateForBatch: batch ${batch} has ${retired.map(r => `id ${r.id} ${r.state}`).join(', ')}; only reserved ids are handed back (retired ids are never reused) — use a new batch id`);
     return { ids: keys.map(k => byKey.get(k)!), rows: [...rows], reused: true };
   }
   for (const r of rows) {

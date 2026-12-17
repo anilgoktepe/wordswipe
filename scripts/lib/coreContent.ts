@@ -205,11 +205,35 @@ export function spliceVocabularyBlock(existing: string, block: string): string {
   return existing.slice(0, startIdx) + block + (endLineEnd === -1 ? '' : existing.slice(endLineEnd));
 }
 
-export const renderCoreMeta = (coreVersion: string): string => [
-  '// GENERATED — do not edit.  Source: content/core/core.json',
-  '// Regenerate: npm run vocab:generate -- --write',
+/** Counts behind the runtime provenance text (src/content/core.ts, packs/tr.ts), so it cannot go stale. */
+export interface ProvenanceCounts {
+  CORE_NGSL_LEMMAS: number;
+  CORE_EDITORIAL_LEMMAS: number;
+  CORE_EXAMPLES_CLAUDE_DOCUMENTED: number;
+  CORE_EXAMPLES_UNKNOWN: number;
+  TR_MEANINGS_CLAUDE: number;
+  TR_MEANINGS_LEGACY: number;
+}
+
+export function provenanceCounts(core: readonly CoreRow[], tr: readonly SenseRow[]): ProvenanceCounts {
+  return {
+    CORE_NGSL_LEMMAS: core.filter(r => r.sourceId === 'ngsl-1.2').length,
+    CORE_EDITORIAL_LEMMAS: core.filter(r => r.sourceId === EDITORIAL).length,
+    CORE_EXAMPLES_CLAUDE_DOCUMENTED: core.filter(r => r.exampleOrigin === 'claude-documented').length,
+    CORE_EXAMPLES_UNKNOWN: core.filter(r => r.exampleOrigin === 'unknown').length,
+    TR_MEANINGS_CLAUDE: tr.filter(r => r.source === 'claude-code-2026').length,
+    TR_MEANINGS_LEGACY: tr.filter(r => r.source === 'legacy-2026-03').length,
+  };
+}
+
+export const renderCoreMeta = (coreVersion: string, counts: ProvenanceCounts): string => [
+  '// GENERATED — do not edit.  Source: content/core/core.json, content/core/senses.csv,',
+  '// content/packs/tr/senses.csv.  Regenerate: npm run vocab:generate -- --write',
   '',
   `export const CORE_VERSION = '${coreVersion}';`,
+  '',
+  '// Provenance counts for the runtime source text (src/content/core.ts, src/content/packs/tr.ts).',
+  ...Object.entries(counts).map(([k, v]) => `export const ${k} = ${v};`),
   '',
 ].join('\n');
 
@@ -279,6 +303,6 @@ export function generate(input: GenerateInput): GenerateOutput {
   try { out.vocabularyTs = spliceVocabularyBlock(input.vocabularyTs, renderVocabularyBlock(out.words)); }
   catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
   out.coreVersion = coreVersion;
-  out.coreMetaTs = coreVersion ? renderCoreMeta(coreVersion) : '';
+  out.coreMetaTs = coreVersion ? renderCoreMeta(coreVersion, provenanceCounts(core.rows, tr.rows)) : '';
   return out;
 }

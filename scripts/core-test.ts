@@ -18,6 +18,7 @@ import * as L from './lib/idLedger';
 import * as S from './lib/sourceRegistry';
 import { checkPackFiles, loadPackDir, parseCsv, parseSenseRows, serializeSenseRows, type SenseRow } from './lib/packPipeline';
 import { CORE } from '../src/content/core';
+import * as Meta from '../src/content/coreMeta.generated';
 import { TR_PACK } from '../src/content/packs/tr';
 import { API_ID_OFFSET } from '../src/services/vocabularyService';
 
@@ -55,6 +56,10 @@ const committedFiles = (): C.GenerateInput => ({
 const coreRows = (): C.CoreRow[] => C.parseCoreRows(read(C.CORE_PATHS.coreCsv)).rows;
 const ledgerRows = (): L.LedgerRow[] => L.parseLedger(read(C.CORE_PATHS.ledgerCsv)).rows;
 const registry = (): S.SourceEntry[] => S.parseRegistry(read(C.CORE_PATHS.sourcesJson)).entries;
+/** The 1002 ids of the legacy set (ledger batch "legacy"; 1000 active, 164/460 retired).  Snapshot assertions about the
+ *  legacy content are scoped to these, so a promoted batch growing the core does not break them by construction. */
+const legacyIds = (): Set<number> => new Set(ledgerRows().filter(r => r.batch === 'legacy').map(r => r.id));
+const legacyCoreRows = (): C.CoreRow[] => { const ids = legacyIds(); return coreRows().filter(r => ids.has(Number(r.id))); };
 const SOURCE_IDS = new Set(['ngsl-1.2', 'ngsl-gr-1.0', 'cefrj-1.6', 'oewn-2026']);
 
 const row = (over: Partial<C.CoreRow> = {}): C.CoreRow => ({
@@ -72,7 +77,7 @@ test('C1 core CSV: exact header, round trip, committed file is in canonical form
   eq(text.split('\n')[0], 'id,lemma,pos,gloss,example,level,cefr,cefrBasis,topic,tags,sourceId,sourceRank,exampleOrigin,levelOrigin', 'header');
   const parsed = C.parseCoreRows(text);
   eq(parsed.issues, [], 'no parse issues');
-  eq(parsed.rows.length, 1000, 'rows');
+  eq(parsed.rows.filter(r => legacyIds().has(Number(r.id))).length, 1000, 'legacy rows');
   eq(C.serializeCoreRows(parsed.rows), text, 'serialise(parse(file)) is the file');
   ok(C.parseCoreRows('id,word\n1,x\n').issues.length > 0, 'wrong header is an issue');
   ok(C.parseCoreRows(`${C.CORE_COLUMNS.join(',')}\n1,x\n`).issues.length > 0, 'wrong column count is an issue');
@@ -113,8 +118,9 @@ test('C2 validateCore: clean rows pass, every rule fires on a minimal bad row', 
   eq(coreErrors([row({ tags: 'daily;travel;phrasal-verb;idiom' })]), [], 'several category tags are fine');
 });
 
-test('C3 core provenance: example, level, CEFR basis and NGSL rank as documented', () => {
-  const rows = coreRows();
+test('C3 core provenance of the legacy rows: example, level, CEFR basis and NGSL rank as documented', () => {
+  const rows = legacyCoreRows();
+  eq(Math.max(...rows.map(r => Number(r.id))) <= 1002, true, 'legacy ids are 1..1002');
   eq(rows.filter(r => r.exampleOrigin === 'unknown').map(r => r.id).sort(), ['1', '441', '7'], 'unknown example origin: ids 1, 7, 441 only');
   eq(rows.filter(r => r.exampleOrigin !== 'unknown').every(r => r.exampleOrigin === 'claude-documented'), true, 'other examples claude-documented');
   const march = rows.filter(r => r.levelOrigin === 'unknown-2026-03');
@@ -131,7 +137,7 @@ test('C3 core provenance: example, level, CEFR basis and NGSL rank as documented
     if (want) eq([r.sourceId, r.sourceRank], ['ngsl-1.2', want], `${r.lemma} rank`);
     else eq([r.sourceId, r.sourceRank], ['editorial', ''], `${r.lemma} editorial`);
   }
-  eq(rows.filter(r => r.sourceId === 'ngsl-1.2').length, 781, 'NGSL headwords in the core');
+  eq(rows.filter(r => r.sourceId === 'ngsl-1.2').length, 781, 'NGSL headwords in the legacy core');
 });
 
 test('C4 lossless generation: committed authoring files produce the committed vocabulary.ts and core meta', () => {
@@ -141,8 +147,29 @@ test('C4 lossless generation: committed authoring files produce the committed vo
   ok(out.coreMetaTs === read(C.CORE_PATHS.coreMetaTs), 'coreMeta.generated.ts is byte-identical to a fresh generation');
   ok(out.coreMetaTs.startsWith('// GENERATED — do not edit'), 'generated header');
   eq(CORE.coreVersion, JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'CORE.coreVersion comes from core.json');
-  eq(CORE.coreVersion, '1', 'core version unchanged');
-  eq(CORE.senses.length, 1000, 'senses');
+  eq(CORE.senses.length, coreRows().length, 'senses');
+});
+
+test('C4b provenance counts: generated from the authoring CSVs, cover every row, and name the runtime sources', () => {
+  const rows = coreRows();
+  const tr = parseSenseRows(read(C.CORE_PATHS.trCsv)).rows;
+  const counts = {
+    CORE_NGSL_LEMMAS: rows.filter(r => r.sourceId === 'ngsl-1.2').length,
+    CORE_EDITORIAL_LEMMAS: rows.filter(r => r.sourceId === C.EDITORIAL).length,
+    CORE_EXAMPLES_CLAUDE_DOCUMENTED: rows.filter(r => r.exampleOrigin === 'claude-documented').length,
+    CORE_EXAMPLES_UNKNOWN: rows.filter(r => r.exampleOrigin === 'unknown').length,
+    TR_MEANINGS_CLAUDE: tr.filter(r => r.source === 'claude-code-2026').length,
+    TR_MEANINGS_LEGACY: tr.filter(r => r.source === 'legacy-2026-03').length,
+  };
+  const generated = Object.fromEntries(Object.keys(counts).map(k => [k, (Meta as Record<string, unknown>)[k]]));
+  eq(generated, counts, 'coreMeta.generated.ts constants = counts from the CSVs');
+  eq(counts.CORE_NGSL_LEMMAS + counts.CORE_EDITORIAL_LEMMAS, rows.length, 'word selection covers every core row (else the runtime text is incomplete)');
+  eq(counts.CORE_EXAMPLES_CLAUDE_DOCUMENTED + counts.CORE_EXAMPLES_UNKNOWN, rows.length, 'example origin covers every core row (else the runtime text is incomplete)');
+  eq(counts.TR_MEANINGS_CLAUDE + counts.TR_MEANINGS_LEGACY, tr.length, 'Turkish sources cover every row (else the runtime text is incomplete)');
+  const n = CORE.source.name;
+  for (const k of ['CORE_NGSL_LEMMAS', 'CORE_EDITORIAL_LEMMAS', 'CORE_EXAMPLES_CLAUDE_DOCUMENTED', 'CORE_EXAMPLES_UNKNOWN'] as const) ok(n.includes(String(counts[k])), `core source names ${k}=${counts[k]}: ${n}`);
+  for (const k of ['TR_MEANINGS_CLAUDE', 'TR_MEANINGS_LEGACY'] as const) ok(TR_PACK.source.name.includes(String(counts[k])), `tr source names ${k}=${counts[k]}: ${TR_PACK.source.name}`);
+  ok(C.generate(committedFiles()).coreMetaTs === read(C.CORE_PATHS.coreMetaTs), 'in sync (C4)');
 });
 
 test('C5 generate refuses inconsistent inputs', () => {
@@ -153,7 +180,7 @@ test('C5 generate refuses inconsistent inputs', () => {
   ok(hasMsg(C.generate(withTr(trRows.map((r, i) => (i === 0 ? { ...r, meaning: '' } : r)))).errors, /meaning/), 'empty Turkish meaning');
   ok(hasMsg(C.generate(withTr([...trRows, { ...trRows[0], senseId: 's99999', wordId: '99999' }])).errors, /s99999/), 'Turkish row for an unknown sense');
   ok(hasMsg(C.generate(withTr(trRows.map((r, i) => (i === 0 ? { ...r, example: 'Changed example text.' } : r)))).errors, /differs|drift/), 'drifted English copy');
-  ok(hasMsg(C.generate({ ...f, trMetaJson: f.trMetaJson.replace('"coreVersion": "1"', '"coreVersion": "2"') }).errors, /coreVersion/), 'pack for another core version');
+  ok(hasMsg(C.generate({ ...f, trMetaJson: f.trMetaJson.replace(/"coreVersion": "[^"]*"/, '"coreVersion": "not-the-core"') }).errors, /coreVersion/), 'pack for another core version');
   ok(hasMsg(C.generate({ ...f, coreJson: '{"format":1}' }).errors, /coreVersion/), 'core.json without coreVersion');
   ok(hasMsg(C.generate({ ...f, vocabularyTs: 'export const x = 1;\n' }).errors, /VOCABULARY DATA/), 'vocabulary.ts without markers');
   const ledgerWithoutActive = f.ledgerCsv.split('\n').filter(l => !l.startsWith('1002,')).join('\n');
@@ -172,9 +199,8 @@ test('L1 ledger: header, round trip, committed ledger shape', () => {
   eq(L.serializeLedger(rows), text, 'canonical');
   eq(rows.filter(r => r.batch === 'legacy').length, 1002, 'legacy rows (staging batches append reserved rows after them)');
   eq(rows.filter(r => r.state === 'active' && r.batch === 'legacy').length, 1000, 'active legacy');
-  const retired = rows.filter(r => r.state === 'retired');
-  eq(retired.map(r => r.id), [164, 460], 'retired');
-  ok(retired.every(r => r.note.trim() !== ''), 'retired rows carry a note');
+  eq(rows.filter(r => r.state === 'retired' && r.batch === 'legacy').map(r => r.id), [164, 460], 'retired legacy');
+  ok(rows.filter(r => r.state === 'retired').every(r => r.note.trim() !== ''), 'every retired row carries a note');
   eq(L.validateLedger(rows), [], 'committed ledger is valid');
 });
 
@@ -189,6 +215,9 @@ test('L2 validateLedger: unique ids, senseId, positive integer ids in the built-
   ok(L.validateLedger([lrow(1, 'deleted' as L.LedgerState)]).length > 0, 'unknown state');
   ok(L.validateLedger([lrow(1, 'active', '')]).length > 0, 'empty batch');
   ok(L.parseLedger('id,senseId,state,batch,note\nx,sx,active,legacy,\n').issues.length > 0, 'non-numeric id is a parse issue');
+  for (const id of ['01', '+1', ' 1', '1 ', '0', '1.0', '1e3']) {
+    ok(L.parseLedger(`id,senseId,state,batch,note\n${id},s1,active,legacy,\n`).issues.length > 0, `non-canonical id ${JSON.stringify(id)} is a parse issue`);
+  }
 });
 
 test('L3 transitions: reserved→active, reserved→retired, active→retired; retired never returns; rows never vanish', () => {
@@ -247,6 +276,20 @@ test('L6 id spaces: built-in, API and custom-word ids can never meet', () => {
   ok(coreRows().every(r => Number(r.id) < API_ID_OFFSET), 'every core id is below the API range');
 });
 
+test('L7 compareLedgers (ledger:check): base → head text, transitions and validity, CSV problems on either side', () => {
+  const csv = (rows: L.LedgerRow[]) => L.serializeLedger(rows);
+  const before = [lrow(1), lrow(2, 'reserved', 'b1', 'candidate:k'), lrow(3, 'retired', 'legacy', 'gone')];
+  eq(L.compareLedgers(csv(before), csv(before)), [], 'unchanged');
+  eq(L.compareLedgers(csv(before), csv([...before, lrow(4, 'reserved', 'b2')])), [], 'a new reserved id');
+  ok(hasMsg(L.compareLedgers(csv(before), csv([before[0], before[2]])), /removed/), 'a vanished row');
+  ok(hasMsg(L.compareLedgers(csv(before), csv([before[0], before[1], lrow(3, 'active')])), /retired → active/), 'retired → active');
+  ok(hasMsg(L.compareLedgers(csv(before), csv([before[0], { ...before[1], batch: 'b9' }, before[2]])), /batch changed/), 'batch changed');
+  ok(hasMsg(L.compareLedgers(csv(before), csv([...before, lrow(3, 'reserved', 'b2')])), /duplicate/), 'head ledger invalid (duplicate id)');
+  ok(L.compareLedgers(csv(before), csv(before) + '5,s5,reserved,b2,"open\n').length > 0, 'head CSV problem');
+  ok(L.compareLedgers('id,senseId,state,batch,note\n1,s1,active,legacy,"open\n', csv(before)).length > 0, 'base CSV problem');
+  eq(L.compareLedgers(read(C.CORE_PATHS.ledgerCsv), read(C.CORE_PATHS.ledgerCsv)), [], 'committed ledger against itself');
+});
+
 // ═══ S. Source registry ════════════════════════════════════════════════════════
 
 const NGSL_BYTES = fs.readFileSync(path.join(ROOT, 'content/sources/NGSL_1.2_stats.csv'));
@@ -257,6 +300,7 @@ const regErrors = (mutate: (e: Record<string, unknown>[]) => void) => {
   return S.parseRegistry(JSON.stringify(raw)).errors;
 };
 
+// S1 is a deliberate snapshot of the registry decisions (ids, hashes, storage, use); update it with any registry change.
 test('S1 registry: committed file is valid and records what was decided', () => {
   const { entries, errors } = S.parseRegistry(read(C.CORE_PATHS.sourcesJson));
   eq(errors, [], 'no errors');
@@ -304,6 +348,55 @@ test('S2 registry schema: every rule fires on a minimal bad entry', () => {
   ok(S.parseRegistry('{"format":2,"sources":[]}').errors.length > 0, 'bad format');
 });
 
+test('S2b registry: https only for url / licenceUrl / fileUrl; repo and cache paths are normalised POSIX paths', () => {
+  const cases: [string, (e: Record<string, unknown>[]) => void, RegExp][] = [
+    ['http url', e => { e[0].url = 'http://www.newgeneralservicelist.com/'; }, /url/],
+    ['http licenceUrl', e => { e[0].licenceUrl = 'http://creativecommons.org/licenses/by-sa/4.0/'; }, /licenceUrl/],
+    ['http fileUrl', e => { e[0].fileUrl = 'http://www.newgeneralservicelist.com/s/NGSL_12_stats.csv'; }, /fileUrl/],
+    ['file: fileUrl', e => { e[2].fileUrl = 'file:///etc/passwd'; }, /fileUrl/],
+    ['javascript: url', e => { e[0].url = 'javascript:alert(1)'; }, /url/],
+    ['not a URL', e => { e[0].licenceUrl = 'creativecommons.org'; }, /licenceUrl/],
+    ['backslash in a repo path', e => { e[0].file = 'content/sources/..\\..\\x.csv'; }, /file/],
+    ['backslash in a cache path', e => { e[2].file = 'content\\sources\\cache\\x.zip'; }, /file/],
+    ['dot segment', e => { e[0].file = 'content/sources/./NGSL_1.2_stats.csv'; }, /file/],
+    ['double slash', e => { e[0].file = 'content/sources//NGSL_1.2_stats.csv'; }, /file/],
+    ['escape after normalise', e => { e[2].file = 'content/sources/cache/../../../x.zip'; }, /file/],
+    ['the directory itself', e => { e[2].file = 'content/sources/cache'; }, /file/],
+  ];
+  for (const [label, mutate, re] of cases) {
+    const errs = regErrors(mutate);
+    ok(hasMsg(errs, re), `${label}: ${JSON.stringify(errs)}`);
+  }
+  eq(regErrors(e => { e[3].fileUrl = null; }), [], 'a null fileUrl is fine');
+});
+
+test('S2c fetch guards: https-only redirects, Content-Length and a body capped at the registered size', () => {
+  const cefrj = entry('cefrj-1.6');
+  const from = 'https://cefr-j.org/data/a.zip';
+  eq(S.redirectTarget(from, 'https://cdn.example.org/a.zip'), 'https://cdn.example.org/a.zip', 'https → https');
+  eq(S.redirectTarget(from, '/b.zip'), 'https://cefr-j.org/b.zip', 'relative stays https');
+  eq(S.redirectTarget(from, '//cdn.example.org/x'), 'https://cdn.example.org/x', 'protocol-relative inherits https');
+  for (const bad of ['http://cefr-j.org/a.zip', 'file:///etc/passwd', 'ftp://x/y', 'data:text/plain,x', '']) {
+    let threw = false;
+    try { S.redirectTarget(from, bad); } catch { threw = true; }
+    ok(threw, `redirect to ${JSON.stringify(bad)} refused`);
+  }
+  eq(S.contentLengthProblem(cefrj, null), null, 'no header is allowed (the body is still capped)');
+  eq(S.contentLengthProblem(cefrj, String(cefrj.bytes)), null, 'exact size');
+  ok(S.contentLengthProblem(cefrj, String(cefrj.bytes! + 1)) !== null, 'one byte too many');
+  ok(S.contentLengthProblem(cefrj, 'abc') !== null, 'not a number');
+  const cap = new S.BodyCap(5);
+  cap.push(new Uint8Array([1, 2, 3]));
+  cap.push(new Uint8Array([4, 5]));
+  eq([...cap.buffer()], [1, 2, 3, 4, 5], 'exactly the cap is accepted');
+  let threw = false;
+  try { cap.push(new Uint8Array([6])); } catch { threw = true; }
+  ok(threw, 'one byte past the cap throws');
+  let big = false;
+  try { new S.BodyCap(3).push(new Uint8Array(4)); } catch { big = true; }
+  ok(big, 'a single oversized chunk throws');
+});
+
 test('S3 verify: hash and size must match; a changed file is never accepted', () => {
   const ngsl = entry('ngsl-1.2');
   eq(S.verifyEntry(ngsl, NGSL_BYTES).level, 'ok', 'committed NGSL matches');
@@ -337,15 +430,27 @@ test('S4 fetch plan: cache only, verify before rename, never overwrite a differe
   ok(S.checkBytes(fakeEntry, Buffer.from('payload!')) !== null, 'different size refused');
 });
 
+const NGSL_CHANGES = 'WordSwipe uses this list only to select words. Definitions, example sentences and translations in WordSwipe do not come from the NGSL.';
+
 test('S5 attributions: committed file equals a fresh generation from shipped entries only', () => {
   const text = S.renderAttributions(registry());
   ok(text === read(C.CORE_PATHS.attributionsTs), 'src/data/attributions.generated.ts is in sync with sources.json');
   ok(text.startsWith('// GENERATED — do not edit'), 'generated header');
   ok(text.includes('ngsl-1.2') && !text.includes('cefrj') && !text.includes('ngsl-gr') && !text.includes('oewn'), 'shipped entries only');
   ok(text.includes(entry('ngsl-1.2').attribution) && text.includes(entry('ngsl-1.2').changes!), 'attribution and changes');
+  eq(entry('ngsl-1.2').changes, NGSL_CHANGES, 'NGSL changes text matches the documented provenance');
+  ok(!/WordSwipe's own/.test(text), 'no claim that examples and translations are all WordSwipe\'s own');
   const { ATTRIBUTIONS } = require('../src/data/attributions.generated');
   eq(ATTRIBUTIONS.map((a: { id: string }) => a.id), ['ngsl-1.2'], 'module exports the shipped entries');
   eq(Object.keys(ATTRIBUTIONS[0]).sort(), ['attribution', 'authors', 'changes', 'id', 'licence', 'licenceUrl', 'name', 'url'], 'fields');
+});
+
+test('S8 the committed source CSVs are byte-exact in git (-text: no EOL conversion can change their sha256)', () => {
+  for (const e of registry().filter(x => x.storage === 'repo' && x.file!.endsWith('.csv'))) {
+    const r = spawnSync('git', ['check-attr', 'text', '--', e.file!], { cwd: ROOT, encoding: 'utf8' });
+    eq(r.status, 0, `git check-attr ${e.file}`);
+    ok(/: text: unset$/m.test(r.stdout), `${e.file}: ${r.stdout.trim()}`);
+  }
 });
 
 test('S6 sources CLI: verify exits 0 on the committed registry and 1 on a changed hash', () => {
@@ -377,19 +482,20 @@ test('T1 the Turkish authoring pack validates and records its provenance honestl
   const result = checkPackFiles(files.metaText, files.csvText, undefined, dir);
   eq(result.errors, [], 'no errors');
   const meta = JSON.parse(files.metaText);
-  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', '1', 'tr-legacy.1'], 'meta');
+  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'tr-legacy.1'], 'meta (coreVersion follows core.json)');
   eq(meta.sources['claude-code-2026'].method, 'ai-assisted', 'Claude source');
   eq(meta.sources['claude-code-2026'].tool, 'Claude Sonnet 4.6 via Claude Code', 'tool');
   eq(meta.sources['legacy-2026-03'].method, 'unknown', 'legacy source');
   ok(/91920b9/.test(meta.sources['legacy-2026-03'].name), 'legacy source names the initial commit');
   ok(Object.values(meta.sources).every((s: any) => s.licenceStatus === 'unverified'), 'licences unverified');
-  const rows = parseSenseRows(files.csvText).rows;
-  eq(rows.length, 1000, 'rows');
-  ok(rows.every(r => r.status === 'draft' && r.reviewer === ''), 'all draft, no reviewer invented');
+  const ids = legacyIds();
+  const rows = parseSenseRows(files.csvText).rows.filter(r => ids.has(Number(r.wordId)));
+  eq(rows.length, 1000, 'legacy rows');
+  ok(rows.every(r => r.status === 'draft' && r.reviewer === ''), 'all legacy rows draft, no reviewer invented');
   const legacy = rows.filter(r => r.source === 'legacy-2026-03');
   eq(legacy.length, 183, 'legacy meanings');
   ok(legacy.every(r => /claude-code-2026/.test(r.notes)), 'legacy rows note the example translation source');
-  ok(rows.filter(r => r.source !== 'legacy-2026-03').every(r => r.source === 'claude-code-2026' && r.notes === ''), 'other rows');
+  ok(rows.filter(r => r.source !== 'legacy-2026-03').every(r => r.source === 'claude-code-2026' && r.notes === ''), 'other legacy rows');
   ok(legacy.every(r => Number(r.wordId) <= 300), 'legacy meanings are initial-commit words');
 });
 

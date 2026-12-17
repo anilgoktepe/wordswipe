@@ -21,6 +21,6 @@ export const ATTRIBUTIONS: readonly SourceAttribution[] = [
     licenceUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
     url: "https://www.newgeneralservicelist.com/new-general-service-list",
     attribution: "New General Service List by Browne, C., Culligan, B., and Phillips, J. is licensed under a Creative Commons Attribution-ShareAlike 4.0 International License.",
-    changes: "WordSwipe selected words from this list; examples and translations are WordSwipe's own.",
+    changes: "WordSwipe uses this list only to select words. Definitions, example sentences and translations in WordSwipe do not come from the NGSL.",
   },
 ];

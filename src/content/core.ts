@@ -8,7 +8,9 @@
 // the core's shape and ids stay as they are.
 
 import { vocabulary } from '../data/vocabulary';
-import { CORE_VERSION } from './coreMeta.generated';
+import {
+  CORE_EDITORIAL_LEMMAS, CORE_EXAMPLES_CLAUDE_DOCUMENTED, CORE_EXAMPLES_UNKNOWN, CORE_NGSL_LEMMAS, CORE_VERSION,
+} from './coreMeta.generated';
 import type { CoreContent, LexemeSense } from './types';
 
 export const senseIdFor = (id: number) => `s${id}`;
@@ -27,7 +29,7 @@ const senses: LexemeSense[] = vocabulary.map(w => ({
 export const CORE: CoreContent = {
   coreVersion: CORE_VERSION,
   source: {
-    name: 'Word selection: NGSL 1.2 for 781 lemmas, editorial for the rest; English examples: Claude Sonnet 4.6 via Claude Code for 997 rows, 3 of undocumented origin',
+    name: `Word selection: NGSL 1.2 for ${CORE_NGSL_LEMMAS} lemmas, editorial for ${CORE_EDITORIAL_LEMMAS}; English examples: Claude Sonnet 4.6 via Claude Code for ${CORE_EXAMPLES_CLAUDE_DOCUMENTED} rows, ${CORE_EXAMPLES_UNKNOWN} of undocumented origin`,
     licence: null,
     licenceStatus: 'unverified',
   },

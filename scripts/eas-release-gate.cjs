@@ -3,7 +3,7 @@
  * which EAS runs on every build profile.
  *
  * Plain CommonJS on purpose: the skip paths (local installs, development,
- * preview, testflight) need nothing but Node, so they never depend on tsx or
+ * preview) need nothing but Node, so they never depend on tsx or
  * on devDependencies being installed.  Only a gated profile starts the real
  * check, `scripts/validate-release-content.ts`, which exits 1 while the
  * content cannot ship commercially.
@@ -16,13 +16,23 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-// Profiles that never ship to the public.  `testflight` is a store build for
-// testers; whether it should be gated too is an open product decision.
-const SKIP_PROFILES = ['development', 'preview', 'testflight'];
+// Profiles that never ship to the public.  `testflight` is not here: it extends
+// `production` with distribution "store", so the same binary can be promoted
+// to App Store review.
+const SKIP_PROFILES = ['development', 'preview'];
+
+const EAS_MARKERS = ['EAS_BUILD_ID', 'EAS_BUILD_PLATFORM', 'EAS_BUILD_RUNNER'];
+
+// Fail toward checking: any EAS marker counts, not only EAS_BUILD === 'true'.
+function isEasBuild(env) {
+  const flag = String(env.EAS_BUILD ?? '').trim().toLowerCase();
+  if (flag === 'true' || flag === '1') return true;
+  return EAS_MARKERS.some(k => typeof env[k] === 'string' && env[k] !== '');
+}
 
 function decideGate(env) {
-  if (env.EAS_BUILD !== 'true') {
-    return { action: 'skip-local', reason: 'not an EAS build (EAS_BUILD is not "true")' };
+  if (!isEasBuild(env)) {
+    return { action: 'skip-local', reason: `not an EAS build (EAS_BUILD is not "true"/"1" and ${EAS_MARKERS.join('/')} are unset)` };
   }
   const profile = env.EAS_BUILD_PROFILE ?? '';
   if (SKIP_PROFILES.includes(profile)) {

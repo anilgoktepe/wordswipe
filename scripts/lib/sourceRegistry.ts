@@ -6,6 +6,7 @@
 // CLI (scripts/sources.ts) does the disk and network I/O.
 
 import { createHash } from 'crypto';
+import * as path from 'path';
 
 export const STORAGES = ['repo', 'cache', 'none'] as const;
 export const USES = ['selection', 'reference-only', 'not-used'] as const;
@@ -45,6 +46,17 @@ const STRING_FIELDS = ['id', 'name', 'authors', 'url', 'version', 'licence', 'li
 const NULLABLE_STRING_FIELDS = ['fileUrl', 'released', 'file', 'sha256', 'changes'] as const;
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
+export function isHttpsUrl(v: string): boolean {
+  try { return new URL(v).protocol === 'https:'; } catch { return false; }
+}
+
+/** A plain POSIX path strictly inside dir (which ends in '/'): no backslash, already normalised, no '..'. */
+export function isPathUnder(file: string, dir: string): boolean {
+  if (file.includes('\\') || file.includes('\0')) return false;
+  if (path.posix.normalize(file) !== file || file.endsWith('/')) return false;
+  return file.startsWith(dir) && file.length > dir.length && !file.split('/').includes('..');
+}
+
 export function parseRegistry(text: string): { entries: SourceEntry[]; errors: string[] } {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch (e) { return { entries: [], errors: [`sources.json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`] }; }
@@ -61,6 +73,8 @@ export function parseRegistry(text: string): { entries: SourceEntry[]; errors: s
     for (const k of STRING_FIELDS) if (!isStr(e[k]) || !e[k].trim()) bad(`${k} must be a non-empty string`);
     for (const k of NULLABLE_STRING_FIELDS) if (e[k] !== null && !isStr(e[k])) bad(`${k} must be a string or null`);
     if (!isStr(e.attribution)) bad('attribution must be a string');
+    for (const k of ['url', 'licenceUrl'] as const) if (isStr(e[k]) && e[k].trim() && !isHttpsUrl(e[k])) bad(`${k} must be an https: URL`);
+    if (isStr(e.fileUrl) && !isHttpsUrl(e.fileUrl)) bad('fileUrl must be an https: URL or null');
     if (isStr(e.id)) { if (seen.has(e.id)) bad('duplicate id'); seen.add(e.id); }
     if (!isStr(e.retrievedAt) || !/^\d{4}-\d{2}-\d{2}$/.test(e.retrievedAt)) bad('retrievedAt must be YYYY-MM-DD');
     if (!STORAGES.includes(e.storage as never)) bad(`storage must be ${STORAGES.join(' | ')}`);
@@ -76,7 +90,7 @@ export function parseRegistry(text: string): { entries: SourceEntry[]; errors: s
       if (file !== null) bad('file must be null when storage is none');
     } else if (e.storage === 'repo' || e.storage === 'cache') {
       const dir = e.storage === 'repo' ? REPO_DIR : CACHE_DIR;
-      if (!isStr(file) || !file.startsWith(dir) || file.split('/').includes('..') || file.endsWith('/')) bad(`file must be a path under ${dir}`);
+      if (!isStr(file) || !isPathUnder(file, dir)) bad(`file must be a normalised POSIX path under ${dir}`);
       else if (e.storage === 'repo' && file.startsWith(CACHE_DIR)) bad(`file of a repo source cannot be in ${CACHE_DIR}`);
       if (!isStr(e.sha256) || !/^[0-9a-f]{64}$/.test(e.sha256)) bad('sha256 must be 64 lowercase hex characters');
       if (!Number.isInteger(e.bytes) || (e.bytes as number) < 1) bad('bytes must be a positive integer');
@@ -127,6 +141,37 @@ export function planFetch(entry: SourceEntry, existing: Buffer | null): { action
   return diff
     ? { action: 'refuse', message: `${entry.id}: ${entry.file} exists and does not match the registry (${diff}); refusing to overwrite it` }
     : { action: 'present', message: `${entry.id}: ${entry.file} already present and verified` };
+}
+
+/** The absolute URL a redirect Location points to; throws unless it is https. */
+export function redirectTarget(from: string, location: string | null): string {
+  if (!location) throw new Error(`redirect from ${from} has no Location`);
+  const to = new URL(location, from);
+  if (to.protocol !== 'https:') throw new Error(`refusing a redirect from ${from} to a non-https URL (${to.protocol})`);
+  return to.href;
+}
+
+/** null when a Content-Length header (or none) fits entry.bytes. */
+export function contentLengthProblem(entry: SourceEntry, header: string | null): string | null {
+  if (header === null) return null;
+  if (!/^\d+$/.test(header.trim())) return `Content-Length ${JSON.stringify(header)} is not a byte count`;
+  const n = Number(header.trim());
+  return entry.bytes !== null && n > entry.bytes ? `Content-Length ${n} exceeds the registered ${entry.bytes} bytes` : null;
+}
+
+/** Accumulates a response body and throws as soon as it passes max bytes. */
+export class BodyCap {
+  private chunks: Uint8Array[] = [];
+  private size = 0;
+  constructor(private readonly max: number) {}
+  push(chunk: Uint8Array): void {
+    if (this.size + chunk.byteLength > this.max) throw new Error(`response body exceeds the registered ${this.max} bytes`);
+    this.chunks.push(chunk);
+    this.size += chunk.byteLength;
+  }
+  buffer(): Buffer {
+    return Buffer.concat(this.chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength)));
+  }
 }
 
 const ATTRIBUTION_FIELDS = ['id', 'name', 'authors', 'licence', 'licenceUrl', 'url', 'attribution', 'changes'] as const;

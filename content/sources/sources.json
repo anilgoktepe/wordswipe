@@ -23,7 +23,7 @@
       "fieldsUsed": ["Lemma", "SFI Rank"],
       "use": "selection",
       "shippedInApp": true,
-      "changes": "WordSwipe selected words from this list; examples and translations are WordSwipe's own.",
+      "changes": "WordSwipe uses this list only to select words. Definitions, example sentences and translations in WordSwipe do not come from the NGSL.",
       "licenceStatus": "unverified",
       "openIssues": [
         "ShareAlike (CC BY-SA 4.0) scope for derived WordSwipe content (word selection, ranks) needs legal review: release blocker.",

@@ -9,6 +9,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as zlib from 'zlib';
 import { spawnSync } from 'child_process';
 
 import * as E from './lib/vocabEngine';
@@ -17,6 +18,7 @@ import * as St from './lib/staging';
 import * as V from './lib/versioning';
 import * as C from './lib/coreContent';
 import * as S from './lib/sourceRegistry';
+import * as X from './lib/xlsxReader';
 import { parseSenseRows, serializeSenseRows, ROW_COLUMNS, type SenseRow } from './lib/packPipeline';
 import { API_ID_OFFSET } from '../src/services/vocabularyService';
 
@@ -239,7 +241,10 @@ test('E14 committed sources: the measured facts hold', () => {
   eq(nRows.length, 2809, 'NGSL 1.2 lemmas');
   eq(gRows.filter(r => r.tier === 3).length, 50, 'NGSL-GR supplementary');
   eq(gRows.filter(r => r.tier === 2).length, 5000, 'NGSL-GR ranked');
-  const coreRows = C.parseCoreRows(read(C.CORE_PATHS.coreCsv)).rows;
+  // Counts against the legacy core (ledger batch "legacy"), so promoting a batch does not change them by construction.
+  const legacy = new Set(L.parseLedger(read(C.CORE_PATHS.ledgerCsv)).rows.filter(x => x.batch === 'legacy').map(x => x.id));
+  const coreRows = C.parseCoreRows(read(C.CORE_PATHS.coreCsv)).rows.filter(x => legacy.has(Number(x.id)));
+  eq(coreRows.length, 1000, 'legacy core rows');
   const r = E.extractCandidates({ sources: [...nRows, ...gRows], core: coreRows.map(x => ({ id: Number(x.id), lemma: x.lemma, pos: x.pos })) });
   const t1 = r.candidates.filter(c => c.tier === 1);
   eq(t1.length, 2809, 'one tier-1 candidate per NGSL lemma');
@@ -303,6 +308,43 @@ test('I4 ceiling: hard error at BUILTIN_ID_MAX, never an id in the API range', (
 test('I5 a second sense of an existing lemma gets its own id and senseId', () => {
   const a = L.allocateForBatch([lrow(1)], 'b', ['ngsl-1.2:light', 'editorial:light:verb']);
   eq(a.rows.slice(-2).map(r => [r.id, r.senseId]), [[2, 's2'], [3, 's3']], 'two senses, two ids');
+});
+
+test('I6 allocateForBatch never hands back a retired row, even for the same batch and key', () => {
+  const rows = [lrow(1), lrow(2, 'retired', 'b', 'candidate:k')];
+  throws(() => L.allocateForBatch(rows, 'b', ['k']), /retired/, 'retired row of the same batch+key');
+  const mixed = [lrow(1), lrow(2, 'reserved', 'b', 'candidate:k1'), lrow(3, 'retired', 'b', 'candidate:k2')];
+  throws(() => L.allocateForBatch(mixed, 'b', ['k1', 'k2']), /retired/, 'one of two rows retired');
+  eq(L.allocateForBatch([lrow(1), lrow(2, 'reserved', 'b', 'candidate:k')], 'b', ['k']).ids, [2], 'a reserved row is still reused');
+});
+
+const PROBE_LEDGER = 'id,senseId,state,batch,note\n1,s1,active,legacy,\n2,s2,active,legacy,"unterminated\n3,s3,reserved,b,\n4,s4,reserved,b,\n';
+
+test('I7 a ledger with a CSV syntax problem is reported, and staging:new / generate refuse it', () => {
+  const parsed = L.parseLedger(PROBE_LEDGER);
+  ok(parsed.issues.length > 0, `issues: ${JSON.stringify(parsed)}`);
+  ok(parsed.issues.some(m => /quote/i.test(m)), `names the quote: ${JSON.stringify(parsed.issues)}`);
+  const dir = tempRoot();
+  try {
+    const ledgerPath = path.join(dir, C.CORE_PATHS.ledgerCsv);
+    const lines = fs.readFileSync(ledgerPath, 'utf8').split('\n');
+    lines[2] = lines[2] + '"broken';
+    const corrupt = lines.join('\n');
+    fs.writeFileSync(ledgerPath, corrupt);
+    ok(St.loadRepo(dir).errors.length > 0, 'loadRepo reports the ledger');
+    const a = run('staging.ts', ['new', 'i7-a', '--lemmas', 'zebra', '--root', dir]);
+    eq(a.status, 1, `staging:new must refuse: ${a.stdout}${a.stderr}`);
+    eq(fs.readFileSync(ledgerPath, 'utf8'), corrupt, 'ledger not rewritten');
+    ok(!fs.existsSync(path.join(dir, 'content', 'staging', 'i7-a')), 'no batch folder');
+    const gen = C.generate({
+      coreJson: read(C.CORE_PATHS.coreJson), coreCsv: read(C.CORE_PATHS.coreCsv), ledgerCsv: corrupt,
+      sourcesJson: read(C.CORE_PATHS.sourcesJson), trMetaJson: read(C.CORE_PATHS.trMetaJson), trCsv: read(C.CORE_PATHS.trCsv),
+      vocabularyTs: read(C.CORE_PATHS.vocabularyTs),
+    });
+    ok(gen.errors.some(m => /quote/i.test(m)), `generate refuses: ${JSON.stringify(gen.errors.slice(0, 3))}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ═══ T. Staging ════════════════════════════════════════════════════════════════
@@ -501,6 +543,36 @@ test('T5 staging CLI: new reserves ids and refuses to overwrite; validate passes
   }
 });
 
+test('T8 pack file names that are Object.prototype members are unknown languages, not prototype hits', () => {
+  const g = goodBatch();
+  for (const lang of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    const packCsv: Record<string, string> = Object.create(null);
+    packCsv.tr = serializeSenseRows(g.tr);
+    packCsv[lang] = serializeSenseRows([]);
+    const r = St.validateBatch(validateInput(g, { packCsv }));
+    eq(codes(r), ['PACK_UNKNOWN_LANG'], lang);
+  }
+  const dir = tempRoot();
+  try {
+    const a = run('staging.ts', ['new', 't8-a', '--from-candidates', '2', '--root', dir]);
+    eq(a.status, 0, `staging:new: ${a.stdout}${a.stderr}`);
+    const bdir = path.join(dir, 'content', 'staging', 't8-a');
+    fs.writeFileSync(path.join(bdir, 'constructor.csv'), serializeSenseRows([]));
+    fs.writeFileSync(path.join(bdir, '__proto__.csv'), serializeSenseRows([]));
+    const v = run('staging.ts', ['validate', 't8-a', '--root', dir]);
+    eq(v.status, 1, `validate: ${v.stdout}${v.stderr}`);
+    ok(/PACK_UNKNOWN_LANG/.test(v.stdout) && /constructor\.csv/.test(v.stdout) && /__proto__\.csv/.test(v.stdout), `names constructor.csv and __proto__.csv: ${v.stdout}`);
+    ok(!/PACK_ACTIVE_INVALID|TypeError|at .*\.ts:\d+/.test(v.stdout + v.stderr), `no prototype hit or crash: ${v.stdout}${v.stderr}`);
+    for (const bad of ['../core', '..', 'T8-A', 'x/y', '.hidden']) {
+      const r = run('staging.ts', ['validate', bad, '--root', dir]);
+      eq(r.status, 1, `validate ${bad}`);
+      ok(/batch id/.test(r.stderr), `${bad}: refused as a batch id: ${r.stdout}${r.stderr}`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('T6 committed state: every reserved id belongs to an existing staging batch, and no reserved id is in the app', () => {
   const ledger = committedLedger();
   const reserved = ledger.filter(r => r.state === 'reserved');
@@ -509,7 +581,36 @@ test('T6 committed state: every reserved id belongs to an existing staging batch
   const appIds = new Set([...read(C.CORE_PATHS.vocabularyTs).matchAll(/\{ id: (\d+),/g)].map(m => Number(m[1])));
   eq(reserved.filter(r => appIds.has(r.id)).map(r => r.id), [], 'staged ids in src/data/vocabulary.ts');
   eq([...appIds].sort((a, b) => a - b), ledger.filter(r => r.state === 'active').map(r => r.id).sort((a, b) => a - b), 'app ids = active ledger ids');
+  eq(batchIdsNotReservedForTheirBatch(ROOT), [], 'every committed batch core.csv id is reserved for that batch');
+  const dir = tempRoot();
+  try {
+    const batches = fs.existsSync(path.join(dir, E.STAGING_DIR)) ? fs.readdirSync(path.join(dir, E.STAGING_DIR)) : [];
+    const b = batches.find(x => fs.existsSync(path.join(dir, E.STAGING_DIR, x, 'core.csv')));
+    if (b) {
+      const lp = path.join(dir, C.CORE_PATHS.ledgerCsv);
+      const id = Number(St.parseStagedCore(fs.readFileSync(path.join(dir, E.STAGING_DIR, b, 'core.csv'), 'utf8')).rows[0].id);
+      fs.writeFileSync(lp, L.serializeLedger(L.parseLedger(fs.readFileSync(lp, 'utf8')).rows.map(r => (r.id === id ? { ...r, batch: 'someone-else' } : r))));
+      eq(batchIdsNotReservedForTheirBatch(dir), [`${b}: s${id}`], 'the check sees an id reserved for another batch');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
+
+function batchIdsNotReservedForTheirBatch(root: string): string[] {
+  const ledger = new Map(L.parseLedger(fs.readFileSync(path.join(root, C.CORE_PATHS.ledgerCsv), 'utf8')).rows.map(r => [r.id, r]));
+  const dir = path.join(root, E.STAGING_DIR);
+  const out: string[] = [];
+  for (const b of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
+    const f = path.join(dir, b, 'core.csv');
+    if (!fs.existsSync(f)) continue;
+    for (const r of St.parseStagedCore(fs.readFileSync(f, 'utf8')).rows) {
+      const l = ledger.get(Number(r.id));
+      if (!l || l.state !== 'reserved' || l.batch !== b) out.push(`${b}: s${r.id}`);
+    }
+  }
+  return out;
+}
 
 // ═══ V. Versioning ═════════════════════════════════════════════════════════════
 
@@ -524,12 +625,13 @@ function promotable() {
     batch: { meta, rows: coreRows },
     packs: [{ lang: 'tr', coreVersion: '8', senseIds: ['s1', 's2', 's4', 's5'] }],
     selectionSourceIds: new Set(['ngsl-1.2']),
+    validation: { errors: [], warnings: [{ code: 'MULTI_SENSE', message: 'a warning does not block' }], stats: { rows: 2, byState: { reviewed: 2 }, coverage: { tr: 1 } } } as St.ValidateResult | undefined,
   };
 }
 
 test('V1 promoteBatch: append-only, coreVersion bumped, ledger reserved→active', () => {
   const p = promotable();
-  const r = V.promoteBatch(p.core, p.ledger, p.batch, p.packs, p.selectionSourceIds);
+  const r = V.promoteBatch(p.core, p.ledger, p.batch, p.packs, p.selectionSourceIds, p.validation as St.ValidateResult);
   if (!r.ok) throw new Error(`refused: ${r.errors.join('; ')}`);
   eq(r.coreVersion, '8', 'bumped');
   eq(r.rows.map(x => x.id), ['1', '2', '4', '5'], 'appended in id order');
@@ -547,7 +649,7 @@ test('V2 promoteBatch refuses: pack not ready for the new version, missing sense
   const refuse = (mut: (p: ReturnType<typeof promotable>) => void, re: RegExp, label: string) => {
     const p = promotable();
     mut(p);
-    const r = V.promoteBatch(p.core, p.ledger, p.batch, p.packs, p.selectionSourceIds);
+    const r = V.promoteBatch(p.core, p.ledger, p.batch, p.packs, p.selectionSourceIds, p.validation as St.ValidateResult);
     ok(!r.ok, `${label}: promoted`);
     if (!r.ok) ok(r.errors.some(e => re.test(e)), `${label}: ${JSON.stringify(r.errors)}`);
   };
@@ -557,6 +659,9 @@ test('V2 promoteBatch refuses: pack not ready for the new version, missing sense
   refuse(p => { p.batch.meta.coreVersion = '6'; }, /STALE_CORE/, 'batch staged against another core');
   refuse(p => { p.ledger = p.ledger.filter(x => x.id !== 5); }, /LEDGER/, 'id not reserved');
   refuse(p => { p.batch.rows = p.batch.rows.map(x => (x.lemma === 'lamp' ? { ...x, lemma: 'pencil' } : x)); }, /CORE/, 'invalid resulting core');
+  refuse(p => { p.validation = undefined; }, /VALIDATION/, 'no staging:validate result');
+  refuse(p => { p.validation = { ...p.validation!, errors: [{ code: 'CHANGED_AFTER_REVIEW', message: 'x', senseId: 's4' }] }; }, /VALIDATION.*CHANGED_AFTER_REVIEW/, 'staging:validate found errors');
+  refuse(p => { p.validation = { warnings: [] } as unknown as St.ValidateResult; }, /VALIDATION/, 'malformed validation result');
 });
 
 test('V3 coreDelta: added, changed (re-review), retired', () => {
@@ -564,6 +669,80 @@ test('V3 coreDelta: added, changed (re-review), retired', () => {
   const next = [crow({ id: '1' }), crow({ id: '2', lemma: 'light', example: 'A new example with light.' }), crow({ id: '4', lemma: 'lamp' })];
   eq(V.coreDelta(old, next), { added: ['s4'], changed: ['s2'], retired: ['s3'] }, 'delta');
   eq(V.coreDelta(old, old), { added: [], changed: [], retired: [] }, 'no change');
+});
+
+// ═══ X. ZIP / XLSX reader ═════════════════════════════════════════════════════
+
+function zipOf(files: [string, Buffer, 0 | 8][]): Buffer {
+  const locals: Buffer[] = [];
+  const central: Buffer[] = [];
+  let off = 0;
+  for (const [name, data, method] of files) {
+    const comp = method === 8 ? zlib.deflateRawSync(data) : data;
+    const n = Buffer.from(name);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(method, 8);
+    lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(n.length, 26);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(20, 4); cd.writeUInt16LE(20, 6); cd.writeUInt16LE(method, 10);
+    cd.writeUInt32LE(comp.length, 20); cd.writeUInt32LE(data.length, 24); cd.writeUInt16LE(n.length, 28); cd.writeUInt32LE(off, 42);
+    locals.push(lh, n, comp);
+    central.push(cd, n);
+    off += 30 + n.length + comp.length;
+  }
+  const cdBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12); eocd.writeUInt32LE(off, 16);
+  return Buffer.concat([...locals, cdBuf, eocd]);
+}
+
+const cleanThrow = (fn: () => unknown, re: RegExp, label: string) => {
+  try { fn(); } catch (e) {
+    ok(e instanceof Error && !(e instanceof RangeError) && re.test(e.message), `${label}: threw ${e instanceof Error ? `${e.constructor.name}: ${e.message}` : String(e)}`);
+    return;
+  }
+  throw new Error(`${label}: did not throw`);
+};
+
+test('X1 unzipEntries reads stored and deflated entries', () => {
+  const z = zipOf([['a.txt', Buffer.from('hello hello hello hello'), 8], ['b.txt', Buffer.from('raw'), 0]]);
+  const files = X.unzipEntries(z);
+  eq([...files.keys()], ['a.txt', 'b.txt'], 'names');
+  eq([files.get('a.txt')!.toString(), files.get('b.txt')!.toString()], ['hello hello hello hello', 'raw'], 'contents');
+});
+
+test('X2 a truncated or damaged zip throws a zip error, never an out-of-range read', () => {
+  const z = zipOf([['a.txt', Buffer.from('hello hello hello hello'), 8]]);
+  const eocdAt = z.length - 22;
+  cleanThrow(() => X.unzipEntries(z.subarray(0, z.length - 5)), /zip/, 'EOCD cut off');
+  cleanThrow(() => X.unzipEntries(Buffer.concat([z.subarray(0, 10), z.subarray(eocdAt)])), /zip/, 'body cut out, EOCD kept');
+  const count = Buffer.from(z); count.writeUInt16LE(9, eocdAt + 10);
+  cleanThrow(() => X.unzipEntries(count), /zip/, 'more entries than the directory holds');
+  const cdAt = z.readUInt32LE(eocdAt + 16);
+  const comp = Buffer.from(z); comp.writeUInt32LE(0x7fffffff, cdAt + 20);
+  cleanThrow(() => X.unzipEntries(comp), /zip/, 'compressed size past the end');
+  const local = Buffer.from(z); local.writeUInt32LE(z.length + 100, cdAt + 42);
+  cleanThrow(() => X.unzipEntries(local), /zip/, 'local header offset past the end');
+});
+
+test('X3 inflation is capped: an entry that inflates past the limit is refused', () => {
+  const z = zipOf([['big.bin', Buffer.alloc(100_000), 8]]);
+  eq(X.unzipEntries(z).get('big.bin')!.length, 100_000, 'under the default cap');
+  cleanThrow(() => X.unzipEntries(z, { maxEntryBytes: 1000 }), /zip.*big\.bin/, 'over a 1000-byte cap');
+  ok(X.MAX_ENTRY_BYTES === 64 * 1024 * 1024, 'default cap 64 MB');
+});
+
+test('X4 readXlsxSheet: a minimal workbook; column refs past XFD (16384) are refused', () => {
+  const xlsx = (cells: string) => zipOf([
+    ['xl/workbook.xml', Buffer.from('<workbook><sheets><sheet name="ALL" sheetId="1" r:id="rId1"/></sheets></workbook>'), 8],
+    ['xl/_rels/workbook.xml.rels', Buffer.from('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'), 8],
+    ['xl/worksheets/sheet1.xml', Buffer.from(`<worksheet><sheetData><row r="1">${cells}</row></sheetData></worksheet>`), 8],
+  ]);
+  eq(X.readXlsxSheet(xlsx('<c r="A1" t="inlineStr"><is><t>word</t></is></c><c r="C1"><v>3</v></c>'), 'ALL'), [['word', '', '3']], 'cells');
+  eq(X.readXlsxSheet(xlsx('<c r="XFD1"><v>x</v></c>'), 'ALL')[0].length, 16384, 'XFD is the last column');
+  cleanThrow(() => X.readXlsxSheet(xlsx('<c r="XFE1"><v>x</v></c>'), 'ALL'), /column/, 'XFE');
+  cleanThrow(() => X.readXlsxSheet(xlsx('<c r="AAAA1"><v>x</v></c>'), 'ALL'), /column/, 'AAAA');
 });
 
 // ═══ H. Generated header ══════════════════════════════════════════════════════

@@ -171,6 +171,24 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:engine
 
+      # Every committed batch under content/staging/ against the real core,
+      # ledger, source registry and packs.
+      - name: Staging batches validate
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run staging:validate
+
+      # The id ledger at the base against this commit: ids never vanish, states
+      # only move forward, batches never change. The checkout is shallow, so
+      # the base is fetched first (one commit). The base name comes in via env,
+      # not interpolated into the script.
+      - name: Id ledger transitions
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          npm run ledger:check -- "origin/${BASE_REF}"
+
       # EAS production content gate: profile decision matrix and release
       # evaluation on isolated fixtures (independent of today's blockers)
       - name: Release gate tests

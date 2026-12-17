@@ -239,7 +239,7 @@ export function validateBatch(input: ValidateInput): ValidateResult {
   for (const m of batchJsonProblems(raw, input.batchId)) E('BATCH_JSON', m);
   const parsed = parseStagedCore(input.coreCsv);
   for (const m of parsed.issues) E('CSV_FORMAT', m);
-  const packs: Record<string, SenseRow[]> = {};
+  const packs: Record<string, SenseRow[]> = Object.create(null);
   for (const [lang, text] of Object.entries(input.packCsv)) {
     const p = parseSenseRows(text);
     for (const i of p.issues) E('CSV_FORMAT', `${lang}.csv: ${i.message}`);
@@ -317,11 +317,11 @@ export function validateBatch(input: ValidateInput): ValidateResult {
   // packs: one file per active pack, rows only for this batch
   const byId = new Map(rows.map(r => [`s${r.id}`, r]));
   const filledIds = new Set(filled.map(r => `s${r.id}`));
-  for (const lang of Object.keys(input.activePacks)) if (!(lang in packs)) E('PACK_FILE_MISSING', `${lang}.csv is missing; every active pack needs a staged file`);
+  for (const lang of Object.keys(input.activePacks)) if (!Object.hasOwn(packs, lang)) E('PACK_FILE_MISSING', `${lang}.csv is missing; every active pack needs a staged file`);
   const staged = input.stagedPackMeta ?? {};
   for (const [lang, text] of Object.entries(staged)) {
-    if (input.activePacks[lang]) { E('PACK_STAGED_META', `${lang}.meta.json: ${lang} has an active pack; the batch must use content/packs/${lang}/meta.json`); continue; }
-    if (!(lang in packs)) { E('PACK_STAGED_META', `${lang}.meta.json has no ${lang}.csv`); continue; }
+    if (Object.hasOwn(input.activePacks, lang)) { E('PACK_STAGED_META', `${lang}.meta.json: ${lang} has an active pack; the batch must use content/packs/${lang}/meta.json`); continue; }
+    if (!Object.hasOwn(packs, lang)) { E('PACK_STAGED_META', `${lang}.meta.json has no ${lang}.csv`); continue; }
     let m: unknown = null;
     try { m = JSON.parse(text); } catch { /* reported below */ }
     const pm = parseMeta(m).meta;
@@ -331,7 +331,9 @@ export function validateBatch(input: ValidateInput): ValidateResult {
   }
   if (errors.some(e => e.code === 'PACK_STAGED_META')) return done();
   for (const [lang, prow] of Object.entries(packs)) {
-    const active = input.activePacks[lang] ?? (staged[lang] !== undefined ? { metaText: staged[lang], csvText: ROW_COLUMNS.join(',') + '\n' } : undefined);
+    const active = Object.hasOwn(input.activePacks, lang)
+      ? input.activePacks[lang]
+      : Object.hasOwn(staged, lang) ? { metaText: staged[lang], csvText: ROW_COLUMNS.join(',') + '\n' } : undefined;
     if (!active) { E('PACK_UNKNOWN_LANG', `${lang}.csv has no active pack content/packs/${lang}/ and no ${lang}.meta.json in the batch`); continue; }
     const mine = new Map<string, SenseRow>();
     for (const p of prow) {
@@ -415,7 +417,7 @@ export function loadRepo(root: string): Repo {
   errors.push(...ledger.issues);
   const registry = parseRegistry(read(CORE_PATHS.sourcesJson));
   errors.push(...registry.errors.map(e => `sources.json: ${e}`));
-  const activePacks: Repo['activePacks'] = {};
+  const activePacks: Repo['activePacks'] = Object.create(null);
   for (const lang of activePackLangs(root)) {
     activePacks[lang] = { metaText: read(`content/packs/${lang}/meta.json`), csvText: read(`content/packs/${lang}/senses.csv`) };
   }
@@ -424,8 +426,8 @@ export function loadRepo(root: string): Repo {
 
 export function readBatch(root: string, batchId: string): { batchJson: string; coreCsv: string; packCsv: Record<string, string>; stagedPackMeta: Record<string, string> } {
   const dir = batchDir(root, batchId);
-  const packCsv: Record<string, string> = {};
-  const stagedPackMeta: Record<string, string> = {};
+  const packCsv: Record<string, string> = Object.create(null);
+  const stagedPackMeta: Record<string, string> = Object.create(null);
   for (const f of fs.readdirSync(dir).sort()) {
     if (f.endsWith('.csv') && f !== 'core.csv') packCsv[f.slice(0, -4)] = fs.readFileSync(path.join(dir, f), 'utf8');
     else if (f.endsWith('.meta.json')) stagedPackMeta[f.slice(0, -'.meta.json'.length)] = fs.readFileSync(path.join(dir, f), 'utf8');

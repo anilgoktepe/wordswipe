@@ -15,15 +15,18 @@
  *       one batch, or every batch under content/staging/
  *
  * staging:new refuses an existing batch folder and never overwrites a file.
- * The ledger is written first: if the folder write fails, running the same
- * command again reuses the same ids (allocation is idempotent per batch).
+ * The ledger is written first.  If the batch folder was never created, running
+ * the same command again reuses the same ids (allocation is idempotent per
+ * batch and candidate set).  If the folder was created but a file write failed,
+ * the rerun is refused because the folder exists: remove the partial folder by
+ * hand, then rerun.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 
 import { CORE_PATHS, EDITORIAL } from './lib/coreContent';
-import { serializeLedger } from './lib/idLedger';
+import { isBatchId, serializeLedger } from './lib/idLedger';
 import {
   activePackLangs, batchDir, loadRepo, newBatch, readBatch, validateBatch, writeBatch, type Pick,
 } from './lib/staging';
@@ -78,6 +81,7 @@ function picksFromLemmas(root: string, list: string, selection: ReadonlySet<stri
 function cmdNew(opts: ReturnType<typeof parseArgs>): void {
   const { batchId, root } = opts;
   if (!batchId) fail('usage: staging:new -- <batchId> --from-candidates N | --lemmas a,b:pos');
+  if (!isBatchId(batchId)) fail(`batch id ${JSON.stringify(batchId)} must match [a-z0-9][a-z0-9._-]*`);
   if ((opts.from === null) === (opts.lemmas === null)) fail('give exactly one of --from-candidates N / --lemmas a,b:pos');
   if (fs.existsSync(batchDir(root, batchId))) fail(`${STAGING_DIR}/${batchId} already exists; a batch is never overwritten — use a new batch id`);
   const repo = loadRepo(root);
@@ -109,6 +113,7 @@ function cmdValidate(opts: ReturnType<typeof parseArgs>): void {
   const dir = path.join(root, STAGING_DIR);
   const ids = opts.batchId ? [opts.batchId] : fs.existsSync(dir) ? fs.readdirSync(dir).filter(d => fs.statSync(path.join(dir, d)).isDirectory()).sort() : [];
   if (ids.length === 0) { console.log(`\n  No batches under ${STAGING_DIR}/.\n`); return; }
+  for (const batchId of ids) if (!isBatchId(batchId)) fail(`batch id ${JSON.stringify(batchId)} must match [a-z0-9][a-z0-9._-]*`);
   const repo = loadRepo(root);
   if (repo.errors.length) fail(repo.errors.join('\n   '));
   let failed = 0;

@@ -8,6 +8,7 @@
  *   npm run sources:fetch -- <id>
  *       cache sources only: download to a temp file, verify, then rename into
  *       place.  Refuses a mismatch and never overwrites a different file.
+ *       https only (redirects too); the body is capped at the registered size.
  *   npm run sources:attributions
  *       writes src/data/attributions.generated.ts from shipped entries.
  *
@@ -16,7 +17,11 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { checkBytes, parseRegistry, planFetch, renderAttributions, verifyEntry, type SourceEntry } from './lib/sourceRegistry';
+import {
+  checkBytes, contentLengthProblem, parseRegistry, planFetch, redirectTarget, renderAttributions, verifyEntry, BodyCap, CACHE_DIR, type SourceEntry,
+} from './lib/sourceRegistry';
+
+const MAX_REDIRECTS = 5;
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -54,7 +59,8 @@ function verify(): void {
 async function fetchSource(id: string | undefined): Promise<void> {
   const entry = load().find(e => e.id === id);
   if (!entry) { console.error(`❌ unknown source id ${JSON.stringify(id)}`); process.exit(1); }
-  const target = path.join(ROOT, entry.file ?? '');
+  const target = path.resolve(ROOT, entry.file ?? '');
+  if (!target.startsWith(path.resolve(ROOT, CACHE_DIR) + path.sep)) { console.error(`❌ ${entry.id}: ${entry.file} is not under ${CACHE_DIR}`); process.exit(1); }
   const plan = planFetch(entry, entry.file ? readIfExists(entry.file) : null);
   console.log(plan.message);
   if (plan.action === 'refuse') process.exit(1);
@@ -63,9 +69,22 @@ async function fetchSource(id: string | undefined): Promise<void> {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.tmp-${process.pid}`;
   try {
-    const res = await fetch(entry.fileUrl!, { redirect: 'follow' });
+    const abort = new AbortController();
+    let url = redirectTarget(entry.fileUrl!, entry.fileUrl!);
+    let res = await fetch(url, { redirect: 'manual', signal: abort.signal });
+    for (let hops = 0; res.status >= 300 && res.status < 400; hops++) {
+      if (hops >= MAX_REDIRECTS) throw new Error(`more than ${MAX_REDIRECTS} redirects`);
+      url = redirectTarget(url, res.headers.get('location'));
+      res = await fetch(url, { redirect: 'manual', signal: abort.signal });
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
+    const tooBig = contentLengthProblem(entry, res.headers.get('content-length'));
+    if (tooBig) { abort.abort(); throw new Error(tooBig); }
+    const cap = new BodyCap(entry.bytes!);
+    try {
+      if (res.body) for await (const chunk of res.body) cap.push(chunk);
+    } catch (e) { abort.abort(); throw e; }
+    const buf = cap.buffer();
     fs.writeFileSync(tmp, buf, { flag: 'wx' });
     const diff = checkBytes(entry, buf);
     if (diff) throw new Error(`downloaded file does not match the registry (${diff})`);

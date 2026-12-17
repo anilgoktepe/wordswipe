@@ -13,8 +13,9 @@
 // batch was staged against the current core, every row is reviewed, every
 // pack is already marked for the new coreVersion and has a row for every
 // sense, the resulting core passes validateCore, and the ledger moves legally.
-// Content hashes are not re-checked here: that is staging:validate's job and
-// must pass first.
+// Content hashes are not re-checked here: that is staging:validate's job, so
+// the caller passes validateBatch's result for this batch and promotion
+// refuses when it is missing or has errors.
 //
 // Rollback
 //   • Not yet released: `git revert` the promotion commit.  The ledger rows go
@@ -30,7 +31,7 @@
 
 import { CORE_COLUMNS, validateCore, type CoreRow } from './coreContent';
 import { checkTransitions, crossCheckCore, validateLedger, type LedgerRow } from './idLedger';
-import { toCoreRow, type BatchMeta, type StagedCoreRow } from './staging';
+import { toCoreRow, type BatchMeta, type StagedCoreRow, type ValidateResult } from './staging';
 
 /** The next core version: '1' → '2', '2026.3' → '2026.4'.  The last dot-separated part must be an integer. */
 export function bumpCoreVersion(v: string): string {
@@ -56,9 +57,12 @@ export function promoteBatch(
   batch: { meta: BatchMeta; rows: readonly StagedCoreRow[] },
   packs: readonly PackReadiness[],
   selectionSourceIds: ReadonlySet<string>,
+  validation: ValidateResult,
 ): PromoteResult {
   const errors: string[] = [];
   const { meta } = batch;
+  if (!validation || !Array.isArray(validation.errors)) errors.push(`VALIDATION: no staging:validate result for batch ${meta.batchId}; run validateBatch first`);
+  else if (validation.errors.length) errors.push(`VALIDATION: staging:validate found ${validation.errors.length} error(s) in batch ${meta.batchId} (${[...new Set(validation.errors.map(e => e.code))].join(', ')})`);
   if (meta.coreVersion !== core.coreVersion) errors.push(`STALE_CORE: batch ${meta.batchId} was staged against core ${meta.coreVersion}, the core is ${core.coreVersion}`);
   if (batch.rows.length === 0) errors.push(`EMPTY: batch ${meta.batchId} has no rows`);
   for (const r of batch.rows) {

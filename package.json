@@ -38,6 +38,7 @@
     "select:candidates": "tsx scripts/select-vocab-candidates.ts",
     "staging:new": "tsx scripts/staging.ts new",
     "staging:validate": "tsx scripts/staging.ts validate",
+    "ledger:check": "tsx scripts/ledger-check.ts",
     "bench:vocab": "tsx --expose-gc scripts/vocab-benchmark.ts",
     "sources:verify": "tsx scripts/sources.ts verify",
     "sources:fetch": "tsx scripts/sources.ts fetch",
