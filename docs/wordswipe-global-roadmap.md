@@ -158,18 +158,31 @@ International Content Production" talimatının yerini aldı.) Ayrıntı: `docs/
   erişilebilirlik rolleri) PASS.
 - Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
 
-### Phase 3B.1 — English Core Expansion
+### Phase 3B.1 — Content Quality & Production Standards
 
-**Durum: BAŞLAMADI.** Girdi: hedefli düzeltme listesi (`docs/content-inventory.md` §4) —
-id 1, 7, 441 örnek cümleleri; 183 Türkçe anlamın belgelenmiş doğrulaması; mevcut 1.000
-kelimenin `gloss` alanı; CEFR etiketlerinin yöntem notu / yeniden tabanlanması. Sonra
-staging batch'leriyle ~3.000 kelimeye büyüme (insan incelemesi + promotion). Toplu yeniden
-üretim yok.
+**Durum: TAMAMLANDI — checkpoint, taslak PR #25'te; main'e merge yok.** Kapsam 2026-12-17
+brief'iyle "çekirdek büyütme"den **içerik kalitesine** daraltıldı; ~3.000'e büyüme bu fazda
+yapılmadı.
+
+- Üretim standartları: `docs/content-standards.md` (tek sense id = tek anlam, dil varyantları,
+  özgünlük, quiz dengesi, durumlar).
+- Çekirdek 2: 1.000 gloss, 3 kökeni belirsiz örnek yeniden yazıldı, 183 Mart anlamının kör
+  yeniden türetimi (172 aynı, 11 insan kararına), 6 örnek öğretilen anlama hizalandı.
+  Id/ilerleme korundu; her alan `content/core/changes/2.csv`'de. Sonuçlar:
+  `docs/content-inventory.md` §5.
+- Arayüz: CEFR aralıkları "yaklaşık" (Ayarlar + onboarding).
+- pilot-001: ikinci bağımsız AI incelemesi, çekirdek 2'ye rebase; satırlar `generated`.
+- Altyapı: sabit ledger baseline, içerik parmak izine bağlı promotion, zorunlu paketler,
+  `rollbackBatch` (ileri yönlü), `rejected` durumu, ikinci anlam politikası, yerel OEWN
+  benzerlik kontrolü, id bazlı insan inceleme listeleri (`docs/vocabulary-pipeline.md` §11).
+- İnsan incelemesi: **yok**. VERIFIED statüsü yok. Fiziksel cihaz: **NOT TESTED**.
+  App Store: **HAZIR DEĞİL**.
 
 ### Phase 3B.2 — Multilingual Content Production
 
 **Durum: BAŞLAMADI.** es, pt-BR, fr, de paketleri (ve Türkçe doğrulaması) dil başına ayrı
-üretim + bağımsız dil incelemesi; `pack:generate`. Ön koşul: 3B.1'in çekirdek sürümü.
+üretim + bağımsız dil incelemesi; `pack:generate`. Ön koşul: 3B.1'in çekirdek sürümü (çekirdek 2) ve
+standartlar; çekirdeğin ~3.000'e büyümesi ayrı karar.
 
 ### Phase 3C — Localization & Global QA
 
@@ -281,6 +294,15 @@ nihai Premium avantajları burada doğrulanır. Mevcut abonelerin hakları korun
 Analitik (SDK kararı dahil), veri güvenliği, **içerik lisansı**, gizlilik, **kapsamlı fiziksel
 cihaz testleri**, yayın engellerinin kapatılması, mağaza hazırlığı. D1 / D7 / D30 retention,
 reklam geliri, Premium dönüşümü, ülke bazlı ölçüm.
+
+**Yayın kontrol listesi — içerik kapısı (3B.1'de eklendi):**
+- [ ] **EAS dışı archive riski:** içerik kapısı (`eas-build-post-install`) yalnızca EAS
+  build'lerinde çalışır. Xcode'dan yerel archive (Product → Archive) veya `xcodebuild archive`
+  ile alınan mağaza build'i kapıyı **atlar**. Yayından önce: mağazaya giden her build'in EAS
+  `production`/`testflight` profilinden geldiği doğrulanır ya da yerel archive için aynı kapı
+  (`npm run validate:release-content`) zorunlu bir adım olarak koşturulur.
+- [ ] NGSL / NGSL-GR ShareAlike hukuki incelemesi (`docs/content-sources-and-licences.md` §0.4).
+- [ ] TR paketi `prototype` → insan incelemesi + lisans doğrulaması olmadan `verified` olmaz.
 
 ## Phase 7 — Global Launch
 

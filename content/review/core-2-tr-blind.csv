@@ -1,0 +1,184 @@
+senseId,inputLemma,inputPos,inputExample,blindMeaning,blindConfidence,blindNote,legacyMeaning,outcome
+s1,pencil,noun,I use a pencil to write notes in my English class.,kurşun kalem,high,,kalem,"differs: legacy-2026-03 kept, open for human review"
+s2,book,noun,She reads a book every evening before she goes to sleep.,kitap,high,,kitap,identical: source claude-3b1-2026-12
+s3,water,noun,I always carry a bottle of water when I go for a walk.,su,high,,su,identical: source claude-3b1-2026-12
+s4,phone,noun,I left my phone on the table and forgot to charge it.,telefon,high,,telefon,identical: source claude-3b1-2026-12
+s5,friend,noun,She called her best friend to talk about the good news.,arkadaş,high,,arkadaş,identical: source claude-3b1-2026-12
+s6,house,noun,They moved into a new house in a quiet part of the city.,ev,high,,ev,identical: source claude-3b1-2026-12
+s7,car,noun,The red car is parked in front of our house.,araba,high,,araba,identical: source claude-3b1-2026-12
+s8,dog,noun,My dog loves to run and play in the park every afternoon.,köpek,high,,köpek,identical: source claude-3b1-2026-12
+s9,cat,noun,The cat likes to sleep on the warm sofa near the window.,kedi,high,,kedi,identical: source claude-3b1-2026-12
+s10,apple,noun,She puts an apple in her bag to eat as a healthy snack.,elma,high,,elma,identical: source claude-3b1-2026-12
+s11,door,noun,Please close the door when you leave the room.,kapı,high,,kapı,identical: source claude-3b1-2026-12
+s12,window,noun,She opened the window to let some fresh air into the room.,pencere,high,,pencere,identical: source claude-3b1-2026-12
+s13,chair,noun,She pulled up a chair and sat next to her friend.,sandalye,high,,sandalye,identical: source claude-3b1-2026-12
+s14,table,noun,She put her keys and bag on the table when she came home.,masa,high,,masa,identical: source claude-3b1-2026-12
+s15,school,noun,She walks to school every morning and arrives at eight o'clock.,okul,high,,okul,identical: source claude-3b1-2026-12
+s16,teacher,noun,My English teacher explains everything clearly and makes the class fun.,öğretmen,high,,öğretmen,identical: source claude-3b1-2026-12
+s17,student,noun,The student studies hard every night to prepare for her exams.,öğrenci,high,,öğrenci,identical: source claude-3b1-2026-12
+s18,food,noun,The food at that restaurant was so delicious that we ordered extra.,yemek,high,restaurant sense; yiyecek is the general alternative,yemek,identical: source claude-3b1-2026-12
+s19,bread,noun,She buys fresh bread from the bakery every morning for breakfast.,ekmek,high,,ekmek,identical: source claude-3b1-2026-12
+s20,milk,noun,My mother always adds milk to her coffee before drinking it.,süt,high,,süt,identical: source claude-3b1-2026-12
+s21,tea,noun,She makes a cup of tea every morning and drinks it slowly.,çay,high,,çay,identical: source claude-3b1-2026-12
+s22,coffee,noun,He buys a cup of coffee on his way to work each morning.,kahve,high,,kahve,identical: source claude-3b1-2026-12
+s23,sun,noun,The sun was shining brightly when we arrived at the beach.,güneş,high,,güneş,identical: source claude-3b1-2026-12
+s24,moon,noun,We sat outside and looked at the full moon on a clear night.,ay,high,same form as month (id 54); quiz should not pair them,ay,identical: source claude-3b1-2026-12
+s25,tree,noun,There is a tall tree in the garden where the birds like to sing.,ağaç,high,,ağaç,identical: source claude-3b1-2026-12
+s26,flower,noun,She planted a flower in the garden and watered it every day.,çiçek,high,,çiçek,identical: source claude-3b1-2026-12
+s27,road,noun,The road through the mountains was long but the view was wonderful.,yol,high,,yol,identical: source claude-3b1-2026-12
+s28,city,noun,She moved to a big city to find better job opportunities after graduation.,şehir,high,,şehir,identical: source claude-3b1-2026-12
+s29,country,noun,He traveled to a different country every summer to experience new cultures.,ülke,high,,ülke,identical: source claude-3b1-2026-12
+s30,family,noun,She visits her family every weekend and they always have dinner together.,aile,high,,aile,identical: source claude-3b1-2026-12
+s31,mother,noun,She called her mother every Sunday to chat about her week.,anne,high,,anne,identical: source claude-3b1-2026-12
+s32,father,noun,Her father drove her to school every morning before going to work.,baba,high,,baba,identical: source claude-3b1-2026-12
+s33,baby,noun,The baby started crying loudly in the middle of the night.,bebek,high,,bebek,identical: source claude-3b1-2026-12
+s34,boy,noun,The boy played football with his friends in the park after school.,erkek çocuk,medium,oğlan is colloquial; example uses BrE football,erkek çocuk,identical: source claude-3b1-2026-12
+s35,girl,noun,The girl learned to paint and made a picture of the sunset.,kız,high,,kız çocuk,"differs: legacy-2026-03 kept, open for human review"
+s36,man,noun,The man at the front desk gave us the key to our room.,adam,high,,adam,identical: source claude-3b1-2026-12
+s37,woman,noun,The woman at the library helped us find the books we needed.,kadın,high,,kadın,identical: source claude-3b1-2026-12
+s38,day,noun,We spent the whole day at the beach and came back very tired.,gün,high,,gün,identical: source claude-3b1-2026-12
+s39,night,noun,He stayed up all night to finish his homework before class.,gece,high,,gece,identical: source claude-3b1-2026-12
+s40,morning,noun,She wakes up early in the morning and goes for a walk.,sabah,high,,sabah,identical: source claude-3b1-2026-12
+s41,evening,noun,In the evening the family sat together and watched a film.,akşam,high,example uses BrE film (AmE movie),akşam,identical: source claude-3b1-2026-12
+s42,color,noun,She chose a bright color for the walls of her new bedroom.,renk,high,,renk,identical: source claude-3b1-2026-12
+s43,red,adjective,She wore a red dress to the party and looked very elegant.,kırmızı,high,,kırmızı,identical: source claude-3b1-2026-12
+s44,blue,adjective,He painted his bedroom walls blue because it is his favorite color.,mavi,high,,mavi,identical: source claude-3b1-2026-12
+s45,green,adjective,The hills looked very green after the heavy rain last week.,yeşil,high,,yeşil,identical: source claude-3b1-2026-12
+s46,number,noun,Can you write your phone number here so I can call you later?,numara,medium,phone-number sense; sayı would be the math sense,sayı,"differs: legacy-2026-03 kept, open for human review"
+s48,word,noun,Try to use each new word in a sentence so you remember it better.,kelime,high,,kelime,identical: source claude-3b1-2026-12
+s49,music,noun,She listens to music on her way to school every morning.,müzik,high,,müzik,identical: source claude-3b1-2026-12
+s50,sport,noun,Playing sport regularly helps you stay healthy and feel more energetic.,spor,high,example uses BrE playing sport (AmE sports),spor,identical: source claude-3b1-2026-12
+s51,game,noun,We usually play a board game together on Friday evenings.,oyun,high,,oyun,identical: source claude-3b1-2026-12
+s52,time,noun,Time passes quickly when you are having fun with good friends.,zaman,high,,zaman,identical: source claude-3b1-2026-12
+s53,year,noun,She plans to travel to Europe next year after she finishes school.,yıl,high,,yıl,identical: source claude-3b1-2026-12
+s54,month,noun,She visits her grandparents at least once a month in summer.,ay,high,same form as moon (id 24),ay,identical: source claude-3b1-2026-12
+s55,week,noun,She exercises at least three times a week to stay fit.,hafta,high,,hafta,identical: source claude-3b1-2026-12
+s56,money,noun,She saved enough money to buy a new laptop for her studies.,para,high,,para,identical: source claude-3b1-2026-12
+s57,shop,noun,She stopped at the shop on her way home to buy bread.,dükkân,medium,mağaza also possible; example shop is BrE-leaning (AmE store),dükkan,"differs: legacy-2026-03 kept, open for human review"
+s58,market,noun,Every Saturday morning she goes to the market to buy fresh vegetables.,pazar,medium,open-air market sense; Turkish market means supermarket,pazar,identical: source claude-3b1-2026-12
+s59,hospital,noun,He was taken to the hospital after the accident and stayed for two days.,hastane,high,,hastane,identical: source claude-3b1-2026-12
+s60,doctor,noun,The doctor asked her to rest at home and drink plenty of water.,doktor,high,,doktor,identical: source claude-3b1-2026-12
+s62,eat,verb,We usually eat lunch together in the cafeteria at noon.,yemek,high,verb; same form as food (id 18),yemek yemek,"differs: legacy-2026-03 kept, open for human review"
+s63,drink,verb,Doctors recommend that you drink at least eight glasses of water a day.,içmek,high,,içmek,identical: source claude-3b1-2026-12
+s64,sleep,verb,She tries to sleep at least eight hours a night to stay healthy.,uyumak,high,,uyumak,identical: source claude-3b1-2026-12
+s65,walk,verb,She enjoys going for a long walk in the park on weekends.,yürümek,medium,pos verb but example uses noun (go for a long walk),yürümek,identical: source claude-3b1-2026-12
+s66,run,verb,He goes for a short run every morning before having breakfast.,koşmak,medium,pos verb but example uses noun (go for a short run),koşmak,identical: source claude-3b1-2026-12
+s67,speak,verb,It takes years of practice to speak a foreign language fluently.,konuşmak,high,,konuşmak,identical: source claude-3b1-2026-12
+s68,read,verb,He likes to read a chapter of his book before going to sleep.,okumak,high,,okumak,identical: source claude-3b1-2026-12
+s69,write,verb,She likes to write short stories and share them with her class.,yazmak,high,,yazmak,identical: source claude-3b1-2026-12
+s70,listen,verb,It is important to listen carefully when someone is speaking to you.,dinlemek,high,,dinlemek,identical: source claude-3b1-2026-12
+s71,watch,verb,They watch a film together every Friday night as a family.,izlemek,high,example uses BrE film (AmE movie),izlemek,identical: source claude-3b1-2026-12
+s72,happy,adjective,She was happy to hear that all her friends passed the exam.,mutlu,high,,mutlu,identical: source claude-3b1-2026-12
+s73,sad,adjective,She felt sad when she heard that her favorite cafe had closed.,üzgün,high,,üzgün,identical: source claude-3b1-2026-12
+s74,good,adjective,Getting enough sleep is a good way to improve your concentration.,iyi,high,,iyi,identical: source claude-3b1-2026-12
+s75,bad,adjective,Eating too much sugar late at night is a bad habit.,kötü,high,,kötü,identical: source claude-3b1-2026-12
+s76,big,adjective,The library has a very big collection of books from around the world.,büyük,high,,büyük,identical: source claude-3b1-2026-12
+s77,small,adjective,They live in a small apartment but it has a beautiful view.,küçük,high,,küçük,identical: source claude-3b1-2026-12
+s78,hot,adjective,It was so hot outside that they decided to stay indoors.,sıcak,high,,sıcak,identical: source claude-3b1-2026-12
+s79,cold,adjective,It was very cold outside so she put on her warm coat.,soğuk,high,,soğuk,identical: source claude-3b1-2026-12
+s80,new,adjective,She was excited to start her new job at the technology company.,yeni,high,,yeni,identical: source claude-3b1-2026-12
+s82,fast,adjective,She is a fast reader and can finish a book in two days.,hızlı,high,,hızlı,identical: source claude-3b1-2026-12
+s83,slow,adjective,The internet was very slow so she could not upload the video.,yavaş,high,,yavaş,identical: source claude-3b1-2026-12
+s86,start,verb,She always feels nervous when she has to start a new project.,başlamak,high,,başlamak,identical: source claude-3b1-2026-12
+s87,stop,verb,The bus will stop at every station along the route to the city.,durmak,high,,durmak,identical: source claude-3b1-2026-12
+s88,help,noun,She asked her classmate for help with the difficult homework assignment.,yardım,high,,yardım,identical: source claude-3b1-2026-12
+s91,age,noun,You must be over eighteen years of age to enter the club.,yaş,high,,yaş,identical: source claude-3b1-2026-12
+s92,place,noun,The park near the river is a great place to have a picnic.,yer,high,,yer,identical: source claude-3b1-2026-12
+s93,thing,noun,The most important thing is to be honest and kind to others.,şey,high,,şey,identical: source claude-3b1-2026-12
+s94,person,noun,He is the kind of person who always helps others without asking.,kişi,high,,kişi,identical: source claude-3b1-2026-12
+s95,idea,noun,She had a brilliant idea for the new school project that everyone loved.,fikir,high,,fikir,identical: source claude-3b1-2026-12
+s96,question,noun,The teacher asked the class if anyone had a question about the topic.,soru,high,,soru,identical: source claude-3b1-2026-12
+s97,answer,noun,He thought carefully before giving his answer to the difficult question.,cevap,high,yanıt is an equal alternative,cevap,identical: source claude-3b1-2026-12
+s98,problem,noun,She stayed late at the office to solve the problem before the deadline.,sorun,high,problem is also used in Turkish,sorun,identical: source claude-3b1-2026-12
+s99,gift,noun,He brought a small gift for his friend on her birthday.,hediye,high,,hediye,identical: source claude-3b1-2026-12
+s101,decision,noun,She made the difficult decision to change careers after ten years in finance.,karar,high,,karar,identical: source claude-3b1-2026-12
+s102,improve,verb,She took extra classes to improve her writing skills before the exam.,geliştirmek,high,same form as develop (id 105),geliştirmek,identical: source claude-3b1-2026-12
+s103,increase,verb,The company worked hard to increase its profits by fifteen percent this year.,artırmak,high,TDK spelling artırmak,artırmak,identical: source claude-3b1-2026-12
+s104,support,verb,It is important to support your friends when they are going through hard times.,desteklemek,high,,desteklemek,identical: source claude-3b1-2026-12
+s105,develop,verb,She worked with a mentor to develop her leadership skills at the company.,geliştirmek,high,same form as improve (id 102),geliştirmek,identical: source claude-3b1-2026-12
+s106,achieve,verb,She studied for months to achieve the high score she needed for university.,başarmak,medium,elde etmek fits reach-a-score sense more literally,başarmak,identical: source claude-3b1-2026-12
+s107,consider,verb,Before making a decision take time to consider all the options carefully.,değerlendirmek,medium,göz önünde bulundurmak is closer but long,göz önünde bulundurmak,"differs: legacy-2026-03 kept, open for human review"
+s108,suggest,verb,I suggest that you read the instructions carefully before starting the test.,önermek,high,,önermek,identical: source claude-3b1-2026-12
+s109,require,verb,The course does not require any previous knowledge of the subject.,gerektirmek,high,,gerektirmek,identical: source claude-3b1-2026-12
+s110,provide,verb,The school will provide students with all the materials they need for the course.,sağlamak,high,,sağlamak,identical: source claude-3b1-2026-12
+s111,manage,verb,It is hard to manage your time well when you have many tasks.,yönetmek,high,,yönetmek,identical: source claude-3b1-2026-12
+s112,express,verb,She found it difficult to express her feelings in words after the incident.,ifade etmek,high,,ifade etmek,identical: source claude-3b1-2026-12
+s113,involve,verb,The project will involve students from five different schools across the region.,kapsamak,medium,example means include/engage participants; içermek also possible,dahil etmek,"differs: legacy-2026-03 kept, open for human review"
+s114,reduce,verb,The city introduced new policies to reduce the amount of plastic waste each year.,azaltmak,high,,azaltmak,identical: source claude-3b1-2026-12
+s115,affect,verb,Lack of sleep can seriously affect your ability to concentrate at work.,etkilemek,high,,etkilemek,identical: source claude-3b1-2026-12
+s116,expect,verb,She did not expect the exam to be so difficult after all her preparation.,beklemek,high,,beklemek,identical: source claude-3b1-2026-12
+s117,accept,verb,After some thought she decided to accept the job offer from the new company.,kabul etmek,high,,kabul etmek,identical: source claude-3b1-2026-12
+s118,protect,verb,The new law was designed to protect wildlife habitats from industrial development.,korumak,high,,korumak,identical: source claude-3b1-2026-12
+s119,connect,verb,The app makes it easy to connect with friends and share photos instantly.,bağlantı kurmak,medium,connect-with-people sense; bağlamak is the physical sense,bağlamak,"differs: legacy-2026-03 kept, open for human review"
+s120,discover,verb,She was thrilled to discover that the library had the book she wanted.,keşfetmek,medium,example sense is closer to öğrenmek (find out),keşfetmek,identical: source claude-3b1-2026-12
+s121,prepare,verb,He needed three weeks to prepare for the important job interview.,hazırlanmak,high,prepare for sense (reflexive),hazırlamak,"differs: legacy-2026-03 kept, open for human review"
+s122,explain,verb,The teacher used simple diagrams to explain the concept to the class.,açıklamak,high,,açıklamak,identical: source claude-3b1-2026-12
+s123,describe,verb,Can you describe what the person was wearing when you last saw them?,tarif etmek,medium,betimlemek is more literary,tanımlamak,"differs: legacy-2026-03 kept, open for human review"
+s124,compare,verb,It is useful to compare different products before deciding which one to buy.,karşılaştırmak,high,,karşılaştırmak,identical: source claude-3b1-2026-12
+s125,include,verb,The price of the hotel room does not include breakfast or parking.,içermek,medium,dahil etmek also possible,dahil etmek,"differs: legacy-2026-03 kept, open for human review"
+s126,importance,noun,The teacher explained the importance of regular practice in learning a language.,önem,high,,önem,identical: source claude-3b1-2026-12
+s127,opportunity,noun,Working abroad gave her the opportunity to improve her language skills significantly.,fırsat,high,,fırsat,identical: source claude-3b1-2026-12
+s128,challenge,noun,Learning a new language is a big challenge but it becomes easier with practice.,zorluk,high,,zorluk,identical: source claude-3b1-2026-12
+s129,experience,noun,She gained valuable experience working at a hospital during her summer holiday.,deneyim,high,,deneyim,identical: source claude-3b1-2026-12
+s130,knowledge,noun,Her knowledge of different cultures helped her work well in international teams.,bilgi,high,,bilgi,identical: source claude-3b1-2026-12
+s131,relationship,noun,She and her coworkers built a strong working relationship over many years.,ilişki,high,,ilişki,identical: source claude-3b1-2026-12
+s132,community,noun,The local community came together to clean up the park after the storm.,topluluk,medium,local community is often yerel halk in Turkish,topluluk,identical: source claude-3b1-2026-12
+s133,society,noun,A good education system is one of the most important foundations of a healthy society.,toplum,high,,toplum,identical: source claude-3b1-2026-12
+s134,culture,noun,Studying abroad helped her understand the culture and daily life of the local people.,kültür,high,,kültür,identical: source claude-3b1-2026-12
+s135,tradition,noun,Making homemade bread on Sunday mornings is a tradition in their family.,gelenek,high,,gelenek,identical: source claude-3b1-2026-12
+s136,environment,noun,Using less plastic and recycling more helps to protect the environment for future generations.,çevre,high,,çevre,identical: source claude-3b1-2026-12
+s137,technology,noun,Modern technology makes it possible to work from home and stay connected with colleagues.,teknoloji,high,,teknoloji,identical: source claude-3b1-2026-12
+s138,economy,noun,The government introduced new policies to support the economy during the financial crisis.,ekonomi,high,,ekonomi,identical: source claude-3b1-2026-12
+s139,education,noun,Access to quality education gives young people better opportunities for their future.,eğitim,high,,eğitim,identical: source claude-3b1-2026-12
+s140,research,noun,The team spent two years conducting research on the effects of diet on health.,araştırma,high,,araştırma,identical: source claude-3b1-2026-12
+s141,solution,noun,The team met all morning to find a solution to the technical problem.,çözüm,high,,çözüm,identical: source claude-3b1-2026-12
+s142,strategy,noun,The company developed a new marketing strategy to attract younger customers.,strateji,high,,strateji,identical: source claude-3b1-2026-12
+s143,process,noun,The application process for the university requires several documents and two reference letters.,süreç,high,,süreç,identical: source claude-3b1-2026-12
+s144,purpose,noun,The purpose of the workshop was to teach students new study techniques.,amaç,high,,amaç,identical: source claude-3b1-2026-12
+s145,benefit,noun,One major benefit of cycling to work is that it saves money and time.,fayda,high,,fayda,identical: source claude-3b1-2026-12
+s146,risk,noun,Starting a new business always involves some risk but can bring great rewards.,risk,high,,risk,identical: source claude-3b1-2026-12
+s149,responsible,adjective,Every employee is responsible for keeping the workplace clean and organized.,sorumlu,high,,sorumlu,identical: source claude-3b1-2026-12
+s150,confident,adjective,She felt much more confident after practising her speech several times.,kendinden emin,high,,kendinden emin,identical: source claude-3b1-2026-12
+s151,creative,adjective,She found a creative way to decorate her small apartment on a tight budget.,yaratıcı,high,,yaratıcı,identical: source claude-3b1-2026-12
+s152,flexible,adjective,The company offers flexible working hours so employees can balance work and family life.,esnek,high,,esnek,identical: source claude-3b1-2026-12
+s153,efficient,adjective,The new software made the team far more efficient at handling customer requests.,verimli,high,,verimli,identical: source claude-3b1-2026-12
+s154,successful,adjective,The startup became successful after launching its product in three new markets.,başarılı,high,,başarılı,identical: source claude-3b1-2026-12
+s155,professional,adjective,She always responds to clients in a calm and professional manner.,profesyonel,high,,profesyonel,identical: source claude-3b1-2026-12
+s156,communication,noun,Clear communication between team members helps prevent mistakes and misunderstandings.,iletişim,high,,iletişim,identical: source claude-3b1-2026-12
+s158,situation,noun,She handled a very stressful situation at work with remarkable calm and patience.,durum,high,,durum,identical: source claude-3b1-2026-12
+s161,behavior,noun,The teacher praised the student for his polite behavior during the school trip.,davranış,high,,davranış,identical: source claude-3b1-2026-12
+s166,project,noun,The team finished the project two weeks ahead of schedule and under budget.,proje,high,,proje,identical: source claude-3b1-2026-12
+s167,demand,noun,Strong consumer demand led the company to double its production capacity.,talep,high,,talep,identical: source claude-3b1-2026-12
+s169,organize,verb,She volunteered to organize the company's annual staff event this year.,düzenlemek,high,organize an event,düzenlemek,identical: source claude-3b1-2026-12
+s170,communicate,verb,It is important to communicate openly with your manager when you face a problem.,iletişim kurmak,high,,iletişim kurmak,identical: source claude-3b1-2026-12
+s171,progress,noun,Her teacher was pleased with the rapid progress she had made in just one term.,ilerleme,high,,ilerleme,identical: source claude-3b1-2026-12
+s172,announce,verb,The director announced that the office would be moving to a new location in spring.,duyurmak,high,,duyurmak,identical: source claude-3b1-2026-12
+s173,encourage,verb,Her parents always encouraged her to follow her passion for science and discovery.,teşvik etmek,medium,cesaretlendirmek also fits parents encouraging,teşvik etmek,identical: source claude-3b1-2026-12
+s175,continue,verb,Despite the setback she decided to continue with her studies and finish her degree.,devam etmek,high,,devam etmek,identical: source claude-3b1-2026-12
+s176,balance,noun,Finding the right balance between study and rest helps students perform better.,denge,high,,denge,identical: source claude-3b1-2026-12
+s179,difference,noun,Small daily habits can make a huge difference to your health in the long term.,fark,high,,fark,identical: source claude-3b1-2026-12
+s180,similar,adjective,The two sisters have similar interests but very different personalities and tastes.,benzer,high,,benzer,identical: source claude-3b1-2026-12
+s181,important,adjective,It is important to read the instructions carefully before starting the exercise.,önemli,high,,önemli,identical: source claude-3b1-2026-12
+s182,necessary,adjective,It is necessary to bring your passport when applying for a visa at the embassy.,gerekli,high,,gerekli,identical: source claude-3b1-2026-12
+s183,possible,adjective,Is it possible to reschedule the appointment to a later time this week?,mümkün,high,,mümkün,identical: source claude-3b1-2026-12
+s184,difficult,adjective,It was difficult to concentrate in the noisy cafe so she moved to the library.,zor,high,,zor,identical: source claude-3b1-2026-12
+s185,different,adjective,Living in a big city is very different from growing up in a small rural town.,farklı,high,,farklı,identical: source claude-3b1-2026-12
+s187,general,adjective,The general rule is to arrive at the airport at least two hours before departure.,genel,high,,genel,identical: source claude-3b1-2026-12
+s189,popular,adjective,The restaurant became very popular after being featured in a well-known food magazine.,popüler,high,,popüler,identical: source claude-3b1-2026-12
+s190,natural,adjective,The region is known for its natural beauty with forests mountains and clear rivers.,doğal,high,,doğal,identical: source claude-3b1-2026-12
+s191,physical,adjective,Regular physical activity reduces the risk of heart disease and improves overall well-being.,fiziksel,high,,fiziksel,identical: source claude-3b1-2026-12
+s192,mental,adjective,Talking to a therapist can greatly improve your mental health and emotional well-being.,zihinsel,medium,mental health is ruh sağlığı in Turkish,zihinsel,identical: source claude-3b1-2026-12
+s193,social,adjective,She joined several clubs to build her social skills and meet new people.,sosyal,high,,sosyal,identical: source claude-3b1-2026-12
+s194,personal,adjective,She kept a personal journal to record her thoughts and feelings each evening.,kişisel,high,,kişisel,identical: source claude-3b1-2026-12
+s195,global,adjective,The global temperature has risen significantly over the past hundred years.,küresel,high,,küresel,identical: source claude-3b1-2026-12
+s196,local,adjective,She always shops at the local market to support the farmers in her community.,yerel,high,,yerel,identical: source claude-3b1-2026-12
+s197,modern,adjective,Modern smartphones allow people to access information from anywhere in the world.,modern,high,,modern,identical: source claude-3b1-2026-12
+s199,curious,adjective,She was curious about the new culture and asked many questions during her visit.,meraklı,high,,meraklı,identical: source claude-3b1-2026-12
+s200,patient,adjective,You need to be very patient when learning to play a musical instrument.,sabırlı,high,,sabırlı,identical: source claude-3b1-2026-12
+s201,inevitable,adjective,Some degree of conflict is inevitable when two people work closely together for years.,kaçınılmaz,high,,kaçınılmaz,identical: source claude-3b1-2026-12
+s202,comprehensive,adjective,The government released a comprehensive report on the causes of youth unemployment.,kapsamlı,high,,kapsamlı,identical: source claude-3b1-2026-12
+s205,deteriorate,verb,Her condition began to deteriorate rapidly and the doctors decided to operate immediately.,kötüleşmek,high,,kötüleşmek,identical: source claude-3b1-2026-12
+s230,abstract,adjective,The concept of infinity is too abstract for young children to fully grasp.,soyut,high,,soyut,identical: source claude-3b1-2026-12
+s240,interpret,verb,It can be difficult to interpret the results without knowing more about the study design.,yorumlamak,high,,yorumlamak,identical: source claude-3b1-2026-12
+s253,proximity,noun,The proximity of the school to the park makes it a popular choice for local families.,yakınlık,high,,yakınlık,identical: source claude-3b1-2026-12
+s284,xenophobia,noun,The campaign aimed to raise awareness about the dangers of xenophobia and discrimination.,yabancı düşmanlığı,high,,yabancı düşmanlığı,identical: source claude-3b1-2026-12

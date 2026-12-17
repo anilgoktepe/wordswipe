@@ -3,7 +3,7 @@
 **Tarih:** 2026-12-15 (WordSwipe Global, Phase 1) · **Güncelleme:** 2026-12-16 (Phase 3A —
 kaynak ve lisans araştırması; kanıt ve URL'ler: `docs/content-sources-and-licences.md`) ·
 **Güncelleme:** 2026-12-17 (Phase 3B.0 — köken kanıtı, kanonik çekirdek, hedefli düzeltme
-listesi §4).
+listesi §4) · **Güncelleme:** 2026-12-17 (Phase 3B.1 — sonuç §5).
 **Kural:** kaynağı ve lisansı belgelenmemiş
 içerik **yayın blokeridir**. Bu belge blokerleri kaydeder; hiçbirini çözdüğünü iddia etmez.
 
@@ -84,3 +84,38 @@ Satırlar dosyadan makine ile bulunabilir; liste elle tutulmaz.
 | 6 | Anlam çakışmaları | 83 grup (`CONFLICT` uyarısı) | `npm run pack:validate -- content/packs/tr` | Çekirdek büyürken daha belirgin anlam seçimi; motor zaten aynı tura koymuyor |
 
 Kapı: 1 ve 2 kapanmadan Türkçe paket `reviewed`/`verified` olamaz (`UNKNOWN_ORIGIN`).
+
+## 5. Phase 3B.1 sonucu (2026-12-17, çekirdek 2)
+
+Standartlar: [`content-standards.md`](content-standards.md). Her alan değişikliği
+`content/core/changes/2.csv`'de (eski/yeni değer, gerekçe, yöntem). İnsan inceleme listesi:
+`content/review/core-2.{md,csv}`. Id, `senseId`, `level`, CEFR ve topic değişmedi; kayıtlı
+ilerleme etkilenmez. **Hiçbir satır insan incelemesinden geçmedi**; TR satırları `draft`.
+
+| # | Sonuç |
+|---|---|
+| 1 | 3 örnek yeniden yazıldı (`exampleOrigin = claude-documented`): 1 pencil "Can I borrow your pencil for the math test?", 7 car "My father washes the car every Sunday morning.", 441 infection "She took medicine for a week to treat her ear infection." TR çevirileri birlikte yenilendi. Çekirdekte `unknown` örnek kalmadı |
+| 2 | 183 Mart anlamı **kör** yeniden türetildi: türeten modele yalnızca `lemma`, `pos` ve İngilizce örnek verildi, Türkçe hiçbir şey verilmedi. **172** birebir aynı çıktı → kaynak `claude-3b1-2026-12`. **11** farklı çıktı → `legacy-2026-03` kaldı, kör sonuç `notes`'ta, insan kararı bekliyor (id 1, 35, 46, 57, 62, 107, 113, 119, 121, 123, 125). Kanıt: `content/review/core-2-tr-blind.csv` (girdi ve çıktının birleşimi; ham dosyaların sha256'sı: girdi `5bfc3a93…`, çıktı `f162758b…`). Ayrıca `claude-code-2026` kaynaklı 7 satırda aynı-anlam düzeltmesi yapıldı (273, 275, 395, 420, 606, 739, 862) |
+| 3 | 299 Mart `level` değeri **değiştirilmedi**; `levelOrigin = unknown-2026-03` kaldı. Yöntem notu: dağılım easy 100 / medium 99 / hard 100. 225'i CEFR-J'de var: 128'i aynı bantta (easy = A1–A2, medium = B1–B2, hard = C1–C2), 97'sini biz daha zor derecelendirmişiz, hiçbirini daha kolay derecelendirmemişiz. Daha zor sınıflandırma öğrenciyi yanlış yönlendirmez, ama CEFR-J ticari koşulu belirsiz olduğu için yeniden tabanlama yapılmadı (yalnızca referans) |
+| 4 | 1.000 anlama özgün gloss yazıldı (4–14 kelime, Amerikan İngilizcesi, başlık kelime geçmiyor). Bağımsız AI incelemesi iki yarıda; OEWN 2026 ile yerel benzerlik kontrolünden sonra 26 gloss, ikinci dil kontrolünden sonra 3 gloss (376, 773, 817) yeniden yazıldı |
+| 5 | Arayüzde CEFR "yaklaşık" olarak sunuluyor: Ayarlar ve onboarding seviye adımına not eklendi, ileri seviye açıklaması "tahmini C1" diyor. Seviyeler yeniden tabanlanmadı |
+| 6 | Değişmedi (kapsam dışı) |
+
+Öğretilen anlam kuralı: öğretilen anlam `lemma` + TR anlamıdır. TR anlamı geçerliyse örnek ve
+gloss ona hizalanır (6 satır: 817, 868, 894, 924, 930, 942). Anlam değişikliği önerileri
+**uygulanmadı**, bulgu olarak duruyor.
+
+**İnsan kararı bekleyen bulgular**
+- 707 public: "genel" doğru karşılık değil.
+- 486 stream: fiil anlamı öğretilmiyor; `pos` isim olarak hizalandı.
+- 876 throughout: edat, ama `pos` zarf kaldı. Quiz değişmezi gereği tek "other" sözcük üç
+  aday kuralını bozuyor.
+- İnceleyicilerin önerdiği, uygulanmayan anlam değişiklikleri: 123 (tarif etmek), 602 (kurs),
+  792, 817, 868, 894, 915 (kuruluş), 924, 930, 942, 945 (esas olarak).
+- Şapka (â, î, û) kullanımı paket genelinde ayrı karar. Paket bugün şapkasız yazıyor; kâr ve
+  hâlâ istisna.
+- Örnek tekrarı: 181/108, 527/353, 748/630, 932/380, 933/802, 964/815 çiftlerinin örnekleri
+  birbirine benziyor.
+
+Kapı: Mart anlamlarından 11'i hâlâ `legacy-2026-03`, yani TR paketi `reviewed`/`verified`
+olamaz. Yayın kapısı exit 1'de kalıyor.

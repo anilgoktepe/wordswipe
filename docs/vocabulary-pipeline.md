@@ -1,6 +1,6 @@
-# Kelime Motoru ve İçerik Hattı (Phase 3B.0)
+# Kelime Motoru ve İçerik Hattı (Phase 3B.0 + 3B.1)
 
-**Tarih:** 2026-12-17 · **Dal:** `feat/wordswipe-global-phase3` (draft PR #25)
+**Tarih:** 2026-12-17 (3B.1 güncellemesi aynı gün) · **İçerik standartları:** [`content-standards.md`](content-standards.md) · **Dal:** `feat/wordswipe-global-phase3` (draft PR #25)
 **Kapsam:** 1.000 → ~3.000 → 5.000 → 10.000+ kelimeye ölçeklenen, çok dilli içerik hattının
 **altyapısı**. Bu aşamada toplu kelime veya toplu dil paketi üretilmedi; yalnızca 50 kelimelik
 bir pilot `staging` alanında duruyor ve uygulamaya girmiyor.
@@ -39,7 +39,7 @@ Veritabanı / ORM yok.
 | `ngsl-1.2` | NGSL 1.2, `NGSL_1.2_stats.csv` (2.809 lemma) | CC BY-SA 4.0 | `selection` | Evet | Evet |
 | `ngsl-gr-1.0` | NGSL-GR 1.0 rank listesi (50 ek + 5.000) | CC BY-SA 4.0 | `reference-only` | Evet | Hayır (henüz içerikte yok) |
 | `cefrj-1.6` | CEFR-J Wordlist 1.6 (7.801 madde, A1–B2) | Koşullar çelişkili (bkz. `content-sources-and-licences.md`) | `reference-only` | **Hayır** — yalnızca gitignore'daki `content/sources/cache/` | Hayır |
-| `oewn-2026` | Open English WordNet 2026 | CC BY 4.0 | `not-used` | Hayır | Hayır |
+| `oewn-2026` | Open English WordNet 2026 (`english-wordnet-2026.xml.gz`, sha256 `4be64823…`) | CC BY 4.0 | `reference-only` — yalnızca benzerlik karşılaştırması | **Hayır** — gitignore'daki `content/sources/cache/` | Hayır (içerik alınmıyor) |
 
 - `npm run sources:verify` (CI'da): depodaki her dosyanın sha256'sı ve boyutu kayıtla
   eşleşmezse **exit 1**. Değişen hash sessizce kabul edilmez; kaydı bilerek güncellemek gerekir.
@@ -103,8 +103,12 @@ Veritabanı / ORM yok.
 - Aynı batch ve aday anahtarıyla tekrar çalıştırma aynı id'leri verir (idempotent).
 - **Aralıklar:** yerleşik `1..99_999` (`BUILTIN_ID_MAX`) · API kelimeleri `100_000+`
   (`API_ID_OFFSET`) · kullanıcı kelimeleri `Date.now()` (~1,8·10¹²). 99.999'a ulaşınca hata.
-- Açık politika: aynı lemmanın ikinci anlamı staging'de uyarıdır (`MULTI_SENSE`), ama
-  `validateCore` bugün çekirdekte lemma başına bir anlama izin veriyor; promotion bunu reddeder.
+- İkinci anlam (3B.1'de çözüldü): `validateCore` aynı lemmanın ikinci anlamına **yalnızca iki
+  anlamın da boş olmayan ve birbirinden farklı gloss'u varsa** izin verir; aynı lemma + aynı
+  anlam yine hata. `validate:vocab` ikinci anlamları bilgi satırı olarak raporlar. Quiz ve
+  Word Match aynı İngilizce kelimenin iki anlamını aynı soruya/tura koymaz (`test:engine` V8,
+  200 tohum). Staging aynı lemma + **aynı tür** için hâlâ daha katıdır (`ACTIVE_OVERLAP`);
+  gevşetmek ayrı karar. İlk 3k'da gereksiz çok anlamdan kaçınılır (standartlar §1).
 
 ## 5. Transform + Review — staging (`content/staging/<batchId>/`)
 
@@ -121,11 +125,20 @@ npm run staging:validate -- <batchId>
 | `<lang>.csv` | Paket satır biçimi (aktif paketi olan diller) |
 | `<lang>.meta.json` + `<lang>.csv` | Henüz aktif paketi olmayan dil (ör. `es`): yalnızca `draft`, aktif paketi gölgeleyemez |
 
-- Satır durumları `pending → generated → reviewed`. **`reviewed` yalnızca insan incelemesi
-  içindir.** AI incelemesi batch klasöründe ayrı bir dosya olarak kaydedilir; satırı
+- Satır durumları `pending → generated → reviewed`, ayrıca **`rejected`** (3B.1).
+  **`reviewed` yalnızca insan incelemesi içindir.** AI incelemesi batch klasöründe ayrı bir dosya olarak kaydedilir; satırı
   `reviewed` yapmaz, `reviewer` alanına isim yazılmaz.
-- Satır başına yeniden üretim: yalnızca ilgili satır `pending`'e çekilir. Tamamlanmış satırlar
-  hiçbir script tarafından yeniden üretilmez.
+- Satır başına yeniden üretim: `npm run staging:reset -- <batch> <senseId>` yalnızca o satırı
+  `pending`'e çeker (aynı id; içerik dosyaları silinmez). Tamamlanmış satırlar hiçbir script
+  tarafından kendiliğinden yeniden üretilmez.
+- Ret: `npm run staging:reject -- <batch> <senseId>`. Reddedilen satırın id'si batch'e rezerve
+  kalır, **başka kelimeye verilmez** ve promotion'da `retired` olur (`test:engine` R1–R3).
+- Çekirdek sürümü artınca: `npm run staging:rebase -- <batch>` batch'i güncel çekirdeğe karşı
+  doğrular, `coreVersion`'ı taşır ve `coreHistory`'ye ekler; hash'i tutmayan `reviewed` satır
+  `generated`'e döner (R4). pilot-001 bu yolla `1 → 2` taşındı.
+- İnsan inceleme listesi: `npm run review:sheet -- <batch>` → `content/review/<batch>.{md,csv}`
+  (id başına içerik + son AI incelemesinin ipuçları + boş karar/inceleyici/not alanları).
+  Liste hiçbir satır durumunu değiştirmez; insan kararını batch'e yazan komut henüz yok.
 - `staging:validate` kontrolleri: şema, id'nin defterde bu batch için rezerve olması, aktif
   çekirdekle çakışma, tekrar anlam, boş içerik, örnek cümlenin lemmayı içermesi, paket
   hattının tüm kontrolleri (staged çekirdeğe karşı), kaynak hash'inin değişmemesi
@@ -138,12 +151,30 @@ npm run staging:validate -- <batchId>
 - **Aktif snapshot:** `content/core` + aktif paketler, `coreVersion` ile.
   **Hazırlanan snapshot:** staging batch'leri.
 - `promoteBatch`: yalnızca ekleme yapar (mevcut satırlar byte byte aynı kalır), `coreVersion`'ı
-  artırır, defterde `reserved → active`. Ön koşullar: tüm satırlar `reviewed`, her aktif paket
-  yeni sürüm için hazır ve tüm anlamları kapsıyor. **Paketler hazır olmadan aktif snapshot
-  değişmez.**
+  artırır, defterde `reserved → active`; `rejected` satırlar `retired` olur. Ön koşullar:
+  tüm satırlar `reviewed` veya `rejected`; **doğrulama sonucu batch'in gerçek içerik
+  parmak izine bağlı** (batch.json, staged çekirdek, paket satırları, staged meta) —
+  doğrulamadan sonra değişen batch `STALE_VALIDATION` ile reddedilir; **zorunlu her paket**
+  tüm yeni anlamları kapsıyor (`PACK_MISSING`), paket sürümü artmış (`PACK_VERSION`), aynı dil
+  iki kez yok (`PACK_DUPLICATE`). **Paketler hazır olmadan aktif snapshot değişmez.**
 - `coreDelta`: eklenen / değişen (→ yeniden inceleme listesi) / emekli edilen.
-- Geri alma: önceki snapshot dosyaları (git revert). Defter id'leri asla silmez.
-- Bu aşamada **gerçek veride çalıştırılmadı**; yalnızca fixture testleri var.
+- **Geri alma politikası (defterle hizalandı, 3B.1):** defter yalnızca ileri gider.
+  - Promotion henüz base dala (main) girmediyse: yerel git revert serbest (defter base'e göre
+    hiç değişmemiş sayılır).
+  - Base'e girdiyse: **yalnızca `rollbackBatch`**. Satırlar çekirdekten çıkar, `coreVersion`
+    artar, id'ler `active → retired` (`rollback:<batch>` notu), paketlerden düşülecek anlamlar
+    listelenir; id'ler asla yeniden kullanılmaz. Base'e girmiş bir promotion'ı git revert ile
+    geri almak `ledger:check`'te `active → reserved` geçişi olarak **reddedilir** (V6).
+- **Çekirdek düzeltmeleri** (mevcut satırlarda içerik değişikliği): `coreVersion` artar, her
+  alan değişikliği `content/core/changes/<coreVersion>.csv`'ye
+  (`coreVersion,senseId,file,field,old,new,reason,method`) yazılır; `test:core` C6 kayıttaki
+  son değerin dosyayla aynı olduğunu doğrular. **Tamlık** `ledger:check`'te: çekirdek ve TR
+  dosyaları base'deki (çekirdeği yoksa sabitlenmiş baseline'daki) hâliyle karşılaştırılır;
+  `id`/`lemma` ve `senseId`/`wordId`/`word` değişemez, diğer her farklı alan için
+  `oldVersion+1 … newVersion` kayıtlarında eski → yeni zinciri olmalı ve sürüm artmış olmalı
+  (`checkContentHistory`, `test:core` C7/L11). 3B.1'de kayıtsız değişiklik ve lemma takası
+  gerçek veride denendi: ikisi de exit 1.
+- Promotion bu aşamada da **gerçek veride çalıştırılmadı**; yalnızca fixture testleri var.
 
 ## 7. Kalite kapıları
 
@@ -155,7 +186,9 @@ npm run staging:validate -- <batchId>
 | `test:release-gate` | Üretim kapısının karar matrisi | Lisansın hukuken temiz olduğu |
 | `sources:verify` | Kaynak dosyaların kayıtlı byte'lar olduğu | Kaynağın lisansı |
 | `staging:validate` (CI) | Commit'lenmiş her batch'in şema/defter/paket kurallarına uyduğu | Dil kalitesi |
-| `ledger:check -- <base>` (CI) | Defterin base'e göre yalnızca eklendiği: id kaybolmaz, durum yalnızca ileri gider (`reserved → active → retired`), batch değişmez | Id'nin doğru kelimeye verildiği |
+| `ledger:check [-- <base>]` (CI) | Defterin **sabitlenmiş değişmez baseline'a** (`content/core/ledger-baseline.json` → `9ca85df`, defter sha256'sı) ve base'e göre yalnızca eklendiği: id kaybolmaz, durum yalnızca ileri gider (`reserved → active → retired`), batch değişmez. Base'de defter yoksa **sessizce atlamaz**, baseline'a karşı denetler; baseline commit'i erişilemezse, hash tutmazsa veya **HEAD'in atası değilse** exit 1 (sığ checkout karar veremezse de exit 1; CI tam geçmiş çeker). Ardından çekirdek/TR içerik geçmişi: kayıtsız alan değişikliği veya kelime takası exit 1 | Id'nin doğru kelimeye verildiği |
+| `content:similarity` (yerel) | Gloss/örneklerin OEWN 2026 tanım ve örnekleriyle ortak kelime dizisi; iç tekrarlar | **Özgünlüğü kanıtlamaz**: ticari öğrenci sözlükleri derlemde yok; bayrak ihlal kanıtı değil. Derlem yoksa exit 2 ("NOT RUN") |
+| `review:sheet` | İnsan incelemesi için id bazlı liste | Hiçbir şeyi onaylamaz |
 
 Şema kontrolü kalite kanıtı değildir. Dil kalitesi bağımsız inceleme ister; insan incelemesi
 uydurulmaz.
@@ -233,7 +266,34 @@ biçimini dışa açmak (uygulama kodu → ayrı onay). 3.000 kelimede ~6 s kabu
      insan incelemesinden **önce** otomatik benzerlik kontrolü gerekir.
   4. CEFR seviyeleri AI tahmini (`cefrBasis=ai-estimate`); advance/conservative/compose B2
      olabilir.
+
+  3B.1'de 1–3 karara bağlandı (standartlar §1, §4, §3); sonuç §11'de.
 - **Sonuç:** yöntem hata oranı düşük (50'de 2 düzeltme), hatalar çoğunlukla sistematik
   (politika ile çözülür); sistematik olmayanlar (anlam kayması, dar anlam) her satırın insan
   tarafından okunmasını gerektirir. 3B.1 bu pilotu **insan incelemesi** ile `reviewed`'a
   taşımadan toplu üretime geçmemeli.
+
+## 11. Phase 3B.1 — içerik kalitesi (2026-12-17)
+
+Standartlar: [`content-standards.md`](content-standards.md). Ayrıntılı sonuçlar:
+[`content-inventory.md`](content-inventory.md) §4.
+
+- **Çekirdek 2**: 1.000 anlamın hepsine özgün gloss; 128 örnek, 164 TR örnek
+  çevirisi, 7 aynı-anlam TR düzeltmesi, 1 pos. Id, sense id, level, CEFR ve topic değişmedi.
+  Toplam 1.779 alan değişikliği `content/core/changes/2.csv`'de; insan inceleme listesi
+  `content/review/core-2.{md,csv}` (195 öğrenci-görünür id + 1.000 gloss).
+- **183 Mart anlamı:** kör yeniden türetim (girdi yalnızca `lemma`, `pos`, İngilizce örnek);
+  172 aynı → `claude-3b1-2026-12`, 11 farklı → `legacy-2026-03` + insan kararı. Kanıt:
+  `content/review/core-2-tr-blind.csv`.
+- **İnceleme düzeni:** üretici Claude Opus 5.5; bağımsız inceleme Claude Sonnet 5.5 (iki
+  yarı, ayrı bağlam); koordinatör kararları öğretilen anlamı koruma kuralına göre. **Hiçbiri
+  insan incelemesi değildir;** TR satırları `draft`, `reviewer` boş.
+- **Benzerlik:** `content:similarity` (OEWN) sonrası aynı-lemma tanımıyla en güçlü örtüşen 26
+  gloss yeniden yazıldı; kalan 74 bayrak kısa ortak ifadeler (en yüksek: 5 kelimelik dizi,
+  Jaccard 0,57). Kontrol ticari sözlükleri kapsamaz.
+- **pilot-001:** ikinci bağımsız AI incelemesi (`review-ai-2.json`), düzeltmeler uygulandı,
+  çekirdek 2'ye rebase edildi; satırlar `generated`. İnsan listesi `content/review/pilot-001.{md,csv}`.
+- **Altyapı:** sabit ledger baseline, içerik parmak izine bağlı promotion doğrulaması, zorunlu
+  paket kapsamı/sürümü, `rollbackBatch`, `rejected` + `reset`/`reject`/`rebase`, ikinci anlam
+  politikası, değişiklik kayıtları.
+

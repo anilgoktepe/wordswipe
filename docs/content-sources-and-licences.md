@@ -80,6 +80,66 @@ Makine tarafından okunan kayıt: `content/sources/sources.json` (sha256 + boyut
    hepsi yeniden yazıldı. Ölçekli üretimden önce sözlüklere karşı otomatik benzerlik kontrolü
    gerekir (`docs/vocabulary-pipeline.md` §10).
 
+### 0.4 NGSL ve NGSL-GR: ShareAlike kapsamı, atıf ve dağıtım stratejisi (Phase 3B.1)
+
+> Bu bölüm mühendislik değerlendirmesidir, **hukuki görüş değildir**. Karar verilmedi; kaynak
+> kodu veya özel içerik açık kaynak yapılmadı ve yapılması önerilmiyor.
+
+**Lisans:** her iki liste CC BY-SA 4.0 (NGSL 1.2: Browne, Culligan & Phillips; NGSL-GR 1.0:
+Browne & Culligan). NGSL-GR bugün yalnızca referans (`use: reference-only`); seçimde
+kullanılırsa aşağıdaki analizin aynısı ona da uygulanır.
+
+**WordSwipe'ta katmanlar:**
+
+| Katman | Ne | NGSL'den mi? | Uygulamada mı? |
+|---|---|---|---|
+| Kaynak dosya | `NGSL_1.2_stats.csv`, `NGSL-GR_1.0_rank.csv` (değiştirilmemiş kopya) | Evet, kopya | Hayır (yalnızca depo; depo özel) |
+| Seçim | Çekirdekte 781 başlık kelime NGSL'den; `sourceRank` sütunu sıra numarası | Seçim + sıra | Kelimeler evet; sıra/frekans **hayır** (`vocabulary.ts`'te yok) |
+| Öğretim içeriği | Gloss, örnek cümle, seviye, CEFR tahmini, çeviriler | **Hayır** (NGSL cümle, tanım veya çeviri içermiyor) | Evet |
+
+**ShareAlike neye uygulanır (lisans metnine göre):** yalnızca lisanslı materyalden türetilen
+ve telif / benzer haklar gerektiren "Adapted Material"a (Bölüm 1(a), 3(b)). Tek tek İngilizce
+kelimeler esere konu değildir. Açık sorular:
+1. 781 kelimelik **seçim**, NGSL'in seçim/düzenlemesinden uyarlama sayılır mı?
+2. Liste bir veritabanı hakkına (AB *sui generis*) konu ise, lisansın Bölüm 4'ü veritabanı
+   içeriğinin "önemli bir kısmının" kendi veritabanına alınmasını uyarlama sayar; bu durumda
+   SA **o veritabanına** (kelime listesi) uygulanır, örnek cümle/çeviri gibi ayrı eserlere
+   değil.
+3. CC 4.0, uyarlanmış materyali bağımsız eserlerle aynı üründe bir araya getirmeyi tek başına
+   uyarlama saymaz; öğretim içeriği NGSL'den türemediği için SA'nın ona uzanmaması beklenir.
+   Bu bir beklentidir, teyit edilmedi.
+
+**Atıf gereksinimi (Bölüm 3(a)) ve bugünkü durum:**
+
+| Gereken | Uygulamada (Ayarlar → Kaynaklar ve Lisanslar) |
+|---|---|
+| Eser sahipleri | Var (Browne, Culligan & Phillips) |
+| Lisans adı ve bağlantısı | Var (CC BY-SA 4.0, bağlantı) |
+| Kaynak bağlantısı | Var (NGSL sayfası) |
+| Değişiklik bildirimi | Var ("yalnızca kelime seçimi için kullanıldı; tanım, örnek ve çeviriler NGSL'den değil") |
+| Garanti reddi | Lisans metninde; bağlantı yoluyla |
+
+Mağaza açıklamasında atıf gerekip gerekmediği (Bölüm 3(a)(2) "makul biçimde") hukuki inceleme
+listesinde.
+
+**Dağıtım stratejisi seçenekleri (karar verilmedi):**
+- **A — Bugünkü durum:** atıf uygulamada; hukuki inceleme SA'nın uygulamaya veya içeriğe
+  uzanmadığını teyit ederse ek işlem yok.
+- **B — İnceleme SA'nın seçim listesine uzandığını söylerse:** yalnızca NGSL'den türeyen
+  kelime listesi (başlık kelime + kaynak sıra numarası; öğretim içeriği hariç) CC BY-SA 4.0 ile
+  ayrı bir dosya olarak yayımlanır. Uygulama kodu, örnek cümleler, gloss'lar ve çeviriler bu
+  kapsamda **değildir**.
+- **C — Kaçınma:** kelimeleri NGSL olmadan yeniden seçmek. Önerilmez: frekans tabanlı seçim
+  kaybolur ve 3.000 hedefi doğrulanmış kaynaksız kalır.
+
+**3.000 hedefi:** NGSL-GR'nin seçime açılması (motor sayısı: 2.882'den 3.000'e) aynı hukuki
+incelemeye bağlıdır. Dolgu veya kaynağı doğrulanmamış kelime kullanılmaz. CEFR-J yalnızca
+referanstır (ticari koşulu çelişkili).
+
+**Hukuki incelemeye gidecek sorular:** (1) seçim listesi uyarlama mı; (2) veritabanı hakkı ve
+Bölüm 4; (3) mağaza metninde atıf; (4) Japonya ve AB'de lisansın uygulanması; (5) NGSL-GR
+için aynı yanıtlar; (6) seçenek B gerekirse yayın biçimi.
+
 ---
 
 ## 1. Özet
