@@ -114,6 +114,11 @@ gloss ona hizalanır (6 satır: 817, 868, 894, 924, 930, 942). Anlam değişikli
   792, 817, 868, 894, 915 (kuruluş), 924, 930, 942, 945 (esas olarak).
 - Şapka (â, î, û) kullanımı paket genelinde ayrı karar. Paket bugün şapkasız yazıyor; kâr ve
   hâlâ istisna.
+- **Sentence Builder yerel kural yanlış pozitifleri** (`test:corpus` ile bulundu; içerik
+  etrafından dolaşıldı, kural değiştirilmedi — `src/` ayrı görev ve onay ister):
+  "her simple plan prevailed" → özne-fiil uyumu hatası sanılıyor (sıfat + hem isim hem fiil
+  olan isim + geçmiş zaman fiil; "simple idea" geçiyor); "raise the pay of" → yanlış sözcük
+  türü sanılıyor. Kullanıcı bu doğru cümleleri yazarsa haksız yere fail alır.
 - Örnek tekrarı: 181/108, 527/353, 748/630, 932/380, 933/802, 964/815 çiftlerinin örnekleri
   birbirine benziyor.
 

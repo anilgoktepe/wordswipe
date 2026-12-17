@@ -352,8 +352,8 @@ The CSV twin lists sections 1 and 2 with empty `decision`, `reviewer` and `notes
 
 | field | old | new | reason |
 |---|---|---|---|
-| core.example | Despite strong opposition the proposal eventually prevailed with a narrow majority. | Despite many doubts, her simple plan prevailed in the end. | trExample changed meaning; example had political tone |
-| tr.exampleTranslation | Güçlü muhalefete rağmen teklif sonunda küçük bir çoğunlukla kabul edildi. | Birçok şüpheye rağmen onun basit planı sonunda galip geldi. | trExample changed meaning; example had political tone |
+| core.example | Despite strong opposition the proposal eventually prevailed with a narrow majority. | Despite many doubts, her simple idea prevailed in the end. | trExample changed meaning; example had political tone; test:corpus: the earlier wording hit a Sentence Builder local-rule false positive (reported as a finding) |
+| tr.exampleTranslation | Güçlü muhalefete rağmen teklif sonunda küçük bir çoğunlukla kabul edildi. | Birçok şüpheye rağmen onun basit fikri sonunda galip geldi. | trExample changed meaning; example had political tone; test:corpus: the earlier wording hit a Sentence Builder local-rule false positive (reported as a finding) |
 
 - decision (approve | fix | revert): ____  reviewer: ____  notes: ____
 
@@ -1162,8 +1162,8 @@ The CSV twin lists sections 1 and 2 with empty `decision`, `reviewer` and `notes
 
 | field | old | new | reason |
 |---|---|---|---|
-| core.example | The company decided to raise the minimum wage for all hourly workers. | The company decided to raise the pay of all hourly workers. | company does not set minimum wage |
-| tr.exampleTranslation | Şirket tüm saatlik çalışanlar için asgari ücreti artırmaya karar verdi. | Şirket tüm saatlik çalışanların ücretini artırmaya karar verdi. | company does not set minimum wage |
+| core.example | The company decided to raise the minimum wage for all hourly workers. | The company decided to raise wages for all hourly workers. | company does not set minimum wage; test:corpus: the earlier wording hit a Sentence Builder local-rule false positive (reported as a finding) |
+| tr.exampleTranslation | Şirket tüm saatlik çalışanlar için asgari ücreti artırmaya karar verdi. | Şirket tüm saatlik çalışanların ücretlerini artırmaya karar verdi. | company does not set minimum wage; test:corpus: the earlier wording hit a Sentence Builder local-rule false positive (reported as a finding) |
 
 - decision (approve | fix | revert): ____  reviewer: ____  notes: ____
 
