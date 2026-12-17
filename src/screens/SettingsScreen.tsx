@@ -602,6 +602,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                     </React.Fragment>
                   );
                 })}
+                <Divider theme={theme} />
+                <Text style={[styles.optionNote, { color: theme.textSecondary }]}>{t('level.cefrNote')}</Text>
               </View>
             )}
 
