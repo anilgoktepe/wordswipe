@@ -10,7 +10,7 @@
 import { BAD_CHARS } from '../../src/content/registry';
 import { MEANING_LANGS } from '../../src/i18n/languages';
 import { crossCheckCore, parseLedger, validateLedger, BUILTIN_ID_MAX } from './idLedger';
-import { parseSenseRows, scanCsv, toCsv, type SenseRow } from './packPipeline';
+import { parseSenseRows, ROW_COLUMNS, scanCsv, toCsv, type SenseRow } from './packPipeline';
 import { parseRegistry } from './sourceRegistry';
 
 export const CORE_COLUMNS = [
@@ -23,6 +23,7 @@ export const CORE_PATHS = {
   coreJson: 'content/core/core.json',
   coreCsv: 'content/core/senses.csv',
   ledgerCsv: 'content/core/id-ledger.csv',
+  ledgerBaselineJson: 'content/core/ledger-baseline.json',
   sourcesJson: 'content/sources/sources.json',
   trMetaJson: 'content/packs/tr/meta.json',
   trCsv: 'content/packs/tr/senses.csv',
@@ -76,10 +77,12 @@ function tagProblem(tags: string): string | null {
   return null;
 }
 
+const glossKey = (g: string) => g.toLowerCase().replace(/\s+/g, ' ').trim();
+
 export function validateCore(rows: readonly CoreRow[], sourceIds: ReadonlySet<string>): string[] {
   const errors: string[] = [];
   const ids = new Set<string>();
-  const lemmas = new Map<string, string>();
+  const lemmas = new Map<string, CoreRow[]>();
   for (const r of rows) {
     const ctx = `core id ${r.id || '?'} (${JSON.stringify(r.lemma)})`;
     const bad = (m: string) => errors.push(`${ctx}: ${m}`);
@@ -94,9 +97,20 @@ export function validateCore(rows: readonly CoreRow[], sourceIds: ReadonlySet<st
     ids.add(r.id);
     if (r.lemma.trim() === '') bad('lemma is empty');
     else {
+      // A lemma may have several senses (docs/content-standards.md §1): each with
+      // its own id and a non-empty gloss, no two glosses alike.
       const key = r.lemma.toLowerCase();
-      if (lemmas.has(key)) bad(`duplicate lemma (also id ${lemmas.get(key)})`);
-      else lemmas.set(key, r.id);
+      const siblings = lemmas.get(key) ?? [];
+      const gloss = glossKey(r.gloss);
+      if (siblings.length) {
+        const first = siblings[0];
+        if (gloss === '' || siblings.some(s => glossKey(s.gloss) === '')) bad(`duplicate lemma (also id ${first.id}): every sense of a repeated lemma needs a gloss`);
+        else {
+          const same = siblings.find(s => glossKey(s.gloss) === gloss);
+          if (same) bad(`duplicate sense (also id ${same.id}): same lemma and gloss${same.pos === r.pos ? ' and pos' : ''}`);
+        }
+      }
+      lemmas.set(key, [...siblings, r]);
     }
     if (r.pos !== '' && !POS.includes(r.pos)) bad(`pos ${JSON.stringify(r.pos)} is not one of ${POS.join(' | ')}`);
     if (r.example.trim().length < 8) bad('example must be at least 8 characters');
@@ -115,6 +129,83 @@ export function validateCore(rows: readonly CoreRow[], sourceIds: ReadonlySet<st
     else if (!/^[1-9]\d*$/.test(r.sourceRank)) bad(`sourceRank must be the rank in ${r.sourceId}`);
     if (!EXAMPLE_ORIGINS.includes(r.exampleOrigin)) bad(`exampleOrigin ${JSON.stringify(r.exampleOrigin)} is not one of ${EXAMPLE_ORIGINS.join(' | ')}`);
     if (!LEVEL_ORIGINS.includes(r.levelOrigin)) bad(`levelOrigin ${JSON.stringify(r.levelOrigin)} is not one of ${LEVEL_ORIGINS.join(' | ')}`);
+  }
+  return errors;
+}
+
+/**
+ * validate:vocab's word-text check over the generated Word[] (which has no
+ * gloss): the same word with the same meaning is a duplicate; the same word
+ * with another meaning is a second sense (validateCore checks its gloss).
+ */
+export function duplicateWords(words: readonly { id: number; word: string; translation: string }[]): {
+  duplicates: { id: number; word: string; conflictsWithId: number }[];
+  secondSenses: { id: number; word: string; firstId: number }[];
+} {
+  const duplicates: { id: number; word: string; conflictsWithId: number }[] = [];
+  const secondSenses: { id: number; word: string; firstId: number }[] = [];
+  const seen = new Map<string, { id: number; meaning: string }[]>();
+  for (const w of words) {
+    const key = w.word.toLowerCase().trim();
+    const meaning = w.translation.trim().toLocaleLowerCase('tr');
+    const prev = seen.get(key) ?? [];
+    const same = prev.find(p => p.meaning === meaning);
+    if (same) duplicates.push({ id: w.id, word: w.word, conflictsWithId: same.id });
+    else if (prev.length) secondSenses.push({ id: w.id, word: w.word, firstId: prev[0].id });
+    seen.set(key, [...prev, { id: w.id, meaning }]);
+  }
+  return { duplicates, secondSenses };
+}
+
+// ─── Change log of existing senses ───────────────────────────────────────────
+//
+// Every edit to an existing sense is recorded in content/core/changes/<coreVersion>.csv
+// (file = core → content/core/senses.csv, tr → content/packs/tr/senses.csv).
+// The log must agree with the files: for each (senseId, file, field) the latest
+// entry's `new` is the current value.
+
+export const CHANGE_LOG_DIR = 'content/core/changes';
+export const CHANGE_LOG_COLUMNS = ['coreVersion', 'senseId', 'file', 'field', 'old', 'new', 'reason', 'method'] as const;
+export interface ChangeLog { coreVersion: string; text: string }
+
+/** '2' < '10'; '2026.3' < '2026.10'; numeric parts compare as numbers. */
+export function compareCoreVersions(a: string, b: string): number {
+  const pa = a.split('.'), pb = b.split('.');
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? '', y = pb[i] ?? '';
+    const d = /^\d+$/.test(x) && /^\d+$/.test(y) ? Number(x) - Number(y) : x.localeCompare(y);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+export function checkChangeLogs(logs: readonly ChangeLog[], core: readonly CoreRow[], tr: readonly SenseRow[]): string[] {
+  const errors: string[] = [];
+  const coreById = new Map(core.map(r => [`s${r.id}`, r]));
+  const trById = new Map(tr.map(r => [r.senseId, r]));
+  const latest = new Map<string, { value: string; where: string }>();
+  for (const log of [...logs].sort((a, b) => compareCoreVersions(a.coreVersion, b.coreVersion))) {
+    const name = `${CHANGE_LOG_DIR}/${log.coreVersion}.csv`;
+    const { table, problems } = scanCsv(log.text);
+    errors.push(...problems.map(m => `${name}: ${m}`));
+    if (table.length === 0 || table[0].join(',') !== CHANGE_LOG_COLUMNS.join(',')) { errors.push(`${name}: header must be exactly ${CHANGE_LOG_COLUMNS.join(',')}`); continue; }
+    table.slice(1).forEach((rec, i) => {
+      const where = `${name} record ${i + 2}`;
+      if (rec.length !== CHANGE_LOG_COLUMNS.length) { errors.push(`${where} has ${rec.length} columns, expected ${CHANGE_LOG_COLUMNS.length}`); return; }
+      const [coreVersion, senseId, file, field, old, next] = rec;
+      if (coreVersion !== log.coreVersion) errors.push(`${where}: coreVersion ${JSON.stringify(coreVersion)} is not the file's ${JSON.stringify(log.coreVersion)}`);
+      if (old === next) errors.push(`${where}: ${senseId} ${file}.${field} old and new are the same`);
+      if (file !== 'core' && file !== 'tr') { errors.push(`${where}: file ${JSON.stringify(file)} must be core or tr`); return; }
+      const columns: readonly string[] = file === 'core' ? CORE_COLUMNS : ROW_COLUMNS;
+      if (!columns.includes(field)) { errors.push(`${where}: ${JSON.stringify(field)} is not a ${file} column`); return; }
+      if (!(file === 'core' ? coreById : trById).has(senseId)) { errors.push(`${where}: ${senseId} is not a ${file} sense`); return; }
+      latest.set(`${senseId}|${file}|${field}`, { value: next, where });
+    });
+  }
+  for (const [key, { value, where }] of latest) {
+    const [senseId, file, field] = key.split('|');
+    const current = file === 'core' ? coreById.get(senseId)![field as keyof CoreRow] : trById.get(senseId)![field as keyof SenseRow];
+    if (current !== value) errors.push(`${where}: latest logged ${senseId} ${file}.${field} is ${JSON.stringify(value)}, the file has ${JSON.stringify(current)}`);
   }
   return errors;
 }

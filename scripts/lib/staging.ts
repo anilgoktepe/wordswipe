@@ -27,8 +27,13 @@ import { inflectionsOf, STAGING_DIR } from './vocabEngine';
 export const STAGED_CORE_COLUMNS = [...CORE_COLUMNS, 'candidateKey'] as const;
 export type StagedCoreRow = Record<typeof STAGED_CORE_COLUMNS[number], string>;
 
-/** pending: reserved, no content · generated: content filled, not reviewed · reviewed: a human signed off this exact content (contentHash). */
-export const ROW_STATES = ['pending', 'generated', 'reviewed'] as const;
+/**
+ * pending: reserved, no content · generated: content filled, not reviewed ·
+ * reviewed: a human signed off this exact content (contentHash) · rejected: not
+ * used; the id stays reserved for this batch (never handed to anything else) and
+ * is retired at promotion.  staging:reset sends a row back to pending (same id).
+ */
+export const ROW_STATES = ['pending', 'generated', 'reviewed', 'rejected'] as const;
 export type RowState = typeof ROW_STATES[number];
 export const REVIEW_STATUSES = ['pending', 'generated', 'reviewed'] as const;
 
@@ -44,6 +49,8 @@ export interface BatchMeta {
   /** sourceId → sha256 of the registered source file at staging time. */
   sources: Record<string, string>;
   rows: Record<string, { state: RowState; contentHash: string }>;
+  /** staging:rebase moves: the core version the batch left and the one it moved to. */
+  coreHistory?: { from: string; to: string; at: string }[];
 }
 
 export interface Pick {
@@ -183,7 +190,44 @@ export interface ValidateResult {
   errors: Issue[];
   warnings: Issue[];
   stats: { rows: number; byState: Record<string, number>; coverage: Record<string, number> };
+  /** What was validated ('' when the files could not be parsed): promoteBatch refuses other content or another core. */
+  validated: { batch: string; coreVersion: string; core: string };
 }
+
+// ─── Fingerprints ────────────────────────────────────────────────────────────
+
+const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+
+/** Key order and whitespace never change a fingerprint; objects become sorted [key, value] lists (no prototype keys). */
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === 'object') {
+    return ['{}', ...Object.keys(v).sort().filter(k => (v as Record<string, unknown>)[k] !== undefined).map(k => [k, canonical((v as Record<string, unknown>)[k])])];
+  }
+  return v;
+}
+
+export interface BatchContent {
+  /** batch.json, parsed. */
+  meta: unknown;
+  rows: readonly StagedCoreRow[];
+  packRows: Record<string, readonly SenseRow[]>;
+  /** lang → <lang>.meta.json text. */
+  stagedPackMeta: Record<string, string>;
+}
+
+export function batchFingerprint(b: BatchContent): string {
+  const metaText = (t: string): unknown => { try { return ['json', canonical(JSON.parse(t))]; } catch { return ['text', t]; } };
+  return sha256(JSON.stringify({
+    meta: canonical(b.meta),
+    core: b.rows.map(r => STAGED_CORE_COLUMNS.map(c => r[c])),
+    packs: Object.keys(b.packRows).sort().map(l => [l, b.packRows[l].map(r => ROW_COLUMNS.map(c => r[c]))]),
+    stagedMeta: Object.keys(b.stagedPackMeta).sort().map(l => [l, metaText(b.stagedPackMeta[l])]),
+  }));
+}
+
+export const coreFingerprint = (coreVersion: string, rows: readonly CoreRow[]): string =>
+  sha256(JSON.stringify({ coreVersion, rows: rows.map(r => CORE_COLUMNS.map(c => r[c])) }));
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -194,6 +238,9 @@ function batchJsonProblems(raw: unknown, batchId: string): string[] {
   for (const k of ['coreVersion', 'createdAt', 'tool', 'model'] as const) if (typeof raw[k] !== 'string') p.push(`${k} must be a string`);
   if (!(REVIEW_STATUSES as readonly unknown[]).includes(raw.reviewStatus)) p.push(`reviewStatus must be one of ${REVIEW_STATUSES.join(' | ')}`);
   if (!isObj(raw.sources) || Object.values(raw.sources).some(h => typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h))) p.push('sources must map source id → sha256');
+  if (raw.coreHistory !== undefined && (!Array.isArray(raw.coreHistory) || raw.coreHistory.some(h => !isObj(h) || typeof h.from !== 'string' || typeof h.to !== 'string' || typeof h.at !== 'string'))) {
+    p.push('coreHistory must be a list of { from, to, at } strings');
+  }
   if (!isObj(raw.rows)) p.push('rows must be an object keyed by senseId');
   else {
     for (const [id, r] of Object.entries(raw.rows)) {
@@ -230,9 +277,10 @@ export function validateBatch(input: ValidateInput): ValidateResult {
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
   const stats: ValidateResult['stats'] = { rows: 0, byState: {}, coverage: {} };
+  const validated: ValidateResult['validated'] = { batch: '', coreVersion: '', core: '' };
   const E = (code: string, message: string, senseId?: string) => errors.push({ code, message, ...(senseId ? { senseId } : {}) });
   const W = (code: string, message: string, senseId?: string) => warnings.push({ code, message, ...(senseId ? { senseId } : {}) });
-  const done = () => ({ errors, warnings, stats });
+  const done = (): ValidateResult => ({ errors, warnings, stats, validated });
 
   let raw: unknown = null;
   try { raw = JSON.parse(input.batchJson); } catch (e) { E('BATCH_JSON', `batch.json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`); return done(); }
@@ -249,6 +297,9 @@ export function validateBatch(input: ValidateInput): ValidateResult {
   const meta = raw as BatchMeta;
   const rows = parsed.rows;
   stats.rows = rows.length;
+  validated.batch = batchFingerprint({ meta: raw, rows, packRows: packs, stagedPackMeta: input.stagedPackMeta ?? {} });
+  validated.coreVersion = input.coreVersion;
+  validated.core = coreFingerprint(input.coreVersion, input.activeCoreRows);
 
   if (meta.coreVersion !== input.coreVersion) E('STALE_CORE', `batch was staged against core ${JSON.stringify(meta.coreVersion)}, the core is ${JSON.stringify(input.coreVersion)}; re-stage it`);
 
@@ -273,6 +324,7 @@ export function validateBatch(input: ValidateInput): ValidateResult {
   const seenSense = new Map<string, string>();
   const seenId = new Set<string>();
   const filled: StagedCoreRow[] = [];
+  const rejected = new Set<string>();
 
   for (const r of rows) {
     const sid = `s${r.id}`;
@@ -284,11 +336,12 @@ export function validateBatch(input: ValidateInput): ValidateResult {
       E('LEDGER_NOT_RESERVED', `id ${r.id} must be reserved for batch ${input.batchId} in the ledger (is ${l ? `${l.state}, batch ${l.batch}` : 'absent'})`, sid);
     }
     if (activeIds.has(r.id)) E('ACTIVE_OVERLAP', `id ${r.id} is an active core id`, sid);
+    if (stateOf(r) === 'rejected') { rejected.add(sid); continue; }
     const active = input.activeCoreRows.find(a => sameSense(a, r));
     if (active) E('ACTIVE_OVERLAP', `${r.lemma} (${r.pos || 'pos unknown'}) is already active as id ${active.id} (${active.pos})`, sid);
     else {
       const other = input.activeCoreRows.find(a => a.lemma.toLowerCase() === r.lemma.toLowerCase());
-      if (other) W('MULTI_SENSE', `${r.lemma} (${r.pos}) would be a second sense next to active id ${other.id} (${other.pos}); the core allows one sense per lemma today`, sid);
+      if (other) W('MULTI_SENSE', `${r.lemma} (${r.pos}) would be a second sense next to active id ${other.id} (${other.pos}); discouraged, and promotion needs a non-empty gloss on every sense of the lemma, no two glosses alike`, sid);
     }
     const k = senseKey(r.lemma, r.pos);
     if (seenSense.has(k)) E('DUPLICATE_SENSE', `${r.lemma} (${r.pos || 'pos unknown'}) is staged twice (also ${seenSense.get(k)})`, sid);
@@ -341,18 +394,21 @@ export function validateBatch(input: ValidateInput): ValidateResult {
       if (!c) { E('PACK_ROW_UNKNOWN', `${lang}: row ${p.senseId} is not a sense of this batch`, p.senseId); continue; }
       if (mine.has(p.senseId)) { E('PACK_ROW_UNKNOWN', `${lang}: duplicate row ${p.senseId}`, p.senseId); continue; }
       mine.set(p.senseId, p);
+      if (rejected.has(p.senseId)) continue;
       const copy = { wordId: c.id, word: c.lemma, partOfSpeech: c.pos, example: c.example };
       const drift = (Object.keys(copy) as (keyof typeof copy)[]).filter(f => p[f] !== copy[f]);
       if (drift.length) E('PACK_CORE_DRIFT', `${lang}: read-only English copy differs from core.csv (${drift.join(', ')})`, p.senseId);
     }
     let translated = 0;
     for (const sid of byId.keys()) {
+      if (rejected.has(sid)) continue;
       const p = mine.get(sid);
       if (!p) E('PACK_MISSING_MEANING', `${lang}: no row for ${sid}`, sid);
       else if (p.meaning.trim() !== '') translated++;
       else if (filledIds.has(sid)) E('PACK_MISSING_MEANING', `${lang}: ${stateOf(byId.get(sid)!)} row has no meaning`, sid);
     }
-    stats.coverage[lang] = rows.length ? translated / rows.length : 0;
+    const counted = rows.length - rejected.size;
+    stats.coverage[lang] = counted ? translated / counted : 0;
 
     // the pack pipeline over active + filled batch senses; findings kept for the batch senses only
     let metaRaw: unknown = null;
@@ -385,6 +441,45 @@ export function validateBatch(input: ValidateInput): ValidateResult {
     if (rs.contentHash !== now) E('CHANGED_AFTER_REVIEW', `content changed after review (hash ${rs.contentHash || 'none'} → ${now}); set the row back to generated and review it again`, sid);
   }
   return done();
+}
+
+// ─── Row state changes and rebase ────────────────────────────────────────────
+
+/**
+ * reset: generated / reviewed / rejected → pending, contentHash cleared (the
+ * content files are kept; the caller regenerates the row, same id).
+ * reject: pending / generated / reviewed → rejected.
+ */
+export function setRowState(meta: BatchMeta, senseId: string, action: 'reset' | 'reject'): BatchMeta {
+  const row = Object.hasOwn(meta.rows, senseId) ? meta.rows[senseId] : undefined;
+  if (!row) throw new Error(`${senseId} is not a row of batch ${meta.batchId}`);
+  if (action === 'reset' && row.state === 'pending') throw new Error(`${senseId} is already pending`);
+  if (action === 'reject' && row.state === 'rejected') throw new Error(`${senseId} is already rejected`);
+  const state: RowState = action === 'reset' ? 'pending' : 'rejected';
+  return { ...meta, rows: { ...meta.rows, [senseId]: { state, contentHash: '' } } };
+}
+
+export type RebaseResult = { ok: true; errors: Issue[]; meta: BatchMeta } | { ok: false; errors: Issue[] };
+
+/**
+ * Moves a batch to input.coreVersion (the current core) after validating it
+ * against the current core; only the core version mismatch is ignored.  A
+ * reviewed row keeps its review only while its contentHash still matches;
+ * otherwise it goes back to generated.
+ */
+export function rebaseBatch(input: ValidateInput, at: string): RebaseResult {
+  const r = validateBatch(input);
+  const blocking = r.errors.filter(e => e.code !== 'STALE_CORE' && e.code !== 'CHANGED_AFTER_REVIEW');
+  if (blocking.length) return { ok: false, errors: blocking };
+  const meta = JSON.parse(input.batchJson) as BatchMeta;
+  if (meta.coreVersion === input.coreVersion) return { ok: false, errors: [{ code: 'REBASE', message: `batch ${meta.batchId} is already staged against core ${input.coreVersion}` }] };
+  const changed = new Set(r.errors.filter(e => e.code === 'CHANGED_AFTER_REVIEW').map(e => e.senseId));
+  const rows = Object.fromEntries(Object.entries(meta.rows).map(([id, row]) => [id, changed.has(id) ? { state: 'generated' as RowState, contentHash: '' } : row]));
+  return {
+    ok: true,
+    errors: [],
+    meta: { ...meta, coreVersion: input.coreVersion, rows, coreHistory: [...(meta.coreHistory ?? []), { from: meta.coreVersion, to: input.coreVersion, at }] },
+  };
 }
 
 // ─── Loaders and writers (the only fs use) ───────────────────────────────────
@@ -434,6 +529,11 @@ export function readBatch(root: string, batchId: string): { batchJson: string; c
   }
   const opt = (f: string) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '');
   return { batchJson: opt('batch.json'), coreCsv: opt('core.csv'), packCsv, stagedPackMeta };
+}
+
+/** Rewrites batch.json only (state changes, rebase); the content files are never touched here. */
+export function writeBatchMeta(root: string, meta: BatchMeta): void {
+  fs.writeFileSync(path.join(batchDir(root, meta.batchId), 'batch.json'), JSON.stringify(meta, null, 2) + '\n');
 }
 
 /** Creates the batch folder; refuses (throws) if it exists, never overwrites a file. */

@@ -13,6 +13,17 @@
  *       an explicit list; lemma:pos for a second sense of an active word
  *   npm run staging:validate [-- <batchId>]
  *       one batch, or every batch under content/staging/
+ *   npm run staging:reject -- <batchId> <senseId>
+ *       the row will not be promoted; its id stays reserved for the batch and
+ *       is retired at promotion (never handed to another word)
+ *   npm run staging:reset -- <batchId> <senseId>
+ *       generated / reviewed / rejected → pending, contentHash cleared; the
+ *       content files are kept, the caller regenerates the row (same id)
+ *   npm run staging:rebase -- <batchId>
+ *       after a core version bump: validates the batch against the current
+ *       core (only the version mismatch is ignored), then moves batch.json to
+ *       the current coreVersion and appends to coreHistory; a reviewed row
+ *       whose content no longer matches its hash goes back to generated
  *
  * staging:new refuses an existing batch folder and never overwrites a file.
  * The ledger is written first.  If the batch folder was never created, running
@@ -28,7 +39,8 @@ import * as path from 'path';
 import { CORE_PATHS, EDITORIAL } from './lib/coreContent';
 import { isBatchId, serializeLedger } from './lib/idLedger';
 import {
-  activePackLangs, batchDir, loadRepo, newBatch, readBatch, validateBatch, writeBatch, type Pick,
+  activePackLangs, batchDir, loadRepo, newBatch, readBatch, rebaseBatch, setRowState, validateBatch, writeBatch, writeBatchMeta,
+  type BatchMeta, type Pick,
 } from './lib/staging';
 import { candidateKeyOf, extractCandidates, loadEngineInput, STAGING_DIR } from './lib/vocabEngine';
 
@@ -41,7 +53,7 @@ function fail(msg: string): never {
 
 function parseArgs(argv: string[]) {
   const [cmd, ...rest] = argv;
-  const opts = { cmd, batchId: null as string | null, from: null as number | null, lemmas: null as string | null, root: ROOT };
+  const opts = { cmd, batchId: null as string | null, senseId: null as string | null, from: null as number | null, lemmas: null as string | null, root: ROOT };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     const value = () => { const v = rest[++i]; if (v === undefined) fail(`${a} needs a value`); return v; };
@@ -50,6 +62,7 @@ function parseArgs(argv: string[]) {
     else if (a === '--root') opts.root = path.resolve(value());
     else if (a.startsWith('--')) fail(`unknown argument ${a}`);
     else if (opts.batchId === null) opts.batchId = a;
+    else if (opts.senseId === null && (cmd === 'reset' || cmd === 'reject')) opts.senseId = a;
     else fail(`unexpected argument ${a}`);
   }
   return opts;
@@ -138,7 +151,50 @@ function cmdValidate(opts: ReturnType<typeof parseArgs>): void {
   if (failed) process.exit(1);
 }
 
+/** An existing batch folder and its parsed batch.json (validated as JSON only; staging:validate does the rest). */
+function existingBatch(opts: ReturnType<typeof parseArgs>, usage: string): { batchId: string; meta: BatchMeta } {
+  const { batchId, root } = opts;
+  if (!batchId) fail(`usage: ${usage}`);
+  if (!isBatchId(batchId)) fail(`batch id ${JSON.stringify(batchId)} must match [a-z0-9][a-z0-9._-]*`);
+  if (!fs.existsSync(batchDir(root, batchId))) fail(`${STAGING_DIR}/${batchId} does not exist`);
+  const { batchJson } = readBatch(root, batchId);
+  let meta: BatchMeta;
+  try { meta = JSON.parse(batchJson) as BatchMeta; } catch (e) { fail(`${STAGING_DIR}/${batchId}/batch.json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`); }
+  if (!meta || typeof meta !== 'object' || meta.batchId !== batchId || !meta.rows || typeof meta.rows !== 'object') fail(`${STAGING_DIR}/${batchId}/batch.json is not a batch of ${batchId}`);
+  return { batchId, meta };
+}
+
+function cmdRowState(opts: ReturnType<typeof parseArgs>, action: 'reset' | 'reject'): void {
+  const usage = `staging:${action} -- <batchId> <senseId>`;
+  const { batchId, meta } = existingBatch(opts, usage);
+  if (!opts.senseId) fail(`usage: ${usage}`);
+  let next: BatchMeta;
+  try { next = setRowState(meta, opts.senseId, action); } catch (e) { fail(e instanceof Error ? e.message : String(e)); }
+  writeBatchMeta(opts.root, next);
+  console.log(`
+✅ ${batchId} ${opts.senseId}: ${meta.rows[opts.senseId].state} → ${next.rows[opts.senseId].state} (batch.json only; content files and ledger unchanged)
+`);
+}
+
+function cmdRebase(opts: ReturnType<typeof parseArgs>): void {
+  const { batchId, meta } = existingBatch(opts, 'staging:rebase -- <batchId>');
+  const repo = loadRepo(opts.root);
+  if (repo.errors.length) fail(repo.errors.join('\n   '));
+  const r = rebaseBatch({ batchId, ...readBatch(opts.root, batchId), ...repo }, new Date().toISOString());
+  if (!r.ok) {
+    console.error(`\n❌ ${batchId}: not rebased onto core ${repo.coreVersion}; ${r.errors.length} error(s)`);
+    for (const i of r.errors.slice(0, 30)) console.error(`   ✗ ${i.code}${i.senseId ? ` ${i.senseId}` : ''}: ${i.message}`);
+    console.error('');
+    process.exit(1);
+  }
+  writeBatchMeta(opts.root, r.meta);
+  const back = Object.keys(r.meta.rows).filter(id => meta.rows[id]?.state === 'reviewed' && r.meta.rows[id].state !== 'reviewed');
+  console.log(`\n✅ ${batchId}: core ${meta.coreVersion} → ${r.meta.coreVersion}${back.length ? `; back to generated (changed since review): ${back.join(' ')}` : ''}\n`);
+}
+
 const opts = parseArgs(process.argv.slice(2));
 if (opts.cmd === 'new') cmdNew(opts);
 else if (opts.cmd === 'validate') cmdValidate(opts);
-else fail('usage: staging.ts new <batchId> --from-candidates N | --lemmas a,b:pos  ·  staging.ts validate [batchId]');
+else if (opts.cmd === 'reset' || opts.cmd === 'reject') cmdRowState(opts, opts.cmd);
+else if (opts.cmd === 'rebase') cmdRebase(opts);
+else fail('usage: staging.ts new <batchId> --from-candidates N | --lemmas a,b:pos  ·  validate [batchId]  ·  reset|reject <batchId> <senseId>  ·  rebase <batchId>');

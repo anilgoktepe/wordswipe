@@ -9,6 +9,8 @@
 //   legacy API words API_ID_OFFSET + index            (src/services/vocabularyService.ts)
 //   custom words     Date.now() at creation, ~1.7e12  (AddWordScreen, WordHuntScreen)
 
+import { createHash } from 'crypto';
+
 import { scanCsv, toCsv } from './packPipeline';
 
 export const BUILTIN_ID_MAX = 99_999;
@@ -83,6 +85,97 @@ export function compareLedgers(beforeCsv: string, afterCsv: string): string[] {
   const errors = [...before.issues.map(m => `base: ${m}`), ...after.issues.map(m => `head: ${m}`)];
   if (errors.length) return errors;
   return [...checkTransitions(before.rows, after.rows), ...validateLedger(after.rows)];
+}
+
+export const sha256Text = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/**
+ * content/core/ledger-baseline.json pins one commit and the sha256 of the
+ * ledger at that commit.  ledger:check always compares the working ledger
+ * against it, so the check never degrades to a skip when the base branch has
+ * no ledger yet; the base branch is compared as well when it has one.
+ */
+export interface LedgerBaseline { commit: string; ledgerSha256: string }
+
+export function parseLedgerBaseline(text: string | null): { baseline: LedgerBaseline | null; errors: string[] } {
+  if (text === null) return { baseline: null, errors: ['ledger-baseline.json does not exist'] };
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch (e) { return { baseline: null, errors: [`ledger-baseline.json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`] }; }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { baseline: null, errors: ['ledger-baseline.json must be an object'] };
+  const o = raw as Record<string, unknown>;
+  const errors: string[] = [];
+  const extra = Object.keys(o).filter(k => k !== 'commit' && k !== 'ledgerSha256');
+  if (extra.length) errors.push(`ledger-baseline.json has extra key(s) ${extra.join(', ')}`);
+  if (typeof o.commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.commit)) errors.push('ledger-baseline.json: commit must be a full 40-character lowercase hex sha');
+  if (typeof o.ledgerSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(o.ledgerSha256)) errors.push('ledger-baseline.json: ledgerSha256 must be a 64-character lowercase hex sha256');
+  return errors.length ? { baseline: null, errors } : { baseline: { commit: o.commit as string, ledgerSha256: o.ledgerSha256 as string }, errors: [] };
+}
+
+export interface LedgerCheckInput {
+  headLedgerCsv: string;
+  /** The working tree's ledger-baseline.json; null when it does not exist. */
+  headBaselineJson: string | null;
+  /** The ledger at the pinned baseline commit; null when that commit is not reachable. */
+  baselineLedgerCsv: string | null;
+  base: null | {
+    ref: string;
+    /** The ledger at the base ref; null when the base has none. */
+    ledgerCsv: string | null;
+    /** The base ref's ledger-baseline.json; null when the base has none. */
+    baselineJson: string | null;
+    /** The ledger at the base's pinned commit, only needed when it differs from the head's; null when not reachable. */
+    baselineLedgerCsv: string | null;
+  };
+}
+
+const fetchHint = (commit: string) => `git fetch --no-tags --depth=1 origin ${commit}`;
+
+function pinnedLedger(label: string, b: LedgerBaseline, csv: string | null): { csv: string | null; errors: string[] } {
+  if (csv === null) return { csv: null, errors: [`${label} commit ${b.commit} is not reachable in this checkout (fetch it: ${fetchHint(b.commit)})`] };
+  const got = sha256Text(csv);
+  if (got !== b.ledgerSha256) return { csv: null, errors: [`${label} ledger at ${b.commit.slice(0, 7)} has sha256 ${got}, ledger-baseline.json pins ${b.ledgerSha256}`] };
+  return { csv, errors: [] };
+}
+
+/** ledger:check's decision: pinned baseline → head always; base → head when the base has a ledger; old baseline → new baseline when the base pinned another one. */
+export function checkLedgerHistory(input: LedgerCheckInput): { errors: string[]; notes: string[] } {
+  const errors: string[] = [];
+  const notes: string[] = [];
+  const head = parseLedgerBaseline(input.headBaselineJson);
+  errors.push(...head.errors);
+  let pinned: string | null = null;
+  if (head.baseline) {
+    const p = pinnedLedger('pinned baseline', head.baseline, input.baselineLedgerCsv);
+    errors.push(...p.errors);
+    pinned = p.csv;
+    if (pinned !== null) {
+      errors.push(...compareLedgers(pinned, input.headLedgerCsv).map(m => `against pinned baseline ${head.baseline!.commit.slice(0, 7)}: ${m}`));
+      notes.push(`compared against the pinned baseline ${head.baseline.commit.slice(0, 7)}`);
+    }
+  }
+  const base = input.base;
+  if (!base) return { errors, notes };
+
+  if (base.ledgerCsv === null) {
+    notes.push(`${base.ref} has no id-ledger.csv; the pinned baseline${head.baseline ? ` ${head.baseline.commit.slice(0, 7)}` : ''} was used instead`);
+  } else {
+    errors.push(...compareLedgers(base.ledgerCsv, input.headLedgerCsv).map(m => `against ${base.ref}: ${m}`));
+    notes.push(`compared against ${base.ref}`);
+  }
+
+  if (base.baselineJson !== null && head.baseline) {
+    const old = parseLedgerBaseline(base.baselineJson);
+    if (!old.baseline) errors.push(...old.errors.map(m => `${base.ref}: ${m}`));
+    else if (old.baseline.commit !== head.baseline.commit || old.baseline.ledgerSha256 !== head.baseline.ledgerSha256) {
+      const o = pinnedLedger(`${base.ref}'s baseline`, old.baseline, base.baselineLedgerCsv);
+      errors.push(...o.errors);
+      if (o.csv !== null && pinned !== null) {
+        errors.push(...compareLedgers(o.csv, pinned).map(m => `baseline moved ${old.baseline!.commit.slice(0, 7)} → ${head.baseline!.commit.slice(0, 7)}: ${m}`));
+        notes.push(`baseline moved ${old.baseline.commit.slice(0, 7)} → ${head.baseline.commit.slice(0, 7)} (forward only)`);
+      }
+    }
+  }
+  return { errors, notes };
 }
 
 /** n contiguous reserved ids after the highest id ever recorded (retired included), so nothing is reused. */

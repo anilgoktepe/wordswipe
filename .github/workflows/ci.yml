@@ -177,16 +177,26 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run staging:validate
 
-      # The id ledger at the base against this commit: ids never vanish, states
-      # only move forward, batches never change. The checkout is shallow, so
-      # the base is fetched first (one commit). The base name comes in via env,
-      # not interpolated into the script.
+      # The id ledger against the pinned baseline (content/core/ledger-baseline.json,
+      # always) and against the base when the base has a ledger: ids never vanish,
+      # states only move forward, batches never change; a moved baseline must be
+      # ahead of the base's. The checkout is shallow, so the pinned commits and
+      # the base are fetched first (one commit each). Commit shas are read from
+      # the JSON by node and must be 40 hex characters; the base name comes in
+      # via env, not interpolated into the script.
       - name: Id ledger transitions
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
         run: |
+          pinned_sha() { node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{let c="";try{c=JSON.parse(t).commit}catch{}if(typeof c!=="string"||!/^[0-9a-f]{40}$/.test(c))process.exit(1);process.stdout.write(c)})'; }
+          BASELINE="$(pinned_sha < content/core/ledger-baseline.json)"
+          git fetch --no-tags --depth=1 origin "${BASELINE}"
           git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          OLD_BASELINE="$(git show "origin/${BASE_REF}:content/core/ledger-baseline.json" 2>/dev/null | pinned_sha || true)"
+          if [ -n "${OLD_BASELINE}" ] && [ "${OLD_BASELINE}" != "${BASELINE}" ]; then
+            git fetch --no-tags --depth=1 origin "${OLD_BASELINE}"
+          fi
           npm run ledger:check -- "origin/${BASE_REF}"
 
       # EAS production content gate: profile decision matrix and release

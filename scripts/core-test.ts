@@ -187,6 +187,51 @@ test('C5 generate refuses inconsistent inputs', () => {
   ok(C.generate({ ...f, ledgerCsv: ledgerWithoutActive }).errors.length > 0, 'core id missing from the ledger');
 });
 
+// ─── Change log of existing senses (Phase 3B.1) ──────────────────────────────
+
+/** content/core/changes/<coreVersion>.csv files; [] when the folder does not exist yet. */
+function loadChangeLogs(root: string): C.ChangeLog[] {
+  const dir = path.join(root, C.CHANGE_LOG_DIR);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => f.endsWith('.csv')).sort().map(f => ({ coreVersion: f.slice(0, -4), text: fs.readFileSync(path.join(dir, f), 'utf8') }));
+}
+
+test('C6 change log: the latest logged value of every changed field is the current value (real repo + temp fixture)', () => {
+  eq(C.checkChangeLogs(loadChangeLogs(ROOT), coreRows(), parseSenseRows(read(C.CORE_PATHS.trCsv)).rows), [], 'committed change logs (none yet is fine)');
+  const core = [row(), row({ id: '2', lemma: 'book', example: 'I read a good book.' })];
+  const tr: SenseRow[] = core.map(c => ({ senseId: `s${c.id}`, wordId: c.id, word: c.lemma, partOfSpeech: c.pos, example: c.example, meaning: c.lemma === 'book' ? 'kitap' : 'kalem', exampleTranslation: '', source: 'claude-code-2026', status: 'draft', reviewer: '', notes: '' }));
+  const header = C.CHANGE_LOG_COLUMNS.join(',');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-changes-'));
+  const logsWith = (files: Record<string, string>) => {
+    fs.rmSync(path.join(dir, C.CHANGE_LOG_DIR), { recursive: true, force: true });
+    fs.mkdirSync(path.join(dir, C.CHANGE_LOG_DIR), { recursive: true });
+    for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, C.CHANGE_LOG_DIR, name), `${header}\n${body}`);
+    return C.checkChangeLogs(loadChangeLogs(dir), core, tr);
+  };
+  try {
+    eq(C.CHANGE_LOG_COLUMNS, ['coreVersion', 'senseId', 'file', 'field', 'old', 'new', 'reason', 'method'], 'columns');
+    eq(logsWith({ '2.csv': '2,s2,core,example,I read a book.,I read a good book.,clearer,manual\n2,s1,tr,meaning,kurşun kalem,kalem,one meaning,manual\n' }), [], 'logged values match the current files');
+    ok(hasMsg(logsWith({ '2.csv': '2,s2,core,example,I read a book.,I read a great book.,clearer,manual\n' }), /s2.*example/), 'logged new value is not the current value');
+    ok(hasMsg(logsWith({ '2.csv': '2,s1,tr,meaning,kalemcik,kalemcik,x,manual\n' }), /old.*new|same/), 'old equals new');
+    ok(hasMsg(logsWith({ '2.csv': '2,s1,core,colour,a,b,x,manual\n' }), /colour/), 'unknown core field');
+    ok(hasMsg(logsWith({ '2.csv': '2,s1,tr,gloss,a,kalem,x,manual\n' }), /gloss/), 'a core column is not a tr field');
+    ok(hasMsg(logsWith({ '2.csv': '2,s1,es,meaning,a,b,x,manual\n' }), /file/), 'file must be core or tr');
+    ok(hasMsg(logsWith({ '2.csv': '2,s99,core,example,a,b,x,manual\n' }), /s99/), 'unknown senseId');
+    ok(hasMsg(logsWith({ '2.csv': '3,s2,core,example,I read a book.,I read a good book.,x,manual\n' }), /coreVersion/), 'row coreVersion must match the file name');
+    ok(hasMsg(logsWith({ '2.csv': 'garbage\n' }), /columns|header/), 'malformed rows are reported');
+    eq(logsWith({
+      '2.csv': '2,s2,core,example,I read a book.,I read an old book.,x,manual\n',
+      '10.csv': '10,s2,core,example,I read an old book.,I read a good book.,x,manual\n',
+    }), [], 'the latest version wins (10 after 2, numeric order)');
+    ok(hasMsg(logsWith({
+      '2.csv': '2,s2,core,example,I read a book.,I read a good book.,x,manual\n',
+      '10.csv': '10,s2,core,example,I read a good book.,I read an old book.,x,manual\n',
+    }), /s2/), 'an older entry that happens to match does not hide a newer mismatch');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ═══ L. ID ledger ══════════════════════════════════════════════════════════════
 
 const lrow = (id: number, state: L.LedgerState = 'active', batch = 'legacy', note = ''): L.LedgerRow => ({ id, senseId: `s${id}`, state, batch, note });
@@ -290,10 +335,126 @@ test('L7 compareLedgers (ledger:check): base → head text, transitions and vali
   eq(L.compareLedgers(read(C.CORE_PATHS.ledgerCsv), read(C.CORE_PATHS.ledgerCsv)), [], 'committed ledger against itself');
 });
 
+// ─── ledger:check against the pinned baseline (Phase 3B.1) ───────────────────
+
+const BASE_COMMIT = 'a'.repeat(40);
+const NEW_COMMIT = 'b'.repeat(40);
+const baselineJson = (commit: string, ledgerCsv: string) => JSON.stringify({ commit, ledgerSha256: L.sha256Text(ledgerCsv) });
+
+test('L8 checkLedgerHistory: pinned baseline always compared; base ref when it has a ledger; the baseline only moves forward', () => {
+  const csv = (rows: L.LedgerRow[]) => L.serializeLedger(rows);
+  const A = csv([lrow(1), lrow(2, 'reserved', 'b1', 'candidate:k')]);
+  const B = csv([lrow(1), lrow(2, 'active', 'b1', 'candidate:k'), lrow(3, 'reserved', 'b2', 'candidate:m')]);
+  const back = csv([lrow(1), lrow(2, 'reserved', 'b1', 'candidate:k')]);
+  const check = (over: Partial<L.LedgerCheckInput>) => L.checkLedgerHistory({ headLedgerCsv: B, headBaselineJson: baselineJson(BASE_COMMIT, A), baselineLedgerCsv: A, base: null, ...over });
+
+  const clean = check({});
+  eq(clean.errors, [], 'head moves forward from the baseline');
+  ok(clean.notes.some(n => /pinned baseline/.test(n) && n.includes(BASE_COMMIT.slice(0, 7))), `names the pinned baseline: ${JSON.stringify(clean.notes)}`);
+  ok(hasMsg(check({ headBaselineJson: null }).errors, /ledger-baseline\.json/), 'no baseline file');
+  ok(hasMsg(check({ headBaselineJson: '{"commit": "abc"}' }).errors, /commit|ledgerSha256/), 'malformed baseline');
+  ok(hasMsg(check({ headBaselineJson: 'not json' }).errors, /ledger-baseline\.json/), 'baseline is not JSON');
+  ok(hasMsg(check({ headBaselineJson: JSON.stringify({ commit: BASE_COMMIT, ledgerSha256: L.sha256Text(A), extra: 1 }) }).errors, /extra/), 'unknown baseline key');
+  ok(hasMsg(check({ baselineLedgerCsv: null }).errors, /not reachable|fetch/), 'unreachable baseline commit');
+  ok(hasMsg(check({ baselineLedgerCsv: A + '4,s4,reserved,b3,\n' }).errors, /sha256/), 'baseline ledger hash mismatch');
+  ok(hasMsg(check({ headLedgerCsv: csv([lrow(1)]) }).errors, /removed/), 'head drops a baseline id');
+  ok(hasMsg(check({ headLedgerCsv: back, headBaselineJson: baselineJson(BASE_COMMIT, B), baselineLedgerCsv: B }).errors, /active → reserved/), 'head moves a baseline row backwards');
+
+  const noLedgerBase = check({ base: { ref: 'origin/main', ledgerCsv: null, baselineJson: null, baselineLedgerCsv: null } });
+  eq(noLedgerBase.errors, [], 'a base without a ledger is not an error');
+  ok(noLedgerBase.notes.some(n => /origin\/main/.test(n) && /no .*id-ledger\.csv/.test(n) && /pinned baseline/.test(n) && /instead/.test(n)), `says the pinned baseline was used instead: ${JSON.stringify(noLedgerBase.notes)}`);
+  const withBase = check({ base: { ref: 'origin/main', ledgerCsv: A, baselineJson: baselineJson(BASE_COMMIT, A), baselineLedgerCsv: null } });
+  eq(withBase.errors, [], 'base ledger with the same baseline');
+  ok(withBase.notes.some(n => /origin\/main/.test(n) && /compared/.test(n)), `reports the base comparison: ${JSON.stringify(withBase.notes)}`);
+  const baseAhead = csv([lrow(1), lrow(2, 'active', 'b1', 'candidate:k'), lrow(3, 'active', 'b2', 'candidate:m')]);
+  ok(hasMsg(check({ base: { ref: 'origin/main', ledgerCsv: baseAhead, baselineJson: baselineJson(BASE_COMMIT, A), baselineLedgerCsv: null } }).errors, /origin\/main.*active → reserved/), 'head regresses against the base though not against the baseline');
+
+  const moved = (oldLedger: string | null, oldJson: string) => L.checkLedgerHistory({
+    headLedgerCsv: B, headBaselineJson: baselineJson(NEW_COMMIT, B), baselineLedgerCsv: B,
+    base: { ref: 'origin/main', ledgerCsv: A, baselineJson: oldJson, baselineLedgerCsv: oldLedger },
+  });
+  eq(moved(A, baselineJson(BASE_COMMIT, A)).errors, [], 'the baseline moves forward');
+  ok(moved(A, baselineJson(BASE_COMMIT, A)).notes.some(n => /baseline moved/.test(n)), 'the move is reported');
+  const ahead = csv([lrow(1), lrow(2, 'active', 'b1', 'candidate:k'), lrow(3, 'active', 'b2', 'candidate:m')]);
+  ok(hasMsg(moved(ahead, baselineJson(BASE_COMMIT, ahead)).errors, /baseline.*active → reserved/), 'a new baseline behind the old one is refused');
+  ok(hasMsg(moved(null, baselineJson(BASE_COMMIT, A)).errors, /not reachable|fetch/), 'the old baseline commit must be readable');
+  ok(hasMsg(moved(back + '9,s9,reserved,x,\n', baselineJson(BASE_COMMIT, A)).errors, /sha256/), 'the old baseline ledger must match its pinned hash');
+  ok(hasMsg(moved(A, 'garbage').errors, /origin\/main.*ledger-baseline\.json/), 'a malformed baseline on the base');
+});
+
+test('L9 committed ledger-baseline.json: pinned commit and hash, and its ledger is behind the working ledger', () => {
+  const raw = JSON.parse(read(C.CORE_PATHS.ledgerBaselineJson));
+  eq(Object.keys(raw).sort(), ['commit', 'ledgerSha256'], 'keys');
+  eq(raw.commit, '9ca85dff01d6c3ae12d0b317520b8b25dbca3c92', 'pinned commit (Phase 3B.0 docs commit)');
+  eq(raw.ledgerSha256, '8cb8ad984104b0ae1f9e60864d40a119ab2f900e12d0beb4e42f421bd6062473', 'pinned ledger sha256');
+  // CI checks out one commit; the ledger:check step fetches the baseline.  Locally (full clone) the commit is here.
+  const shown = spawnSync('git', ['show', `${raw.commit}:${C.CORE_PATHS.ledgerCsv}`], { cwd: ROOT, encoding: 'utf8' });
+  if (shown.status === 0) {
+    eq(L.sha256Text(shown.stdout), raw.ledgerSha256, 'the pinned hash is the ledger at the pinned commit');
+    eq(L.compareLedgers(shown.stdout, read(C.CORE_PATHS.ledgerCsv)), [], 'working ledger moves forward from the baseline');
+  }
+});
+
+test('L10 ledger:check CLI in a temp git repo: baseline compared, base without a ledger reported, unreachable or mismatched baseline exit 1', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-ledger-'));
+  const git = (args: string[]) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const cli = (args: string[]) => run('ledger-check.ts', [...args, '--root', dir]);
+  try {
+    git(['init', '-q']);
+    fs.writeFileSync(path.join(dir, 'README'), 'x\n');
+    git(['add', 'README']);
+    git(['commit', '-q', '-m', 'no ledger yet']);
+    const noLedger = git(['rev-parse', 'HEAD']);
+    const ledgerPath = path.join(dir, C.CORE_PATHS.ledgerCsv);
+    fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
+    const before = L.serializeLedger([lrow(1), lrow(2, 'reserved', 'b1', 'candidate:k')]);
+    fs.writeFileSync(ledgerPath, before);
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'ledger']);
+    const pinned = git(['rev-parse', 'HEAD']);
+    const baselinePath = path.join(dir, C.CORE_PATHS.ledgerBaselineJson);
+    fs.writeFileSync(baselinePath, baselineJson(pinned, before));
+    fs.writeFileSync(ledgerPath, L.serializeLedger([lrow(1), lrow(2, 'active', 'b1', 'candidate:k')]));
+
+    const plain = cli([]);
+    eq(plain.status, 0, `no base ref: ${plain.stdout}${plain.stderr}`);
+    ok(/pinned baseline/.test(plain.stdout), `reports the pinned baseline: ${plain.stdout}`);
+    const vsEmpty = cli([noLedger]);
+    eq(vsEmpty.status, 0, `base without a ledger: ${vsEmpty.stdout}${vsEmpty.stderr}`);
+    ok(/instead/.test(vsEmpty.stdout), `says the pinned baseline was used instead: ${vsEmpty.stdout}`);
+    eq(cli([pinned]).status, 0, 'base with a ledger');
+
+    fs.writeFileSync(ledgerPath, L.serializeLedger([lrow(1)]));
+    const regress = cli([]);
+    eq(regress.status, 1, 'a removed id fails against the baseline');
+    ok(/removed/.test(regress.stderr), `names it: ${regress.stderr}`);
+    fs.writeFileSync(ledgerPath, before);
+
+    fs.writeFileSync(baselinePath, baselineJson('f'.repeat(40), before));
+    const unreachable = cli([]);
+    eq(unreachable.status, 1, 'unreachable baseline commit');
+    ok(/not reachable|fetch/.test(unreachable.stderr), `clear message: ${unreachable.stderr}`);
+    fs.writeFileSync(baselinePath, JSON.stringify({ commit: pinned, ledgerSha256: '0'.repeat(64) }));
+    const mismatch = cli([]);
+    eq(mismatch.status, 1, 'hash mismatch');
+    ok(/sha256/.test(mismatch.stderr), `clear message: ${mismatch.stderr}`);
+    fs.writeFileSync(baselinePath, JSON.stringify({ commit: '--output=x', ledgerSha256: '0'.repeat(64) }));
+    eq(cli([]).status, 1, 'a commit that is not a hex sha never reaches git');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ═══ S. Source registry ════════════════════════════════════════════════════════
 
 const NGSL_BYTES = fs.readFileSync(path.join(ROOT, 'content/sources/NGSL_1.2_stats.csv'));
 const entry = (id: string) => registry().find(e => e.id === id)!;
+/** A storage-none entry (no committed source has storage none any more). */
+const NONE_ENTRY: S.SourceEntry = { ...entry('ngsl-gr-1.0'), id: 'fx-none', storage: 'none', file: null, sha256: null, bytes: null, use: 'not-used', shippedInApp: false };
 const regErrors = (mutate: (e: Record<string, unknown>[]) => void) => {
   const raw = JSON.parse(read(C.CORE_PATHS.sourcesJson));
   mutate(raw.sources);
@@ -310,7 +471,9 @@ test('S1 registry: committed file is valid and records what was decided', () => 
   const cefrj = entry('cefrj-1.6');
   eq([cefrj.storage, cefrj.use, cefrj.commercialUse, cefrj.shippedInApp], ['cache', 'reference-only', 'conflicting', false], 'CEFR-J');
   ok(cefrj.file!.startsWith('content/sources/cache/'), 'CEFR-J lives in the cache');
-  eq([entry('oewn-2026').use, entry('oewn-2026').storage], ['not-used', 'none'], 'OEWN');
+  const oewn = entry('oewn-2026');
+  eq([oewn.use, oewn.storage, oewn.shippedInApp], ['reference-only', 'cache', false], 'OEWN: a local comparison corpus, never shipped');
+  ok(oewn.file!.startsWith('content/sources/cache/'), 'OEWN lives in the gitignored cache');
   eq(entry('ngsl-1.2').sha256, '2098bab8955a120a9766c6282a51d7d578c6cb0a7d946600d2ffb73ba25a0b44', 'NGSL hash');
   eq(entry('ngsl-gr-1.0').sha256, '5c4f7bb84b5d74d7481d43483b811f1591bd667b86a6131f1566fdf07cade91e', 'NGSL-GR hash');
   ok(entries.some(e => e.openIssues.some(i => /ShareAlike/i.test(i))), 'ShareAlike scope is an open issue');
@@ -412,7 +575,9 @@ test('S3 verify: hash and size must match; a changed file is never accepted', ()
   ok(/not fetched/.test(absent.message), 'says not fetched');
   eq(S.verifyEntry(cefrj, null, { requireCache: true }).level, 'error', '--require-cache makes it an error');
   eq(S.verifyEntry(cefrj, Buffer.from('not the zip')).level, 'error', 'a present cache file that does not match');
-  eq(S.verifyEntry(entry('oewn-2026'), null).level, 'info', 'storage none is skipped');
+  eq(regErrors(e => { e.push(JSON.parse(JSON.stringify(NONE_ENTRY))); }), [], 'the storage-none fixture is a valid registry entry');
+  eq(S.verifyEntry(NONE_ENTRY, null).level, 'info', 'storage none is skipped');
+  ok(/not stored/.test(S.verifyEntry(NONE_ENTRY, null).message), 'reported as not stored, not as not fetched');
   eq(S.verifyEntry(entry('ngsl-gr-1.0'), fs.readFileSync(path.join(ROOT, entry('ngsl-gr-1.0').file!))).level, 'ok', 'the NGSL-GR copy matches');
 });
 
@@ -424,7 +589,7 @@ test('S4 fetch plan: cache only, verify before rename, never overwrite a differe
   eq(S.planFetch(fakeEntry, fake).action, 'present', 'same file → nothing to do');
   eq(S.planFetch(fakeEntry, Buffer.from('other')).action, 'refuse', 'different file → refuse to overwrite');
   eq(S.planFetch(entry('ngsl-1.2'), null).action, 'refuse', 'repo storage is never fetched');
-  eq(S.planFetch(entry('oewn-2026'), null).action, 'refuse', 'storage none is never fetched');
+  eq(S.planFetch(NONE_ENTRY, null).action, 'refuse', 'storage none is never fetched');
   eq(S.checkBytes(fakeEntry, fake), null, 'matching download accepted');
   ok(S.checkBytes(fakeEntry, Buffer.from('payloaD')) !== null, 'same size, different hash refused');
   ok(S.checkBytes(fakeEntry, Buffer.from('payload!')) !== null, 'different size refused');

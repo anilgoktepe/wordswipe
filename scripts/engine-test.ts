@@ -21,6 +21,9 @@ import * as S from './lib/sourceRegistry';
 import * as X from './lib/xlsxReader';
 import { parseSenseRows, serializeSenseRows, ROW_COLUMNS, type SenseRow } from './lib/packPipeline';
 import { API_ID_OFFSET } from '../src/services/vocabularyService';
+import { vocabulary, type Word } from '../src/data/vocabulary';
+import { generateQuiz, mulberry32, wordsConflict } from '../src/utils/quizGenerator';
+import { buildRound } from '../src/games/wordmatch/engine';
 
 let passed = 0;
 let failed = 0;
@@ -363,7 +366,7 @@ const trRow = (c: C.CoreRow, meaning: string, exampleTranslation = ''): SenseRow
 });
 const ACTIVE_TR = serializeSenseRows([trRow(ACTIVE[0], 'kalem', 'Kalemle yazarım.'), trRow(ACTIVE[1], 'ışık', 'Odadaki ışık sıcak.')]);
 const FX_VERSION = '7';
-const fxMeta = TR_META.replace('"coreVersion": "1"', `"coreVersion": "${FX_VERSION}"`);
+const fxMeta = JSON.stringify({ ...JSON.parse(TR_META), coreVersion: FX_VERSION }, null, 2);
 const LEDGER = [lrow(1), lrow(2), lrow(3, 'retired', 'legacy', 'gone')];
 const PICKS: St.Pick[] = [
   { candidateKey: 'ngsl-1.2:mother', lemma: 'mother', pos: '', sourceId: 'ngsl-1.2', sourceRank: '260' },
@@ -612,26 +615,185 @@ function batchIdsNotReservedForTheirBatch(root: string): string[] {
   return out;
 }
 
-// ═══ V. Versioning ═════════════════════════════════════════════════════════════
+// ═══ R. Rejected rows, reset and rebase (Phase 3B.1) ═══════════════════════════
 
-function promotable() {
+const withStates = (g: ReturnType<typeof goodBatch>, states: Record<string, St.RowState>) =>
+  ({ ...g, meta: { ...g.meta, rows: Object.fromEntries(Object.entries(g.meta.rows).map(([id, r]) => [id, states[id] ? { state: states[id], contentHash: '' } : r])) } });
+
+test('R1 rejected rows: content checks skipped, id and ledger still checked', () => {
+  ok((St.ROW_STATES as readonly string[]).includes('rejected'), 'rejected is a row state');
+  const g = goodBatch();
+  const blanked = {
+    ...withStates(g, { s5: 'rejected' }),
+    coreRows: g.coreRows.map(r => (r.id === '5' ? { ...r, gloss: '', example: '', level: '', lemma: 'pencil', pos: 'noun' } : r)),
+    tr: g.tr.filter(p => p.senseId !== 's5'),
+  };
+  const r = St.validateBatch(validateInput(blanked));
+  eq(r.errors, [], 'a rejected row needs no content, no pack row, and may even overlap the core');
+  eq(r.stats.byState, { generated: 1, rejected: 1 }, 'counted');
+  eq(r.stats.coverage.tr, 1, 'coverage over the rows that will be promoted');
+  ok(codes(St.validateBatch(validateInput({ ...blanked, ledger: blanked.ledger.map(l => (l.id === 5 ? { ...l, batch: 'other' } : l)) }))).includes('LEDGER_NOT_RESERVED'), 'its id must still be reserved for the batch');
+  ok(codes(St.validateBatch(validateInput({ ...blanked, coreRows: blanked.coreRows.map(x => (x.id === '5' ? { ...x, id: '100000' } : x)) }))).includes('ID_RANGE'), 'its id is still range-checked');
+});
+
+test('R2 promotion with a rejected row: refuses pending/generated, appends only reviewed rows, retires rejected ids; ids never reused', () => {
+  const p = promotable();
+  const rejectedMeta = { ...p.batch.meta, rows: { ...p.batch.meta.rows, s5: { state: 'rejected' as St.RowState, contentHash: '' } } };
+  const tr = p.batch.packRows.tr;
+  const v = St.validateBatch(validateInput({ meta: rejectedMeta, coreRows: p.batch.rows, tr, ledger: p.ledger }));
+  eq(v.errors, [], 'validates');
+  const packs = [{ ...p.packs[0], senseIds: ['s1', 's2', 's4'] }];
+  const r = V.promoteBatch(p.core, p.ledger, { ...p.batch, meta: rejectedMeta }, packs, ['tr'], p.selectionSourceIds, v);
+  if (!r.ok) throw new Error(`refused: ${r.errors.join('; ')}`);
+  eq(r.rows.map(x => x.id), ['1', '2', '4'], 'the rejected row is not appended; packs need no meaning for it');
+  eq(r.ledger.filter(x => x.batch === 'b1').map(x => [x.id, x.state, x.note]), [[4, 'active', 'candidate:ngsl-1.2:mother'], [5, 'retired', 'rejected:b1']], 'rejected id retired with its note');
+  eq(L.compareLedgers(L.serializeLedger(p.ledger), L.serializeLedger(r.ledger)), [], 'ledger:check passes');
+  ok(L.allocateForBatch(r.ledger, 'b2', ['editorial:light:verb']).ids[0] > 5, 'after promotion the key gets a fresh id, never 5');
+  throws(() => L.allocateForBatch(p.ledger, 'b2', ['editorial:light:verb']), /already reserved/, 'before promotion a rejected key is still reserved: no other batch gets it');
+  throws(() => L.allocateForBatch(p.ledger, 'b1', ['ngsl-1.2:mother', 'editorial:other']), /b1/, 'no other key in the same batch takes the rejected id');
+  for (const state of ['pending', 'generated'] as St.RowState[]) {
+    const m = { ...rejectedMeta, rows: { ...rejectedMeta.rows, s4: { state, contentHash: '' } } };
+    const vv = St.validateBatch(validateInput({ meta: m, coreRows: p.batch.rows, tr, ledger: p.ledger }));
+    const rr = V.promoteBatch(p.core, p.ledger, { ...p.batch, meta: m }, packs, ['tr'], p.selectionSourceIds, vv);
+    ok(!rr.ok && rr.errors.some(e => /NOT_REVIEWED/.test(e)), `${state}: refused`);
+  }
+  const allRejected = { ...rejectedMeta, rows: { s4: { state: 'rejected' as St.RowState, contentHash: '' }, s5: { state: 'rejected' as St.RowState, contentHash: '' } } };
+  const ar = V.promoteBatch(p.core, p.ledger, { ...p.batch, meta: allRejected }, [{ ...p.packs[0], senseIds: ['s1', 's2'] }], ['tr'], p.selectionSourceIds,
+    St.validateBatch(validateInput({ meta: allRejected, coreRows: p.batch.rows, tr, ledger: p.ledger })));
+  ok(!ar.ok && ar.errors.some(e => /EMPTY/.test(e)), 'a batch with nothing but rejected rows is not a promotion');
+});
+
+test('R3 reset and reject: state moves, content files untouched, same id after regeneration', () => {
+  const g = goodBatch();
+  const rejected = St.setRowState(g.meta, 's5', 'reject');
+  eq(rejected.rows.s5, { state: 'rejected', contentHash: '' }, 'rejected');
+  eq(g.meta.rows.s5.state, 'generated', 'input not mutated');
+  const reset = St.setRowState(rejected, 's5', 'reset');
+  eq(reset.rows.s5, { state: 'pending', contentHash: '' }, 'back to pending');
+  const reviewed = { ...g.meta, rows: { ...g.meta.rows, s4: { state: 'reviewed' as St.RowState, contentHash: 'a'.repeat(64) } } };
+  eq(St.setRowState(reviewed, 's4', 'reset').rows.s4, { state: 'pending', contentHash: '' }, 'a reviewed row can be reset; its hash is cleared');
+  throws(() => St.setRowState(reset, 's5', 'reset'), /pending/, 'a pending row is not reset');
+  throws(() => St.setRowState(rejected, 's5', 'reject'), /rejected/, 'already rejected');
+  throws(() => St.setRowState(g.meta, 's99', 'reject'), /s99/, 'unknown sense');
+  const regenerated = { ...g, meta: { ...reset, rows: { ...reset.rows, s5: { state: 'generated' as St.RowState, contentHash: '' } } } };
+  const v = St.validateBatch(validateInput(regenerated));
+  eq(v.errors, [], 'regenerated row validates');
+  eq(regenerated.coreRows.map(r => r.id), ['4', '5'], 'same ids');
+
+  const dir = tempRoot();
+  try {
+    const a = run('staging.ts', ['new', 'r3-a', '--lemmas', 'zebra,giraffe', '--root', dir]);
+    eq(a.status, 0, `staging:new: ${a.stdout}${a.stderr}`);
+    const bdir = path.join(dir, 'content', 'staging', 'r3-a');
+    const files = () => Object.fromEntries(['core.csv', 'tr.csv'].map(f => [f, fs.readFileSync(path.join(bdir, f), 'utf8')]));
+    const ledgerText = () => fs.readFileSync(path.join(dir, C.CORE_PATHS.ledgerCsv), 'utf8');
+    const before = { files: files(), ledger: ledgerText() };
+    const sid = `s${St.parseStagedCore(before.files['core.csv']).rows[0].id}`;
+    const rej = run('staging.ts', ['reject', 'r3-a', sid, '--root', dir]);
+    eq(rej.status, 0, `staging:reject: ${rej.stdout}${rej.stderr}`);
+    eq(JSON.parse(fs.readFileSync(path.join(bdir, 'batch.json'), 'utf8')).rows[sid].state, 'rejected', 'batch.json updated');
+    eq(run('staging.ts', ['validate', 'r3-a', '--root', dir]).status, 0, 'validates with a rejected row');
+    const rs = run('staging.ts', ['reset', 'r3-a', sid, '--root', dir]);
+    eq(rs.status, 0, `staging:reset: ${rs.stdout}${rs.stderr}`);
+    eq(JSON.parse(fs.readFileSync(path.join(bdir, 'batch.json'), 'utf8')).rows[sid], { state: 'pending', contentHash: '' }, 'pending again');
+    eq(files(), before.files, 'content files untouched');
+    eq(ledgerText(), before.ledger, 'ledger untouched: the id stays with the row');
+    eq(run('staging.ts', ['reset', 'r3-a', sid, '--root', dir]).status, 1, 'resetting a pending row fails');
+    eq(run('staging.ts', ['reject', 'r3-a', 's1', '--root', dir]).status, 1, 'a sense of another batch');
+    eq(run('staging.ts', ['reject', '../core', sid, '--root', dir]).status, 1, 'a bad batch id');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('R4 rebaseBatch: a batch moves to the current core only when it validates; reviewed rows keep review only with an unchanged hash', () => {
   const g = goodBatch();
   const hashes = Object.fromEntries(g.coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: g.tr.find(p => p.senseId === `s${r.id}`) })]));
+  const reviewed = { ...g, meta: { ...g.meta, rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, { state: 'reviewed' as St.RowState, contentHash: h }])) } };
+  const NEXT = '8';
+  const at = '2026-12-17T12:00:00.000Z';
+  ok(codes(St.validateBatch(validateInput(reviewed, { coreVersion: NEXT }))).includes('STALE_CORE'), 'stale before the rebase');
+  const r = St.rebaseBatch(validateInput(reviewed, { coreVersion: NEXT }), at);
+  if (!r.ok) throw new Error(`refused: ${JSON.stringify(r.errors)}`);
+  eq(r.meta.coreVersion, NEXT, 'coreVersion moved');
+  eq(r.meta.coreHistory, [{ from: FX_VERSION, to: NEXT, at }], 'history recorded');
+  eq(Object.values(r.meta.rows).map(x => x.state), ['reviewed', 'reviewed'], 'unchanged reviewed rows stay reviewed');
+  eq(St.validateBatch(validateInput({ ...reviewed, meta: r.meta }, { coreVersion: NEXT })).errors, [], 'validates against the new core');
+
+  const edited = { ...reviewed, tr: reviewed.tr.map((p, i) => (i === 0 ? { ...p, meaning: 'annecik' } : p)) };
+  const e = St.rebaseBatch(validateInput(edited, { coreVersion: NEXT }), at);
+  if (!e.ok) throw new Error(`refused: ${JSON.stringify(e.errors)}`);
+  eq([e.meta.rows.s4, e.meta.rows.s5.state], [{ state: 'generated', contentHash: '' }, 'reviewed'], 'a row changed since review goes back to generated');
+
+  const twice = St.rebaseBatch(validateInput({ ...reviewed, meta: r.meta }, { coreVersion: '9' }), at);
+  ok(twice.ok && twice.meta.coreHistory!.length === 2, 'history appends');
+  const bad = St.rebaseBatch(validateInput({ ...reviewed, coreRows: reviewed.coreRows.map((c, i) => (i === 0 ? { ...c, level: 'trivial' } : c)) }, { coreVersion: NEXT }), at);
+  ok(!bad.ok && bad.errors.some(x => x.code === 'SCHEMA'), 'refused when the batch has errors against the current core');
+  const conflict = St.rebaseBatch(validateInput(reviewed, { coreVersion: NEXT, activeCoreRows: [...ACTIVE, crow({ id: '3', lemma: 'mother', pos: 'noun', example: 'My mother is kind.' })] }), at);
+  ok(!conflict.ok && conflict.errors.some(x => x.code === 'ACTIVE_OVERLAP'), 'refused when the new core now contains the sense');
+  const current = St.rebaseBatch(validateInput(reviewed), at);
+  ok(!current.ok && current.errors.some(x => /already/.test(x.message)), 'already on the current core');
+  ok(codes(St.validateBatch(validateInput({ ...reviewed, meta: { ...r.meta, coreHistory: [{ from: 1 }] as never } }, { coreVersion: NEXT }))).includes('BATCH_JSON'), 'coreHistory shape is checked');
+
+  const dir = tempRoot();
+  try {
+    eq(run('staging.ts', ['new', 'r4-a', '--lemmas', 'zebra', '--root', dir]).status, 0, 'staging:new');
+    const cj = path.join(dir, C.CORE_PATHS.coreJson);
+    const coreJson = JSON.parse(fs.readFileSync(cj, 'utf8'));
+    const old = coreJson.coreVersion;
+    coreJson.coreVersion = V.bumpCoreVersion(old);
+    fs.writeFileSync(cj, JSON.stringify(coreJson, null, 2) + '\n');
+    const stale = run('staging.ts', ['validate', 'r4-a', '--root', dir]);
+    eq(stale.status, 1, 'stale after the core bump');
+    ok(/STALE_CORE/.test(stale.stdout), 'names STALE_CORE');
+    const rb = run('staging.ts', ['rebase', 'r4-a', '--root', dir]);
+    eq(rb.status, 0, `staging:rebase: ${rb.stdout}${rb.stderr}`);
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, 'content', 'staging', 'r4-a', 'batch.json'), 'utf8'));
+    eq([meta.coreVersion, meta.coreHistory.map((h: { from: string; to: string }) => [h.from, h.to])], [coreJson.coreVersion, [[old, coreJson.coreVersion]]], 'batch.json rebased');
+    eq(run('staging.ts', ['validate', 'r4-a', '--root', dir]).status, 0, 'validates after the rebase');
+    eq(run('staging.ts', ['rebase', 'r4-a', '--root', dir]).status, 1, 'a second rebase onto the same core is refused');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ═══ V. Versioning ═════════════════════════════════════════════════════════════
+
+/** goodBatch with light (verb) renamed to lamp and both rows reviewed, validated for real against ACTIVE. */
+function promotable() {
+  const g = goodBatch();
+  const coreRows = g.coreRows.map(r => (r.lemma === 'light' ? { ...r, lemma: 'lamp', candidateKey: 'editorial:lamp', example: 'The lamp is on.', pos: 'noun', gloss: 'a device that gives light' } : r));
+  const tr = g.tr.map(p => {
+    const c = coreRows.find(r => `s${r.id}` === p.senseId)!;
+    return c.lemma === 'lamp' ? { ...p, word: 'lamp', partOfSpeech: 'noun', example: c.example, meaning: 'lamba', exampleTranslation: 'Lamba açık.' } : p;
+  });
+  const hashes = Object.fromEntries(coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: tr.find(p => p.senseId === `s${r.id}`) })]));
   const meta: St.BatchMeta = { ...g.meta, reviewStatus: 'reviewed', rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, { state: 'reviewed' as St.RowState, contentHash: h }])) };
-  const coreRows = g.coreRows.map(r => (r.lemma === 'light' ? { ...r, lemma: 'lamp', candidateKey: 'editorial:lamp', example: 'The lamp is on.', pos: 'noun' } : r));
+  const validation: St.ValidateResult | undefined = St.validateBatch(validateInput({ meta, coreRows, tr, ledger: g.ledger }));
   return {
     core: { coreVersion: FX_VERSION, rows: ACTIVE },
     ledger: g.ledger,
-    batch: { meta, rows: coreRows },
-    packs: [{ lang: 'tr', coreVersion: '8', senseIds: ['s1', 's2', 's4', 's5'] }],
+    batch: { meta, rows: coreRows, packRows: { tr } as Record<string, SenseRow[]>, stagedPackMeta: {} as Record<string, string> },
+    packs: [{ lang: 'tr', coreVersion: '8', senseIds: ['s1', 's2', 's4', 's5'], packVersion: 'tr-fx.2', currentPackVersion: 'tr-fx.1' }] as V.PackReadiness[],
+    requiredPackLangs: ['tr'],
     selectionSourceIds: new Set(['ngsl-1.2']),
-    validation: { errors: [], warnings: [{ code: 'MULTI_SENSE', message: 'a warning does not block' }], stats: { rows: 2, byState: { reviewed: 2 }, coverage: { tr: 1 } } } as St.ValidateResult | undefined,
+    validation,
   };
 }
+type Promotable = ReturnType<typeof promotable>;
+const promote = (p: Promotable) => V.promoteBatch(p.core, p.ledger, p.batch, p.packs, p.requiredPackLangs, p.selectionSourceIds, p.validation as St.ValidateResult);
+const refuse = (mut: (p: Promotable) => void, re: RegExp, label: string) => {
+  const p = promotable();
+  mut(p);
+  const r = promote(p);
+  ok(!r.ok, `${label}: promoted`);
+  if (!r.ok) ok(r.errors.some(e => re.test(e)), `${label}: ${JSON.stringify(r.errors)}`);
+};
 
 test('V1 promoteBatch: append-only, coreVersion bumped, ledger reserved→active', () => {
   const p = promotable();
-  const r = V.promoteBatch(p.core, p.ledger, p.batch, p.packs, p.selectionSourceIds, p.validation as St.ValidateResult);
+  eq(p.validation!.errors, [], 'the fixture batch validates');
+  const r = promote(p);
   if (!r.ok) throw new Error(`refused: ${r.errors.join('; ')}`);
   eq(r.coreVersion, '8', 'bumped');
   eq(r.rows.map(x => x.id), ['1', '2', '4', '5'], 'appended in id order');
@@ -646,13 +808,6 @@ test('V1 promoteBatch: append-only, coreVersion bumped, ledger reserved→active
 });
 
 test('V2 promoteBatch refuses: pack not ready for the new version, missing senses, unreviewed rows, stale batch, unreserved id', () => {
-  const refuse = (mut: (p: ReturnType<typeof promotable>) => void, re: RegExp, label: string) => {
-    const p = promotable();
-    mut(p);
-    const r = V.promoteBatch(p.core, p.ledger, p.batch, p.packs, p.selectionSourceIds, p.validation as St.ValidateResult);
-    ok(!r.ok, `${label}: promoted`);
-    if (!r.ok) ok(r.errors.some(e => re.test(e)), `${label}: ${JSON.stringify(r.errors)}`);
-  };
   refuse(p => { p.packs[0].coreVersion = FX_VERSION; }, /PACK_NOT_READY/, 'pack still marked for the old core');
   refuse(p => { p.packs[0].senseIds = ['s1', 's2', 's4']; }, /PACK_COVERAGE.*s5/, 'pack misses a new sense');
   refuse(p => { p.batch.meta.rows.s4 = { ...p.batch.meta.rows.s4, state: 'generated' }; }, /NOT_REVIEWED/, 'unreviewed row');
@@ -662,6 +817,120 @@ test('V2 promoteBatch refuses: pack not ready for the new version, missing sense
   refuse(p => { p.validation = undefined; }, /VALIDATION/, 'no staging:validate result');
   refuse(p => { p.validation = { ...p.validation!, errors: [{ code: 'CHANGED_AFTER_REVIEW', message: 'x', senseId: 's4' }] }; }, /VALIDATION.*CHANGED_AFTER_REVIEW/, 'staging:validate found errors');
   refuse(p => { p.validation = { warnings: [] } as unknown as St.ValidateResult; }, /VALIDATION/, 'malformed validation result');
+});
+
+test('V4 promotion is bound to the validated content: a changed batch or core after validation is STALE_VALIDATION', () => {
+  const p = promotable();
+  const v = p.validation!;
+  eq(Object.keys(v.validated).sort(), ['batch', 'core', 'coreVersion'], 'validateBatch reports what it validated');
+  eq(v.validated.coreVersion, FX_VERSION, 'core version');
+  eq(v.validated.core, St.coreFingerprint(FX_VERSION, ACTIVE), 'core fingerprint');
+  eq(v.validated.batch, St.batchFingerprint({ meta: p.batch.meta, rows: p.batch.rows, packRows: p.batch.packRows, stagedPackMeta: {} }), 'batch fingerprint = the promoted content');
+  ok(/^[0-9a-f]{64}$/.test(v.validated.batch) && /^[0-9a-f]{64}$/.test(v.validated.core), 'sha256');
+  refuse(p => { p.batch.packRows = { tr: p.batch.packRows.tr.map((r, i) => (i === 0 ? { ...r, meaning: 'annecik' } : r)) }; }, /STALE_VALIDATION/, 'a pack meaning edited after validation');
+  refuse(p => { p.batch.rows = p.batch.rows.map((r, i) => (i === 0 ? { ...r, gloss: 'a parent' } : r)); }, /STALE_VALIDATION/, 'an English gloss edited after validation');
+  refuse(p => {
+    // a reviewer could also refresh the contentHash: the old validation still does not fit
+    p.batch.rows = p.batch.rows.map((r, i) => (i === 0 ? { ...r, gloss: 'a parent' } : r));
+    const sid = `s${p.batch.rows[0].id}`;
+    p.batch.meta.rows[sid] = { state: 'reviewed', contentHash: St.contentHash(p.batch.rows[0], { tr: p.batch.packRows.tr.find(x => x.senseId === sid) }) };
+  }, /STALE_VALIDATION/, 'modified batch with matching hashes and an old validation result');
+  refuse(p => { p.batch.meta.reviewStatus = 'generated'; }, /STALE_VALIDATION/, 'batch.json edited after validation');
+  refuse(p => { p.batch.stagedPackMeta = { es: '{}' }; }, /STALE_VALIDATION/, 'a staged meta added after validation');
+  refuse(p => { p.core = { ...p.core, rows: p.core.rows.map((r, i) => (i === 0 ? { ...r, example: 'I draw with a pencil.' } : r)) }; }, /STALE_VALIDATION/, 'validated against other core rows');
+  refuse(p => { p.validation = { ...p.validation!, validated: { ...p.validation!.validated, coreVersion: '6' } }; }, /STALE_VALIDATION/, 'validated against another core version');
+  refuse(p => { p.validation = { errors: [], warnings: [], stats: p.validation!.stats } as unknown as St.ValidateResult; }, /STALE_VALIDATION|VALIDATION/, 'a result without a fingerprint');
+});
+
+test('V5 packs: every required pack must be ready for the new version with a new packVersion', () => {
+  refuse(p => { p.packs = []; }, /PACK_MISSING.*tr/, 'the required tr pack is not in the readiness list');
+  refuse(p => { p.packs = [{ ...p.packs[0], lang: 'es' }]; }, /PACK_MISSING.*tr/, 'another language does not stand in for tr');
+  refuse(p => { p.requiredPackLangs = []; }, /PACK/, 'no required languages given');
+  refuse(p => { p.packs[0].packVersion = p.packs[0].currentPackVersion; }, /PACK_VERSION.*tr/, 'packVersion unchanged');
+  refuse(p => { p.packs[0].packVersion = ''; }, /PACK_VERSION/, 'empty packVersion');
+  refuse(p => { p.packs = [p.packs[0], { ...p.packs[0] }]; }, /PACK/, 'a language listed twice');
+  refuse(p => { p.requiredPackLangs = ['tr', 'es']; p.packs = [...p.packs, { ...p.packs[0], lang: 'es', senseIds: ['s1', 's2', 's4'] }]; }, /PACK_COVERAGE.*es.*s5/, 'a second required pack with a gap');
+  eq(St.activePackLangs(ROOT), ['tr'], 'the required list on disk today: tr');
+});
+
+test('V6 rollbackBatch: senses removed, ledger active→retired (rollback:<batch>), coreVersion bumped, ids never reused; ledger:check passes', () => {
+  const p = promotable();
+  const promoted = promote(p);
+  if (!promoted.ok) throw new Error(`refused: ${promoted.errors.join('; ')}`);
+  const packs = [{ lang: 'tr', senseIds: ['s1', 's2', 's4', 's5'] }, { lang: 'es', senseIds: ['s1', 's4'] }];
+  const r = V.rollbackBatch({ coreVersion: promoted.coreVersion, rows: promoted.rows }, promoted.ledger, 'b1', packs);
+  if (!r.ok) throw new Error(`refused: ${r.errors.join('; ')}`);
+  eq(r.rows, ACTIVE, 'the batch senses are gone, the rest byte-identical');
+  eq(r.coreVersion, '9', 'coreVersion bumped again (never back to 7)');
+  eq(r.dropFromPacks, { tr: ['s4', 's5'], es: ['s4'] }, 'pack senseIds to drop');
+  eq(r.ledger.filter(x => x.batch === 'b1').map(x => [x.id, x.state, x.note]), [[4, 'retired', 'rollback:b1'], [5, 'retired', 'rollback:b1']], 'ledger rows retired');
+  eq(r.ledger.filter(x => x.batch !== 'b1'), promoted.ledger.filter(x => x.batch !== 'b1'), 'other ledger rows untouched');
+  const csv = L.serializeLedger;
+  eq(L.compareLedgers(csv(promoted.ledger), csv(r.ledger)), [], 'ledger:check: promoted base → rolled back head');
+  eq(L.compareLedgers(csv(p.ledger), csv(r.ledger)), [], 'ledger:check: pre-promotion base → rolled back head');
+  eq(L.crossCheckCore(r.ledger, r.rows.map(x => Number(x.id))), [], 'core ↔ ledger');
+  ok(L.compareLedgers(csv(promoted.ledger), csv(p.ledger)).some(m => /active → reserved/.test(m)), 'a git revert once on the base is refused by ledger:check (why rollbackBatch exists)');
+  const next = L.allocateForBatch(r.ledger, 'b2', ['ngsl-1.2:mother']);
+  ok(next.ids[0] > 5, `a rolled-back id is never handed out again (got ${next.ids})`);
+  const again = V.rollbackBatch({ coreVersion: r.coreVersion, rows: r.rows }, r.ledger, 'b1', packs);
+  ok(!again.ok && again.errors.some(e => /b1/.test(e)), `nothing left to roll back: ${JSON.stringify(again.errors)}`);
+  ok(!V.rollbackBatch({ coreVersion: promoted.coreVersion, rows: promoted.rows }, promoted.ledger, 'nope', packs).ok, 'unknown batch');
+});
+
+test('V7 second sense: allowed with its own id when every sense of the lemma has a distinct gloss; promotion accepts it', () => {
+  const sel = new Set(['ngsl-1.2']);
+  const light = crow({ id: '2', lemma: 'light', pos: 'noun', gloss: 'the brightness that lets us see', example: 'The light in the room is warm.' });
+  const lightVerb = crow({ id: '5', lemma: 'light', pos: 'verb', gloss: 'to make something start burning', example: 'They are lighting candles on the table.' });
+  eq(C.validateCore([crow({ id: '1' }), light, lightVerb], sel), [], 'two senses, two distinct glosses');
+  eq(C.validateCore([light, crow({ id: '6', lemma: 'light', pos: 'noun', gloss: 'a lamp or other source of light', example: 'Turn on the light, please.' })], sel), [], 'same pos, different gloss');
+  ok(C.validateCore([light, { ...lightVerb, gloss: '' }], sel).some(m => /gloss/.test(m)), 'a repeated lemma without a gloss');
+  ok(C.validateCore([{ ...light, gloss: '' }, lightVerb], sel).some(m => /gloss/.test(m)), 'the first sense needs one too');
+  ok(C.validateCore([light, { ...lightVerb, gloss: '  The Brightness   that lets us SEE ' .trim() }], sel).some(m => /gloss|duplicate/.test(m)), 'glosses equal ignoring case and spaces');
+  ok(C.validateCore([light, { ...light, id: '7' }], sel).some(m => /duplicate/.test(m)), 'same lemma + pos + gloss is a duplicate');
+
+  const p = promotable();
+  const core = ACTIVE.map(r => (r.lemma === 'light' ? light : r));
+  const g = goodBatch();
+  const coreRows = g.coreRows.map(r => (r.lemma === 'light' ? { ...r, gloss: lightVerb.gloss } : r));
+  const hashes = Object.fromEntries(coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: g.tr.find(x => x.senseId === `s${r.id}`) })]));
+  const meta: St.BatchMeta = { ...g.meta, reviewStatus: 'reviewed', rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, { state: 'reviewed' as St.RowState, contentHash: h }])) };
+  const validation = St.validateBatch(validateInput({ meta, coreRows, tr: g.tr, ledger: g.ledger }, { activeCoreRows: core }));
+  eq(validation.errors, [], 'staging accepts the second sense');
+  const w = validation.warnings.find(x => x.code === 'MULTI_SENSE');
+  ok(w && /gloss/.test(w.message) && !/one sense per lemma/.test(w.message), `MULTI_SENSE stays a warning and states the gloss rule: ${w?.message}`);
+  const r = V.promoteBatch({ coreVersion: FX_VERSION, rows: core }, g.ledger, { meta, rows: coreRows, packRows: { tr: g.tr }, stagedPackMeta: {} }, p.packs, ['tr'], sel, validation);
+  if (!r.ok) throw new Error(`refused: ${r.errors.join('; ')}`);
+  eq(r.rows.filter(x => x.lemma === 'light').map(x => [x.id, x.pos]), [['2', 'noun'], ['5', 'verb']], 'both senses in the core, each with its own id');
+  const noGloss = V.promoteBatch({ coreVersion: FX_VERSION, rows: ACTIVE }, g.ledger, { meta, rows: coreRows, packRows: { tr: g.tr }, stagedPackMeta: {} }, p.packs, ['tr'], sel,
+    St.validateBatch(validateInput({ meta, coreRows, tr: g.tr, ledger: g.ledger })));
+  ok(!noGloss.ok && noGloss.errors.some(e => /CORE.*gloss/.test(e)), `the active sense has no gloss: refused: ${JSON.stringify(noGloss.errors)}`);
+});
+
+test('V8 two senses of one lemma never share a quiz question or a Word Match round; validate:vocab allows a second sense with its own meaning', () => {
+  const base = vocabulary.filter(w => w.level === 'easy').slice(0, 40);
+  const a: Word = { ...base[0], id: 90001, word: 'light', translation: 'ışık', partOfSpeech: 'noun' };
+  const b: Word = { ...base[0], id: 90002, word: 'light', translation: 'yakmak', partOfSpeech: 'verb' };
+  ok(wordsConflict(a, b), 'the same English word conflicts');
+  const pool = [a, b, ...base];
+  for (let seed = 1; seed <= 200; seed++) {
+    const rng = mulberry32(seed);
+    for (const q of generateQuiz([a, b], 'easy', pool, { rng, directionFor: () => (seed % 2 ? 'term-meaning' : 'meaning-term') })) {
+      const other = q.word.id === a.id ? b : a;
+      const ok1 = q.direction === 'term-meaning' ? !q.options.includes(other.translation) : q.options.filter(o => o === 'light').length === 1;
+      ok(ok1, `seed ${seed}: the ${q.word.translation} question offers the other sense: ${JSON.stringify(q.options)}`);
+    }
+    const round = buildRound(pool, { size: 6, seed });
+    ok(round !== null && !(round.pairs.some(x => x.id === a.id) && round.pairs.some(x => x.id === b.id)), `seed ${seed}: both senses in one round`);
+  }
+  const words = [
+    { id: 1, word: 'light', translation: 'ışık' },
+    { id: 2, word: 'Light', translation: 'yakmak' },
+    { id: 3, word: 'book', translation: 'kitap' },
+    { id: 4, word: 'book ', translation: 'Kitap' },
+  ];
+  const d = C.duplicateWords(words);
+  eq(d.duplicates.map(x => [x.id, x.conflictsWithId]), [[4, 3]], 'same word, same meaning: a duplicate');
+  eq(d.secondSenses.map(x => [x.id, x.firstId]), [[2, 1]], 'same word, another meaning: a second sense, not an error');
 });
 
 test('V3 coreDelta: added, changed (re-review), retired', () => {
