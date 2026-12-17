@@ -133,15 +133,48 @@ kapanmadı**; teknik kapılar ayrı.
   `test:content`.
 - Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
 
-### Phase 3B — International Content Production
+### Phase 3B.0 — Scalable Vocabulary Engine & Content Pipeline
 
-**Durum: BAŞLAMADI** — ayrı talimat bekliyor. Her dil (es, pt-BR, fr, de; Türkçe doğrulaması)
-ayrı üretim + bağımsız dil incelemesi görevi. Ön koşul: İngilizce örnek cümlelerin lisans
-durumu (örnek **çevirileri** onu bekler); kelime anlamları `draft` olarak üretilebilir.
+**Durum (2026-12-17): GELİŞTİRİLDİ — draft PR #25, merge edilmedi.** (Önceki "Phase 3B
+International Content Production" talimatının yerini aldı.) Ayrıntı: `docs/vocabulary-pipeline.md`.
+
+- Kanonik İngilizce çekirdek (`content/core/`) + dil paketleri (`content/packs/<lang>/`),
+  kayıpsız geçiş (`vocabulary.ts` byte byte aynı üretildi); `content/vocabulary.csv` kaldırıldı.
+- Kaynak kaydı (sha256, lisans, kullanım): NGSL 1.2, NGSL-GR 1.0, CEFR-J 1.6 (yalnızca referans),
+  OEWN (kullanılmıyor). Ayarlar → **Kaynaklar ve Lisanslar** kayıttan üretilir.
+- Aday motoru: 3 katman, açıklanabilir sınıflar, bağlam adayları dışlanmaz. Gerçek sayı:
+  NGSL'den bugün staging'e alınabilecek **1.882** hazır aday → çekirdekle **2.882**;
+  3.000 için NGSL-GR'nin lisans incelemesiyle seçime açılması gerekir.
+- Stabil id defteri (emekli id yeniden kullanılmaz, üst sınır 99.999), staging batch'leri,
+  append-only sürümleme (`promoteBatch`, `coreDelta`) — sürümleme gerçek veride çalıştırılmadı.
+- EAS `production` **ve `testflight`** profilleri fail-closed içerik kapısından geçer (bugün
+  engelli; testflight'ı kapsamak geri alınabilir ürün kararı). CI: `staging:validate` +
+  `ledger:check` (defter append-only).
+- Pilot: 50 NGSL kelimesi, tr + es, `content/staging/pilot-001/` — aktif havuzda değil.
+  Bağımsız AI incelemesi (aynı model ailesi): 22 sorunsuz / 26 küçük / 2 düzeltme / 0 ret;
+  düzeltmeler uygulandı, satırlar `generated` (insan incelemesi yok).
+- Güvenlik incelemesi: 3 önemli + 12 küçük bulgu düzeltildi, test-önce (kırmızı → yeşil).
+- Simulator QA: TR akışları + Kaynaklar ve Lisanslar (açık/koyu, TR/EN, büyük metin, linkler,
+  erişilebilirlik rolleri) PASS.
+- Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.1 — English Core Expansion
+
+**Durum: BAŞLAMADI.** Girdi: hedefli düzeltme listesi (`docs/content-inventory.md` §4) —
+id 1, 7, 441 örnek cümleleri; 183 Türkçe anlamın belgelenmiş doğrulaması; mevcut 1.000
+kelimenin `gloss` alanı; CEFR etiketlerinin yöntem notu / yeniden tabanlanması. Sonra
+staging batch'leriyle ~3.000 kelimeye büyüme (insan incelemesi + promotion). Toplu yeniden
+üretim yok.
+
+### Phase 3B.2 — Multilingual Content Production
+
+**Durum: BAŞLAMADI.** es, pt-BR, fr, de paketleri (ve Türkçe doğrulaması) dil başına ayrı
+üretim + bağımsız dil incelemesi; `pack:generate`. Ön koşul: 3B.1'in çekirdek sürümü.
 
 ### Phase 3C — Localization & Global QA
 
-**Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz.
+**Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz. Phase 4+
+değişmedi.
 
 ## Phase 4 — Gamification & Engagement
 

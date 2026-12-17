@@ -1,13 +1,21 @@
 # İçerik, Kaynak ve Lisans Envanteri
 
 **Tarih:** 2026-12-15 (WordSwipe Global, Phase 1) · **Güncelleme:** 2026-12-16 (Phase 3A —
-kaynak ve lisans araştırması; kanıt ve URL'ler: `docs/content-sources-and-licences.md`).
+kaynak ve lisans araştırması; kanıt ve URL'ler: `docs/content-sources-and-licences.md`) ·
+**Güncelleme:** 2026-12-17 (Phase 3B.0 — köken kanıtı, kanonik çekirdek, hedefli düzeltme
+listesi §4).
 **Kural:** kaynağı ve lisansı belgelenmemiş
 içerik **yayın blokeridir**. Bu belge blokerleri kaydeder; hiçbirini çözdüğünü iddia etmez.
 
 Ölçüm komutu: `src/data/vocabulary.ts` üzerinde bir `tsx` betiği (bu oturumda koşuldu; sayılar
-aşağıda). Üretim zinciri: `content/vocabulary.csv` → `npm run vocab:generate` →
-`src/data/vocabulary.ts` (oluşturulan blok elle düzenlenmez).
+aşağıda). Üretim zinciri (Phase 3B.0'dan beri): `content/core/senses.csv` (İngilizce) +
+`content/packs/tr/` (Türkçe) → `npm run vocab:generate -- --write` → `src/data/vocabulary.ts`
+(oluşturulan blok elle düzenlenmez). `content/vocabulary.csv` kaldırıldı. Ayrıntı:
+`docs/vocabulary-pipeline.md`.
+
+> §1 tablosu Phase 3A durumudur. 2026-12-17 köken kanıtı (997/3 örnek, 817/183 anlam,
+> 1.000/0 örnek çevirisi, CEFR = Claude tahmini) `docs/content-sources-and-licences.md` §0'da;
+> NGSL atfı artık uygulamada (Ayarlar → Kaynaklar ve Lisanslar). Lisans blokerleri **açık**.
 
 ---
 
@@ -60,3 +68,19 @@ kimliği / `senseId`) Phase 2'nin işidir: `docs/language-architecture.md`.
 4. Yeni diller aynı sütunlarla `content/packs/<lang>/meta.json` `sources` alanında izlenir
    (`docs/language-architecture.md` §8).
 5. Ticari yayın kapısı: `npm run validate:release-content` — bugün **exit 1**.
+
+## 4. Phase 3B.1 girdisi — hedefli düzeltme listesi (2026-12-17)
+
+Toplu değişiklik yok. Her madde satır düzeyinde, mevcut id ve `senseId` korunarak yapılır.
+Satırlar dosyadan makine ile bulunabilir; liste elle tutulmaz.
+
+| # | Ne | Kaç | Nasıl bulunur | Önerilen işlem |
+|---|---|---|---|---|
+| 1 | Kökeni belirsiz İngilizce örnek cümle | 3 (id 1 pencil, 7 car, 441 infection) | `content/core/senses.csv` → `exampleOrigin = unknown` | Ürün sahibi kendisinin yazdığını beyan eder (`human`) ya da belgelenmiş yöntemle yeniden yazılır; örnek çevirisi de yenilenir |
+| 2 | Kökeni belirsiz Türkçe anlam (2026-03 ilk set) | 183 | `content/packs/tr/senses.csv` → `source = legacy-2026-03` | Belgelenmiş doğrulama turu: bağımsız öneriyle karşılaştırma, fark varsa insan kararı; değişmeyenler yeni kaynak anahtarıyla "yeniden doğrulandı" olarak işaretlenir |
+| 3 | Mart dönemi `level` | 299 | `levelOrigin = unknown-2026-03` | Yöntem notu; CEFR ile birlikte yeniden değerlendirme (#5) |
+| 4 | İngilizce `gloss` (tanım) | 1.000 boş | `gloss = ''` | Yeni kelimelerle aynı stilde doldurulur (pilot örnek: `content/staging/pilot-001/core.csv`); çok anlamlı kelimelerde hangi sense'in öğretildiğini sabitler |
+| 5 | CEFR etiketleri | 1.000 (`cefrBasis = ai-estimate`) | — | CEFR-J ile 383/861 birebir (%44), 761 bir bant içinde; 139 kelime CEFR-J'de yok. Arayüzdeki CEFR aralığı "yaklaşık" sunulur ya da lisansı uygun bir listeye göre yeniden tabanlanır (CEFR-J'nin ticari koşulu çelişkili) |
+| 6 | Anlam çakışmaları | 83 grup (`CONFLICT` uyarısı) | `npm run pack:validate -- content/packs/tr` | Çekirdek büyürken daha belirgin anlam seçimi; motor zaten aynı tura koymuyor |
+
+Kapı: 1 ve 2 kapanmadan Türkçe paket `reviewed`/`verified` olamaz (`UNKNOWN_ORIGIN`).

@@ -1,4 +1,4 @@
-# İçerik Kaynakları ve Lisans Doğrulaması (Phase 3A)
+# İçerik Kaynakları ve Lisans Doğrulaması (Phase 3A, güncelleme Phase 3B.0)
 
 **Tarih:** 2026-12-16 · **Dal:** `feat/wordswipe-global-phase3` · **Taban:** `c0a262d`
 
@@ -17,7 +17,74 @@ Durum sözlüğü:
 
 ---
 
+## 0. Phase 3B.0 güncellemesi (2026-12-17)
+
+§1 ve §3, Phase 3A'nın (2026-12-16) git'e dayalı bulgularıdır. 2026-12-16'daki köken
+araştırması onları **Claude Code oturum kayıtlarıyla** genişletti. Güncel durum bu bölümdür.
+Hiçbir lisans sorunu kapanmadı; kökeni belgelenen içerik "üretim yöntemi kanıtlı" demektir,
+"hukuken temiz" değil.
+
+### 0.1 Mevcut 1.000 kelimenin kökeni — kanıt
+
+Kaynaklar: git geçmişi (`91920b9` … `fab86ee`), yerel Claude Code oturum günlüğü
+(2026-04-09 → 2026-11-30, içerik işlerinde `claude-sonnet-4-6`; sırlar maskelendi). Erişilemeyen:
+2026-03 oturum kayıtları (yerelde yok), ChatGPT konuşmaları (yerelde yok), Claude Mem (yok).
+
+| Alan | Kanıtlı (araç + tarih) | Kökeni belirsiz | Kayıt |
+|---|---|---|---|
+| İngilizce örnek cümle | **997** — Claude Sonnet 4.6, Claude Code (`Write`/Bash heredoc), 2026-04-24 → 05-26. id 480 ve 502 dahil: 2026-04-24 20:36–20:37'de Bash heredoc ile yazıldı (kaçışlı kesme işareti farkı) | **3** — id 1 (pencil), 7 (car), 441 (infection): ilk kez kullanıcı isteminde öneri olarak geçiyor (2026-05-16, 05-26) | `content/core/senses.csv` → `exampleOrigin` (`claude-documented` / `unknown`) |
+| Türkçe anlam | **817** — Claude (Nisan sonrası commit'ler + oturum) | **183** — 2026-03 ilk setten (`91920b9`) değişmeden kalan | `content/packs/tr/senses.csv` → `source` (`claude-code-2026` / `legacy-2026-03`) |
+| Türkçe örnek çevirisi | **1.000** — Claude, 2026-05-03 ve sonrası | 0 | aynı dosya; `legacy-2026-03` satırlarında not: "exampleTranslation source: claude-code-2026" |
+| İngilizce başlık kelime | 701 (NGSL ile seçim 500, Claude'a konu/seviye istemiyle 201) | 299 Mart kelimesi (temel kelimeler; liste kaynağı kayıtsız) | `sourceId` (`ngsl-1.2` 781 / `editorial` 219) |
+| `level` | 701 | 299 (`unknown-2026-03`) | `levelOrigin` |
+| CEFR | 1.000 — Claude tahmini (istemle), dış liste yok | 0 | `cefrBasis = ai-estimate` (1.000/1.000) |
+
+- **Ürün sahibi beyanı (destekleyici kanıt, eşleştirilmedi):** 2026-03-13'te ChatGPT ile
+  300 kelimelik (100/100/100) bir JSON/CSV hazırlandı. Dosya bulunamadığı için 183 anlamla
+  eşleştirilemedi; kaynak belirsiz kalır.
+- **Kopyalama taraması:** 32 cümlelik tabakalı örneklemde birebir web eşleşmesi yok. Bu,
+  özgünlük kanıtı değil; yalnızca kopyalamaya dair pozitif kanıt bulunamadığını gösterir.
+- **level ↔ CEFR:** tam bant eşlemesi (easy = A1/A2, medium = B1/B2, hard = C1/C2), iki dönemde
+  de. **CEFR-J 1.6 ile karşılaştırma (yalnızca referans):** 861 kelime eşleşti; 383'ü aynı
+  seviye (%44), 761'i bir bant içinde; 139 kelime CEFR-J'de yok; eşleşenlerden 45'i bizde
+  C1/C2 (CEFR-J yalnızca A1–B2 kapsar). Sonuç: CEFR etiketleri "yaklaşık zorluk"tur;
+  doğrulanmış CEFR iddiası yapılmaz.
+
+### 0.2 Kaynak kaydı (yeni kaynaklar dahil)
+
+Makine tarafından okunan kayıt: `content/sources/sources.json` (sha256 + boyut;
+`npm run sources:verify` CI'da).
+
+| Kaynak | Sürüm / sha256 | Lisans (birincil kaynaktan) | Karar |
+|---|---|---|---|
+| NGSL 1.2 | `2098bab8…` — yerel dosya resmî `/s/NGSL_12_stats.csv` ile **byte byte aynı** (2.809 lemma, Nisan 2023) | CC BY-SA 4.0. Ticari kullanım lisansın kendisinden; sitede "Permissions beyond the scope of this license may be available at charlie-browne.com" | `selection`; atıf uygulamada (Ayarlar → Kaynaklar ve Lisanslar). **ShareAlike yükümlülüğü açık** (aşağıda) |
+| NGSL-GR 1.0 (Browne & Culligan, 2024) | `5c4f7bb8…`, `/s/NGSL-GR_rank.csv` — 50 ek satır + 5.000; NGSL'in 2.808/2.809'unu içerir | CC BY-SA 4.0 | Depoda `content/sources/NGSL-GR_1.0_rank.csv`; `reference-only`. Seçime açmak lisans incelemesi ister |
+| CEFR-J Wordlist 1.6 (Tono, 2020-03-24) | `c837d2c0…` (zip, tek xlsx; ALL sayfası 7.801 madde, A1–B2) | **Çelişkili:** "free of charge for research and education as well as for commercial use, provided that appropriate citations are made" **ve** "In the case of commercial use, the necessary expenses will be charged after separate consultation." | **Yalnızca referans.** Depoya girmez (gitignore'daki önbellek), uygulamaya girmez, sıralamayı etkilemez. Akademik doğrulama iddiası yok |
+| Open English WordNet 2026 (2026-12-11) | indirilmedi (JSON ~9 MB) | CC BY 4.0 ("derived from Princeton WordNet by the Open English Wordnet Community"); sayfada Princeton lisans metni yer almıyor | `not-used`; veritabanı paketlenmedi. Kullanılırsa Princeton WordNet lisans bildirimi de eklenmeli |
+| NGSL Business / Academic (NAWL) / TOEIC / Fitness | — | — | Yalnızca gelecekteki aday kaynaklar; bu aşamada indirilmedi |
+
+### 0.3 Açık yayın engelleri (kapanmadı)
+
+1. **NGSL ShareAlike kapsamı:** NGSL'den türetilmiş seçim listesinin (ve onu içeren çekirdeğin)
+   aynı lisansla paylaşılması gerekip gerekmediği — **hukuki inceleme**. Gizlenmedi; uygulamadaki
+   atıf metni lisansı adıyla gösteriyor.
+2. **3 örnek cümle (id 1, 7, 441)** ve **183 Türkçe anlam:** kökeni belirsiz →
+   Phase 3B.1 hedefli düzeltme listesi (`docs/content-inventory.md` §4). Bu satırlar
+   `reviewed`/`verified` yapılamaz (`UNKNOWN_ORIGIN` hata kodu).
+3. **AI çıktısı:** Anthropic koşulları çıktı haklarını kullanıcıya bırakır ("if any"); doğruluk
+   ve üçüncü kişi hakları için garanti değildir. Hukuki teyit açık.
+4. Ticari yayın kapısı: `npm run validate:release-content` → exit 1; EAS `production` ve
+   `testflight` profilleri bu kapıdan geçmeden build almaz (`docs/vocabulary-pipeline.md` §8).
+5. **Gloss özgünlüğü (pilot bulgusu):** bağımsız AI incelemesi pilotta bir gloss'u (s1013)
+   Cambridge tanımına neredeyse birebir buldu ve birkaçını öğrenci sözlüklerine yakın buldu;
+   hepsi yeniden yazıldı. Ölçekli üretimden önce sözlüklere karşı otomatik benzerlik kontrolü
+   gerekir (`docs/vocabulary-pipeline.md` §10).
+
+---
+
 ## 1. Özet
+
+> Phase 3A durumu (2026-12-16). Güncel köken ve kaynaklar: §0.
 
 | İçerik | Kaynak / köken | Lisans | Durum | Yayın engeli mi? |
 |---|---|---|---|---|

@@ -197,20 +197,25 @@ ortamda çalışmaya devam eder.
 
 ## 8. Phase 3: gerçek dil paketi ekleme
 
-Phase 3 üç alt göreve ayrıldı: **3A** içerik temeli + lisans doğrulaması (bu bölümün altyapısı),
-**3B** dil bazlı içerik üretimi, **3C** yerelleştirme + global QA. Kaynak/lisans kanıtı:
-`docs/content-sources-and-licences.md`.
+Phase 3 alt görevleri: **3A** içerik temeli + lisans doğrulaması (bu bölümün altyapısı),
+**3B.0** ölçeklenebilir kelime motoru ve içerik hattı (2026-12-17; §8.6), **3B.1** İngilizce
+çekirdek genişletme, **3B.2** çok dilli içerik üretimi, **3C** yerelleştirme + global QA.
+Kaynak/lisans kanıtı: `docs/content-sources-and-licences.md`. Hattın tamamı:
+`docs/vocabulary-pipeline.md`.
 
 ### 8.1 Yazım biçimi (`content/packs/<lang>/`)
 
 | Dosya | Seviye | İçerik |
 |---|---|---|
 | `meta.json` | **Paket** | `format`, `lang`, `packVersion`, `coreVersion`, `status`, `source` (adı, lisansı, lisans durumu, atıf) → çalışma anındaki `LanguagePack` alanları. Ayrıca `sources`: satırların başvurduğu kaynak kimlikleri (ad, lisans, lisans durumu, yöntem `human` / `ai-assisted` / `licensed-dataset` / `fixture`, araç, URL) — yalnızca yazım tarafında, uygulamaya girmez |
-| `senses.csv` | **Satır** | `senseId, wordId, word, partOfSpeech, example, meaning, exampleTranslation, source, status, reviewer, notes`. `word` / `partOfSpeech` / `example` İngilizce çekirdeğin salt okunur kopyasıdır (çevirmen bağlamı + sapma denetimi). `source` → `meta.sources` anahtarı; `status` draft / reviewed / verified; reviewed ve verified satırda `reviewer` zorunlu |
+| `senses.csv` | **Satır** | `senseId, wordId, word, partOfSpeech, example, meaning, exampleTranslation, source, status, reviewer, notes`. `word` / `partOfSpeech` / `example` İngilizce çekirdeğin salt okunur kopyasıdır (çevirmen bağlamı + sapma denetimi). `source` → `meta.sources` anahtarı; `status` draft / reviewed / verified; reviewed ve verified satırda `reviewer` zorunlu. Kaynağın yöntemi `unknown` ise satır (veya paket) reviewed/verified olamaz (`UNKNOWN_ORIGIN`) |
 
 Çalışma anındaki paket yalnızca `senseId / meaning / exampleTranslation` taşır
 (`buildLanguagePack`); satır kaynağı ve inceleme durumu denetimde kullanılır, bundle'a girmez.
-Paket durumu en düşük satır durumunu aşamaz (`STATUS_RANK`).
+Paket durumu en düşük satır durumunu aşamaz (`STATUS_RANK`). Phase 3B.0'dan beri paket durumu
+`prototype` da olabilir (Türkçe paket: mevcut kullanıcılar için sunulur, `draft` gibi sıralanır,
+yayına hazır sayılmaz) ve kaynak yöntemi `unknown` olabilir (kökeni belgelenmemiş satırlar).
+Türkçe paket artık `content/packs/tr/` altında yazılır; `vocab:generate` ondan üretir.
 
 ### 8.2 Kalite hattı
 
@@ -247,7 +252,7 @@ Paket durumu en düşük satır durumunu aşamaz (`STATUS_RANK`).
 3. **Doğrulama:** `pack:validate` hatasız; uyarılar (çakışma, uzunluk, biçim) incelenir.
 4. **Durum:** `draft` → `reviewed` (bağımsız dil incelemesi) → `verified` (inceleme + lisans).
    Kullanıcıya yalnızca `isReleaseReady` paket sunulur.
-5. **Kayıt:** `pack:generate` (3B'de eklenecek) ile `src/content/packs/<lang>.ts` üretilir ve
+5. **Kayıt:** `pack:generate` (3B.2'de eklenecek; henüz yok) ile `src/content/packs/<lang>.ts` üretilir ve
    `resetRegistry()`'deki yerleşik paketlere eklenir; fixture o dil için yalnızca testte kalır.
 6. **Testler:** `language-test`'e paketin `validatePack` sonucu, kapsamı ve Quiz/Word Match
    tekliği; `validate:release-content` çıktısı.
@@ -261,7 +266,11 @@ Paket durumu en düşük satır durumunu aşamaz (`STATUS_RANK`).
   **emekliye ayrılır**: çekirdekte kalır, yeni derslere ve havuzlara girmez, eski ilerleme kaydı
   silinmez ama yeni anlama taşınmaz. Yeni anlam **yeni id** alır. Çekirdek sürümü artar; o
   sense'in tüm dillerdeki örnek çevirileri yeniden incelenir.
-- Id'ler hiçbir zaman yeniden numaralanmaz veya başka anlama verilmez.
+- Id'ler hiçbir zaman yeniden numaralanmaz veya başka anlama verilmez. Phase 3B.0'dan beri bu
+  kural makine tarafından tutulur: `content/core/id-ledger.csv` her id'nin durumunu
+  (`active` / `reserved` / `retired`) kaydeder, emekli id'ler (bugün 164, 460) yeniden
+  kullanılamaz, yeni id = en yüksek id + 1, üst sınır 99.999 (`API_ID_OFFSET` = 100.000'in
+  altında). Ayrıntı: `docs/vocabulary-pipeline.md` §4.
 
 ### 8.5 Quiz güvenliği (Phase 3A)
 
@@ -272,6 +281,17 @@ Oynanamayan soru oturumdan çıkarılır (XP ve ilerleme getirmez); yanlış cev
 yeniden sorma yeni seçenekler oynanamazsa orijinal soruyu tekrarlar (Policy A değişmedi);
 hiç soru kalmazsa açıklayıcı boş durum + Ana Sayfa düğmesi gösterilir. Türkçe 1.000 kelimede
 iki yönde de 2.000/2.000 soru oynanabilir (`quiz-test` PL1).
+
+### 8.6 Phase 3B.0 — kelime motoru (özet)
+
+- İngilizce çekirdek (`content/core/senses.csv`) ve dil paketleri (`content/packs/<lang>/`)
+  ayrı; her alanın tek düzenlenebilir kaynağı var; `src/data/vocabulary.ts` üretilir ve
+  `Word[]` adaptörü değişmedi.
+- Yeni kelimeler önce `content/staging/<batchId>/`'ye girer; uygulamaya ancak tüm satırlar
+  insan tarafından `reviewed` olduğunda ve her aktif paket yeni `coreVersion` için hazır
+  olduğunda `promoteBatch` ile geçer. Henüz aktif paketi olmayan dil (ör. `es`) batch içinde
+  kendi `draft` meta'sıyla tutulabilir.
+- 50 kelimelik pilot (`content/staging/pilot-001/`, tr + es) staging'de; aktif havuzda değil.
 
 ## 9. Açık konular
 

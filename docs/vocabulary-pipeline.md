@@ -1,0 +1,239 @@
+# Kelime Motoru ve İçerik Hattı (Phase 3B.0)
+
+**Tarih:** 2026-12-17 · **Dal:** `feat/wordswipe-global-phase3` (draft PR #25)
+**Kapsam:** 1.000 → ~3.000 → 5.000 → 10.000+ kelimeye ölçeklenen, çok dilli içerik hattının
+**altyapısı**. Bu aşamada toplu kelime veya toplu dil paketi üretilmedi; yalnızca 50 kelimelik
+bir pilot `staging` alanında duruyor ve uygulamaya girmiyor.
+
+Hat, klasik ETL'in içerik sürümüne göre uyarlanmış hâlidir:
+**Extract → Transform → Validate → Review → Load.** AI kelime **seçmez** (seçim kaynak
+listelerinden, açıklanabilir kurallarla yapılır); AI yalnızca Transform'da, kayıtlı ve geri
+izlenebilir bir zenginleştirme aracı olarak kullanılır. Çalışma zamanında AI veya sözlük API'si
+yoktur.
+
+---
+
+## 1. Dosya düzeni — her alan için tek düzenlenebilir kaynak
+
+| Dosya | İçerik | Düzenlenir mi |
+|---|---|---|
+| `content/core/core.json` | `coreVersion` (aktif snapshot) | Yalnızca promotion ile |
+| `content/core/senses.csv` | İngilizce çekirdek: `id, lemma, pos, gloss, example, level, cefr, cefrBasis, topic, tags, sourceId, sourceRank, exampleOrigin, levelOrigin` | Evet |
+| `content/core/id-ledger.csv` | Her yerleşik id'nin durumu: `active` / `reserved` / `retired` + batch + not | Yalnızca script'lerle |
+| `content/packs/<lang>/meta.json` | Paket sürümü, durumu, satır kaynakları (`sources`: yöntem, araç, lisans) | Evet |
+| `content/packs/<lang>/senses.csv` | Anlam + örnek çevirisi; İngilizce sütunlar **salt okunur kopya** | Evet (yalnızca çeviri sütunları) |
+| `content/sources/sources.json` | Dış kaynak kaydı (sha256, lisans, kullanım) | Evet (hash değişikliği bilinçli) |
+| `content/staging/<batchId>/` | Henüz aktif olmayan yeni anlamlar | Evet |
+| `src/data/vocabulary.ts` (VOCABULARY DATA bloğu), `src/content/coreMeta.generated.ts`, `src/data/attributions.generated.ts` | **Üretilir** | **Hayır** |
+
+Uygulamanın gördüğü `Word[]` adaptörü değişmedi: `npm run vocab:generate -- --write`
+`content/core` + `content/packs/tr`'den `vocabulary.ts`'i üretir. Geçiş kayıpsızdır:
+geçişten sonra çıktı eski CSV'den üretilenle byte byte aynıydı (`fcf0f56`). `content/vocabulary.csv`
+kaldırıldı; `merge:candidates` ve `export:vocab` artık hata verip staging akışına yönlendiriyor.
+Veritabanı / ORM yok.
+
+## 2. Kaynak kaydı (`content/sources/sources.json`)
+
+| id | Kaynak | Lisans | `use` | Depoda | Uygulamada atıf |
+|---|---|---|---|---|---|
+| `ngsl-1.2` | NGSL 1.2, `NGSL_1.2_stats.csv` (2.809 lemma) | CC BY-SA 4.0 | `selection` | Evet | Evet |
+| `ngsl-gr-1.0` | NGSL-GR 1.0 rank listesi (50 ek + 5.000) | CC BY-SA 4.0 | `reference-only` | Evet | Hayır (henüz içerikte yok) |
+| `cefrj-1.6` | CEFR-J Wordlist 1.6 (7.801 madde, A1–B2) | Koşullar çelişkili (bkz. `content-sources-and-licences.md`) | `reference-only` | **Hayır** — yalnızca gitignore'daki `content/sources/cache/` | Hayır |
+| `oewn-2026` | Open English WordNet 2026 | CC BY 4.0 | `not-used` | Hayır | Hayır |
+
+- `npm run sources:verify` (CI'da): depodaki her dosyanın sha256'sı ve boyutu kayıtla
+  eşleşmezse **exit 1**. Değişen hash sessizce kabul edilmez; kaydı bilerek güncellemek gerekir.
+- `npm run sources:fetch -- <id>`: yalnızca önbellek kaynaklarını indirir ve hash'i doğrular.
+- `npm run sources:attributions`: `shippedInApp: true` kaynaklardan
+  `src/data/attributions.generated.ts`'i üretir → Ayarlar → **Kaynaklar ve Lisanslar**.
+- Yalnızca `use: selection` olan kaynak bir çekirdek anlamın kaynağı olabilir. NGSL-GR'yi
+  seçime açmak lisans incelemesinden sonra tek alanlık bir değişikliktir.
+
+## 3. Extract — aday motoru (`scripts/lib/vocabEngine.ts`)
+
+`npm run select:candidates [-- --limit N --csv|--json --out <yol>]`
+
+- **Katmanlar:** 1) NGSL 1.2, SFI sırasıyla; 2) NGSL-GR'nin NGSL'de olmayan sıralı satırları;
+  3) NGSL-GR ek listesi (günler, aylar, sayılar). **Farklı kaynakların frekansları
+  karşılaştırılmaz**; yalnızca kaynak içi sıra kullanılır.
+- **Normalizasyon:** NFC, kırpma, küçük harf anahtar; `Monday` gibi özel yazımlar ve `café`
+  gibi aksanlar görüntü biçiminde korunur, tekrar kontrolü ASCII'ye katlanmış anahtarla yapılır.
+- **Sınıflar** (her adayda tek ve açıklanabilir bir neden kodu):
+  - `flashcard-ready`
+  - `context-candidate`: işlev kelimeleri, zamirler, belirleyiciler, edatlar, bağlaçlar,
+    yardımcı fiiller, modallar, ünlemler, sayılar, gün/ay adları. **Kalıcı olarak dışlanmaz**;
+    cümle/bağlam içinde öğretilmeye adaydır.
+  - `excluded`: `IN_CORE`, `INFLECTION` (çekirdekte veya daha üst sırada tabanı olan gerçek
+    çekim), `NON_WORD`, `ABBREVIATION`.
+- **Eski kurala göre değişenler:** "3 harften kısa kelimeyi at" kuralı kaldırıldı; STOP_WORDS
+  listesindeki kapalı sınıf kelimeler artık bağlam adayıdır; `well`, `now`, `also`, `only`,
+  `here`, `there`, `then` gibi zarflar flashcard'a hazırdır.
+- **İşaretler (dışlamaz):** `review:derivation` (ör. `slowly` ← `slow`), `review:other-pos`,
+  `review:source-casing`. Sahte eşleşmeler testle korunur: `card` ≠ `car`+`d`,
+  `seed` ≠ `see`+`d`, `news` ≠ `new`+`s`.
+- **CEFR-J:** önbellekte varsa `cefrRef` olarak **yalnızca referans** eklenir; sıralamayı veya
+  uygunluğu **etkilemez**. Akademik doğrulama iddiası yoktur; çekirdekteki `cefrBasis` bugün
+  1.000 satırın tamamında `ai-estimate`.
+- **Temalar:** her adayda ve çekirdek satırında `tags` alanı (`;` ile çoklu kategori). Kopya
+  satır yok; kategori ekranı yok.
+
+### 3.000 hedefi için gerçek sayılar (2026-12-17)
+
+| Katman | Toplam | Hazır | Bağlam adayı | Dışlanan |
+|---|---|---|---|---|
+| 1 NGSL 1.2 | 2.809 | 1.882 | 146 | 781 |
+| 2 NGSL-GR (NGSL dışı) | 2.192 | 2.108 | 9 | 75 |
+| 3 NGSL-GR ek liste | 50 | 0 | 50 | 0 |
+
+- **Bugün staging'e alınabilir:** yalnızca NGSL (tek `selection` kaynağı) → **1.882**.
+  Çekirdekle birlikte **2.882**, yani 3.000'e **118 eksik**. NGSL-GR lisans incelemesinden
+  sonra seçime açılırsa 2.108 aday daha eklenir.
+- Dolgu kelime yok: eksik, uydurma kelimeyle kapatılmaz.
+- Açık temizlik: hazır listede hassas kelimeler var (ör. `sex`, `ass`); pilot seçimi bunları
+  bir engel listesiyle dışarıda bıraktı, motorun kendisinde henüz hassas-kelime filtresi yok.
+  `review:derivation` gürültülü (506).
+
+## 4. Stabil ID'ler (`scripts/lib/idLedger.ts`)
+
+- Mevcut 1.000 id **değişmedi**; yeniden numaralandırma veya toplu anlam bölme yapılmadı.
+- `senseId = 's' + id`. Bir lemmanın ikinci anlamı kendi yeni id'sini alır. Aynı
+  lemma + tür + anlam tekrarına izin yoktur (`DUPLICATE_SENSE`).
+- Yeni id = defterdeki **en yüksek id + 1**. Emekli id'ler (164, 460) ve rezerve id'ler
+  asla yeniden kullanılmaz. Id, frekans sırasından veya kelime metninden türetilmez.
+- Aynı batch ve aday anahtarıyla tekrar çalıştırma aynı id'leri verir (idempotent).
+- **Aralıklar:** yerleşik `1..99_999` (`BUILTIN_ID_MAX`) · API kelimeleri `100_000+`
+  (`API_ID_OFFSET`) · kullanıcı kelimeleri `Date.now()` (~1,8·10¹²). 99.999'a ulaşınca hata.
+- Açık politika: aynı lemmanın ikinci anlamı staging'de uyarıdır (`MULTI_SENSE`), ama
+  `validateCore` bugün çekirdekte lemma başına bir anlama izin veriyor; promotion bunu reddeder.
+
+## 5. Transform + Review — staging (`content/staging/<batchId>/`)
+
+```
+npm run staging:new -- <batchId> --from-candidates N     # ya da --lemmas a,b,c:verb
+# içerik doldurulur (AI zenginleştirme veya insan)
+npm run staging:validate -- <batchId>
+```
+
+| Dosya | Ne |
+|---|---|
+| `batch.json` | `batchId`, `coreVersion`, `createdAt`, `tool`, `model`, `reviewStatus`, kaynak sha256'ları, satır başına `state` + `contentHash` |
+| `core.csv` | Çekirdek sütunları + `candidateKey` |
+| `<lang>.csv` | Paket satır biçimi (aktif paketi olan diller) |
+| `<lang>.meta.json` + `<lang>.csv` | Henüz aktif paketi olmayan dil (ör. `es`): yalnızca `draft`, aktif paketi gölgeleyemez |
+
+- Satır durumları `pending → generated → reviewed`. **`reviewed` yalnızca insan incelemesi
+  içindir.** AI incelemesi batch klasöründe ayrı bir dosya olarak kaydedilir; satırı
+  `reviewed` yapmaz, `reviewer` alanına isim yazılmaz.
+- Satır başına yeniden üretim: yalnızca ilgili satır `pending`'e çekilir. Tamamlanmış satırlar
+  hiçbir script tarafından yeniden üretilmez.
+- `staging:validate` kontrolleri: şema, id'nin defterde bu batch için rezerve olması, aktif
+  çekirdekle çakışma, tekrar anlam, boş içerik, örnek cümlenin lemmayı içermesi, paket
+  hattının tüm kontrolleri (staged çekirdeğe karşı), kaynak hash'inin değişmemesi
+  (`SOURCE_CHANGED`), incelenmiş satırın sonradan değişmesi (`CHANGED_AFTER_REVIEW`).
+- Staged anlamlar **aktif çekirdekte, `vocabulary.ts`'te ve uygulamada yoktur**
+  (`test:engine` T5/T6).
+
+## 6. Load — sürümleme (`scripts/lib/versioning.ts`)
+
+- **Aktif snapshot:** `content/core` + aktif paketler, `coreVersion` ile.
+  **Hazırlanan snapshot:** staging batch'leri.
+- `promoteBatch`: yalnızca ekleme yapar (mevcut satırlar byte byte aynı kalır), `coreVersion`'ı
+  artırır, defterde `reserved → active`. Ön koşullar: tüm satırlar `reviewed`, her aktif paket
+  yeni sürüm için hazır ve tüm anlamları kapsıyor. **Paketler hazır olmadan aktif snapshot
+  değişmez.**
+- `coreDelta`: eklenen / değişen (→ yeniden inceleme listesi) / emekli edilen.
+- Geri alma: önceki snapshot dosyaları (git revert). Defter id'leri asla silmez.
+- Bu aşamada **gerçek veride çalıştırılmadı**; yalnızca fixture testleri var.
+
+## 7. Kalite kapıları
+
+| Komut | Ne kanıtlar | Ne kanıtlamaz |
+|---|---|---|
+| `test:core` | Geçişin kayıpsızlığı, üretilen dosyaların senkronu, defter kuralları | İçeriğin doğruluğu |
+| `test:engine` | Sınıflandırma kuralları, id ayırma, staging hata kodları, promotion | Seçilen kelimelerin pedagojik değeri |
+| `test:content` / `pack:validate` | Paket şeması, kaynak/statü kuralları, çakışma, oynanabilirlik | Çevirinin doğruluğu |
+| `test:release-gate` | Üretim kapısının karar matrisi | Lisansın hukuken temiz olduğu |
+| `sources:verify` | Kaynak dosyaların kayıtlı byte'lar olduğu | Kaynağın lisansı |
+| `staging:validate` (CI) | Commit'lenmiş her batch'in şema/defter/paket kurallarına uyduğu | Dil kalitesi |
+| `ledger:check -- <base>` (CI) | Defterin base'e göre yalnızca eklendiği: id kaybolmaz, durum yalnızca ileri gider (`reserved → active → retired`), batch değişmez | Id'nin doğru kelimeye verildiği |
+
+Şema kontrolü kalite kanıtı değildir. Dil kalitesi bağımsız inceleme ister; insan incelemesi
+uydurulmaz.
+
+## 8. Üretim kapısı (EAS)
+
+`package.json` → `"eas-build-post-install": "node scripts/eas-release-gate.cjs"`.
+
+- EAS dışında (yerel, GitHub CI) → atlanır. EAS tespiti `EAS_BUILD=true/1` (büyük-küçük harf
+  duyarsız) **veya** `EAS_BUILD_ID` / `EAS_BUILD_PLATFORM` / `EAS_BUILD_RUNNER`'dan herhangi
+  biri; şüphede kontrol yönüne düşer.
+- Yalnızca `development` ve `preview` profilleri → atlanır.
+- **`testflight` kapıya tabidir** (güvenlik incelemesi I1). Gerekçe: `eas.json`'da
+  `testflight` → `extends: production`, `distribution: store`; aynı binary App Store
+  incelemesine yükseltilebilir. **Sonuç:** içerik blokerleri çözülene kadar EAS'ta
+  `testflight` build'i de başarısız olur. Bu geri alınabilir bir ürün kararıdır
+  (`SKIP_PROFILES`'a geri eklemek tek satır); brief yalnızca dev/QA/preview'ın çalışmasını
+  istiyordu.
+- **Diğer her profil** (`production`, boş, bilinmeyen) → `validate-release-content`
+  koşar; engel varsa, script başlatılamazsa veya sinyal alırsa **build başarısız** (fail-closed).
+- **Kapsam dışı:** Xcode'dan yerel archive (EAS'sız) bu kapıdan geçmez; EAS hook'u yalnızca
+  EAS build'lerinde çalışır.
+- Bugün `production` ve `testflight` exit 1: NGSL lisansı `verified` değil, TR paketi `prototype`, TR paket
+  lisansı doğrulanmadı. Gerçek production build veya deploy yapılmadı.
+
+## 9. Ölçek benchmark'ı (`npm run bench:vocab`)
+
+Sentetik veri, yalnızca bellekte (asla `content/` altına yazılmaz, içerik değildir). Node
+v23.11'de ölçüldü; Hermes veya cihaz ölçümü değildir.
+
+| Adım | 3k | 5k | 10k |
+|---|---|---|---|
+| CSV ayrıştırma (çekirdek + paket) | 16 ms | 24 ms | 52 ms |
+| Aday normalizasyon/tekrar/sınıflandırma | 14 ms | 20 ms | 42 ms |
+| Id ayırma (500) | 1,2 ms | 0,9 ms | 1,4 ms |
+| `buildLanguagePack` | 0,4 ms | 0,4 ms | 0,8 ms |
+| **`checkPack` (tam doğrulama)** | **5,9 s** | **16,4 s** | **65,5 s** (+61 MB) |
+| `validatePack` (uygulama kurulumu) | 1,1 ms | 1,4 ms | 3,7 ms |
+| `getVocabulary` soğuk yükleme | 0,9 ms | 1,1 ms | 2,3 ms |
+| Quiz, 10 soruluk bir tur | 3,4 ms | 5,2 ms | 11 ms |
+| Word Match, 5 kartlık bir tur | 0,8 ms | 0,8 ms | 1,4 ms |
+
+Uygulama tarafı 10k'da da tek haneli milisaniyede. **Tek darboğaz** yapım zamanındaki
+`checkPack`'in çakışma döngüsü (O(n²); `wordsConflict` her çift için iki kez normalizasyon
+yapıyor). Önerilen düzeltme: `src/utils/quizGenerator.ts`'ten önceden hesaplanmış aday
+biçimini dışa açmak (uygulama kodu → ayrı onay). 3.000 kelimede ~6 s kabul edilebilir;
+5.000'den önce düzeltilmeli.
+
+## 10. Pilot: `content/staging/pilot-001` (2026-12-17)
+
+- **Seçim:** NGSL `flashcard-ready` adaylarından, bayrağı olmayanlar ve hassas kelime listesi
+  çıkarıldıktan sonra (1.648 aday) sıraya göre tabakalı **50 kelime**:
+  `pick[i] = clean[floor(i·step + step/2)]`. AI kelime seçmedi; yalnızca kural seçti.
+- **Id'ler:** 1003–1052, defterde `pilot-001` için `reserved`. Uygulamada yok (`vocabulary.ts`
+  değişmedi; QA paketinde arandı, bulunmadı).
+- **İçerik:** İngilizce gloss + özgün örnek + `tr` ve `es` anlam/örnek çevirisi; üretici Claude
+  Opus 5.5 (Claude Code alt-ajanı). `tr` kaynağı `claude-pilot-2026-12` (`ai-assisted`,
+  `unverified`), `es` batch-yerel `draft` meta.
+- **Bağımsız AI incelemesi** (`review-ai.json`): 50 satır → 22 sorunsuz, 26 küçük, 2 düzeltme,
+  0 ret; toplam 41 bulgu (38 küçük, 3 düzeltme). **Sınır:** inceleyici ayrı bağlamda ama
+  üreticiyle **aynı model ailesinden** (Opus 5.5); bağımsızlığı sınırlıdır, insan incelemesinin
+  yerini tutmaz.
+- **Uygulanan düzeltmeler:** s1013 `satisfy` gloss'u (Cambridge tanımına neredeyse birebir →
+  yeniden yazıldı) ve TR örnek çevirisi (ilgi cümlesi kapsamını değiştiriyordu); s1014 `net`
+  TR anlamı `balık ağı` → `ağ`; s1006 `askeri` → `askerî`; sözlük tanımına yakın veya örnekle
+  çelişen 7 gloss daha (s1004, s1005, s1006, s1009, s1014, s1025, s1038). Satırlar
+  **`generated` kaldı**; `reviewer` boş.
+- **Teknik kontrol:** `staging:validate pilot-001` → 0 hata, 2 uyarı (`PACK_CONFLICT`:
+  `temel` s214/s869/s1037, `ağ` s322/s1014; quiz bu anlamları aynı soruya koymaz).
+- **Ölçeklenmeden önce karar gereken politikalar** (inceleme bulgusu):
+  1. Anlam biçimi: mevcut TR paketinde virgüllü anlam 0/1.000; pilotta TR 6, ES 4. Uzun
+     seçenek quizde cevabı ele verebilir → tek anlam mı, liste mi?
+  2. İspanyolca varyant: es-419 ve es-ES karışık (computadoras/vitrina ↔ en directo/conduce).
+  3. Gloss özgünlüğü: inceleyici birkaç gloss'u öğrenci sözlüklerine yakın buldu; ölçekte
+     insan incelemesinden **önce** otomatik benzerlik kontrolü gerekir.
+  4. CEFR seviyeleri AI tahmini (`cefrBasis=ai-estimate`); advance/conservative/compose B2
+     olabilir.
+- **Sonuç:** yöntem hata oranı düşük (50'de 2 düzeltme), hatalar çoğunlukla sistematik
+  (politika ile çözülür); sistematik olmayanlar (anlam kayması, dar anlam) her satırın insan
+  tarafından okunmasını gerektirir. 3B.1 bu pilotu **insan incelemesi** ile `reviewed`'a
+  taşımadan toplu üretime geçmemeli.
