@@ -39,6 +39,10 @@ jobs:
       # Third-party actions are pinned to a commit SHA, not a moving tag.
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history: ledger:check proves the pinned baseline commit is an
+          # ancestor of HEAD, which a shallow checkout cannot decide (exit 1).
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -180,8 +184,11 @@ jobs:
       # The id ledger against the pinned baseline (content/core/ledger-baseline.json,
       # always) and against the base when the base has a ledger: ids never vanish,
       # states only move forward, batches never change; a moved baseline must be
-      # ahead of the base's. The checkout is shallow, so the pinned commits and
-      # the base are fetched first (one commit each). Commit shas are read from
+      # ahead of the base's. The pinned baseline must be an ancestor of HEAD, and
+      # the content files must change only through content/core/changes/ against
+      # the base (or the pinned baseline). The checkout has full history; the
+      # fetches below are no-ops for commits already present and never use
+      # --depth, which would shallow it again. Commit shas are read from
       # the JSON by node and must be 40 hex characters; the base name comes in
       # via env, not interpolated into the script.
       - name: Id ledger transitions
@@ -191,11 +198,11 @@ jobs:
         run: |
           pinned_sha() { node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{let c="";try{c=JSON.parse(t).commit}catch{}if(typeof c!=="string"||!/^[0-9a-f]{40}$/.test(c))process.exit(1);process.stdout.write(c)})'; }
           BASELINE="$(pinned_sha < content/core/ledger-baseline.json)"
-          git fetch --no-tags --depth=1 origin "${BASELINE}"
-          git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          git fetch --no-tags origin "${BASELINE}"
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
           OLD_BASELINE="$(git show "origin/${BASE_REF}:content/core/ledger-baseline.json" 2>/dev/null | pinned_sha || true)"
           if [ -n "${OLD_BASELINE}" ] && [ "${OLD_BASELINE}" != "${BASELINE}" ]; then
-            git fetch --no-tags --depth=1 origin "${OLD_BASELINE}"
+            git fetch --no-tags origin "${OLD_BASELINE}"
           fi
           npm run ledger:check -- "origin/${BASE_REF}"
 

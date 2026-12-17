@@ -140,6 +140,13 @@ export function toCsv(table: readonly (readonly string[])[]): string {
   return table.map(r => r.map(f => (needsQuotes(f) ? `"${f.replace(/"/g, '""')}"` : f)).join(',')).join('\n') + '\n';
 }
 
+/** Rows of a review sheet CSV where a person has written a decision, reviewer or notes (review:sheet never overwrites those). */
+export function filledReviewRows(text: string): number {
+  const [head = [], ...body] = parseCsv(text);
+  const human = ['decision', 'reviewer', 'notes'].map(c => head.indexOf(c)).filter(i => i >= 0);
+  return body.filter(r => human.some(i => (r[i] ?? '').trim() !== '')).length;
+}
+
 export const serializeSenseRows = (rows: readonly SenseRow[]): string =>
   toCsv([[...ROW_COLUMNS], ...rows.map(r => ROW_COLUMNS.map(c => r[c]))]);
 

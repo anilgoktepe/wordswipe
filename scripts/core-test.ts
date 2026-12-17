@@ -16,7 +16,7 @@ import { spawnSync } from 'child_process';
 import * as C from './lib/coreContent';
 import * as L from './lib/idLedger';
 import * as S from './lib/sourceRegistry';
-import { checkPackFiles, loadPackDir, parseCsv, parseSenseRows, serializeSenseRows, type SenseRow } from './lib/packPipeline';
+import { checkPackFiles, filledReviewRows, loadPackDir, parseCsv, parseSenseRows, serializeSenseRows, type SenseRow } from './lib/packPipeline';
 import { CORE } from '../src/content/core';
 import * as Meta from '../src/content/coreMeta.generated';
 import { TR_PACK } from '../src/content/packs/tr';
@@ -206,7 +206,7 @@ function loadChangeLogs(root: string): C.ChangeLog[] {
 }
 
 test('C6 change log: the latest logged value of every changed field is the current value (real repo + temp fixture)', () => {
-  eq(C.checkChangeLogs(loadChangeLogs(ROOT), coreRows(), parseSenseRows(read(C.CORE_PATHS.trCsv)).rows), [], 'committed change logs (none yet is fine)');
+  eq(C.checkChangeLogs(loadChangeLogs(ROOT), coreRows(), parseSenseRows(read(C.CORE_PATHS.trCsv)).rows), [], 'committed change logs');
   const core = [row(), row({ id: '2', lemma: 'book', example: 'I read a good book.' })];
   const tr: SenseRow[] = core.map(c => ({ senseId: `s${c.id}`, wordId: c.id, word: c.lemma, partOfSpeech: c.pos, example: c.example, meaning: c.lemma === 'book' ? 'kitap' : 'kalem', exampleTranslation: '', source: 'claude-code-2026', status: 'draft', reviewer: '', notes: '' }));
   const header = C.CHANGE_LOG_COLUMNS.join(',');
@@ -239,6 +239,66 @@ test('C6 change log: the latest logged value of every changed field is the curre
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('C7 content history: an existing sense changes only through the change log (identity fixed, chain from old value to current, version bumped)', () => {
+  const trFor = (core: C.CoreRow[]): SenseRow[] => core.map(c => ({ senseId: `s${c.id}`, wordId: c.id, word: c.lemma, partOfSpeech: c.pos, example: c.example, meaning: c.lemma === 'book' ? 'kitap' : 'kalem', exampleTranslation: '', source: 'claude-code-2026', status: 'draft', reviewer: '', notes: '' }));
+  const oldCore = [row(), row({ id: '2', lemma: 'book', example: 'I read a book.' })];
+  const oldTr = trFor(oldCore);
+  const logs = (files: Record<string, string>): C.ChangeLog[] =>
+    Object.entries(files).map(([v, body]) => ({ coreVersion: v, text: `${C.CHANGE_LOG_COLUMNS.join(',')}\n${body}` }));
+  const check = (over: { newCore?: C.CoreRow[]; newTr?: SenseRow[]; newVersion?: string; oldVersion?: string; logs?: C.ChangeLog[] } = {}) => {
+    const newCore = over.newCore ?? oldCore;
+    return C.checkContentHistory(
+      { oldCore, oldTr, oldVersion: over.oldVersion ?? '1' },
+      { newCore, newTr: over.newTr ?? trFor(newCore), newVersion: over.newVersion ?? '2' },
+      over.logs ?? [],
+    );
+  };
+  const NEW_EX = 'Can I borrow your pencil?';
+  const edited = [row({ example: NEW_EX }), oldCore[1]];
+  /** The core example edit and its read-only copy in the tr row. */
+  const ex = (o: string, n: string, v = '2') => `${v},s1,core,example,${o},${n},x,manual\n${v},s1,tr,example,${o},${n},copy,manual\n`;
+  const exampleLog = ex('I write with a pencil.', NEW_EX);
+
+  eq(check(), [], 'nothing changed');
+  ok(hasMsg(check({ newCore: edited }), /s1.*example/), 'an unlogged core change');
+  ok(hasMsg(check({ newCore: edited, newTr: oldTr }), /s1.*example/), 'an unlogged core change even when the tr row is untouched');
+  ok(hasMsg(check({ newTr: oldTr.map(r => r.senseId === 's1' ? { ...r, meaning: 'kurşun kalem' } : r) }), /s1.*meaning/), 'an unlogged tr change');
+  eq(check({ newCore: edited, logs: logs({ '2': exampleLog }) }), [], 'logged and correct (core and tr copy)');
+
+  const swapped = [row({ lemma: 'table' }), oldCore[1]];
+  ok(hasMsg(check({ newCore: swapped, logs: logs({ '2': '2,s1,core,lemma,pencil,table,x,manual\n' }) }), /s1.*lemma/), 'a lemma swap is refused even when logged');
+  ok(hasMsg(check({ newTr: oldTr.map(r => r.senseId === 's2' ? { ...r, word: 'table' } : r) }), /s2.*word/), 'a tr word swap');
+  ok(hasMsg(check({ newTr: oldTr.map(r => r.senseId === 's2' ? { ...r, wordId: '9' } : r) }), /s2.*wordId/), 'a tr wordId swap');
+  ok(hasMsg(check({ newCore: [oldCore[1], oldCore[0]] }), /order/), 'shared ids keep their relative order');
+
+  ok(hasMsg(check({ newCore: edited, logs: logs({ '2': ex('something else', NEW_EX) }) }), /s1.*example.*old/), 'the first logged old value is not the old file value');
+  ok(hasMsg(check({ newCore: edited, logs: logs({ '2': ex('I write with a pencil.', 'A') + ex('B', NEW_EX) }) }), /s1.*example.*(chain|link)/), 'a gap in the chain');
+  eq(check({ newCore: edited, newVersion: '3', logs: logs({ '2': ex('I write with a pencil.', 'A'), '3': ex('A', NEW_EX, '3') }) }), [], 'a chain across two versions');
+  ok(hasMsg(check({ newCore: edited, logs: logs({ '2': ex('I write with a pencil.', 'A') }) }), /s1.*example/), 'a chain that stops short of the current value');
+  ok(hasMsg(check({ logs: logs({ '2': ex('I write with a pencil.', 'A') }) }), /s1.*example/), 'a logged change the file does not carry');
+  eq(check({ newCore: edited, logs: logs({ '1': ex('x', 'y', '1'), '2': ex('I write with a pencil.', NEW_EX) }) }), [], 'logs of versions up to the old version are not part of the chain');
+
+  ok(hasMsg(check({ newCore: edited, newVersion: '1', logs: logs({ '1': ex('I write with a pencil.', NEW_EX, '1') }) }), /version/), 'a change without a version bump');
+  eq(check({ newVersion: '1' }), [], 'no change, no bump needed');
+
+  const appended = [...oldCore, row({ id: '3', lemma: 'table', example: 'A table.' })];
+  eq(check({ newCore: appended }), [], 'an appended (promoted) sense needs no log');
+  eq(check({ newCore: [oldCore[0]] }), [], 'a removed (rolled back) sense is not this check\'s business');
+});
+
+test('C8 review sheets: a sheet with a human decision, reviewer or note is never overwritten (filledReviewRows)', () => {
+  const head = 'senseId,lemma,decision,reviewer,notes\n';
+  eq(filledReviewRows(head), 0, 'header only');
+  eq(filledReviewRows(`${head}s1,pencil,,,\ns2,book,,,\n`), 0, 'an untouched sheet may be regenerated');
+  eq(filledReviewRows(`${head}s1,pencil,approve,,\ns2,book,,,\n`), 1, 'a decision');
+  eq(filledReviewRows(`${head}s1,pencil,,Ana,\n`), 1, 'only a reviewer name');
+  eq(filledReviewRows(`${head}s1,pencil,,,"fix: ""kalem"""\ns2,book,,,x\n`), 2, 'quoted notes; two rows');
+  eq(filledReviewRows(`${head}s1,pencil,  ,,\n`), 0, 'whitespace is not a decision');
+  eq(filledReviewRows('senseId,lemma\ns1,pencil\n'), 0, 'a file without the human columns');
+  eq(filledReviewRows(''), 0, 'an empty file');
+  eq(filledReviewRows('section,senseId,lemma,field,old,new,reason,decision,reviewer,notes\ngloss,s1,pencil,core.gloss,,"a tool, thin",r,,,\n'), 0, 'the changes-sheet header, a quoted comma, no decision');
 });
 
 // ═══ L. ID ledger ══════════════════════════════════════════════════════════════
@@ -422,6 +482,11 @@ test('L10 ledger:check CLI in a temp git repo: baseline compared, base without a
     fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
     const before = L.serializeLedger([lrow(1), lrow(2, 'reserved', 'b1', 'candidate:k')]);
     fs.writeFileSync(ledgerPath, before);
+    // ledger:check also compares the core and tr files with the baseline commit (fails closed without them)
+    fs.writeFileSync(path.join(dir, C.CORE_PATHS.coreJson), JSON.stringify({ format: 1, coreVersion: '1' }));
+    fs.writeFileSync(path.join(dir, C.CORE_PATHS.coreCsv), C.serializeCoreRows([]));
+    fs.mkdirSync(path.join(dir, path.dirname(C.CORE_PATHS.trCsv)), { recursive: true });
+    fs.writeFileSync(path.join(dir, C.CORE_PATHS.trCsv), serializeSenseRows([]));
     git(['add', '.']);
     git(['commit', '-q', '-m', 'ledger']);
     const pinned = git(['rev-parse', 'HEAD']);
@@ -455,6 +520,95 @@ test('L10 ledger:check CLI in a temp git repo: baseline compared, base without a
     eq(cli([]).status, 1, 'a commit that is not a hex sha never reaches git');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('L11 ledger:check content history in a temp git repo: unlogged edit, lemma swap, missing comparison files, non-ancestor pin and shallow clone all exit 1', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-history-'));
+  const cloneDir = `${dir}-clone`;
+  const gitIn = (cwd: string, args: string[]) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const git = (args: string[]) => gitIn(dir, args);
+  const put = (root: string, rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+  const ledger = L.serializeLedger([lrow(1), lrow(2)]);
+  const core = [row(), row({ id: '2', lemma: 'book', example: 'I read a book.' })];
+  const trOf = (rows: C.CoreRow[]): SenseRow[] => rows.map(c => ({ senseId: `s${c.id}`, wordId: c.id, word: c.lemma, partOfSpeech: c.pos, example: c.example, meaning: 'kalem', exampleTranslation: '', source: 'claude-code-2026', status: 'draft', reviewer: '', notes: '' }));
+  const putContent = (rows: C.CoreRow[], version: string) => {
+    put(dir, C.CORE_PATHS.coreJson, JSON.stringify({ format: 1, coreVersion: version }));
+    put(dir, C.CORE_PATHS.coreCsv, C.serializeCoreRows(rows));
+    put(dir, C.CORE_PATHS.trCsv, serializeSenseRows(trOf(rows)));
+  };
+  const pin = (commit: string) => put(dir, C.CORE_PATHS.ledgerBaselineJson, baselineJson(commit, ledger));
+  const cli = (root = dir) => run('ledger-check.ts', ['--root', root]);
+  try {
+    git(['init', '-q', '-b', 'main']);
+    put(dir, C.CORE_PATHS.ledgerCsv, ledger);
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'ledger only']);
+    pin(git(['rev-parse', 'HEAD']));
+    putContent(core, '1');
+    const noFiles = cli();
+    eq(noFiles.status, 1, `the comparison commit has no senses.csv: ${noFiles.stdout}${noFiles.stderr}`);
+    ok(/senses\.csv/.test(noFiles.stderr), `names the missing file: ${noFiles.stderr}`);
+
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'content']);
+    const pinned = git(['rev-parse', 'HEAD']);
+    pin(pinned);
+    const plain = cli();
+    eq(plain.status, 0, `unchanged content: ${plain.stdout}${plain.stderr}`);
+
+    const edited = [row({ example: 'Can I borrow your pencil?' }), core[1]];
+    putContent(edited, '1');
+    const noBump = cli();
+    eq(noBump.status, 1, 'an unlogged edit without a version bump');
+    ok(/s1.*example/.test(noBump.stderr), `names the sense and field: ${noBump.stderr}`);
+    putContent(edited, '2');
+    const unlogged = cli();
+    eq(unlogged.status, 1, 'an unlogged edit with a version bump');
+    ok(/s1.*example.*no change-log/.test(unlogged.stderr), `says it is not logged: ${unlogged.stderr}`);
+
+    const logRow = (file: string, o: string, n: string) => `2,s1,${file},example,${o},${n},x,manual\n`;
+    put(dir, `${C.CHANGE_LOG_DIR}/2.csv`, `${C.CHANGE_LOG_COLUMNS.join(',')}\n${logRow('core', core[0].example, edited[0].example)}${logRow('tr', core[0].example, edited[0].example)}`);
+    const logged = cli();
+    eq(logged.status, 0, `the same edit, logged: ${logged.stdout}${logged.stderr}`);
+
+    fs.rmSync(path.join(dir, C.CHANGE_LOG_DIR), { recursive: true, force: true });
+    putContent([row({ lemma: 'table' }), core[1]], '2');
+    const swap = cli();
+    eq(swap.status, 1, 'a word swapped onto an existing id');
+    ok(/s1.*lemma/.test(swap.stderr), `names the identity field: ${swap.stderr}`);
+    putContent(core, '1');
+    eq(cli().status, 0, 'restored');
+
+    git(['checkout', '-q', '-b', 'side']);
+    put(dir, 'side.txt', 'x\n');
+    git(['add', 'side.txt']);
+    git(['commit', '-q', '-m', 'side']);
+    const side = git(['rev-parse', 'HEAD']);
+    git(['checkout', '-q', 'main']);
+    pin(side);
+    const notAncestor = cli();
+    eq(notAncestor.status, 1, 'a pinned commit that is not an ancestor of HEAD');
+    ok(/ancestor/.test(notAncestor.stderr), `says why: ${notAncestor.stderr}`);
+
+    pin(pinned);
+    put(dir, 'later.txt', 'x\n');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'later']);
+    git(['clone', '-q', '--depth=1', `file://${dir}`, cloneDir]);
+    gitIn(cloneDir, ['fetch', '-q', '--no-tags', '--depth=1', 'origin', pinned]);
+    const shallow = cli(cloneDir);
+    eq(shallow.status, 1, `shallow checkout, ancestry undecidable: ${shallow.stdout}${shallow.stderr}`);
+    ok(/shallow/.test(shallow.stderr), `says the checkout is shallow: ${shallow.stderr}`);
+    gitIn(cloneDir, ['fetch', '-q', '--unshallow']);
+    eq(cli(cloneDir).status, 0, 'full history: ancestor proven');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cloneDir, { recursive: true, force: true });
   }
 });
 
@@ -710,6 +864,23 @@ test('G2 CLIs: generate dry-run passes, merge and export refuse with a pointer t
   eq(exp.status, 1, 'export refuses');
   ok(/content\/core\/senses\.csv/.test(exp.stdout + exp.stderr), 'export names the new source');
   ok(!fs.existsSync(path.join(ROOT, 'content', 'vocabulary.csv')), 'export recreated nothing');
+});
+
+test('G3 content:similarity CLI: --out needs a value and never points into content/ (checked before the corpus)', () => {
+  const noValue = run('content-similarity.ts', ['--out']);
+  eq(noValue.status, 2, `--out without a value: ${noValue.stdout}${noValue.stderr}`);
+  ok(/--out needs a file/.test(noValue.stderr), `says what is wrong: ${noValue.stderr}`);
+  const inContent = path.join(ROOT, 'content', 'similarity-out-test.json');
+  try {
+    for (const target of ['content/similarity-out-test.json', inContent, 'scripts/../content/similarity-out-test.json']) {
+      const r = run('content-similarity.ts', ['--out', target]);
+      eq(r.status, 2, `--out ${target}: ${r.stdout}${r.stderr}`);
+      ok(/inside content\//.test(r.stderr), `refuses a path inside content/: ${r.stderr}`);
+    }
+    ok(!fs.existsSync(inContent), 'nothing was written into content/');
+  } finally {
+    fs.rmSync(inContent, { force: true });
+  }
 });
 
 // ═══ Summary ═══════════════════════════════════════════════════════════════════

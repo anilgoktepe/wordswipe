@@ -12,6 +12,9 @@
  * decision fields.  The CSV twin has the same ids plus empty `decision`,
  * `reviewer` and `notes` columns to fill in.
  *
+ * An existing .csv in which a person has written a decision, reviewer or notes
+ * is never overwritten: the script exits 1 instead.
+ *
  * The sheet records nothing by itself.  Filling it in does not change any row
  * state; a row becomes `reviewed` only when a named person's decision is
  * written into the batch (see docs/vocabulary-pipeline.md).  AI review
@@ -21,7 +24,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { isBatchId } from './lib/idLedger';
-import { parseCsv, toCsv } from './lib/packPipeline';
+import { filledReviewRows, parseCsv, toCsv } from './lib/packPipeline';
 
 const ROOT = join(__dirname, '..');
 const OUT = join(ROOT, 'content/review');
@@ -45,6 +48,13 @@ function aiReviews(dir: string): { file: string; reviewer: string; rows: Record<
       const j = JSON.parse(readFileSync(join(dir, f), 'utf8'));
       return { file: f, reviewer: String(j.reviewer ?? 'unknown'), rows: (j.rows ?? {}) as Record<string, AiRow> };
     });
+}
+
+/** Exits 1 instead of overwriting a sheet in which a person has already written decisions. */
+function refuseFilledSheet(file: string): void {
+  if (!existsSync(file)) return;
+  const n = filledReviewRows(readFileSync(file, 'utf8'));
+  if (n > 0) fail(`${file} already has ${n} row(s) with a decision, reviewer or notes; move it away or copy those answers out before regenerating`);
 }
 
 const esc = (s: string): string => s.replace(/\|/g, '\\|');
@@ -115,6 +125,7 @@ function batchSheet(batchId: string): void {
       ...langs.flatMap((l) => [packs[l].get(sid)?.meaning ?? '', packs[l].get(sid)?.exampleTranslation ?? '']),
       state, verdicts.join('; '), '', '', '']);
   }
+  refuseFilledSheet(join(OUT, `${batchId}.csv`));
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, `${batchId}.md`), md.join('\n'));
   writeFileSync(join(OUT, `${batchId}.csv`), toCsv(csvRows));
@@ -176,6 +187,7 @@ function changesSheet(version: string): void {
     csvRows.push(['gloss', c.senseId, lemma.get(c.senseId) ?? '', 'core.gloss', c.old, c.new, c.reason, '', '', '']);
   }
   md.push('', '## 3. Mechanical rows', '', ...[...bulk].map(([k, n]) => `- ${k}: ${n}`), '');
+  refuseFilledSheet(join(OUT, `core-${version}.csv`));
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, `core-${version}.md`), md.join('\n'));
   writeFileSync(join(OUT, `core-${version}.csv`), toCsv(csvRows));

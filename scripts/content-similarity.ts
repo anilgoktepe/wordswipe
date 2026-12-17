@@ -2,7 +2,7 @@
  * Local similarity check for English glosses and example sentences (Phase 3B.1).
  *
  *   npm run content:similarity                 # core + every staging batch
- *   npm run content:similarity -- --out <file> # also write the full JSON report
+ *   npm run content:similarity -- --out <file> # also write the full JSON report (not into content/)
  *
  * Compares WordSwipe's English text with ONE legally usable corpus: Open
  * English WordNet 2026 (CC BY 4.0, registry id oewn-2026), kept in the
@@ -27,8 +27,8 @@
  */
 
 import { createHash } from 'crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import { gunzipSync } from 'zlib';
 import { parseCsv } from './lib/packPipeline';
 
@@ -131,6 +131,14 @@ interface Flag { senseId: string; lemma: string; where: string; check: string; t
 function main() {
   const outIdx = process.argv.indexOf('--out');
   const out = outIdx > 0 ? process.argv[outIdx + 1] : null;
+  if (outIdx > 0) {
+    if (!out || out.startsWith('--')) { console.error('❌ --out needs a file path'); process.exit(2); }
+    // The parent directory is resolved through symlinks so a link cannot lead into content/.
+    const dir = resolve(dirname(out));
+    const target = join(existsSync(dir) ? realpathSync(dir) : dir, basename(out));
+    const rel = relative(join(realpathSync(ROOT), 'content'), target);
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) { console.error(`❌ --out ${out} is inside content/; this script never writes there`); process.exit(2); }
+  }
   const corpus = readCorpus();
   if (!corpus) {
     console.error(`❌ NOT RUN: ${CORPUS} is missing (npm run sources:fetch -- oewn-2026). No originality claim can be made.`);

@@ -210,6 +210,83 @@ export function checkChangeLogs(logs: readonly ChangeLog[], core: readonly CoreR
   return errors;
 }
 
+// ─── History of existing senses against an earlier commit ─────────────────────
+//
+// checkChangeLogs only proves the log agrees with the files; it cannot see an
+// edit that was never logged.  This compares the files with the same files at an
+// earlier commit (ledger:check passes the PR base or the pinned baseline): the
+// identity of a sense never changes, and every other field that differs is
+// covered by a chain of change-log rows from the old value to the current one,
+// in versions old+1 … new.  Appended (promoted) and removed (rolled back)
+// senses are the ledger's business, not this check's.
+
+export interface ContentSnapshotOld { oldCore: readonly CoreRow[]; oldTr: readonly SenseRow[]; oldVersion: string }
+export interface ContentSnapshotNew { newCore: readonly CoreRow[]; newTr: readonly SenseRow[]; newVersion: string }
+
+export function checkContentHistory(before: ContentSnapshotOld, after: ContentSnapshotNew, logs: readonly ChangeLog[]): string[] {
+  type Rec = Record<string, string>;
+  const errors: string[] = [];
+  const tables = [
+    { file: 'core', identity: ['id', 'lemma'], columns: CORE_COLUMNS as readonly string[], oldRows: before.oldCore as readonly Rec[], newRows: after.newCore as readonly Rec[], key: (r: Rec) => `s${r.id}` },
+    { file: 'tr', identity: ['senseId', 'wordId', 'word'], columns: ROW_COLUMNS as readonly string[], oldRows: before.oldTr as readonly Rec[], newRows: after.newTr as readonly Rec[], key: (r: Rec) => r.senseId },
+  ];
+
+  const chains = new Map<string, { old: string; next: string }[]>();
+  for (const log of [...logs].sort((a, b) => compareCoreVersions(a.coreVersion, b.coreVersion))) {
+    if (compareCoreVersions(log.coreVersion, before.oldVersion) <= 0 || compareCoreVersions(log.coreVersion, after.newVersion) > 0) continue;
+    const { table } = scanCsv(log.text);
+    if (table.length === 0 || table[0].join(',') !== CHANGE_LOG_COLUMNS.join(',')) continue;
+    for (const rec of table.slice(1)) {
+      if (rec.length !== CHANGE_LOG_COLUMNS.length) continue;
+      const [, senseId, file, field, old, next] = rec;
+      const key = `${senseId}|${file}|${field}`;
+      chains.set(key, [...(chains.get(key) ?? []), { old, next }]);
+    }
+  }
+
+  let anyDiff = false;
+  const keys = new Set<string>(chains.keys());
+  for (const t of tables) {
+    const oldBy = new Map(t.oldRows.map(r => [t.key(r), r]));
+    const newBy = new Map(t.newRows.map(r => [t.key(r), r]));
+    const sharedOld = t.oldRows.map(t.key).filter(k => newBy.has(k));
+    const sharedNew = t.newRows.map(t.key).filter(k => oldBy.has(k));
+    if (sharedOld.join(',') !== sharedNew.join(',')) errors.push(`${t.file}: the relative order of existing senses changed`);
+    for (const id of sharedNew) {
+      const o = oldBy.get(id)!, n = newBy.get(id)!;
+      for (const c of t.columns) {
+        if (o[c] === n[c]) continue;
+        if (t.identity.includes(c)) { errors.push(`${id} ${t.file}.${c} is an identity field and changed from ${JSON.stringify(o[c])} to ${JSON.stringify(n[c])}`); continue; }
+        anyDiff = true;
+        keys.add(`${id}|${t.file}|${c}`);
+      }
+    }
+  }
+
+  for (const key of keys) {
+    const [senseId, file, field] = key.split('|');
+    const t = tables.find(x => x.file === file);
+    if (!t) continue;
+    const cur = t.newRows.find(r => t.key(r) === senseId);
+    if (!cur) continue;
+    const old = t.oldRows.find(r => t.key(r) === senseId);
+    const chain = chains.get(key) ?? [];
+    const label = `${senseId} ${file}.${field}`;
+    if (chain.length === 0) { errors.push(`${label} changed from ${JSON.stringify(old?.[field])} to ${JSON.stringify(cur[field])} with no change-log entry in versions ${before.oldVersion}+ … ${after.newVersion}`); continue; }
+    if (old && chain[0].old !== old[field]) errors.push(`${label}: the first logged old value ${JSON.stringify(chain[0].old)} is not the old file value ${JSON.stringify(old[field])}`);
+    for (let i = 1; i < chain.length; i++) {
+      if (chain[i - 1].next !== chain[i].old) { errors.push(`${label}: change-log chain is broken, ${JSON.stringify(chain[i - 1].next)} is not followed by an entry starting from it`); break; }
+    }
+    const last = chain[chain.length - 1].next;
+    if (last !== cur[field]) errors.push(`${label}: change-log chain ends at ${JSON.stringify(last)}, the file has ${JSON.stringify(cur[field])}`);
+  }
+
+  if (anyDiff && compareCoreVersions(after.newVersion, before.oldVersion) <= 0) {
+    errors.push(`existing senses changed but core version ${after.newVersion} is not above the compared version ${before.oldVersion}`);
+  }
+  return errors;
+}
+
 // ─── Generation ──────────────────────────────────────────────────────────────
 
 export interface GeneratedWord {
