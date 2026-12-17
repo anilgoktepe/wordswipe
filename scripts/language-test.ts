@@ -179,9 +179,13 @@ test('C1 the content at Phase 2 start is intact (count, ids, every field) — ba
   //
   // Fingerprint history (count, id sum and levels have never changed):
   //   d78e4653  6de339e .. 9ca85df  core 1
-  //   9b443adb  Phase 3B.1, core 2: intentional edits of 299 Word field values
-  //             on 194 ids — example 128, exampleTr 163, translation 7,
-  //             partOfSpeech 1 (s486 stream).  Rationale: docs/content-standards.md
+  //   9b443adb  2b512cd (local only, never pushed): first cut of core 2 —
+  //             299 Word field values on 194 ids
+  //   334dd7ed  Phase 3B.1, core 2 as pushed: intentional edits of 300 Word field
+  //             values on 195 ids vs core 1 — example 128, exampleTr 164,
+  //             translation 7, partOfSpeech 1 (s486 stream).  The step from
+  //             9b443adb: a second independent language check fixed s831 example,
+  //             s213 and s123 exampleTr.  Rationale: docs/content-standards.md
   //             (taught sense kept, American English, no proper nouns, fixed
   //             translations).  Every value is logged in content/core/changes/2.csv,
   //             which test:core checks against the files; ids, levels, CEFR and
@@ -191,7 +195,7 @@ test('C1 the content at Phase 2 start is intact (count, ids, every field) — ba
   const lv = { easy: 0, medium: 0, hard: 0 };
   V.vocabulary.forEach(w => { lv[w.level]++; });
   eq(lv, { easy: 347, medium: 492, hard: 161 }, 'levels');
-  eq(fingerprint(V.vocabulary), '9b443adb', 'content fingerprint');
+  eq(fingerprint(V.vocabulary), '334dd7ed', 'content fingerprint');
 });
 
 test('C2 the core: one sense per word, same ids and order, stable sense ids, English only', () => {
@@ -213,7 +217,7 @@ test('C3 Turkish through the registry = the original Word list, field by field',
   const diff = tr.filter((w, i) => JSON.stringify(Object.entries(strip(w)).sort()) !== JSON.stringify(Object.entries(V.vocabulary[i]).sort()));
   eq(diff.map(w => w.id), [], 'words that differ from the original');
   ok(tr.every(w => w.meaningLang === 'tr'), 'every built-in word carries its meaning language');
-  eq(fingerprint(tr), '9b443adb', 'same fingerprint');
+  eq(fingerprint(tr), '334dd7ed', 'same fingerprint');
   ok(Reg.getVocabulary('tr') === tr, 'cached: the same list on the next call');
 });
 
