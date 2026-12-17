@@ -1,0 +1,502 @@
+{
+  "batchId": "pilot-001",
+  "reviewer": "ai:claude-opus-5-5 (independent context, not the generator)",
+  "reviewedAt": "2026-12-17",
+  "kind": "independent-ai-review (not a human review)",
+  "summary": {
+    "rows": 50,
+    "ok": 22,
+    "minor": 26,
+    "fix": 2,
+    "reject": 0,
+    "byField": {
+      "es.exampleTranslation": 8,
+      "es.meaning": 5,
+      "example": 3,
+      "gloss": 8,
+      "level": 3,
+      "tr.exampleTranslation": 5,
+      "tr.meaning": 9
+    },
+    "bySeverity": {
+      "minor": 38,
+      "fix": 3
+    }
+  },
+  "rows": {
+    "s1003": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "es.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing pack convention is one meaning per sense. Supported by quizGenerator.meanings() split, but a longer option is an answer cue in the quiz. 'clase' is the weaker equivalent here.",
+          "suggestion": "tipo"
+        }
+      ]
+    },
+    "s1004": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "severity": "minor",
+          "problem": "Near-verbatim Oxford Learner's definition ('to say or write something that you know is not true') with 'or write' dropped.",
+          "suggestion": "to tell someone something false on purpose"
+        },
+        {
+          "field": "tr.exampleTranslation",
+          "severity": "minor",
+          "problem": "'ödevinin geç kalması' (homework being late) is unidiomatic; Turkish says the homework was handed in late.",
+          "suggestion": "Ödevini neden geç teslim ettiği konusunda öğretmenine yalan söyledi."
+        },
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "Paraphrases with 'dijo una mentira' instead of the card's meaning 'mentir', and 'su tarea llegó tarde' is unidiomatic.",
+          "suggestion": "Le mintió a su profesor sobre por qué entregó tarde la tarea."
+        }
+      ]
+    },
+    "s1005": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "severity": "minor",
+          "problem": "Near-verbatim Cambridge definition ('easy to understand or do; not difficult'), one word swapped.",
+          "suggestion": "not hard to understand or do; with no difficult parts"
+        }
+      ]
+    },
+    "s1006": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "severity": "minor",
+          "problem": "Near-verbatim Oxford Learner's definition ('connected with soldiers or the armed forces').",
+          "suggestion": "relating to an army, navy or air force and the people who serve in them"
+        },
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "TDK spelling is 'askerî'; without the circumflex it also reads as 'askeri' (the soldier, accusative). The pack already uses circumflex forms (hâlâ, dükkân, hikâye).",
+          "suggestion": "askerî"
+        }
+      ]
+    },
+    "s1007": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "example",
+          "severity": "minor",
+          "problem": "'Her English has advanced' is an atypical collocation (natives say 'improved'); the example is the usage model learners copy into Sentence Builder.",
+          "suggestion": "Medical technology has advanced a lot in the last twenty years. | tr: Tıp teknolojisi son yirmi yılda çok ilerledi. | es: La tecnología médica ha avanzado mucho en los últimos veinte años."
+        },
+        {
+          "field": "level",
+          "severity": "minor",
+          "problem": "'advance' (verb) is listed at B2 in Oxford 5000 / EVP as far as I recall (verify); bucket stays medium.",
+          "suggestion": "B2"
+        }
+      ]
+    },
+    "s1008": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing tr pack (1000 senses) uses exactly one meaning per sense. quizGenerator.meanings() does split lists, so nothing breaks, but a two-part option is visibly longer than single-word distractors (answer cue) and widens the conflict set. Also plural forms for a singular headword.",
+          "suggestion": "kaynak"
+        },
+        {
+          "field": "es.meaning",
+          "severity": "minor",
+          "problem": "Plural 'recursos' for the singular headword 'resource'.",
+          "suggestion": "recurso"
+        },
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "'computadoras' is es-419 (es-ES 'ordenadores'); no neutral word exists, so this depends on the pack's variant decision. Replacement is the es-ES form.",
+          "suggestion": "La escuela no tiene recursos para comprar ordenadores nuevos para todas las clases."
+        }
+      ]
+    },
+    "s1009": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "severity": "minor",
+          "problem": "Very close to Cambridge's definition ('the things that people wear, such as shirts, coats, trousers, and dresses').",
+          "suggestion": "what people wear on their bodies, for example shirts, jeans and dresses"
+        }
+      ]
+    },
+    "s1010": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1011": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.exampleTranslation",
+          "severity": "minor",
+          "problem": "'kitabın başlığı' is understood, but for a book/film title Turkish speakers say 'kitabın adı'. Keep meaning 'başlık'.",
+          "suggestion": "Kitabın adını unuttum ama kapağını hatırlıyorum."
+        }
+      ]
+    },
+    "s1012": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "'vitrina' is es-419 for a shop window (es-ES 'escaparate'); 'zapatos más nuevos' is a calque of 'newest shoes'.",
+          "suggestion": "La tienda exhibe sus últimos modelos de zapatos en el escaparate."
+        }
+      ]
+    },
+    "s1013": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "severity": "fix",
+          "problem": "Matches Cambridge's definition ('to please someone by giving them what they want or need') word for word except 'want or need' reordered. Recognisable verbatim copy: a provenance problem, must be rewritten before shipping.",
+          "suggestion": "to give people what they wanted or needed, so that they are pleased"
+        },
+        {
+          "field": "tr.exampleTranslation",
+          "severity": "fix",
+          "problem": "Turns the English non-restrictive clause into a restrictive one: 'satisfied most of the customers who love fresh salads'. That changes who was satisfied.",
+          "suggestion": "Yeni menü müşterilerin çoğunu memnun etti; taze salatalara bayıldılar."
+        }
+      ]
+    },
+    "s1014": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "severity": "fix",
+          "problem": "'balık ağı' (fishing net) is too narrow as the back of 'net'; the equivalent is 'ağ' (tennis net, goal net, hair net). As a flashcard back it teaches a compound, not the word.",
+          "suggestion": "ağ"
+        },
+        {
+          "field": "gloss",
+          "severity": "minor",
+          "problem": "'a material of crossed strings with holes' is awkward: the holes are between the strings.",
+          "suggestion": "material made of strings tied together with open spaces between them, used for catching fish"
+        }
+      ]
+    },
+    "s1015": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing tr pack (1000 senses) uses exactly one meaning per sense. quizGenerator.meanings() does split lists, so nothing breaks, but a two-part option is visibly longer than single-word distractors (answer cue) and widens the conflict set.",
+          "suggestion": "koşullar"
+        }
+      ]
+    },
+    "s1016": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "example",
+          "severity": "minor",
+          "problem": "'finish the last chapter of her novel' reads as a novel she wrote; the intended reading is one she is reading.",
+          "suggestion": "She stayed up late to finish the last chapter of the novel she was reading. | tr: Okuduğu romanın son bölümünü bitirmek için gece geç saate kadar uyumadı. | es: Se quedó despierta hasta tarde para terminar el último capítulo de la novela que estaba leyendo."
+        }
+      ]
+    },
+    "s1017": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing tr pack (1000 senses) uses exactly one meaning per sense. quizGenerator.meanings() does split lists, so nothing breaks, but a two-part option is visibly longer than single-word distractors (answer cue) and widens the conflict set.",
+          "suggestion": "bir yerde"
+        }
+      ]
+    },
+    "s1018": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1019": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1020": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1021": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1022": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1023": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "'kredi' fits the bank example but is also the natural back for a future 'credit' card, and misses private loans ('a loan from a friend' = borç). Parentheses are stripped by quizGenerator.meanings(), so the quiz key stays 'kredi'.",
+          "suggestion": "kredi (borç para)"
+        },
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "'auto' is es-419 (es-ES 'coche'; 'carro' in parts of Latin America). Variant decision; replacement is es-ES.",
+          "suggestion": "Pidieron un préstamo al banco para comprar su primer coche."
+        }
+      ]
+    },
+    "s1024": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "level",
+          "severity": "minor",
+          "problem": "'conservative' is B2 in Oxford 5000 / EVP as far as I recall (verify); bucket stays medium.",
+          "suggestion": "B2"
+        }
+      ]
+    },
+    "s1025": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "severity": "minor",
+          "problem": "'to go to a place' does not fit the example (the sun does not go anywhere) or common uses ('my keys disappeared').",
+          "suggestion": "to move out of sight or stop being there, so that nobody can see or find it"
+        }
+      ]
+    },
+    "s1026": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1027": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.exampleTranslation",
+          "severity": "minor",
+          "problem": "Wordy paraphrase ('...yediğimi söyleyerek beni suçladı'); Turkish has the direct pattern 'X-mekle suçlamak', which mirrors 'accuse someone of -ing'.",
+          "suggestion": "Kız kardeşim beni çikolatasını yemekle suçladı ama ben yemedim."
+        }
+      ]
+    },
+    "s1028": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing tr pack (1000 senses) uses exactly one meaning per sense. quizGenerator.meanings() does split lists, so nothing breaks, but a two-part option is visibly longer than single-word distractors (answer cue) and widens the conflict set. 'internetten' is ablative ('from the internet') and fits buying, not 'work/talk online'.",
+          "suggestion": "internet üzerinden"
+        },
+        {
+          "field": "es.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing pack convention is one meaning per sense. Supported by quizGenerator.meanings() split, but a longer option is an answer cue in the quiz.",
+          "suggestion": "por internet"
+        },
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "'boletos' is es-419 (es-ES 'billetes'). Variant decision; replacement is es-ES.",
+          "suggestion": "Normalmente compro los billetes de tren por internet porque es más rápido."
+        }
+      ]
+    },
+    "s1029": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1030": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1031": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1032": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1033": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1034": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing tr pack (1000 senses) uses exactly one meaning per sense. quizGenerator.meanings() does split lists, so nothing breaks, but a two-part option is visibly longer than single-word distractors (answer cue) and widens the conflict set. 'karşılık' alone is ambiguous in a quiz (reply, reward, in return); 'eşdeğer' is unambiguous. Keep 'karşılığı' in the example translation, which is the natural phrasing.",
+          "suggestion": "eşdeğer"
+        }
+      ]
+    },
+    "s1035": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "es.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing pack convention is one meaning per sense. Supported by quizGenerator.meanings() split, but a longer option is an answer cue in the quiz. 'contratar' is 'hire' and narrower than the gloss (team, group).",
+          "suggestion": "reclutar"
+        },
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "'meseros' is es-419 (es-ES 'camareros'); 'busy' is dropped.",
+          "suggestion": "La cafetería está contratando a dos camareros nuevos para la ajetreada temporada de verano."
+        }
+      ]
+    },
+    "s1036": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1037": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1038": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "severity": "minor",
+          "problem": "'bends smoothly' contradicts the example's 'sharp curve'.",
+          "suggestion": "a line, road or path that bends instead of going straight"
+        },
+        {
+          "field": "tr.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing tr pack (1000 senses) uses exactly one meaning per sense. quizGenerator.meanings() does split lists, so nothing breaks, but a two-part option is visibly longer than single-word distractors (answer cue) and widens the conflict set. 'kıvrım' is closer to fold/twist (hair, cloth); 'kavis' covers both line and road. Keep 'viraj' in the road example translation.",
+          "suggestion": "kavis"
+        }
+      ]
+    },
+    "s1039": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "'en directo' is es-ES while the batch elsewhere uses es-419 forms (auto, boletos, meseros, computadoras, vitrina); s1038 'conduce' and s1042 'casco antiguo' are also es-ES. Variants are mixed inside one pack. Replacement aligns with es-419; flip to es-ES if that is the chosen variant.",
+          "suggestion": "El partido final se transmitirá en vivo por televisión esta noche."
+        }
+      ]
+    },
+    "s1040": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1041": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1042": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1043": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1044": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1045": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1046": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.exampleTranslation",
+          "severity": "minor",
+          "problem": "'masamın üstündeki en üst rafa' repeats 'üst' and is clumsy.",
+          "suggestion": "Yeni sözlüğü masamın üzerindeki rafların en üstüne koydum."
+        }
+      ]
+    },
+    "s1047": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "level",
+          "severity": "minor",
+          "problem": "'compose' (music) is B2 in Oxford 5000 / EVP as far as I recall (verify); bucket stays medium. Topic 'daily' is also an odd fit.",
+          "suggestion": "B2"
+        }
+      ]
+    },
+    "s1048": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "es.exampleTranslation",
+          "severity": "minor",
+          "problem": "'Ojalá la lluvia pare antes de ir' leaves 'la lluvia' as the implied subject of 'ir'; use a finite clause.",
+          "suggestion": "Ojalá deje de llover antes de que vayamos a la playa."
+        }
+      ]
+    },
+    "s1049": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "es.meaning",
+          "severity": "minor",
+          "problem": "Comma list of two meanings; the existing pack convention is one meaning per sense. Supported by quizGenerator.meanings() split, but a longer option is an answer cue in the quiz.",
+          "suggestion": "pauta"
+        }
+      ]
+    },
+    "s1050": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "example",
+          "severity": "minor",
+          "problem": "The words go/eat/be are mentioned, not used, but are unmarked (the gloss quotes \"run\"/\"be\"); on a flashcard they read as part of the sentence.",
+          "suggestion": "Every English sentence needs a verb, such as \"go\", \"eat\" or \"be\". | tr: Her İngilizce cümlede \"go\", \"eat\" ya da \"be\" gibi bir fiil bulunmalıdır. | es: Toda oración en inglés necesita un verbo, como \"go\", \"eat\" o \"be\"."
+        }
+      ]
+    },
+    "s1051": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1052": {
+      "verdict": "ok",
+      "issues": []
+    }
+  }
+}

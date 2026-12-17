@@ -1,0 +1,707 @@
+{
+  "batchId": "pilot-001",
+  "reviewer": "Claude Sonnet 5.5 (AI, independent context; not a human review)",
+  "reviewedAt": "2026-12-17",
+  "kind": "ai-review",
+  "standards": "docs/content-standards.md",
+  "summary": {
+    "rows": 50,
+    "ok": 10,
+    "minor": 11,
+    "fix": 29,
+    "reject": 0,
+    "byField": {
+      "es.meaning": 5,
+      "es.exampleTranslation": 7,
+      "tr.exampleTranslation": 4,
+      "gloss": 29,
+      "tr.meaning": 8,
+      "example": 3,
+      "cefr": 1
+    },
+    "byCriterion": {
+      "1": 14,
+      "2": 9,
+      "3": 1,
+      "4": 3,
+      "5": 23,
+      "6": 1,
+      "7": 2,
+      "8": 4
+    },
+    "lengthStats": {
+      "packTr": {
+        "n": 1000,
+        "charsMean": 7.3,
+        "charsMedian": 7,
+        "charsMax": 26,
+        "wordsMean": 1.15,
+        "wordsMax": 3,
+        "multiword": 136,
+        "commaLists": 0
+      },
+      "pilotTr": {
+        "n": 50,
+        "charsMean": 9.0,
+        "charsMedian": 8.5,
+        "charsMax": 23,
+        "wordsMean": 1.36,
+        "wordsMax": 4,
+        "multiword": 14,
+        "commaLists": 6
+      },
+      "pilotEs": {
+        "n": 50,
+        "charsMean": 8.3,
+        "charsMedian": 8,
+        "charsMax": 22,
+        "wordsMean": 1.2,
+        "wordsMax": 4,
+        "multiword": 6,
+        "commaLists": 4
+      },
+      "note": "After single-equivalent fixes the TR comma lists drop to 0; remaining multiword: yalan söylemek, memnun etmek, ses seviyesi, yerini bulmak, protesto etmek, aynı fikirde olmamak, çevrim içi/işe almak (in line with pack 13.6% multiword)."
+    }
+  },
+  "rows": {
+    "s1003": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list (\"tipo, clase\"); policy is a single equivalent and the longer option cues the quiz.",
+          "suggestion": "tipo"
+        }
+      ]
+    },
+    "s1004": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.exampleTranslation",
+          "criterion": "3",
+          "severity": "fix",
+          "problem": "Verb \"lied\" is rendered as \"dijo una mentira\" (the quiz meaning \"mentir\" does not appear), \"su tarea llegó tarde\" is unnatural (homework does not arrive) and \"su profesor\" is ambiguous.",
+          "suggestion": "Le mintió a su profesor sobre por qué entregó tarde la tarea."
+        },
+        {
+          "field": "tr.exampleTranslation",
+          "criterion": "4",
+          "severity": "minor",
+          "problem": "\"Ödevinin geç kalması\" is unnatural; the homework was handed in late.",
+          "suggestion": "Ödevini neden geç teslim ettiği konusunda öğretmenine yalan söyledi."
+        }
+      ]
+    },
+    "s1005": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1006": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "15 words (target 4-14) and near the usual learner-dictionary pattern \"relating to the armed forces\".",
+          "suggestion": "connected with soldiers and the armed forces"
+        }
+      ]
+    },
+    "s1007": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1008": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list; single equivalent required. Note: \"kaynak\" is also the pack meaning of s844 source (quiz never pairs them, but it is a shared answer).",
+          "suggestion": "kaynak"
+        }
+      ]
+    },
+    "s1009": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1010": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1011": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"the name of a book, film, song or other piece of work\"",
+          "suggestion": "the name given to a book, song or movie"
+        }
+      ]
+    },
+    "s1012": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"to put something where people can see it easily\"",
+          "suggestion": "to place things so that people can look at them"
+        }
+      ]
+    },
+    "s1013": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1014": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "2",
+          "severity": "minor",
+          "problem": "15 words (target 4-14).",
+          "suggestion": "an open web of tied strings, used for catching fish"
+        },
+        {
+          "field": "tr.meaning",
+          "criterion": "7",
+          "severity": "minor",
+          "problem": "\"ağ\" is also the pack meaning of s322 network; fine per standards 5, shared answer only.",
+          "suggestion": "ağ"
+        }
+      ]
+    },
+    "s1015": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list; single equivalent required.",
+          "suggestion": "koşul"
+        },
+        {
+          "field": "tr.exampleTranslation",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Must follow the single meaning \"koşul\".",
+          "suggestion": "Normal koşullarda otobüs sekizde gelir ama bugün geç kaldı."
+        }
+      ]
+    },
+    "s1016": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"a long written story about people and events that are not real\"",
+          "suggestion": "a long book that tells an invented story"
+        }
+      ]
+    },
+    "s1017": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list (adverb of place plus direction).",
+          "suggestion": "bir yerde"
+        },
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"in or to a place that you do not know or do not name\"",
+          "suggestion": "in some place, but you do not say or know where"
+        }
+      ]
+    },
+    "s1018": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1019": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"a part of a tree that grows out from the trunk\"",
+          "suggestion": "a thick arm of a tree that holds the leaves"
+        }
+      ]
+    },
+    "s1020": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"to find the exact place where something is\"",
+          "suggestion": "to discover where something or someone is"
+        }
+      ]
+    },
+    "s1021": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.exampleTranslation",
+          "criterion": "2",
+          "severity": "minor",
+          "problem": "\"trozo\" is understood everywhere but \"pedazo\" is more usual in Latin America.",
+          "suggestion": "Sospechaba que su hermano se había comido el último pedazo de pastel."
+        },
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"to think that something, usually something bad, is probably true\"",
+          "suggestion": "to feel that something bad is probably true, without being sure"
+        }
+      ]
+    },
+    "s1022": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.exampleTranslation",
+          "criterion": "4",
+          "severity": "minor",
+          "problem": "\"Babaannem\" assumes paternal grandmother; source says only \"grandmother\".",
+          "suggestion": "Büyükannem her gün öğle yemeğinden sonra yemek kanalını izler."
+        },
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "Short generic wording resembling common dictionary phrasing, but plausibly coincidental; no change required.",
+          "suggestion": "a television or radio station"
+        }
+      ]
+    },
+    "s1023": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "Short generic wording resembling common dictionary phrasing, but plausibly coincidental; no change required.",
+          "suggestion": "money that you borrow and must pay back later"
+        }
+      ]
+    },
+    "s1024": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "Short generic wording resembling common dictionary phrasing, but plausibly coincidental; no change required.",
+          "suggestion": "not liking change or new ideas; preferring traditional ways"
+        }
+      ]
+    },
+    "s1025": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "2",
+          "severity": "minor",
+          "problem": "17 words (target 4-14), clumsy \"so that nobody can see or find it\".",
+          "suggestion": "to go out of sight so that nobody can see it"
+        }
+      ]
+    },
+    "s1026": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "example",
+          "criterion": "8",
+          "severity": "fix",
+          "problem": "British \"cancelled\"; American \"canceled\".",
+          "suggestion": "Many students protested when the school canceled the summer trip."
+        }
+      ]
+    },
+    "s1027": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"to say that someone has done something wrong\"",
+          "suggestion": "to say that someone did something bad or against the rules"
+        }
+      ]
+    },
+    "s1028": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list.",
+          "suggestion": "internetten"
+        },
+        {
+          "field": "es.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list; \"por internet\" matches the existing translation.",
+          "suggestion": "por internet"
+        },
+        {
+          "field": "gloss",
+          "criterion": "2",
+          "severity": "minor",
+          "problem": "3 words (target 4-14) and not adverbial in form.",
+          "suggestion": "by using the internet, not in a shop or office"
+        }
+      ]
+    },
+    "s1029": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1030": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"a man from a royal family who rules a country\"",
+          "suggestion": "a male leader of a country who inherits the position"
+        }
+      ]
+    },
+    "s1031": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "8",
+          "severity": "fix",
+          "problem": "British \"maths\"; American \"math\".",
+          "suggestion": "to find a number or amount by using math"
+        }
+      ]
+    },
+    "s1032": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1033": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"one of the two parts of a bird's body that it uses to fly\"",
+          "suggestion": "one of the parts a bird moves up and down to fly"
+        }
+      ]
+    },
+    "s1034": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list; \"karşılık\" matches the example translation (\"tam karşılığı\").",
+          "suggestion": "karşılık"
+        },
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"something with the same value, meaning or use as something else\"",
+          "suggestion": "a thing that matches another in value, meaning or purpose"
+        }
+      ]
+    },
+    "s1035": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list; \"contratar\" matches the example translation and the recruit-staff sense (reclutar leans military).",
+          "suggestion": "contratar"
+        }
+      ]
+    },
+    "s1036": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"feeling bad because you did something wrong\"",
+          "suggestion": "feeling sorry because you know you did something bad"
+        }
+      ]
+    },
+    "s1037": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "criterion": "7",
+          "severity": "minor",
+          "problem": "\"temel\" is shared with s214 fundamental and s869 basic; fine per standards 5.",
+          "suggestion": "temel"
+        }
+      ]
+    },
+    "s1038": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list; \"viraj\" is the sense in the example, \"kıvrım\" is not.",
+          "suggestion": "viraj"
+        },
+        {
+          "field": "es.exampleTranslation",
+          "criterion": "2",
+          "severity": "fix",
+          "problem": "Spain-specific \"conduce\" (conducir); neutral Latin American is \"manejar\".",
+          "suggestion": "La carretera hace una curva cerrada justo antes del puente, así que maneja despacio."
+        }
+      ]
+    },
+    "s1039": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.exampleTranslation",
+          "criterion": "2",
+          "severity": "fix",
+          "problem": "\"en directo\" is Spain-specific; use \"en vivo\".",
+          "suggestion": "El partido final se transmitirá en vivo por televisión esta noche."
+        },
+        {
+          "field": "gloss",
+          "criterion": "8",
+          "severity": "fix",
+          "problem": "British \"programme\"; also close to Cambridge (\"to send out radio or television programmes\").",
+          "suggestion": "to send a show or event out to people on TV or radio"
+        }
+      ]
+    },
+    "s1040": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "Short generic wording resembling common dictionary phrasing, but plausibly coincidental; no change required.",
+          "suggestion": "one of the two soft edges around your mouth"
+        }
+      ]
+    },
+    "s1041": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "Short generic wording resembling common dictionary phrasing, but plausibly coincidental; no change required.",
+          "suggestion": "the meat of a farm bird, eaten as food"
+        }
+      ]
+    },
+    "s1042": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.exampleTranslation",
+          "criterion": "2",
+          "severity": "fix",
+          "problem": "\"casco antiguo\" is Spain-specific; Latin American \"centro histórico\".",
+          "suggestion": "El centro histórico tiene mucho encanto, con sus calles estrechas y tiendas pequeñas."
+        },
+        {
+          "field": "example",
+          "criterion": "2",
+          "severity": "minor",
+          "problem": "15 words (target 6-14, max 18) - within the hard maximum.",
+          "suggestion": "The old town has a lot of charm, with narrow streets and small shops."
+        }
+      ]
+    },
+    "s1043": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "tr.exampleTranslation",
+          "criterion": "4",
+          "severity": "minor",
+          "problem": "\"ailenden\" (family) is broader than \"your parents\".",
+          "suggestion": "Okul gezisine katılmak için anne babandan izin alman gerekiyor."
+        },
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"the right to do something, given by someone in charge\"",
+          "suggestion": "approval from someone in charge to do something"
+        }
+      ]
+    },
+    "s1044": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "Short generic wording resembling common dictionary phrasing, but plausibly coincidental; no change required.",
+          "suggestion": "to make someone feel shy or ashamed in front of others"
+        }
+      ]
+    },
+    "s1045": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.meaning",
+          "criterion": "1",
+          "severity": "minor",
+          "problem": "Three-word meaning stands out among one-word options; single-word \"discrepar\" exists (a TR multiword is unavoidable: no single-word equivalent).",
+          "suggestion": "discrepar"
+        },
+        {
+          "field": "es.exampleTranslation",
+          "criterion": "1",
+          "severity": "minor",
+          "problem": "Only if the meaning is changed to \"discrepar\".",
+          "suggestion": "Mi hermano y yo a menudo discrepamos sobre qué película ver los viernes por la noche."
+        },
+        {
+          "field": "example",
+          "criterion": "8",
+          "severity": "fix",
+          "problem": "\"film\" is British; American \"movie\".",
+          "suggestion": "My brother and I often disagree about which movie to watch on Friday nights."
+        },
+        {
+          "field": "cefr",
+          "criterion": "6",
+          "severity": "minor",
+          "problem": "\"disagree\" is more likely B1 than A2 (AI estimate; low confidence).",
+          "suggestion": "B1"
+        }
+      ]
+    },
+    "s1046": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"a flat board on a wall or in a cupboard for putting things on\"",
+          "suggestion": "a flat piece of wood or metal where you keep things"
+        }
+      ]
+    },
+    "s1047": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "fix",
+          "problem": "Close to well-known learner-dictionary wording (judgement from memory, not a corpus check). Old: \"to write a piece of music\"",
+          "suggestion": "to create a song or other music by writing it"
+        }
+      ]
+    },
+    "s1048": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "2",
+          "severity": "fix",
+          "problem": "Gloss uses \"hope\", a derivative of the headword \"hopefully\"; also close to Cambridge wording.",
+          "suggestion": "used to say that you want something to happen"
+        }
+      ]
+    },
+    "s1049": {
+      "verdict": "fix",
+      "issues": [
+        {
+          "field": "es.meaning",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Comma list; \"directriz\" is the neutral standard equivalent (\"pauta\" varies by country, e.g. advertising in Argentina).",
+          "suggestion": "directriz"
+        },
+        {
+          "field": "es.exampleTranslation",
+          "criterion": "1",
+          "severity": "fix",
+          "problem": "Must follow the single meaning \"directriz\".",
+          "suggestion": "La escuela envió a los padres directrices claras sobre lo que los estudiantes deben llevar a la excursión."
+        }
+      ]
+    },
+    "s1050": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1051": {
+      "verdict": "ok",
+      "issues": []
+    },
+    "s1052": {
+      "verdict": "minor",
+      "issues": [
+        {
+          "field": "gloss",
+          "criterion": "5",
+          "severity": "minor",
+          "problem": "Short generic wording resembling common dictionary phrasing, but plausibly coincidental; no change required.",
+          "suggestion": "not pleasant to look at"
+        }
+      ]
+    }
+  }
+}

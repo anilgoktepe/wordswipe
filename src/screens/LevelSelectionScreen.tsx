@@ -399,6 +399,7 @@ const LevelSelectStep: React.FC<LevelSelectStepProps> = ({ theme, selected, onSe
         );
       })}
     </View>
+    <Text style={[stepStyles.levelDesc, { color: theme.textSecondary }]}>{t('level.cefrNote')}</Text>
 
     <View style={stepStyles.meaningBlock}>
       <MeaningLangPicker value={meaning} onChange={onMeaning} theme={theme} />

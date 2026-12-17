@@ -1,0 +1,220 @@
+{
+  "batchId": "pilot-001",
+  "coreVersion": "2",
+  "createdAt": "2026-12-16T22:21:56.201Z",
+  "tool": "Claude Code general-purpose agent (Phase 3B.0 pilot enrichment) + scripts/staging.ts",
+  "model": "claude-opus-5-5",
+  "reviewStatus": "generated",
+  "sources": {
+    "ngsl-1.2": "2098bab8955a120a9766c6282a51d7d578c6cb0a7d946600d2ffb73ba25a0b44"
+  },
+  "rows": {
+    "s1003": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1004": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1005": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1006": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1007": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1008": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1009": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1010": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1011": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1012": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1013": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1014": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1015": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1016": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1017": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1018": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1019": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1020": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1021": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1022": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1023": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1024": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1025": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1026": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1027": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1028": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1029": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1030": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1031": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1032": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1033": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1034": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1035": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1036": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1037": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1038": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1039": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1040": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1041": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1042": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1043": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1044": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1045": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1046": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1047": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1048": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1049": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1050": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1051": {
+      "state": "generated",
+      "contentHash": ""
+    },
+    "s1052": {
+      "state": "generated",
+      "contentHash": ""
+    }
+  },
+  "coreHistory": [
+    {
+      "from": "1",
+      "to": "2",
+      "at": "2026-12-17T07:44:29.376Z"
+    }
+  ]
+}

@@ -114,7 +114,80 @@ Uygulanan mimari: `docs/language-architecture.md`.
 
 İlk hedef diller: Türkçe, İspanyolca, Brezilya Portekizcesi, Fransızca, Almanca. Kelime
 anlamları, örnek cümle çevirileri, arayüz metinleri, içerik lisansları ve dil kalite
-kontrolleri. Doğrulanmamış dil paketi yayına girmez.
+kontrolleri. Doğrulanmamış dil paketi yayına girmez. Üç alt göreve ayrıldı; hepsi
+`feat/wordswipe-global-phase3` dalında, `feat/wordswipe-global-phase2` tabanlı draft PR'da.
+
+### Phase 3A — Content Foundation & License Validation
+
+**Durum (2026-12-16): GELİŞTİRİLDİ — draft PR, merge edilmedi.** Lisans **sorunları
+kapanmadı**; teknik kapılar ayrı.
+
+- Kaynak/lisans araştırması: `docs/content-sources-and-licences.md`. NGSL 1.2 = CC BY-SA 4.0
+  (ticari serbest; atıf uygulamada yok). Türkçe içerik ve İngilizce örnek cümlelerin kökeni
+  **doğrulanamadı** (yalnızca id 903–1002'nin AI destekli üretimi Git'te kanıtlı).
+- Yayın güvenliği: `verified` durumu tek başına yeterli değil (`isReleaseReady`); draft /
+  reviewed / kayıtlı prototype paket kullanıcıya açılmaz; `npm run validate:release-content`
+  bugün exit 1.
+- Quiz: yalnızca 4 seçenekli, tek doğrulu oynanabilir soru gösterilir; hiç soru yoksa boş durum.
+- 3B üretim hattı: `content/packs/<lang>/` biçimi, `pack:template`, `pack:validate`,
+  `test:content`.
+- Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.0 — Scalable Vocabulary Engine & Content Pipeline
+
+**Durum (2026-12-17): GELİŞTİRİLDİ — draft PR #25, merge edilmedi.** (Önceki "Phase 3B
+International Content Production" talimatının yerini aldı.) Ayrıntı: `docs/vocabulary-pipeline.md`.
+
+- Kanonik İngilizce çekirdek (`content/core/`) + dil paketleri (`content/packs/<lang>/`),
+  kayıpsız geçiş (`vocabulary.ts` byte byte aynı üretildi); `content/vocabulary.csv` kaldırıldı.
+- Kaynak kaydı (sha256, lisans, kullanım): NGSL 1.2, NGSL-GR 1.0, CEFR-J 1.6 (yalnızca referans),
+  OEWN (kullanılmıyor). Ayarlar → **Kaynaklar ve Lisanslar** kayıttan üretilir.
+- Aday motoru: 3 katman, açıklanabilir sınıflar, bağlam adayları dışlanmaz. Gerçek sayı:
+  NGSL'den bugün staging'e alınabilecek **1.882** hazır aday → çekirdekle **2.882**;
+  3.000 için NGSL-GR'nin lisans incelemesiyle seçime açılması gerekir.
+- Stabil id defteri (emekli id yeniden kullanılmaz, üst sınır 99.999), staging batch'leri,
+  append-only sürümleme (`promoteBatch`, `coreDelta`) — sürümleme gerçek veride çalıştırılmadı.
+- EAS `production` **ve `testflight`** profilleri fail-closed içerik kapısından geçer (bugün
+  engelli; testflight'ı kapsamak geri alınabilir ürün kararı). CI: `staging:validate` +
+  `ledger:check` (defter append-only).
+- Pilot: 50 NGSL kelimesi, tr + es, `content/staging/pilot-001/` — aktif havuzda değil.
+  Bağımsız AI incelemesi (aynı model ailesi): 22 sorunsuz / 26 küçük / 2 düzeltme / 0 ret;
+  düzeltmeler uygulandı, satırlar `generated` (insan incelemesi yok).
+- Güvenlik incelemesi: 3 önemli + 12 küçük bulgu düzeltildi, test-önce (kırmızı → yeşil).
+- Simulator QA: TR akışları + Kaynaklar ve Lisanslar (açık/koyu, TR/EN, büyük metin, linkler,
+  erişilebilirlik rolleri) PASS.
+- Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.1 — Content Quality & Production Standards
+
+**Durum: TAMAMLANDI — checkpoint, taslak PR #25'te; main'e merge yok.** Kapsam 2026-12-17
+brief'iyle "çekirdek büyütme"den **içerik kalitesine** daraltıldı; ~3.000'e büyüme bu fazda
+yapılmadı.
+
+- Üretim standartları: `docs/content-standards.md` (tek sense id = tek anlam, dil varyantları,
+  özgünlük, quiz dengesi, durumlar).
+- Çekirdek 2: 1.000 gloss, 3 kökeni belirsiz örnek yeniden yazıldı, 183 Mart anlamının kör
+  yeniden türetimi (172 aynı, 11 insan kararına), 6 örnek öğretilen anlama hizalandı.
+  Id/ilerleme korundu; her alan `content/core/changes/2.csv`'de. Sonuçlar:
+  `docs/content-inventory.md` §5.
+- Arayüz: CEFR aralıkları "yaklaşık" (Ayarlar + onboarding).
+- pilot-001: ikinci bağımsız AI incelemesi, çekirdek 2'ye rebase; satırlar `generated`.
+- Altyapı: sabit ledger baseline, içerik parmak izine bağlı promotion, zorunlu paketler,
+  `rollbackBatch` (ileri yönlü), `rejected` durumu, ikinci anlam politikası, yerel OEWN
+  benzerlik kontrolü, id bazlı insan inceleme listeleri (`docs/vocabulary-pipeline.md` §11).
+- İnsan incelemesi: **yok**. VERIFIED statüsü yok. Fiziksel cihaz: **NOT TESTED**.
+  App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.2 — Multilingual Content Production
+
+**Durum: BAŞLAMADI.** es, pt-BR, fr, de paketleri (ve Türkçe doğrulaması) dil başına ayrı
+üretim + bağımsız dil incelemesi; `pack:generate`. Ön koşul: 3B.1'in çekirdek sürümü (çekirdek 2) ve
+standartlar; çekirdeğin ~3.000'e büyümesi ayrı karar.
+
+### Phase 3C — Localization & Global QA
+
+**Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz. Phase 4+
+değişmedi.
 
 ## Phase 4 — Gamification & Engagement
 
@@ -221,6 +294,15 @@ nihai Premium avantajları burada doğrulanır. Mevcut abonelerin hakları korun
 Analitik (SDK kararı dahil), veri güvenliği, **içerik lisansı**, gizlilik, **kapsamlı fiziksel
 cihaz testleri**, yayın engellerinin kapatılması, mağaza hazırlığı. D1 / D7 / D30 retention,
 reklam geliri, Premium dönüşümü, ülke bazlı ölçüm.
+
+**Yayın kontrol listesi — içerik kapısı (3B.1'de eklendi):**
+- [ ] **EAS dışı archive riski:** içerik kapısı (`eas-build-post-install`) yalnızca EAS
+  build'lerinde çalışır. Xcode'dan yerel archive (Product → Archive) veya `xcodebuild archive`
+  ile alınan mağaza build'i kapıyı **atlar**. Yayından önce: mağazaya giden her build'in EAS
+  `production`/`testflight` profilinden geldiği doğrulanır ya da yerel archive için aynı kapı
+  (`npm run validate:release-content`) zorunlu bir adım olarak koşturulur.
+- [ ] NGSL / NGSL-GR ShareAlike hukuki incelemesi (`docs/content-sources-and-licences.md` §0.4).
+- [ ] TR paketi `prototype` → insan incelemesi + lisans doğrulaması olmadan `verified` olmaz.
 
 ## Phase 7 — Global Launch
 

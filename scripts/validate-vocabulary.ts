@@ -7,7 +7,9 @@
  * ─── Checks ───────────────────────────────────────────────────────────────────
  *
  *   Errors (block release):
- *     • duplicate words (normalizeWordKey)
+ *     • duplicate words (normalizeWordKey) with the same meaning; the same word
+ *       with another meaning is a second sense (reported, not an error;
+ *       validateCore requires distinct glosses — docs/content-standards.md §1)
  *     • missing or too-short examples (< 30 chars)
  *     • missing translations
  *     • a translation that is exactly a part-of-speech chip the flashcards show
@@ -30,6 +32,7 @@
  */
 
 import { vocabulary, PartOfSpeech, WordTopic } from '../src/data/vocabulary';
+import { duplicateWords } from './lib/coreContent';
 
 const MIN_EXAMPLE_LENGTH = 30;
 
@@ -57,9 +60,7 @@ const VALID_TOPICS: Set<string> = new Set<WordTopic>([
 // ─── Counters ─────────────────────────────────────────────────────────────────
 
 const distribution: Record<string, number> = { easy: 0, medium: 0, hard: 0 };
-const seenKeys = new Map<string, number>(); // normalizedKey → id
-
-const duplicates:    { id: number; word: string; conflictsWithId: number }[]                    = [];
+const { duplicates, secondSenses } = duplicateWords(vocabulary);
 const shortExample:  { id: number; word: string; example: string }[]                            = [];
 const noTranslation: { id: number; word: string }[]                                             = [];
 const labelTranslation: { id: number; word: string; translation: string }[]                      = [];
@@ -105,14 +106,6 @@ const shortExampleTr: { id: number; word: string; exampleTr: string }[] = [];
 for (const w of vocabulary) {
   // Level distribution
   if (w.level in distribution) distribution[w.level]++;
-
-  // Duplicate check
-  const key = w.word.toLowerCase().trim();
-  if (seenKeys.has(key)) {
-    duplicates.push({ id: w.id, word: w.word, conflictsWithId: seenKeys.get(key)! });
-  } else {
-    seenKeys.set(key, w.id);
-  }
 
   // Example check
   if (!w.example || w.example.trim().length < MIN_EXAMPLE_LENGTH) {
@@ -229,6 +222,10 @@ if (duplicates.length === 0) {
   for (const d of duplicates) {
     console.log(`   id:${d.id} "${d.word}"  ←  conflicts with id:${d.conflictsWithId}`);
   }
+}
+if (secondSenses.length) {
+  console.log(`ℹ️  Second senses (${secondSenses.length}):`);
+  for (const d of secondSenses) console.log(`   id:${d.id} "${d.word}"  ←  another sense of id:${d.firstId}`);
 }
 
 console.log(`\n${hr}`);

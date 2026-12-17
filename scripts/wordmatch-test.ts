@@ -401,6 +401,22 @@ test('Q3: My Words stays readable at the largest text sizes', () => {
   ok(/styles\.playTitle[^>]*maxFontSizeMultiplier=\{1\.6\}/.test(src), '"Kelimelerinle çalış" does not break mid-word');
 });
 
+test('S1: Word Match scrolls the finished-round panel into view', () => {
+  // Simulator QA 2026-12-16 (iPhone, 874 pt): after the last match the result
+  // panel sat below the fold and "Ana sayfaya dön" ignored taps.  Source-level
+  // check — a weak proxy; the real check is the simulator.
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'WordMatchScreen.tsx'), 'utf8');
+  const scrollView = src.match(/<ScrollView\b(?:[^>]|=>)*>/);
+  ok(!!scrollView, 'ScrollView found');
+  ok(/\bref=\{scrollRef\}/.test(scrollView![0]), 'the ScrollView has a ref');
+  ok(/onContentSizeChange=/.test(scrollView![0]), 'the ScrollView reacts to its content growing');
+  ok(/scrollRef\.current\?\.scrollToEnd\(\{\s*animated:\s*!reduceMotion\s*\}\)/.test(src), 'scrollToEnd respects Reduce Motion');
+  const handler = src.match(/onContentSizeChange=\{([\s\S]*?)\}\s*>/);
+  ok(!!handler && /game\.completed/.test(handler[1]) && /scrollToEnd/.test(handler[1]), 'the scroll is gated on game.completed');
+});
+
 console.log(`\nWord Match: ${passed} passed, ${failed} failed`);
 if (failures.length) {
   console.log('\nFailures:');

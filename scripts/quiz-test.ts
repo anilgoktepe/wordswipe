@@ -979,6 +979,60 @@ console.log('\n\x1b[1mStandalone Quiz picker\x1b[0m');
   expect('R6 XP: only the four first-try corrects (+ one streak bonus)', xp, 4 * BASE_QUIZ_XP + 3);
 }
 
+// ── PL: a question is only shown when it can be played ───────────────────────
+//
+// generateQuiz degrades gracefully (Q6/Q7: a tiny pool yields fewer than four
+// options).  isPlayableQuestion is the screen's gate: exactly four different
+// options, one of them the word's own text, at correctIndex.
+{
+  console.log('\n\x1b[1mPL: isPlayableQuestion / playableQuestions\x1b[0m');
+  try {
+    const QG = require('../src/utils/quizGenerator');
+    const { isPlayableQuestion, playableQuestions } = QG;
+    const ok4 = generateQuiz(POOL_NORMAL.slice(0, 1), 'easy', POOL_NORMAL, { rng: mulberry32(7) })[0];
+    expect('PL1 a four-option question from a normal pool is playable', isPlayableQuestion(ok4), true);
+
+    // The whole Turkish vocabulary, every word, both directions.
+    let bad = 0, total = 0;
+    for (const direction of ['term-meaning', 'meaning-term'] as const) {
+      for (const level of ['easy', 'medium', 'hard'] as const) {
+        const words = vocabulary.filter(x => x.level === level);
+        const qs = generateQuiz(words, level, getWordsByLevel(level), { rng: mulberry32(11), directionFor: () => direction, fallbackPool: vocabulary });
+        for (const q of qs) { total++; if (!isPlayableQuestion(q)) bad++; }
+      }
+    }
+    expect('PL2 every question generated from the full Turkish vocabulary (both directions) is playable', `${bad}/${total}`, `0/${vocabulary.length * 2}`);
+
+    const TINY3: Word[] = [...POOL_TINY, w(3, 'sleep', 'uyumak')];
+    for (const n of [1, 2, 3]) {
+      const pool = TINY3.slice(0, n);
+      const [q] = generateQuiz([pool[0]], 'easy', pool);
+      expect(`PL3 a tiny pool of ${n} gives ${n} option(s) and is not playable`, `${q.options.length}|${isPlayableQuestion(q)}`, `${n}|false`);
+    }
+
+    const withOptions = (q: QuizQuestion, options: string[], correctIndex = q.correctIndex): QuizQuestion => ({ ...q, options, correctIndex });
+    expect('PL4 duplicate options after normalising (case, spaces) → not playable',
+      isPlayableQuestion(withOptions(ok4, ok4.options.map((o, i) => (i === (ok4.correctIndex + 1) % 4 ? ok4.options[ok4.correctIndex].toUpperCase() + ' ' : o)))), false);
+    const termQ = generateQuiz(POOL_NORMAL.slice(0, 1), 'easy', POOL_NORMAL, { rng: mulberry32(7), directionFor: () => 'meaning-term' })[0];
+    expect('PL4 … also for meaning-term (English words compared as terms)',
+      isPlayableQuestion(withOptions(termQ, termQ.options.map((o, i) => (i === (termQ.correctIndex + 1) % 4 ? termQ.options[termQ.correctIndex].toUpperCase() : o)))), false);
+    for (const bad of [-1, 4, 1.5, NaN, null as unknown as number]) {
+      expect(`PL5 correctIndex ${String(bad)} → not playable`, isPlayableQuestion(withOptions(ok4, ok4.options, bad)), false);
+    }
+    expect('PL6 the option at correctIndex is not the word\'s own text → not playable',
+      isPlayableQuestion(withOptions(ok4, ok4.options, (ok4.correctIndex + 1) % 4)), false);
+    expect('PL7 a blank option → not playable', isPlayableQuestion(withOptions(ok4, ok4.options.map((o, i) => (i === (ok4.correctIndex + 1) % 4 ? '  ' : o)))), false);
+    expect('PL8 five options → not playable', isPlayableQuestion(withOptions(ok4, [...ok4.options, 'extra'])), false);
+    expect('PL8 a word with a blank own text → not playable', isPlayableQuestion({ ...ok4, word: { ...ok4.word, translation: ' ' } }), false);
+
+    const mixed = [ok4, generateQuiz([POOL_TINY[0]], 'easy', POOL_TINY.slice(0, 2))[0], withOptions(ok4, ok4.options, 9)];
+    expect('PL9 playableQuestions keeps only the playable ones, in order', playableQuestions(mixed).length === 1 && playableQuestions(mixed)[0] === ok4, true);
+    expect('PL9 … and an empty list stays empty', playableQuestions([]).length, 0);
+  } catch (e) {
+    expect('PL section ran', e instanceof Error ? e.message : String(e), null);
+  }
+}
+
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);
 console.log(`\x1b[1mTotal: ${passed + failed}\x1b[0m  |  \x1b[32mPass: ${passed}\x1b[0m  |  \x1b[31mFail: ${failed}\x1b[0m`);
 console.log(`\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m\n`);
