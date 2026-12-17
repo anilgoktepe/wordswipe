@@ -1,6 +1,6 @@
 {
   "batchId": "pilot-001",
-  "coreVersion": "1",
+  "coreVersion": "2",
   "createdAt": "2026-12-16T22:21:56.201Z",
   "tool": "Claude Code general-purpose agent (Phase 3B.0 pilot enrichment) + scripts/staging.ts",
   "model": "claude-opus-5-5",
@@ -209,5 +209,12 @@
       "state": "generated",
       "contentHash": ""
     }
-  }
+  },
+  "coreHistory": [
+    {
+      "from": "1",
+      "to": "2",
+      "at": "2026-12-17T07:44:29.376Z"
+    }
+  ]
 }

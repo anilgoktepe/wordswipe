@@ -303,6 +303,7 @@ export interface ProvenanceCounts {
   CORE_EXAMPLES_CLAUDE_DOCUMENTED: number;
   CORE_EXAMPLES_UNKNOWN: number;
   TR_MEANINGS_CLAUDE: number;
+  TR_MEANINGS_CLAUDE_3B1: number;
   TR_MEANINGS_LEGACY: number;
 }
 
@@ -313,6 +314,7 @@ export function provenanceCounts(core: readonly CoreRow[], tr: readonly SenseRow
     CORE_EXAMPLES_CLAUDE_DOCUMENTED: core.filter(r => r.exampleOrigin === 'claude-documented').length,
     CORE_EXAMPLES_UNKNOWN: core.filter(r => r.exampleOrigin === 'unknown').length,
     TR_MEANINGS_CLAUDE: tr.filter(r => r.source === 'claude-code-2026').length,
+    TR_MEANINGS_CLAUDE_3B1: tr.filter(r => r.source === 'claude-3b1-2026-12').length,
     TR_MEANINGS_LEGACY: tr.filter(r => r.source === 'legacy-2026-03').length,
   };
 }

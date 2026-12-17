@@ -121,14 +121,22 @@ test('C2 validateCore: clean rows pass, every rule fires on a minimal bad row', 
 test('C3 core provenance of the legacy rows: example, level, CEFR basis and NGSL rank as documented', () => {
   const rows = legacyCoreRows();
   eq(Math.max(...rows.map(r => Number(r.id))) <= 1002, true, 'legacy ids are 1..1002');
-  eq(rows.filter(r => r.exampleOrigin === 'unknown').map(r => r.id).sort(), ['1', '441', '7'], 'unknown example origin: ids 1, 7, 441 only');
-  eq(rows.filter(r => r.exampleOrigin !== 'unknown').every(r => r.exampleOrigin === 'claude-documented'), true, 'other examples claude-documented');
+  // Core 1 had three examples of undocumented origin (ids 1, 7, 441).  Core 2
+  // (Phase 3B.1) replaced them with documented AI examples; the swap is in
+  // content/core/changes/2.csv, which C6 checks against this file.
+  eq(rows.filter(r => r.exampleOrigin === 'unknown').map(r => r.id), [], 'no example of undocumented origin left');
+  eq(rows.every(r => r.exampleOrigin === 'claude-documented'), true, 'every example claude-documented');
+  const swapped = fs.readFileSync(path.join(ROOT, C.CHANGE_LOG_DIR, '2.csv'), 'utf8').split('\n').filter(l => /^2,s(1|7|441),core,exampleOrigin,unknown,claude-documented,/.test(l));
+  eq(swapped.length, 3, 'the three replaced examples are logged as unknown → claude-documented');
   const march = rows.filter(r => r.levelOrigin === 'unknown-2026-03');
   eq(march.length, 299, 'March 2026 levels');
   ok(march.every(r => Number(r.id) <= 300), 'March levels are the initial-commit ids');
   ok(rows.every(r => r.levelOrigin === 'unknown-2026-03' || r.levelOrigin === 'claude-documented'), 'level origins');
   ok(rows.every(r => r.cefrBasis === 'ai-estimate'), 'every CEFR value is an AI estimate');
-  ok(rows.every(r => r.gloss === '' && r.tags === ''), 'gloss and tags empty for legacy rows');
+  ok(rows.every(r => r.tags === ''), 'tags empty for legacy rows');
+  // Core 2 (Phase 3B.1): every sense has an English gloss (docs/content-standards.md §2).
+  const badGloss = rows.filter(r => { const n = r.gloss.split(' ').length; return r.gloss !== r.gloss.trim() || n < 4 || n > 14 || /[.]$/.test(r.gloss); }).map(r => r.id);
+  eq(badGloss, [], 'every legacy row has a 4–14 word gloss without a final period');
   const ngsl = parseCsv(read('content/sources/NGSL_1.2_stats.csv'));
   eq(ngsl[0].slice(0, 2), ['Lemma', 'SFI Rank'], 'NGSL columns');
   const rank = new Map(ngsl.slice(1).map(r => [r[0].toLowerCase(), r[1]]));
@@ -159,16 +167,17 @@ test('C4b provenance counts: generated from the authoring CSVs, cover every row,
     CORE_EXAMPLES_CLAUDE_DOCUMENTED: rows.filter(r => r.exampleOrigin === 'claude-documented').length,
     CORE_EXAMPLES_UNKNOWN: rows.filter(r => r.exampleOrigin === 'unknown').length,
     TR_MEANINGS_CLAUDE: tr.filter(r => r.source === 'claude-code-2026').length,
+    TR_MEANINGS_CLAUDE_3B1: tr.filter(r => r.source === 'claude-3b1-2026-12').length,
     TR_MEANINGS_LEGACY: tr.filter(r => r.source === 'legacy-2026-03').length,
   };
   const generated = Object.fromEntries(Object.keys(counts).map(k => [k, (Meta as Record<string, unknown>)[k]]));
   eq(generated, counts, 'coreMeta.generated.ts constants = counts from the CSVs');
   eq(counts.CORE_NGSL_LEMMAS + counts.CORE_EDITORIAL_LEMMAS, rows.length, 'word selection covers every core row (else the runtime text is incomplete)');
   eq(counts.CORE_EXAMPLES_CLAUDE_DOCUMENTED + counts.CORE_EXAMPLES_UNKNOWN, rows.length, 'example origin covers every core row (else the runtime text is incomplete)');
-  eq(counts.TR_MEANINGS_CLAUDE + counts.TR_MEANINGS_LEGACY, tr.length, 'Turkish sources cover every row (else the runtime text is incomplete)');
+  eq(counts.TR_MEANINGS_CLAUDE + counts.TR_MEANINGS_CLAUDE_3B1 + counts.TR_MEANINGS_LEGACY, tr.length, 'Turkish sources cover every row (else the runtime text is incomplete)');
   const n = CORE.source.name;
   for (const k of ['CORE_NGSL_LEMMAS', 'CORE_EDITORIAL_LEMMAS', 'CORE_EXAMPLES_CLAUDE_DOCUMENTED', 'CORE_EXAMPLES_UNKNOWN'] as const) ok(n.includes(String(counts[k])), `core source names ${k}=${counts[k]}: ${n}`);
-  for (const k of ['TR_MEANINGS_CLAUDE', 'TR_MEANINGS_LEGACY'] as const) ok(TR_PACK.source.name.includes(String(counts[k])), `tr source names ${k}=${counts[k]}: ${TR_PACK.source.name}`);
+  for (const k of ['TR_MEANINGS_CLAUDE', 'TR_MEANINGS_CLAUDE_3B1', 'TR_MEANINGS_LEGACY'] as const) ok(TR_PACK.source.name.includes(String(counts[k])), `tr source names ${k}=${counts[k]}: ${TR_PACK.source.name}`);
   ok(C.generate(committedFiles()).coreMetaTs === read(C.CORE_PATHS.coreMetaTs), 'in sync (C4)');
 });
 
@@ -647,7 +656,7 @@ test('T1 the Turkish authoring pack validates and records its provenance honestl
   const result = checkPackFiles(files.metaText, files.csvText, undefined, dir);
   eq(result.errors, [], 'no errors');
   const meta = JSON.parse(files.metaText);
-  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'tr-legacy.1'], 'meta (coreVersion follows core.json)');
+  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'tr-legacy.2'], 'meta (coreVersion follows core.json)');
   eq(meta.sources['claude-code-2026'].method, 'ai-assisted', 'Claude source');
   eq(meta.sources['claude-code-2026'].tool, 'Claude Sonnet 4.6 via Claude Code', 'tool');
   eq(meta.sources['legacy-2026-03'].method, 'unknown', 'legacy source');
@@ -657,10 +666,18 @@ test('T1 the Turkish authoring pack validates and records its provenance honestl
   const rows = parseSenseRows(files.csvText).rows.filter(r => ids.has(Number(r.wordId)));
   eq(rows.length, 1000, 'legacy rows');
   ok(rows.every(r => r.status === 'draft' && r.reviewer === ''), 'all legacy rows draft, no reviewer invented');
+  // Core 1 had 183 meanings of undocumented origin.  Phase 3B.1 re-derived each
+  // blind: 172 identical results and 7 same-sense corrections moved to
+  // claude-3b1-2026-12; 11 kept their 2026-03 text (valid, blind result differed).
+  eq(meta.sources['claude-3b1-2026-12'].method, 'ai-assisted', '3B.1 source');
+  eq(meta.sources['claude-3b1-2026-12'].tool, 'Claude Opus 5.5 via Claude Code', '3B.1 tool');
   const legacy = rows.filter(r => r.source === 'legacy-2026-03');
-  eq(legacy.length, 183, 'legacy meanings');
-  ok(legacy.every(r => /claude-code-2026/.test(r.notes)), 'legacy rows note the example translation source');
-  ok(rows.filter(r => r.source !== 'legacy-2026-03').every(r => r.source === 'claude-code-2026' && r.notes === ''), 'other legacy rows');
+  eq(legacy.map(r => Number(r.wordId)), [1, 35, 46, 57, 62, 107, 113, 119, 121, 123, 125], 'legacy meanings left after 3B.1');
+  ok(legacy.every(r => /blind re-derivation gave/.test(r.notes) && /exampleTranslation source: claude-(code-2026|3b1-2026-12)/.test(r.notes)), 'legacy rows note the blind result and the example translation source');
+  eq(rows.filter(r => r.source === 'claude-3b1-2026-12').length, 179, '3B.1 meanings');
+  const keys = ['claude-code-2026', 'claude-3b1-2026-12'];
+  ok(rows.filter(r => r.source !== 'legacy-2026-03').every(r => keys.includes(r.source)
+    && (r.notes === '' || (r.notes.startsWith('exampleTranslation source: ') && keys.includes(r.notes.slice(27)) && r.notes.slice(27) !== r.source))), 'other rows: known source; notes name a different example-translation source or are empty');
   ok(legacy.every(r => Number(r.wordId) <= 300), 'legacy meanings are initial-commit words');
 });
 

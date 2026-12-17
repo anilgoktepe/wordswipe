@@ -2,7 +2,7 @@
   "format": 1,
   "lang": "de",
   "packVersion": "de-fixture.1",
-  "coreVersion": "1",
+  "coreVersion": "2",
   "status": "fixture",
   "source": {
     "name": "WordSwipe engineering test fixture (not language-reviewed)",

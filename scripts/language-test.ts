@@ -176,12 +176,22 @@ function fingerprint(words: readonly Word[]): string {
 test('C1 the content at Phase 2 start is intact (count, ids, every field) — baseline 6de339e', () => {
   // Measured on 6de339e before any Phase 2 change.  A content edit must
   // update these on purpose (and bump CORE.coreVersion if English changed).
+  //
+  // Fingerprint history (count, id sum and levels have never changed):
+  //   d78e4653  6de339e .. 9ca85df  core 1
+  //   9b443adb  Phase 3B.1, core 2: intentional edits of 299 Word field values
+  //             on 194 ids — example 128, exampleTr 163, translation 7,
+  //             partOfSpeech 1 (s486 stream).  Rationale: docs/content-standards.md
+  //             (taught sense kept, American English, no proper nouns, fixed
+  //             translations).  Every value is logged in content/core/changes/2.csv,
+  //             which test:core checks against the files; ids, levels, CEFR and
+  //             topics are unchanged.
   eq(V.vocabulary.length, 1000, 'word count');
   eq(V.vocabulary.reduce((a, w) => a + w.id, 0), 501879, 'id sum');
   const lv = { easy: 0, medium: 0, hard: 0 };
   V.vocabulary.forEach(w => { lv[w.level]++; });
   eq(lv, { easy: 347, medium: 492, hard: 161 }, 'levels');
-  eq(fingerprint(V.vocabulary), 'd78e4653', 'content fingerprint');
+  eq(fingerprint(V.vocabulary), '9b443adb', 'content fingerprint');
 });
 
 test('C2 the core: one sense per word, same ids and order, stable sense ids, English only', () => {
@@ -203,7 +213,7 @@ test('C3 Turkish through the registry = the original Word list, field by field',
   const diff = tr.filter((w, i) => JSON.stringify(Object.entries(strip(w)).sort()) !== JSON.stringify(Object.entries(V.vocabulary[i]).sort()));
   eq(diff.map(w => w.id), [], 'words that differ from the original');
   ok(tr.every(w => w.meaningLang === 'tr'), 'every built-in word carries its meaning language');
-  eq(fingerprint(tr), 'd78e4653', 'same fingerprint');
+  eq(fingerprint(tr), '9b443adb', 'same fingerprint');
   ok(Reg.getVocabulary('tr') === tr, 'cached: the same list on the next call');
 });
 

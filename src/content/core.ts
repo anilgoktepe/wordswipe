@@ -29,7 +29,7 @@ const senses: LexemeSense[] = vocabulary.map(w => ({
 export const CORE: CoreContent = {
   coreVersion: CORE_VERSION,
   source: {
-    name: `Word selection: NGSL 1.2 for ${CORE_NGSL_LEMMAS} lemmas, editorial for ${CORE_EDITORIAL_LEMMAS}; English examples: Claude Sonnet 4.6 via Claude Code for ${CORE_EXAMPLES_CLAUDE_DOCUMENTED} rows, ${CORE_EXAMPLES_UNKNOWN} of undocumented origin`,
+    name: `Word selection: NGSL 1.2 for ${CORE_NGSL_LEMMAS} lemmas, editorial for ${CORE_EDITORIAL_LEMMAS}; English examples: Claude Sonnet 4.6 via Claude Code, with 2026-12 revisions by Claude Opus 5.5, for ${CORE_EXAMPLES_CLAUDE_DOCUMENTED} rows, ${CORE_EXAMPLES_UNKNOWN} of undocumented origin`,
     licence: null,
     licenceStatus: 'unverified',
   },
