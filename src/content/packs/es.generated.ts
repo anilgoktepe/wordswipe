@@ -4,9 +4,9 @@
 // Change the authoring files and run it again; --check fails when this file drifts.
 //
 //   source dir   content/packs/es
-//   meta.json    sha256 d152d9128ce32be8a428ba655c1394f868fe39eb6ead853151bfafb3e7629b8b
-//   senses.csv   sha256 810288e88fbb177e93813c68f9d2045cb7409ae76ecd25f8de649622c78c0e42
-//   packVersion  es-draft.0
+//   meta.json    sha256 900b2f682975046c2238fe6087931075823843f8e868599f551c6f9449dabc3b
+//   senses.csv   sha256 68988ed4137279a84659cff387a7b961970cf71e3da8d697483c750f131d98c0
+//   packVersion  es-draft.1
 //   coreVersion  3
 //   status       draft
 //
@@ -18,11 +18,11 @@ import type { LanguagePack } from '../types';
 export const ES_PACK: LanguagePack = {
   format: 1,
   lang: "es",
-  packVersion: "es-draft.0",
+  packVersion: "es-draft.1",
   coreVersion: "3",
   status: "draft",
   source: {
-    name: "Spanish (neutral Latin American, es-419) meanings and example translations: written by Claude Opus 5.5 in Claude Code (2026-12-20); independently AI-reviewed by Claude Sonnet 5.5 in a separate context; coordinator fixes by Claude Opus 5.5. AI-reviewed only, not human-reviewed",
+    name: "Spanish (neutral Latin American, es-419) meanings and example translations: written by Claude Opus 5.5 in Claude Code (2026-12-20); independently AI-reviewed by Claude Sonnet 5.5 in a separate context; coordinator fixes by Claude Opus 5.5; Phase 3B.2.1 targeted re-review of 31 rows by Claude Sonnet 5.5 in a separate context. AI-reviewed only, not human-reviewed",
     licence: null,
     licenceStatus: "unverified",
   },
@@ -229,7 +229,7 @@ export const ES_PACK: LanguagePack = {
     { senseId: "s594", meaning: "tarde", exampleTranslation: "Llegué tarde a la reunión porque el tráfico estaba terrible hoy." },
     { senseId: "s595", meaning: "alto", exampleTranslation: "Los precios de este restaurante son bastante altos para un almuerzo entre semana." },
     { senseId: "s596", meaning: "próximo", exampleTranslation: "El próximo tren al centro llega en cinco minutos." },
-    { senseId: "s597", meaning: "fin", exampleTranslation: "Nos quedamos hasta el fin de la película y luego caminamos a casa." },
+    { senseId: "s597", meaning: "fin", exampleTranslation: "Nos quedamos hasta el final de la película y luego caminamos a casa." },
     { senseId: "s598", meaning: "vivir", exampleTranslation: "Mis abuelos viven en un pequeño pueblo cerca de la costa." },
     { senseId: "s599", meaning: "mundo", exampleTranslation: "Aprender un idioma nuevo te ayuda a conectar con personas de todo el mundo." },
     { senseId: "s600", meaning: "jugar", exampleTranslation: "Los niños juegan fútbol en el parque todos los días después de la escuela." },

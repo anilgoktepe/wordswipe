@@ -1,11 +1,11 @@
 {
   "format": 1,
   "lang": "es",
-  "packVersion": "es-draft.0",
+  "packVersion": "es-draft.1",
   "coreVersion": "3",
   "status": "draft",
   "source": {
-    "name": "Spanish (neutral Latin American, es-419) meanings and example translations: written by Claude Opus 5.5 in Claude Code (2026-12-20); independently AI-reviewed by Claude Sonnet 5.5 in a separate context; coordinator fixes by Claude Opus 5.5. AI-reviewed only, not human-reviewed",
+    "name": "Spanish (neutral Latin American, es-419) meanings and example translations: written by Claude Opus 5.5 in Claude Code (2026-12-20); independently AI-reviewed by Claude Sonnet 5.5 in a separate context; coordinator fixes by Claude Opus 5.5; Phase 3B.2.1 targeted re-review of 31 rows by Claude Sonnet 5.5 in a separate context. AI-reviewed only, not human-reviewed",
     "licence": null,
     "licenceStatus": "unverified"
   },
@@ -26,6 +26,13 @@
     },
     "claude-pilot-2026-12": {
       "name": "Phase 3B.0 pilot batch pilot-001: written by Claude Opus 5.5 in Claude Code for WordSwipe (2026-12-17); staged only, not in the active pool",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Opus 5.5 via Claude Code"
+    },
+    "review-es-3b21-2026-12": {
+      "name": "Phase 3B.2.1 (2026-12-21): targeted independent AI re-review (Claude Sonnet 5.5, separate context) of the 13 fixed rows, the 15 open rows and s78, s93, s572, s823, s839/s997; corrections decided by Claude Opus 5.5 (coordinator). AI review, not human review. Every change is in content/packs/es/changes.csv",
       "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
       "licenceStatus": "unverified",
       "method": "ai-assisted",
