@@ -736,15 +736,108 @@ test('L12 ledger:check pack history (Phase 3B.2.1): every real pack, first recor
 
     // a second real language works without new code
     putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro']));
-    eq(cli(es1).status, 0, 'pt-BR first record');
+    { const r = cli(es1); eq(r.status, 0, `pt-BR first record: ${out(r)}`); }
     git(['add', '.']);
     git(['commit', '-q', '-m', 'pt-BR']);
     const pt0 = git(['rev-parse', 'HEAD']);
     putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['caneta', 'livro']));
     ok(cli(pt0).status === 1 && /pt-BR s1 meaning/.test(cli(pt0).stderr), 'pt-BR later change unlogged');
 
-    // a real pack that disappears is not silently accepted
     putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro']));
+
+    // ── security review 3B.2.1 ──
+    // a removed sense is a change: delete-then-re-add would launder a meaning
+    putPack('es', 'es-draft.1', edited.slice(0, 1));
+    const dropped = cli(es1);
+    ok(dropped.status === 1 && /es s2.*removed/.test(dropped.stderr), `a removed sense: ${out(dropped)}`);
+    putPack('es', 'es-draft.1', edited);
+    // a source id cannot smuggle the key separator (or a dot) past the chain check
+    const esSrc = { name: 'AI draft', licence: 'AI output', licenceStatus: 'unverified', method: 'ai-assisted', tool: 'x' };
+    for (const bad of ['x|y', 'x.y']) {
+      putPack('es', 'es-draft.1', edited, { sources: { 'es-src': esSrc, [bad]: { ...esSrc, licenceStatus: 'verified', method: 'human' } } });
+      const r = cli(es1);
+      ok(r.status === 1 && /source id/.test(r.stderr), `source id ${JSON.stringify(bad)}: ${out(r)}`);
+    }
+    // a key added to an existing source entry is a change (old value: empty)
+    putPack('es', 'es-draft.1', edited, { sources: { 'es-src': { ...esSrc, humanReviewed: 'yes' } } });
+    const addedKey = cli(es1);
+    ok(addedKey.status === 1 && /es meta sources\.es-src\.humanReviewed/.test(addedKey.stderr), `a new key on an existing source: ${out(addedKey)}`);
+    putPack('es', 'es-draft.1', edited);
+    eq(cli(es1).status, 0, 'restored');
+    // a first record cannot carry history from earlier versions (no backfill)
+    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro'], [{ notes: 'checked' }]));
+    put('content/packs/pt-BR/changes.csv', `${LOG_HEAD}pt-old.0,s1,notes,,checked,backfill,human: J. Doe\n`);
+    const backfill = cli(es1);
+    ok(backfill.status === 1 && /pt-BR.*first record.*pt-old\.0/.test(backfill.stderr), `a backdated record on a first record: ${out(backfill)}`);
+    put('content/packs/pt-BR/changes.csv', `${LOG_HEAD}pt-draft.0,s1,notes,,checked,first review note,ai-assisted: x\n`);
+    eq(cli(es1).status, 0, `a first-record log at the current version: ${out(cli(es1))}`);
+    fs.rmSync(path.join(dir, 'content/packs/pt-BR/changes.csv'));
+    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro']));
+    // folders that look like packs but are not matched fail closed
+    putPack('es', 'es-draft.1', edited, {}, 'es_old');
+    const upper = cli(es1);
+    ok(upper.status === 1 && /content\/packs\/es_old/.test(upper.stderr), `an unmatched pack folder: ${out(upper)}`);
+    fs.rmSync(path.join(dir, 'content/packs/es_old'), { recursive: true });
+    fs.symlinkSync('es', path.join(dir, 'content/packs/fr'));
+    const link = cli(es1);
+    ok(link.status === 1 && /content\/packs\/fr/.test(link.stderr), `a symlinked pack folder: ${out(link)}`);
+    fs.unlinkSync(path.join(dir, 'content/packs/fr'));
+    eq(cli(es1).status, 0, 'restored');
+
+    // tr meta.json provenance is audited too (rows stay in content/core/changes)
+    const trSrc = { name: 'AI draft', licence: 'AI output', licenceStatus: 'unverified', method: 'ai-assisted', tool: 'x' };
+    put('content/packs/tr/meta.json', metaOf('tr', 'tr-legacy.1', { sources: { 'tr-src': { ...trSrc, licenceStatus: 'verified' } } }));
+    const trMeta = cli(es1);
+    ok(trMeta.status === 1 && /tr meta sources\.tr-src\.licenceStatus/.test(trMeta.stderr), `an unlogged tr licence claim: ${out(trMeta)}`);
+    put('content/packs/tr/meta.json', metaOf('tr', 'tr-legacy.2', { sources: { 'tr-src': { ...trSrc, licenceStatus: 'verified' } } }));
+    putLog('tr', 'tr-legacy.2,meta,sources.tr-src.licenceStatus,unverified,verified,licence checked,human: Jane Doe\n');
+    eq(cli(es1).status, 0, `tr meta change, logged: ${out(cli(es1))}`);
+    putLog('tr', 'tr-legacy.2,meta,sources.tr-src.licenceStatus,unverified,verified,licence checked,human: Jane Doe\ntr-legacy.2,s1,meaning,kalem,kurşun kalem,x,y\n');
+    const trRow = cli(es1);
+    ok(trRow.status === 1 && /content\/core\/changes/.test(trRow.stderr), `tr row records belong in the core log: ${out(trRow)}`);
+    fs.rmSync(path.join(dir, 'content/packs/tr/changes.csv'));
+    put('content/packs/tr/meta.json', metaOf('tr', 'tr-legacy.1'));
+    eq(cli(es1).status, 0, 'restored');
+
+    // packs have their own pinned history baseline: a base without the pack
+    // (CI's PR base) no longer turns every change into a first record
+    const PB = 'content/core/pack-history-baseline.json';
+    git(['branch', 'bare', pinned]);
+    putPack('es', 'es-draft.1', packRows('es', ['lapicero', 'librito']));
+    const noPin = cli('bare');
+    eq(noPin.status, 0, `without a pack baseline the change is a first record (the hole): ${out(noPin)}`);
+    put(PB, JSON.stringify({ commit: es1 }));
+    const pinnedPack = cli('bare');
+    ok(pinnedPack.status === 1 && /es s2 meaning/.test(pinnedPack.stderr), `base without es, pack baseline with es: ${out(pinnedPack)}`);
+    putPack('es', 'es-draft.2', packRows('es', ['lapicero', 'librito']));
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\nes-draft.2,s2,meaning,libro,librito,y,ai-adjudicated: y\n');
+    eq(cli('bare').status, 0, `logged against the pack baseline: ${out(cli('bare'))}`);
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\n');
+    putPack('es', 'es-draft.1', edited);
+    put(PB, JSON.stringify({ commit: 'abc' }));
+    ok(cli('bare').status === 1 && /pack-history-baseline/.test(cli('bare').stderr), 'a pack baseline that is not a 40-hex sha');
+    const side2 = git(['commit-tree', `${es1}^{tree}`, '-p', pinned, '-m', 'side2']);
+    put(PB, JSON.stringify({ commit: side2 }));
+    ok(cli('bare').status === 1 && /pack-history-baseline.*ancestor/.test(cli('bare').stderr), 'a pack baseline that is not an ancestor of HEAD');
+    // once the base pins one, it only moves to a commit already in the base
+    put(PB, JSON.stringify({ commit: es0 }));
+    git(['add', PB]);
+    git(['commit', '-q', '-m', 'pin pack baseline']);
+    git(['branch', 'pinnedbase']);
+    put('later2.txt', 'x\n');
+    git(['add', 'later2.txt']);
+    git(['commit', '-q', '-m', 'later2']);
+    const headOnly = git(['rev-parse', 'HEAD']);
+    put(PB, JSON.stringify({ commit: es1 }));
+    eq(cli('pinnedbase').status, 0, `moved forward to a commit in the base: ${out(cli('pinnedbase'))}`);
+    put(PB, JSON.stringify({ commit: headOnly }));
+    ok(cli('pinnedbase').status === 1 && /pack-history-baseline/.test(cli('pinnedbase').stderr), 'moved to a commit that is not in the base');
+    put(PB, JSON.stringify({ commit: pinned }));
+    ok(cli('pinnedbase').status === 1 && /pack-history-baseline/.test(cli('pinnedbase').stderr), 'moved backwards');
+    put(PB, JSON.stringify({ commit: es0 }));
+    eq(cli('pinnedbase').status, 0, 'unchanged pin');
+
+    // a real pack that disappears is not silently accepted
     fs.rmSync(path.join(dir, 'content/packs/es'), { recursive: true });
     ok(cli(pt0).status === 1 && /es.*removed/.test(cli(pt0).stderr), 'a removed pack');
   } finally {
@@ -950,7 +1043,7 @@ test('T1 the Turkish authoring pack validates and records its provenance honestl
   const result = checkPackFiles(files.metaText, files.csvText, undefined, dir);
   eq(result.errors, [], 'no errors');
   const meta = JSON.parse(files.metaText);
-  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'tr-legacy.3'], 'meta (coreVersion follows core.json)');
+  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'tr-legacy.4'], 'meta (coreVersion follows core.json)');
   eq(meta.sources['claude-code-2026'].method, 'ai-assisted', 'Claude source');
   eq(meta.sources['claude-code-2026'].tool, 'Claude Sonnet 4.6 via Claude Code', 'tool');
   eq(meta.sources['legacy-2026-03'].method, 'unknown', 'legacy source');

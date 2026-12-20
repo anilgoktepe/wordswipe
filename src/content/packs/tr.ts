@@ -15,7 +15,7 @@ import type { LanguagePack } from '../types';
 export const TR_PACK: LanguagePack = {
   format: 1,
   lang: 'tr',
-  packVersion: 'tr-legacy.3',
+  packVersion: 'tr-legacy.4',
   coreVersion: CORE.coreVersion,
   status: 'prototype',
   source: {

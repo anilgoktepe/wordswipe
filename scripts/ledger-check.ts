@@ -23,10 +23,17 @@
  * content/core/changes/ (scripts/lib/coreContent.ts checkContentHistory).
  * Files that cannot be read at the comparison commit are exit 1, not a skip.
  *
- * Then every real language pack (content/packs/<lang>/, not `_…` fixtures; tr
- * is covered above through content/core/changes) is compared with the same
- * pack at that commit: a pack absent there is a first record, any later change
- * goes through content/packs/<lang>/changes.csv (scripts/lib/packHistory.ts).
+ * Then every real language pack (content/packs/<lang>/, not `_…` fixtures) is
+ * compared with the same pack at the first of these commits that has it:
+ * <git-ref>, the pack history baseline pinned in
+ * content/core/pack-history-baseline.json, the ledger baseline.  A pack none of
+ * them has is a first record; any later change goes through
+ * content/packs/<lang>/changes.csv (scripts/lib/packHistory.ts).  tr rows are
+ * covered above through content/core/changes; its meta.json is audited here.
+ * The pack baseline is an ancestor of HEAD and, once <git-ref> pins one, only
+ * moves forward to a commit that <git-ref> already contains (so a PR cannot
+ * pin its own unlogged change).  Pack folders that are symlinks or do not look
+ * like a language (and do not start with `_`) are errors, not skipped.
  */
 
 import * as fs from 'fs';
@@ -82,11 +89,13 @@ const input: LedgerCheckInput = {
 
 const pinnedCommit = parseLedgerBaseline(headBaselineJson).baseline?.commit ?? null;
 let historyCommit = pinnedCommit;
+let refSha: string | null = null;
 let label = 'the pinned baseline';
 if (ref !== null) {
   const commit = git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
   if (commit.error || commit.status !== 0) fail(`ledger:check: ${JSON.stringify(ref)} is not a commit in this checkout (fetch it first)`);
   const sha = commit.stdout.trim();
+  refSha = sha;
   const baseBaselineJson = showAt(sha, CORE_PATHS.ledgerBaselineJson);
   const differs = baseBaselineJson !== null && baseBaselineJson.trim() !== (headBaselineJson ?? '').trim();
   input.base = {
@@ -154,38 +163,91 @@ function historyProblems(commit: string): string[] {
 }
 
 const PACKS_DIR = 'content/packs';
+const PACK_BASELINE = 'content/core/pack-history-baseline.json';
 
-/** Real pack folders at a commit (git ls-tree), or in the working tree. */
-function packFoldersAt(commit: string | null): string[] {
+/** Real pack folders at a commit (git ls-tree), or in the working tree.  Anything that is neither a pack, a `_…` fixture folder nor a plain file is a problem. */
+function packFoldersAt(commit: string | null, problems: string[]): string[] {
+  const keep = (name: string, kind: 'dir' | 'file' | 'other') => {
+    if (kind === 'file' || name.startsWith('_')) return false;
+    if (kind === 'dir' && isRealPackFolder(name)) return true;
+    problems.push(`${PACKS_DIR}/${name}${commit ? ` at ${commit.slice(0, 7)}` : ''}: ${kind === 'dir' ? 'not a language folder name' : 'not a plain folder (symlink?)'}; rename it, or start it with _ for a fixture`);
+    return false;
+  };
   if (commit === null) {
     const abs = path.join(root, PACKS_DIR);
-    return fs.existsSync(abs) ? fs.readdirSync(abs, { withFileTypes: true }).filter(e => e.isDirectory() && isRealPackFolder(e.name)).map(e => e.name).sort() : [];
+    if (!fs.existsSync(abs)) return [];
+    return fs.readdirSync(abs, { withFileTypes: true })
+      .filter(e => keep(e.name, e.isDirectory() ? 'dir' : e.isFile() ? 'file' : 'other')).map(e => e.name).sort();
   }
-  const r = git(['ls-tree', '--name-only', `${commit}:${PACKS_DIR}`]);
+  const r = git(['ls-tree', `${commit}:${PACKS_DIR}`]);
   if (r.error) fail(`ledger:check: git failed: ${r.error.message}`);
-  if (r.status !== 0) return [];
-  return r.stdout.split('\n').filter(isRealPackFolder).sort();
+  if (r.status !== 0) {
+    if (git(['cat-file', '-e', `${commit}:${PACKS_DIR}`]).status === 0) fail(`ledger:check: cannot list ${PACKS_DIR} at ${commit.slice(0, 7)}: ${r.stderr.trim()}`);
+    return [];
+  }
+  return r.stdout.split('\n').filter(Boolean).filter(line => {
+    const m = /^(\d+) (\w+) \S+\t(.*)$/.exec(line);
+    if (!m) { problems.push(`${PACKS_DIR} at ${commit.slice(0, 7)}: unreadable entry ${JSON.stringify(line)}`); return false; }
+    return keep(m[3], m[2] === 'tree' ? 'dir' : m[1] === '120000' ? 'other' : 'file');
+  }).map(line => line.split('\t')[1]).sort();
 }
 
-function packProblems(commit: string, where: string): string[] {
+/** The pinned pack history baseline (a validated 40-hex sha), or null when there is no file. */
+function packBaselineOf(json: string | null, where: string, problems: string[]): string | null {
+  if (json === null) return null;
+  let c: unknown;
+  try { c = JSON.parse(json)?.commit; } catch { /* below */ }
+  if (typeof c !== 'string' || !/^[0-9a-f]{40}$/.test(c)) { problems.push(`${PACK_BASELINE} ${where}: commit must be a 40-hex sha`); return null; }
+  return c;
+}
+
+const isAncestor = (a: string, b: string): boolean | null => {
+  const r = git(['merge-base', '--is-ancestor', a, b]);
+  if (r.error) fail(`ledger:check: git failed: ${r.error.message}`);
+  return r.status === 0 ? true : r.status === 1 ? false : null;
+};
+
+function packProblems(refSha: string | null, pinned: string): string[] {
   const out: string[] = [];
-  const here = packFoldersAt(null);
-  const there = packFoldersAt(commit);
-  for (const lang of there) if (!here.includes(lang)) out.push(`pack ${lang} exists at ${where} but was removed from the working tree`);
+  const here = packFoldersAt(null, out);
+  const headPin = packBaselineOf(fs.existsSync(path.join(root, PACK_BASELINE)) ? fs.readFileSync(path.join(root, PACK_BASELINE), 'utf8') : null, 'in the working tree', out);
+  if (headPin !== null) {
+    if (git(['cat-file', '-e', `${headPin}^{commit}`]).status !== 0) out.push(`${PACK_BASELINE}: ${headPin.slice(0, 7)} is not a commit in this checkout (fetch the full history)`);
+    else if (isAncestor(headPin, 'HEAD') !== true) out.push(`${PACK_BASELINE}: ${headPin.slice(0, 7)} is not an ancestor of HEAD`);
+    if (refSha !== null) {
+      const basePin = packBaselineOf(showAt(refSha, PACK_BASELINE), `at ${refSha.slice(0, 7)}`, out);
+      if (basePin !== null && basePin !== headPin) {
+        if (isAncestor(basePin, headPin) !== true) out.push(`${PACK_BASELINE}: moves from ${basePin.slice(0, 7)} to ${headPin.slice(0, 7)}, which is not forward`);
+        else if (isAncestor(headPin, refSha) !== true) out.push(`${PACK_BASELINE}: ${headPin.slice(0, 7)} is not in ${ref}; the pack baseline only moves to a commit the base already has`);
+      }
+    }
+  }
+  if (out.length) return out;
+  const candidates: { sha: string; where: string; langs: string[] }[] = [];
+  const add = (sha: string | null, where: string) => { if (sha !== null && !candidates.some(c => c.sha === sha)) candidates.push({ sha, where, langs: packFoldersAt(sha, out) }); };
+  add(refSha, `${ref} (${refSha?.slice(0, 7)})`);
+  add(headPin, `the pack history baseline (${headPin?.slice(0, 7)})`);
+  add(pinned, `the pinned baseline (${pinned.slice(0, 7)})`);
+  for (const c of candidates) for (const lang of c.langs) if (!here.includes(lang)) out.push(`pack ${lang} exists at ${c.where} but was removed from the working tree`);
   for (const lang of here) {
-    if (CORE_LOGGED_PACKS.includes(lang)) continue;
     const rel = (f: string) => `${PACKS_DIR}/${lang}/${f}`;
     const read = (f: string) => { try { return fs.readFileSync(path.join(root, rel(f)), 'utf8'); } catch { return null; } };
     const metaText = read('meta.json'), csvText = read('senses.csv');
+    const metaOnly = CORE_LOGGED_PACKS.includes(lang);
+    const at = candidates.find(c => c.langs.includes(lang));
+    // tr without meta.json here and at the compared commit: rows are checked above, there is no meta to audit
+    if (metaOnly && metaText === null && (!at || showAt(at.sha, rel('meta.json')) === null)) continue;
     if (metaText === null || csvText === null) { out.push(`${PACKS_DIR}/${lang}: meta.json or senses.csv is missing in the working tree`); continue; }
     const after: PackFiles = { metaText, csvText, logText: read(PACK_CHANGE_LOG) };
     let before: PackFiles | null = null;
-    if (there.includes(lang)) {
-      const bm = showAt(commit, rel('meta.json')), bc = showAt(commit, rel('senses.csv'));
+    const where = at ? at.where : candidates.map(c => c.where).join(', ');
+    if (at) {
+      const bm = showAt(at.sha, rel('meta.json')), bc = showAt(at.sha, rel('senses.csv'));
       if (bm === null || bc === null) { out.push(`${PACKS_DIR}/${lang}: meta.json or senses.csv is not readable at ${where}`); continue; }
-      before = { metaText: bm, csvText: bc, logText: showAt(commit, rel(PACK_CHANGE_LOG)) };
+      before = { metaText: bm, csvText: bc, logText: showAt(at.sha, rel(PACK_CHANGE_LOG)) };
     }
-    const r = checkPackHistory(lang, before, after, where);
+    if (at) console.log(`  note: ${lang} pack history compared against ${where}`);
+    const r = checkPackHistory(lang, before, after, where, { metaOnly });
     for (const n of r.notes) console.log(`  note: ${n}`);
     out.push(...r.errors);
   }
@@ -200,7 +262,7 @@ if (!errors.length) {
     else {
       const where = historyCommit === pinnedCommit ? `the pinned baseline (${historyCommit.slice(0, 7)})` : `${ref} (${historyCommit.slice(0, 7)})`;
       errors.push(...historyProblems(historyCommit));
-      errors.push(...packProblems(historyCommit, where));
+      errors.push(...packProblems(refSha, pinnedCommit));
       console.log(`  note: content history compared against ${where}`);
     }
   }

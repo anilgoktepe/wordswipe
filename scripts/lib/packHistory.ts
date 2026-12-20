@@ -10,10 +10,12 @@
 // • Real packs: every folder of content/packs/ except `_…` (fixtures and test
 //   samples).  `tr` is the exception kept for compatibility: its rows have been
 //   logged in content/core/changes/<coreVersion>.csv since core 2 and stay
-//   there (checkContentHistory); its pack log is not used.
+//   there (checkContentHistory); its pack log holds only `meta` records
+//   (metaOnly: tr/meta.json provenance is audited like any other pack's).
 // • First record: a pack that does not exist at the compared commit has no
 //   history to check; it is reported as a first record.  Its log, when it has
-//   one, must still be consistent with the files.
+//   one, must still be consistent with the files and carry only the current
+//   packVersion (no backfilled history).
 // • Later changes: rows are matched by senseId (row order is pack:validate's
 //   ROW_ORDER rule, not content).  senseId / wordId / word never change;
 //   partOfSpeech and example are read-only copies of the core and follow the
@@ -21,7 +23,10 @@
 //   source, status, reviewer, notes) and the pack-level provenance in meta.json
 //   (status, source.*, sources.<id>.* — logged with senseId `meta`) that
 //   differs needs a chain old → new in the records appended since the compared
-//   commit.  New senses and new source entries are additions, not changes.
+//   commit.  New senses and new source entries are additions, not changes;
+//   a new key on an existing source entry is a change from ''.  A removed sense
+//   is an error (delete + re-add would launder a meaning).  Source ids and keys
+//   are plain names (no separator or dot to hide a field from the chain check).
 // • The log is append-only: the compared commit's records are a prefix of the
 //   current log.  Appended records carry a pack version newer than the compared
 //   one (never the compared version or one already in the old log: no
@@ -85,9 +90,30 @@ function parseMetaObj(text: string, where: string, errors: string[]): Record<str
   return null;
 }
 
+const SEP = '\u0000';
+const key = (senseId: string, field: string) => `${senseId}${SEP}${field}`;
 const recKey = (r: Rec) => [r.packVersion, r.senseId, r.field, r.old, r.next, r.reason, r.method].join('\u0000');
 
-export function checkPackHistory(lang: string, before: PackFiles | null, after: PackFiles, compared: string): { errors: string[]; notes: string[] } {
+/** Source ids and keys are plain names: a separator or a dot in them could hide a field from the chain check. */
+const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+const META_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
+function metaNameProblems(meta: Record<string, unknown>, where: string): string[] {
+  const out: string[] = [];
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (isObj(meta.source)) for (const k of Object.keys(meta.source)) if (!META_KEY.test(k)) out.push(`${where}: source key ${JSON.stringify(k)} is not a plain name`);
+  if (isObj(meta.sources)) for (const [id, s] of Object.entries(meta.sources)) {
+    if (!SOURCE_ID.test(id)) out.push(`${where}: source id ${JSON.stringify(id)} must match ${SOURCE_ID}`);
+    if (isObj(s)) for (const k of Object.keys(s)) if (!META_KEY.test(k)) out.push(`${where}: source ${id} key ${JSON.stringify(k)} is not a plain name`);
+  }
+  return out;
+}
+
+export interface PackHistoryOptions {
+  /** tr: rows are logged in content/core/changes; only meta.json is audited here. */
+  metaOnly?: boolean;
+}
+
+export function checkPackHistory(lang: string, before: PackFiles | null, after: PackFiles, compared: string, opts: PackHistoryOptions = {}): { errors: string[]; notes: string[] } {
   const errors: string[] = [];
   const notes: string[] = [];
   const name = `content/packs/${lang}/${PACK_CHANGE_LOG}`;
@@ -95,6 +121,7 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
   const parsed = parseSenseRows(after.csvText);
   errors.push(...parsed.issues.map(i => `${lang} senses.csv (working tree): ${i.message}`));
   const log = parseLog(after.logText, name, errors);
+  if (meta) errors.push(...metaNameProblems(meta, `${lang} meta.json (working tree)`));
   if (!meta || errors.length) return { errors, notes };
   const rows = new Map(parsed.rows.map(r => [r.senseId, r]));
   const fields = metaFields(meta);
@@ -107,6 +134,8 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
     if (!r.packVersion.trim()) errors.push(`${at}: packVersion is empty`);
     if (r.senseId === META_SENSE) {
       if (!/^(status|source\.[^.]+|sources\.[^.]+(\.[^.]+)?)$/.test(r.field)) errors.push(`${at}: ${JSON.stringify(r.field)} is not an audited meta field (status, source.<k>, sources.<id>.<k>)`);
+    } else if (opts.metaOnly) {
+      errors.push(`${at}: ${lang} rows are logged in content/core/changes/<coreVersion>.csv; ${name} holds only meta records`);
     } else {
       if (!PACK_AUDITED_FIELDS.includes(r.field)) errors.push(`${at}: ${JSON.stringify(r.field)} is not an audited pack field (${PACK_AUDITED_FIELDS.join(', ')})`);
       if (!rows.has(r.senseId)) errors.push(`${at}: ${r.senseId} is not a sense of the ${lang} pack`);
@@ -116,14 +145,17 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
   }
   // the latest record of each key is the current value
   const latest = new Map<string, Rec>();
-  for (const r of log) latest.set(`${r.senseId}|${r.field}`, r);
+  for (const r of log) latest.set(key(r.senseId, r.field), r);
   for (const [k, r] of latest) {
-    const [senseId, field] = k.split('|');
+    const [senseId, field] = k.split(SEP);
     const cur = current(senseId, field);
     if (cur !== undefined && cur !== r.next) errors.push(`${name} record ${r.line}: latest logged ${lang} ${senseId} ${field} is ${JSON.stringify(r.next)}, the files have ${JSON.stringify(cur)}`);
   }
 
   if (before === null) {
+    // nothing earlier to compare with, so nothing earlier may be claimed either
+    const v = str(meta.packVersion);
+    for (const r of log) if (r.packVersion !== v) errors.push(`${name} record ${r.line}: ${lang} is a first record at ${compared}, so every record carries the current packVersion ${v}, not ${r.packVersion} (no backfilled history)`);
     notes.push(`${lang}: first record (the pack does not exist at ${compared}); no earlier history to check`);
     return { errors, notes };
   }
@@ -152,23 +184,31 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
   // what changed
   const changed = new Set<string>();
   const oldRows = new Map(bParsed.rows.map(r => [r.senseId, r]));
-  for (const [id, o] of oldRows) {
+  if (!opts.metaOnly) for (const [id, o] of oldRows) {
     const n = rows.get(id) as Record<string, string> | undefined;
-    if (!n) continue;
+    if (!n) { errors.push(`${lang} ${id} was removed since ${compared}; a sense is never deleted from a pack (a re-added id would read as new)`); continue; }
     const old = o as Record<string, string>;
     for (const c of IDENTITY) if (old[c] !== n[c]) errors.push(`${lang} ${id} ${c} is an identity field and changed from ${JSON.stringify(old[c])} to ${JSON.stringify(n[c])}`);
-    for (const c of PACK_AUDITED_FIELDS) if (old[c] !== n[c]) changed.add(`${id}|${c}`);
+    for (const c of PACK_AUDITED_FIELDS) if (old[c] !== n[c]) changed.add(key(id, c));
   }
   if (str(bMeta.lang) !== str(meta.lang)) errors.push(`${lang} meta lang changed from ${JSON.stringify(bMeta.lang)} to ${JSON.stringify(meta.lang)}`);
   const oldFields = metaFields(bMeta);
-  for (const [k, v] of oldFields) if ((fields.get(k) ?? '') !== v) changed.add(`${META_SENSE}|${k}`);
+  for (const k of new Set([...oldFields.keys(), ...fields.keys()])) if ((fields.get(k) ?? '') !== (oldFields.get(k) ?? '')) changed.add(key(META_SENSE, k));
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  /** undefined only for an addition: a new sense or a new source entry.  A new key on an existing entry was ''. */
+  const oldMeta = (field: string): string | undefined => {
+    if (oldFields.has(field)) return oldFields.get(field)!;
+    if (field.startsWith('source.')) return isObj(bMeta.source) ? '' : undefined;
+    const m = /^sources\.([^.]+)\./.exec(field);
+    return m && isObj(bMeta.sources) && isObj(bMeta.sources[m[1]]) ? '' : undefined;
+  };
   const oldValue = (senseId: string, field: string): string | undefined =>
-    senseId === META_SENSE ? (oldFields.has(field) ? oldFields.get(field)! : undefined) : (oldRows.get(senseId) as Record<string, string> | undefined)?.[field];
+    senseId === META_SENSE ? oldMeta(field) : (oldRows.get(senseId) as Record<string, string> | undefined)?.[field];
 
   const chains = new Map<string, Rec[]>();
-  for (const r of appended) chains.set(`${r.senseId}|${r.field}`, [...(chains.get(`${r.senseId}|${r.field}`) ?? []), r]);
+  for (const r of appended) chains.set(key(r.senseId, r.field), [...(chains.get(key(r.senseId, r.field)) ?? []), r]);
   for (const k of new Set([...changed, ...chains.keys()])) {
-    const [senseId, field] = k.split('|');
+    const [senseId, field] = k.split(SEP);
     const was = oldValue(senseId, field);
     if (was === undefined) continue; // an added sense or source entry
     const now = current(senseId, field) ?? '';
