@@ -527,7 +527,10 @@ test('T9 a reviewed row is signed: reviewer, reviewedAt and the current hash are
 });
 
 test('T10 isAiReviewer: AI names are refused, human names are not', () => {
-  for (const n of ['claude', 'Claude', 'Claude Sonnet 4', 'sonnet', 'OPUS', 'Haiku', 'fable', 'GPT', 'gpt-4o', 'ChatGPT', 'OpenAI', 'Gemini Pro', 'AI', 'ai', 'AI reviewer', 'reviewer (Claude Code)', 'ClaudeBot']) {
+  for (const n of ['claude', 'Claude', 'Claude Sonnet 4', 'sonnet', 'OPUS', 'Haiku', 'fable', 'GPT', 'gpt-4o', 'ChatGPT', 'OpenAI', 'Gemini Pro', 'AI', 'ai', 'AI reviewer', 'reviewer (Claude Code)', 'ClaudeBot',
+    // 3B.2 security review: more vendors and generic terms, and look-alike spellings of the same names
+    'Assistant', 'LLM', 'Copilot', 'Mistral', 'Llama 3', 'Grok', 'DeepSeek', 'Qwen', 'Anthropic',
+    '\u0421laude', 'Cl\u0430ude', 'C1aude', 'Cl4ude', 'Cl\u00e0ude', 'Ｃｌａｕｄｅ', 'G P T'.replace(/ /g, '')]) {
     ok(isAiReviewer(n), `${JSON.stringify(n)} is an AI`);
   }
   for (const n of ['Anıl Göktepe', 'Aidan Brown', 'Hailey Moore', 'Gaia', 'Maria López', 'Test Reviewer']) {

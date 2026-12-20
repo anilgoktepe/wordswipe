@@ -142,7 +142,9 @@ npm run staging:validate -- <batchId>
 - **İnsan imzası (3B.2):** `npm run staging:review -- <batch> <senseId> --reviewer "<ad>"`
   yalnızca `generated` ve hatasız bir satırı `reviewed` yapar; `reviewer`, `reviewedAt` (ISO) ve
   o anki `contentHash` yazılır. AI/model adları (Claude, Sonnet, Opus, GPT, ChatGPT, Gemini, AI
-  …) ve boş ad reddedilir, `batch.json` değişmeden kalır. İmzasız `reviewed` satır
+  …, Copilot, Llama, Mistral, DeepSeek, Qwen, LLM, Assistant; benzer harfli yazımlar dahil) ve
+  boş ad reddedilir, `batch.json` değişmeden kalır. Ad bir beyandır; denetim izi git
+  yazarlığıdır (bkz. `docs/content-standards.md`). İmzasız `reviewed` satır
   `REVIEW_UNSIGNED`; rebase değişmeyen satırların imzasını korur, değişenleri `generated`'e
   döndürür.
 - `staging:validate` kontrolleri: şema, id'nin defterde bu batch için rezerve olması, aktif

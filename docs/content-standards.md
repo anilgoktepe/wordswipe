@@ -89,6 +89,12 @@ inceleme yakalar. Şema kontrolü kalite kanıtı değildir.
   `CHANGED_AFTER_REVIEW`. Paketlerde `reviewed`/`verified` satır insan `reviewer` ister
   (`REVIEWER_MISSING`, `REVIEWER_AI`). İnceleme sayfalarındaki insan kararlarının üzerine
   script yazmaz.
+  **Sınır:** `reviewer` bir *beyandır*, kimlik kanıtı değil. AI adı kontrolü (aksan, tam
+  genişlik ve Kiril/Yunan benzer harfler katlanarak) dürüst hatayı yakalar; elle yazılmış bir
+  `batch.json` satırı yeniden hesaplanmış hash ile yine geçer. Denetim izi **git yazarlığıdır**
+  (imzayı hangi commit'in, kimin eklediği). CODEOWNERS veya zorunlu imza yok; kurulmuş gibi
+  gösterilmez. Liste reddetmeye meyillidir: adı listedeki bir kelimeyle aynı olan kişi
+  (ör. "Ai") daha uzun bir biçimle imzalar.
 - `rejected`: satır kullanılmayacak. Id defterde batch'e ayrılmış kalır, **asla başka kelimeye
   verilmez**; promotion'da emekli edilir. Aynı aday yeniden üretilecekse aynı id ile
   `pending`'e döner ve `generated` olur; farklı bir kelime için yeni id alınır.

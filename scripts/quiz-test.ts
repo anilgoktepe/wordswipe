@@ -390,6 +390,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
     (trToEn.get(trNorm(v.translation)) ?? trToEn.set(trNorm(v.translation), new Set()).get(trNorm(v.translation))!).add(enNorm(v.word));
   }
   let questions = 0, multiCorrect = 0, dupes = 0, notFour = 0, wrongIndex = 0, offPos = 0, distractors = 0, scarce = 0;
+  const scarceLemmas = new Set<string>();
   const rng = mulberry32(2026);
   for (const dir of ['term-meaning', 'meaning-term'] as const) {
     for (const lvl of ['easy', 'medium', 'hard'] as const) {
@@ -406,7 +407,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
         const pos = target.partOfSpeech;
         const candidates = new Set([...lvlPool, ...vocabulary].filter(v => v.id !== target.id && v.partOfSpeech === pos).map(v => v.id));
         const strict = pos !== undefined && candidates.size >= 3;   // a scarce POS may fall back to others (G5b)
-        if (!strict) scarce++;
+        if (!strict) { scarce++; scarceLemmas.add(target.word); }
         for (const [k, o] of q.options.entries()) {
           if (k === q.correctIndex) continue;
           distractors++;
@@ -418,6 +419,9 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
     }
   }
   console.log(`      ${questions} questions, ${distractors} distractors, ${offPos} off-POS, ${scarce} with a scarce part of speech`);
+  // The exemption is not open-ended: only these targets may use off-POS distractors.
+  // A data change that leaves another POS with < 3 candidates must update this list on purpose.
+  expect('G6 only the known scarce-POS targets are exempt (core 3: throughout, preposition)', [...scarceLemmas].sort().join(','), 'throughout');
   expect('G6 exactly one correct option in every question', multiCorrect, 0);
   expect('G6 0 normalisation duplicates', dupes, 0);
   expect('G6 every question has 4 options', notFour, 0);

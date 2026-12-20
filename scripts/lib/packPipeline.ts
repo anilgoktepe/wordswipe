@@ -316,10 +316,23 @@ function unicodeProblem(s: string): string | null {
 const RANK: Record<string, number> = { prototype: 0, draft: 0, reviewed: 1, verified: 2 };
 const isStrict = (status: string) => status === 'reviewed' || status === 'verified';
 
-const AI_NAMES = ['claude', 'sonnet', 'opus', 'haiku', 'fable', 'gpt', 'chatgpt', 'openai', 'gemini', 'ai'];
-/** A reviewer name that identifies an AI: a word of it is an AI name (longer names also as a prefix: ClaudeBot). AI review never signs a row off. */
+const AI_NAMES = ['claude', 'sonnet', 'opus', 'haiku', 'fable', 'anthropic', 'gpt', 'chatgpt', 'openai', 'gemini', 'copilot',
+  'mistral', 'llama', 'grok', 'deepseek', 'qwen', 'llm', 'assistant', 'ai'];
+/** Look-alike letters (Cyrillic, Greek) and digits folded to the Latin letter they imitate: Сlaude, C1aude. */
+const LOOKALIKE: Record<string, string> = {
+  'а': 'a', 'в': 'b', 'е': 'e', 'ё': 'e', 'і': 'i', 'ї': 'i', 'ј': 'j', 'к': 'k', 'м': 'm', 'н': 'h', 'о': 'o', 'р': 'p', 'с': 'c',
+  'т': 't', 'у': 'y', 'х': 'x', 'ӏ': 'l', 'α': 'a', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u', 'ν': 'v',
+  '0': 'o', '1': 'l', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's',
+};
+/**
+ * A reviewer name that identifies an AI: a word of it is an AI name (longer names also as a prefix: ClaudeBot),
+ * after folding accents, full-width forms and look-alike letters. AI review never signs a row off.
+ * This is a guard against honest mistakes, not proof of identity: the name is a claim, and git authorship is the audit trail.
+ * It errs towards refusing: a person whose name is a word on the list (Ai Weiwei) must sign with a longer form.
+ */
 export function isAiReviewer(name: string): boolean {
-  const words: string[] = name.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const folded = name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/./gu, c => LOOKALIKE[c] ?? c);
+  const words: string[] = folded.match(/\p{L}+/gu) ?? [];
   return words.some(w => AI_NAMES.some(n => w === n || (n.length >= 5 && w.startsWith(n))));
 }
 const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
@@ -641,6 +654,8 @@ export function generatePackModule(metaText: string, csvText: string, sourceDir:
     const missing = core.senses.filter(s => !translated.has(s.senseId)).map(s => s.senseId);
     if (missing.length) errors.push({ code: 'GENERATE_INCOMPLETE', message: `${missing.length} of ${core.senses.length} core senses have no meaning (${missing.slice(0, 10).join(', ')}${missing.length > 10 ? ', …' : ''}); every core sense needs one` });
   }
+  // sourceDir is written into the header comment; a line break would end the comment and inject code.
+  if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(sourceDir)) errors.push({ code: 'GENERATE_SOURCE_DIR', message: `source dir ${JSON.stringify(sourceDir)} contains a control or line-break character` });
   if (!meta || errors.length) return { ok: false, errors, file: '', constName: '', source: '' };
 
   const order = new Map(core.senses.map((s, i) => [s.senseId, i]));

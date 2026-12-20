@@ -142,7 +142,7 @@ listesinin tamamı Claude Sonnet 5.5 ile ayrı bağlamda incelendi (22 satır: 1
 | Tür | 876 throughout `adverb → preposition`; quiz kıt tür için güvenli yedek havuz kullanıyor |
 | Şapka | TDK madde başına göre paket genelinde (`docs/content-standards.md` §4); 8 anlam + 37 örnek çevirisi (yalnızca yazım; kaynak değişmedi) |
 | Örnek tekrarları | 6 çiftin birer üyesi özgün örnekle değişti: 108 suggest, 353 route, 630 issue, 380 temperate, 802 evidence, 815 animal (her biri `analyzeSentenceLocal` ile `perfect`, yinelenme taraması temiz) |
-| Yan etki | Word Hunt yalnızca tek kelimelik anlamları ızgaraya koyar: TR'de "kalem" yerine artık "kurşun kalem" olduğu için s1 Word Hunt havuzundan çıktı (`test:wordhunt` K2 bu yüzden s2 kitap'a taşındı) |
+| Yan etki | Word Hunt yalnızca tek kelimelik anlamları ızgaraya koyar: TR'de "kalem" yerine artık "kurşun kalem" olduğu için s1 Word Hunt havuzundan çıktı (`test:wordhunt` K2 bu yüzden s2 kitap'a taşındı). Şapka bu sınıfa girmez: ızgarada Â/Î/Û olmadığı için `norm` yalnızca şapkayı (U+0302) atar, ğ/ş/ç/ü/ö kalır; dükkân → DÜKKAN, resmî → RESMİ olarak oyunda kalır (K2'de sabitlendi). Havuzdan düşen yalnızca çok kelimeli anlamlar: s1 kurşun kalem, s707 halka açık |
 
 Teknik borç (bu fazda düzeltilmedi): Sentence Builder'ın iki yerel kural yanlış pozitifi
 (yukarıda) aynen duruyor.

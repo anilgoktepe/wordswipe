@@ -864,6 +864,11 @@ test('R2 generatePackModule refuses: check errors, stale coreVersion, incomplete
   ok(!wrongFolder.ok && errorCodes(wrongFolder).includes('LANG_FOLDER'), 'folder must be meta.lang');
   const notJson = P.generatePackModule('{', m.csvText, 'content/packs/es', MINI);
   ok(!notJson.ok, 'unreadable meta.json refuses, never throws');
+  // The source dir is written into the header comment: a line break would end the comment and inject code.
+  for (const dir of ['content/packs/es\nexport const X = 1;', 'content/packs/es\r', 'content/packs/es\u2028x', 'content/packs/\u0000es']) {
+    const r = P.generatePackModule(m.metaText, m.csvText, dir, MINI);
+    ok(!r.ok && errorCodes(r).includes('GENERATE_SOURCE_DIR') && r.source === '', `control character in source dir ${JSON.stringify(dir)} refuses`);
+  }
 });
 
 /** A complete Spanish pack over the real core: every sense a distinct meaning. */
