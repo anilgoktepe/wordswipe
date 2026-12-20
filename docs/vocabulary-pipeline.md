@@ -138,7 +138,13 @@ npm run staging:validate -- <batchId>
   `generated`'e döner (R4). pilot-001 bu yolla `1 → 2` taşındı.
 - İnsan inceleme listesi: `npm run review:sheet -- <batch>` → `content/review/<batch>.{md,csv}`
   (id başına içerik + son AI incelemesinin ipuçları + boş karar/inceleyici/not alanları).
-  Liste hiçbir satır durumunu değiştirmez; insan kararını batch'e yazan komut henüz yok.
+  Liste hiçbir satır durumunu değiştirmez.
+- **İnsan imzası (3B.2):** `npm run staging:review -- <batch> <senseId> --reviewer "<ad>"`
+  yalnızca `generated` ve hatasız bir satırı `reviewed` yapar; `reviewer`, `reviewedAt` (ISO) ve
+  o anki `contentHash` yazılır. AI/model adları (Claude, Sonnet, Opus, GPT, ChatGPT, Gemini, AI
+  …) ve boş ad reddedilir, `batch.json` değişmeden kalır. İmzasız `reviewed` satır
+  `REVIEW_UNSIGNED`; rebase değişmeyen satırların imzasını korur, değişenleri `generated`'e
+  döndürür.
 - `staging:validate` kontrolleri: şema, id'nin defterde bu batch için rezerve olması, aktif
   çekirdekle çakışma, tekrar anlam, boş içerik, örnek cümlenin lemmayı içermesi, paket
   hattının tüm kontrolleri (staged çekirdeğe karşı), kaynak hash'inin değişmemesi
@@ -189,6 +195,8 @@ npm run staging:validate -- <batchId>
 | `ledger:check [-- <base>]` (CI) | Defterin **sabitlenmiş değişmez baseline'a** (`content/core/ledger-baseline.json` → `9ca85df`, defter sha256'sı) ve base'e göre yalnızca eklendiği: id kaybolmaz, durum yalnızca ileri gider (`reserved → active → retired`), batch değişmez. Base'de defter yoksa **sessizce atlamaz**, baseline'a karşı denetler; baseline commit'i erişilemezse, hash tutmazsa veya **HEAD'in atası değilse** exit 1 (sığ checkout karar veremezse de exit 1; CI tam geçmiş çeker). Ardından çekirdek/TR içerik geçmişi: kayıtsız alan değişikliği veya kelime takası exit 1 | Id'nin doğru kelimeye verildiği |
 | `content:similarity` (yerel) | Gloss/örneklerin OEWN 2026 tanım ve örnekleriyle ortak kelime dizisi; iç tekrarlar | **Özgünlüğü kanıtlamaz**: ticari öğrenci sözlükleri derlemde yok; bayrak ihlal kanıtı değil. Derlem yoksa exit 2 ("NOT RUN") |
 | `review:sheet` | İnsan incelemesi için id bazlı liste | Hiçbir şeyi onaylamaz |
+| `pack:generate -- content/packs/<lang> [--check]` | `src/content/packs/<lang>.generated.ts`'nin yazım dosyalarından deterministik üretildiği (başlıkta kaynak sha256'ları, core sırası, sabit anahtar sırası); `--check` (CI) sapmayı exit 1 ile yakalar. Hatası olan, çekirdek sürümü eski, eksik kapsamlı, `fixture` statülü veya klasörü `lang` ile uyuşmayan paketi reddeder ve hiçbir şey yazmaz | Çevirinin doğruluğu. Üretilen dosya uygulama kodundan **import edilmez** (`test:content` R4); taslak paket yalnızca `allowUnreleased` ile, lab'da kaydedilir |
+| `test:content` R3–R5 (`packEngineCheck`) | Her üretilmiş pakette gerçek `generateQuiz` (iki yön, her sense) ve Word Match `buildRound` (4/5/6 çift): 4 farklı seçenek, tek doğru, çakışan seçenek/çift yok | Öğretim kalitesi |
 
 Şema kontrolü kalite kanıtı değildir. Dil kalitesi bağımsız inceleme ister; insan incelemesi
 uydurulmaz.
@@ -297,3 +305,13 @@ Standartlar: [`content-standards.md`](content-standards.md). Ayrıntılı sonuç
   paket kapsamı/sürümü, `rollbackBatch`, `rejected` + `reset`/`reject`/`rebase`, ikinci anlam
   politikası, değişiklik kayıtları.
 
+## Merge sonrası kontrol listesi (PR #25 `main`'e girdiğinde)
+
+Merge bu fazda yapılmaz; ürün sahibi onayıyla yapıldığında:
+
+1. **Ledger baseline'ı yeniden sabitle:** `content/core/ledger-baseline.json` bugün `9ca85df`'i
+   gösteriyor (base'de çekirdek yokken kullanılan sabit). Merge commit'i `main`'de olunca
+   baseline'ı o commit'e ve defterin o anki sha256'sına taşı, `ledger:check`'i `main`'e karşı
+   koştur (exit 0).
+2. CI'ın `main` push koşusunun merge SHA'sında yeşil olduğunu doğrula.
+3. `pack:generate -- content/packs/es --check` `main`'de de exit 0.

@@ -193,12 +193,20 @@ test('C1 the content at Phase 2 start is intact (count, ids, every field) — ba
   //             translations).  Every value is logged in content/core/changes/2.csv,
   //             which test:core checks against the files; ids, levels, CEFR and
   //             topics are unchanged.
+  //   aca61995  Phase 3B.2, core 3: intentional edits of 77 Word field values on
+  //             56 ids — 10 Turkish meaning decisions (product-owner suggestions,
+  //             AI-adjudicated), TDK circumflex spelling across the pack (dükkân,
+  //             hâl, hükûmet, resmî …; verified at sozluk.gov.tr), 7 near-duplicate
+  //             or misaligned examples replaced (s108 s353 s630 s380 s802 s815 s707),
+  //             s107 punctuation, s876 throughout pos adverb → preposition.  Every
+  //             value is logged in content/core/changes/3.csv; ids, levels, CEFR and
+  //             topics are unchanged.
   eq(V.vocabulary.length, 1000, 'word count');
   eq(V.vocabulary.reduce((a, w) => a + w.id, 0), 501879, 'id sum');
   const lv = { easy: 0, medium: 0, hard: 0 };
   V.vocabulary.forEach(w => { lv[w.level]++; });
   eq(lv, { easy: 347, medium: 492, hard: 161 }, 'levels');
-  eq(fingerprint(V.vocabulary), 'e06fe455', 'content fingerprint');
+  eq(fingerprint(V.vocabulary), 'aca61995', 'content fingerprint');
 });
 
 test('C2 the core: one sense per word, same ids and order, stable sense ids, English only', () => {
@@ -220,7 +228,7 @@ test('C3 Turkish through the registry = the original Word list, field by field',
   const diff = tr.filter((w, i) => JSON.stringify(Object.entries(strip(w)).sort()) !== JSON.stringify(Object.entries(V.vocabulary[i]).sort()));
   eq(diff.map(w => w.id), [], 'words that differ from the original');
   ok(tr.every(w => w.meaningLang === 'tr'), 'every built-in word carries its meaning language');
-  eq(fingerprint(tr), 'e06fe455', 'same fingerprint');
+  eq(fingerprint(tr), 'aca61995', 'same fingerprint');
   ok(Reg.getVocabulary('tr') === tr, 'cached: the same list on the next call');
 });
 

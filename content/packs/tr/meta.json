@@ -1,11 +1,11 @@
 {
   "format": 1,
   "lang": "tr",
-  "packVersion": "tr-legacy.2",
-  "coreVersion": "2",
+  "packVersion": "tr-legacy.3",
+  "coreVersion": "3",
   "status": "prototype",
   "source": {
-    "name": "Turkish meanings and example translations: Claude via Claude Code. Meanings: 810 by Claude Sonnet 4.6 (2026-04..05), 179 written or independently re-derived by Claude Opus 5.5 (2026-12), 11 of undocumented origin from the March 2026 set. Example translations: Claude Sonnet 4.6, with 2026-12 revisions by Claude Opus 5.5. AI-reviewed only, not human-reviewed",
+    "name": "Turkish meanings and example translations: Claude via Claude Code. Meanings: 805 by Claude Sonnet 4.6 (2026-04..05), 7 corrected by Claude Opus 5.5 (2026-12), 10 decided by Claude Opus 5.5 from product-owner suggestions (2026-12), 173 from the March 2026 set whose origin is not proven but which an independent blind AI derivation reproduced, 5 of undocumented origin from the March 2026 set. Example translations: Claude Sonnet 4.6, with 2026-12 revisions by Claude Opus 5.5. AI-reviewed only, not human-reviewed",
     "licence": null,
     "licenceStatus": "unverified"
   },
@@ -31,7 +31,20 @@
       "tool": "Claude Opus 5.5 via Claude Code"
     },
     "claude-3b1-2026-12": {
-      "name": "Phase 3B.1 (2026-12-17), Claude Opus 5.5 in Claude Code: meanings corrected in the same sense, and March 2026 meanings re-derived blind (without seeing the old text) whose result was identical; each change checked by Claude Sonnet 5.5 in a separate context (AI review, not human review). Every change is in content/core/changes/2.csv",
+      "name": "Phase 3B.1 (2026-12-17), Claude Opus 5.5 in Claude Code: meanings corrected in the same sense and example translations revised; each change checked by Claude Sonnet 5.5 in a separate context (AI review, not human review). Every change is in content/core/changes/2.csv",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Opus 5.5 via Claude Code"
+    },
+    "legacy-blind-matched": {
+      "name": "March 2026 legacy meaning from the initial commit 91920b9 whose historical origin is NOT proven. In Phase 3B.1 an independent blind derivation by Claude Opus 5.5 (without seeing the old text) produced the same meaning (content/review/core-2-tr-blind.csv). Not human-reviewed",
+      "licence": "unknown: origin not documented; matching AI derivation is supporting evidence only",
+      "licenceStatus": "unverified",
+      "method": "unknown"
+    },
+    "review-3b2-2026-12": {
+      "name": "Phase 3B.2 (2026-12-20), Claude Opus 5.5 in Claude Code: meanings and example translations decided from product-owner suggestions (prepared with ChatGPT), the Phase 3B.1 blind derivation and AI review; checked by Claude Sonnet 5.5 in a separate context (AI review, not human review). Every change is in content/core/changes/3.csv",
       "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
       "licenceStatus": "unverified",
       "method": "ai-assisted",

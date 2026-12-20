@@ -175,15 +175,17 @@ test('C4b provenance counts: generated from the authoring CSVs, cover every row,
     TR_MEANINGS_CLAUDE: tr.filter(r => r.source === 'claude-code-2026').length,
     TR_MEANINGS_CLAUDE_3B1: tr.filter(r => r.source === 'claude-3b1-2026-12').length,
     TR_MEANINGS_LEGACY: tr.filter(r => r.source === 'legacy-2026-03').length,
+    TR_MEANINGS_BLIND_MATCHED: tr.filter(r => r.source === 'legacy-blind-matched').length,
+    TR_MEANINGS_REVIEW_3B2: tr.filter(r => r.source === 'review-3b2-2026-12').length,
   };
   const generated = Object.fromEntries(Object.keys(counts).map(k => [k, (Meta as Record<string, unknown>)[k]]));
   eq(generated, counts, 'coreMeta.generated.ts constants = counts from the CSVs');
   eq(counts.CORE_NGSL_LEMMAS + counts.CORE_EDITORIAL_LEMMAS, rows.length, 'word selection covers every core row (else the runtime text is incomplete)');
   eq(counts.CORE_EXAMPLES_CLAUDE_DOCUMENTED + counts.CORE_EXAMPLES_UNKNOWN, rows.length, 'example origin covers every core row (else the runtime text is incomplete)');
-  eq(counts.TR_MEANINGS_CLAUDE + counts.TR_MEANINGS_CLAUDE_3B1 + counts.TR_MEANINGS_LEGACY, tr.length, 'Turkish sources cover every row (else the runtime text is incomplete)');
+  eq(counts.TR_MEANINGS_CLAUDE + counts.TR_MEANINGS_CLAUDE_3B1 + counts.TR_MEANINGS_LEGACY + counts.TR_MEANINGS_BLIND_MATCHED + counts.TR_MEANINGS_REVIEW_3B2, tr.length, 'Turkish sources cover every row (else the runtime text is incomplete)');
   const n = CORE.source.name;
   for (const k of ['CORE_NGSL_LEMMAS', 'CORE_EDITORIAL_LEMMAS', 'CORE_EXAMPLES_CLAUDE_DOCUMENTED', 'CORE_EXAMPLES_UNKNOWN'] as const) ok(n.includes(String(counts[k])), `core source names ${k}=${counts[k]}: ${n}`);
-  for (const k of ['TR_MEANINGS_CLAUDE', 'TR_MEANINGS_CLAUDE_3B1', 'TR_MEANINGS_LEGACY'] as const) ok(TR_PACK.source.name.includes(String(counts[k])), `tr source names ${k}=${counts[k]}: ${TR_PACK.source.name}`);
+  for (const k of ['TR_MEANINGS_CLAUDE', 'TR_MEANINGS_CLAUDE_3B1', 'TR_MEANINGS_LEGACY', 'TR_MEANINGS_BLIND_MATCHED', 'TR_MEANINGS_REVIEW_3B2'] as const) ok(TR_PACK.source.name.includes(String(counts[k])), `tr source names ${k}=${counts[k]}: ${TR_PACK.source.name}`);
   ok(C.generate(committedFiles()).coreMetaTs === read(C.CORE_PATHS.coreMetaTs), 'in sync (C4)');
 });
 
@@ -816,7 +818,7 @@ test('T1 the Turkish authoring pack validates and records its provenance honestl
   const result = checkPackFiles(files.metaText, files.csvText, undefined, dir);
   eq(result.errors, [], 'no errors');
   const meta = JSON.parse(files.metaText);
-  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'tr-legacy.2'], 'meta (coreVersion follows core.json)');
+  eq([meta.status, meta.lang, meta.coreVersion, meta.packVersion], ['prototype', 'tr', JSON.parse(read(C.CORE_PATHS.coreJson)).coreVersion, 'tr-legacy.3'], 'meta (coreVersion follows core.json)');
   eq(meta.sources['claude-code-2026'].method, 'ai-assisted', 'Claude source');
   eq(meta.sources['claude-code-2026'].tool, 'Claude Sonnet 4.6 via Claude Code', 'tool');
   eq(meta.sources['legacy-2026-03'].method, 'unknown', 'legacy source');
@@ -827,15 +829,24 @@ test('T1 the Turkish authoring pack validates and records its provenance honestl
   eq(rows.length, 1000, 'legacy rows');
   ok(rows.every(r => r.status === 'draft' && r.reviewer === ''), 'all legacy rows draft, no reviewer invented');
   // Core 1 had 183 meanings of undocumented origin.  Phase 3B.1 re-derived each
-  // blind: 172 identical results and 7 same-sense corrections moved to
-  // claude-3b1-2026-12; 11 kept their 2026-03 text (valid, blind result differed).
+  // blind: 172 identical results and 7 same-sense corrections.  Phase 3B.2 (core 3)
+  // gave the 172 their own label legacy-blind-matched (origin still unproven), plus
+  // s57 whose TDK spelling "dükkân" equals its blind result; 5 legacy meanings were
+  // replaced by product-owner-reviewed decisions (review-3b2-2026-12) and 5 kept.
   eq(meta.sources['claude-3b1-2026-12'].method, 'ai-assisted', '3B.1 source');
   eq(meta.sources['claude-3b1-2026-12'].tool, 'Claude Opus 5.5 via Claude Code', '3B.1 tool');
+  eq(meta.sources['legacy-blind-matched'].method, 'unknown', 'blind-matched rows keep an unknown creation method');
+  ok(/not proven/i.test(meta.sources['legacy-blind-matched'].name) && /blind/.test(meta.sources['legacy-blind-matched'].name) && /not human-reviewed/i.test(meta.sources['legacy-blind-matched'].name), 'blind-matched label: origin not proven, blind AI match, no human review');
+  eq(meta.sources['review-3b2-2026-12'].method, 'ai-assisted', '3B.2 source');
+  ok(/changes\/3\.csv/.test(meta.sources['review-3b2-2026-12'].name) && /not human review/.test(meta.sources['review-3b2-2026-12'].name), '3B.2 source names its change log and is not human review');
   const legacy = rows.filter(r => r.source === 'legacy-2026-03');
-  eq(legacy.map(r => Number(r.wordId)), [1, 35, 46, 57, 62, 107, 113, 119, 121, 123, 125], 'legacy meanings left after 3B.1');
-  ok(legacy.every(r => /blind re-derivation gave/.test(r.notes) && /exampleTranslation source: claude-(code-2026|3b1-2026-12)/.test(r.notes)), 'legacy rows note the blind result and the example translation source');
-  eq(rows.filter(r => r.source === 'claude-3b1-2026-12').length, 179, '3B.1 meanings');
-  const keys = ['claude-code-2026', 'claude-3b1-2026-12'];
+  eq(legacy.map(r => Number(r.wordId)), [46, 62, 107, 119, 121], 'legacy meanings left after 3B.2');
+  ok(legacy.every(r => /blind re-derivation gave/.test(r.notes) && /3B\.2: kept/.test(r.notes) && /exampleTranslation source: (claude-(code-2026|3b1-2026-12)|review-3b2-2026-12)/.test(r.notes)), 'legacy rows note the blind result, the 3B.2 evaluation and the example translation source');
+  eq(rows.filter(r => r.source === 'claude-3b1-2026-12').length, 7, '3B.1 same-sense corrections');
+  eq(rows.filter(r => r.source === 'legacy-blind-matched').length, 173, 'blind-matched legacy meanings');
+  ok(rows.filter(r => r.source === 'legacy-blind-matched').every(r => Number(r.wordId) <= 300), 'blind-matched meanings are initial-commit words');
+  eq(rows.filter(r => r.source === 'review-3b2-2026-12').map(r => Number(r.wordId)), [1, 35, 113, 123, 125, 602, 707, 792, 915, 945], '3B.2 meaning decisions');
+  const keys = ['claude-code-2026', 'claude-3b1-2026-12', 'legacy-blind-matched', 'review-3b2-2026-12'];
   ok(rows.filter(r => r.source !== 'legacy-2026-03').every(r => keys.includes(r.source)
     && (r.notes === '' || (r.notes.startsWith('exampleTranslation source: ') && keys.includes(r.notes.slice(27)) && r.notes.slice(27) !== r.source))), 'other rows: known source; notes name a different example-translation source or are empty');
   ok(legacy.every(r => Number(r.wordId) <= 300), 'legacy meanings are initial-commit words');

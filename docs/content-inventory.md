@@ -124,3 +124,28 @@ gloss ona hizalanır (6 satır: 817, 868, 894, 924, 930, 942). Anlam değişikli
 
 Kapı: Mart anlamlarından 11'i hâlâ `legacy-2026-03`, yani TR paketi `reviewed`/`verified`
 olamaz. Yayın kapısı exit 1'de kalıyor.
+
+### Çekirdek 3 (Phase 3B.2, 2026-12-20)
+
+Kaynak: `content/core/changes/3.csv` (304 alan değişikliği), insan listesi
+`content/review/core-3.{md,csv}` (56 öğrenci-görünür id). Id, `senseId`, `level`, CEFR ve
+topic değişmedi. Kararlar AI'dır (Claude Opus 5.5 koordinatör; girdiler: ürün sahibinin
+ChatGPT ile hazırladığı öneriler, 3B.1 kör türetimi, bağımsız AI incelemesi); ayrıca karar
+listesinin tamamı Claude Sonnet 5.5 ile ayrı bağlamda incelendi (22 satır: 18 ok, 4 minor,
+0 wrong; minor'lardan 3'ü uygulandı). **İnsan incelemesi değildir.**
+
+| Konu | Sonuç |
+|---|---|
+| Kaynak etiketi | 172 kör-eşleşen Mart anlamı + s57 (TDK yazımı `dükkân` kör sonuçla aynı) → yeni `legacy-blind-matched` (`method: unknown`: tarihî köken kanıtlanmadı; bağımsız kör AI türetimi aynı anlamı verdi; insan incelemesi yok). `claude-3b1-2026-12` artık yalnızca 7 aynı-anlam düzeltmesi |
+| Açık 11 Mart anlamı | Değişti → `review-3b2-2026-12`: 1 kurşun kalem, 35 kız ("kız çocuk" standart değil; gloss genç kadını da kapsıyor, öneri "kız çocuğu" daha dar), 113 dâhil etmek, 123 tarif etmek, 125 içermek (113 ile tekrar giderildi). Tutuldu (`legacy-2026-03`, gerekçe `notes`'ta): 46 sayı, 62 yemek yemek, 107 göz önünde bulundurmak ("değerlendirmek" s319 evaluate), 119 bağlamak, 121 hazırlamak |
+| Diğer öneriler | Değişti: 707 public → halka açık (örnek yeniden yazıldı: "The library is public, so anyone can use it for free."), 602 kurs, 792 eski (s81 old ile paylaşılan gerçek Türkçe karşılık; quiz aynı soruya koymaz), 915 kuruluş, 945 esas olarak. Zaten aynıydı: 486 akış (isim), 817 ateş, 868 kalıp, 894 her neyse, 924 hafifçe, 930 kuru, 942 yasal |
+| Tür | 876 throughout `adverb → preposition`; quiz kıt tür için güvenli yedek havuz kullanıyor |
+| Şapka | TDK madde başına göre paket genelinde (`docs/content-standards.md` §4); 8 anlam + 37 örnek çevirisi (yalnızca yazım; kaynak değişmedi) |
+| Örnek tekrarları | 6 çiftin birer üyesi özgün örnekle değişti: 108 suggest, 353 route, 630 issue, 380 temperate, 802 evidence, 815 animal (her biri `analyzeSentenceLocal` ile `perfect`, yinelenme taraması temiz) |
+| Yan etki | Word Hunt yalnızca tek kelimelik anlamları ızgaraya koyar: TR'de "kalem" yerine artık "kurşun kalem" olduğu için s1 Word Hunt havuzundan çıktı (`test:wordhunt` K2 bu yüzden s2 kitap'a taşındı) |
+
+Teknik borç (bu fazda düzeltilmedi): Sentence Builder'ın iki yerel kural yanlış pozitifi
+(yukarıda) aynen duruyor.
+
+Kapı: 5 anlam hâlâ `legacy-2026-03`, 173 `legacy-blind-matched` (köken kanıtsız); TR paketi
+`reviewed`/`verified` olamaz, yayın kapısı exit 1'de.

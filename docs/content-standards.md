@@ -54,11 +54,16 @@ inceleme yakalar. Şema kontrolü kalite kanıtı değildir.
 
 - Anlam: tek karşılık, sense'e tam uyar; çok dar (`balık ağı` → `ağ`) veya çok geniş değil.
 - Örnek çevirisi anlamı korur: ilgi cümlesi kapsamı, kim-ne-yaptı, zaman ve olumsuzluk.
-- **Şapka (â, î, û) — ertelenmiş karar.** Mevcut TR paketi şapkasız yazıyor (`resmi`, `merkezi`,
-  `kağıt`). TDK yazımına geçiş paket genelinde **tek seferlik** bir karardır; o karara kadar
-  satır satır şapka eklenmez veya kaldırılmaz (paket içinde karışık yazım oluşmasın). Anlam
-  ayırt eden `kâr` ve `hâlâ` istisnadır. Yalnızca şapkadan ibaret bir düzeltme önerisi bulgu
-  olarak kaydedilir.
+- **Şapka (â, î, û) — karar: TDK madde başı (çekirdek 3, 2026-12-20).** Bir kelimenin şapkalı
+  yazılıp yazılmadığına **TDK Güncel Türkçe Sözlük'teki madde başı** karar verir
+  (sozluk.gov.tr), kural ezberi değil: `dükkân`, `hikâye`, `rüzgâr`, `kâğıt`, `kâse`,
+  `güzergâh`, `hükûmet`, `dâhil`, `hâkim` (egemen), `hâl` (durum: `hâle gelmek`, `hâlinde`,
+  `ruh hâli`), `resmî`, `tarihî`, `madenî`, `merkezî`; ama TDK'de şapkasız olanlar şapkasız
+  kalır: `mali`, `tıbbi`, `siyasi`, `tesadüfi`, `alaka`, `nihai`. Anlam ayrımına dikkat: iyelik
+  ekli `resmi` (resim), `tarihi` (tarih), `merkezi` (merkez); `hal` (pazar, çözüm), `hakim`
+  (bilge). Kelime **paketin tamamında** aynı yazılır; yeni satır da bu listeye uyar. Listede
+  olmayan bir kelime için TDK'ye bakılır; doğrulanamıyorsa mevcut yazım korunur ve bulgu olarak
+  kaydedilir.
 
 ## 5. Quiz dengesi
 
@@ -66,17 +71,24 @@ inceleme yakalar. Şema kontrolü kalite kanıtı değildir.
   seçenekler tek kelimeyken doğru cevap iki kelimelik liste olmamalı).
 - Aynı dilde aynı anlamı paylaşan sense'ler (`temel`, `ağ`) hata değildir; quiz bunları aynı
   soruya koymaz. Yine de daha belirgin bir karşılık varsa o tercih edilir.
-- **Tür (`pos`) değişikliği quiz değişmezini korumalı:** quiz yanlış seçenekleri aynı türden
-  seçer ve her tür için en az 3 aday gerekir (`test:quiz` G6). Havuzda tek örneği olacak bir
-  türe (ör. `other`/edat) geçiş yapılmaz; dilbilgisel olarak daha doğru olsa bile bulgu olarak
-  kaydedilir (876 throughout).
+- **Tür (`pos`) dilbilgisel olarak doğru olandır; testi geçmek için yanlış tür tutulmaz.**
+  Quiz yanlış seçenekleri önce aynı türden seçer; bir türün yeterli adayı yoksa (bugün tek
+  `preposition`: 876 throughout) güvenli bir yedek havuzdan diğer türlere geçer. Sözleşme
+  (`test:quiz`): aynı türden en az 3 adayı olan her hedefte tür dışı seçenek **0** (G6); kıt
+  türde 4 farklı seçenek, tek doğru cevap ve var olan aynı tür kelimelerin önce kullanılması
+  (G5b). Türler: `noun`, `verb`, `adjective`, `adverb`, `preposition`, `phrase`, `other`.
 
 ## 6. İnceleme ve durumlar
 
 - Satır durumları: `pending → generated → reviewed`, ayrıca `rejected`.
 - **`reviewed` yalnızca gerçek insan incelemesidir.** AI incelemesi batch klasöründe
   `review-ai*.json` dosyasına yazılır; satırı `reviewed` yapmaz, `reviewer` alanına isim
-  yazılmaz.
+  yazılmaz. Bir staging satırı yalnızca `npm run staging:review -- <batch> <senseId>
+  --reviewer "<ad>"` ile `reviewed` olur: inceleyici adı (AI/model adları reddedilir),
+  `reviewedAt` ve satırın o anki `contentHash`'i yazılır; içerik sonra değişirse
+  `CHANGED_AFTER_REVIEW`. Paketlerde `reviewed`/`verified` satır insan `reviewer` ister
+  (`REVIEWER_MISSING`, `REVIEWER_AI`). İnceleme sayfalarındaki insan kararlarının üzerine
+  script yazmaz.
 - `rejected`: satır kullanılmayacak. Id defterde batch'e ayrılmış kalır, **asla başka kelimeye
   verilmez**; promotion'da emekli edilir. Aynı aday yeniden üretilecekse aynı id ile
   `pending`'e döner ve `generated` olur; farklı bir kelime için yeni id alınır.
