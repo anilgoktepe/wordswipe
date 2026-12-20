@@ -38,7 +38,7 @@
       "tool": "Claude Opus 5.5 via Claude Code"
     },
     "legacy-blind-matched": {
-      "name": "March 2026 legacy meaning from the initial commit 91920b9 whose historical origin is NOT proven. In Phase 3B.1 an independent blind derivation by Claude Opus 5.5 (without seeing the old text) produced the same meaning (content/review/core-2-tr-blind.csv). Not human-reviewed",
+      "name": "March 2026 legacy meaning from the initial commit 91920b9 whose historical origin is NOT proven. An independent blind derivation by Claude Opus 5.5 in Phase 3B.1 (without seeing the old text; content/review/core-2-tr-blind.csv) gave the same meaning: 172 rows matched letter for letter in Phase 3B.1; 1 row (s57 shop) differed then only in the circumflex (legacy dükkan, blind dükkân) and matches only since the Phase 3B.2 TDK spelling (content/core/changes/3.csv, content/core/changes/ERRATA.md). Not human-reviewed",
       "licence": "unknown: origin not documented; matching AI derivation is supporting evidence only",
       "licenceStatus": "unverified",
       "method": "unknown"
