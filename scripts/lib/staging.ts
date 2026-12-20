@@ -480,8 +480,18 @@ export function setRowState(meta: BatchMeta, senseId: string, action: 'reset' | 
  * generated → reviewed: records who signed off (a person, never an AI name) and
  * when, with the hash of the content as it is now.  Refuses a row that is not
  * generated or that does not validate.  batch.json only; content files untouched.
+ *
+ * Blocking errors: the row's own, every batch-level error (no senseId: a broken
+ * batch.json or CSV, a stale core, a changed source, a missing pack file …),
+ * and another row's error whose message names this row (a duplicate or a
+ * conflict involves both).  Another row's independent error does not block.
  */
 export function markReviewed(input: ValidateInput, senseId: string, reviewer: string, at: string): BatchMeta {
+  const names = new RegExp(`\\b${senseId.replace(/[^A-Za-z0-9]/g, '\\$&')}\\b`);
+  const blocking = (errors: readonly Issue[]) => errors.filter(e => e.senseId === undefined || e.senseId === senseId || names.test(e.message));
+  const result = validateBatch(input);
+  const early = blocking(result.errors).filter(e => e.senseId === undefined);
+  if (early.some(e => e.code === 'BATCH_JSON' || e.code === 'CSV_FORMAT')) throw new Error(`batch ${input.batchId} does not validate: ${early.map(e => `${e.code} ${e.message}`).join('; ')}`);
   const meta = JSON.parse(input.batchJson) as BatchMeta;
   const row = Object.hasOwn(meta.rows, senseId) ? meta.rows[senseId] : undefined;
   if (!row) throw new Error(`${senseId} is not a row of batch ${meta.batchId}`);
@@ -490,7 +500,7 @@ export function markReviewed(input: ValidateInput, senseId: string, reviewer: st
   if (isAiReviewer(name)) throw new Error(`reviewer ${JSON.stringify(name)} is an AI; AI review stays in review-ai*.json and never sets reviewed`);
   if (row.state === 'reviewed') throw new Error(`${senseId} is already reviewed (by ${row.reviewer ?? 'unknown'}); staging:reset it first to review again`);
   if (row.state !== 'generated') throw new Error(`${senseId} is ${row.state}; only a generated row can be reviewed`);
-  const own = validateBatch(input).errors.filter(e => e.senseId === senseId);
+  const own = blocking(result.errors);
   if (own.length) throw new Error(`${senseId} does not validate: ${own.map(e => `${e.code} ${e.message}`).join('; ')}`);
   const packs: Record<string, SenseRow[]> = Object.create(null);
   for (const [lang, text] of Object.entries(input.packCsv)) packs[lang] = parseSenseRows(text).rows;

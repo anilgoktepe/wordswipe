@@ -22,6 +22,11 @@
  * pinned baseline: an existing sense changes only through
  * content/core/changes/ (scripts/lib/coreContent.ts checkContentHistory).
  * Files that cannot be read at the comparison commit are exit 1, not a skip.
+ *
+ * Then every real language pack (content/packs/<lang>/, not `_…` fixtures; tr
+ * is covered above through content/core/changes) is compared with the same
+ * pack at that commit: a pack absent there is a first record, any later change
+ * goes through content/packs/<lang>/changes.csv (scripts/lib/packHistory.ts).
  */
 
 import * as fs from 'fs';
@@ -31,6 +36,7 @@ import { spawnSync } from 'child_process';
 import { CHANGE_LOG_DIR, CORE_PATHS, checkContentHistory, parseCoreRows, type ChangeLog } from './lib/coreContent';
 import { checkLedgerHistory, parseLedgerBaseline, type LedgerCheckInput } from './lib/idLedger';
 import { parseSenseRows } from './lib/packPipeline';
+import { CORE_LOGGED_PACKS, PACK_CHANGE_LOG, checkPackHistory, isRealPackFolder, type PackFiles } from './lib/packHistory';
 
 function fail(msg: string): never {
   console.error(`\n❌ ${msg}\n`);
@@ -147,14 +153,55 @@ function historyProblems(commit: string): string[] {
   );
 }
 
+const PACKS_DIR = 'content/packs';
+
+/** Real pack folders at a commit (git ls-tree), or in the working tree. */
+function packFoldersAt(commit: string | null): string[] {
+  if (commit === null) {
+    const abs = path.join(root, PACKS_DIR);
+    return fs.existsSync(abs) ? fs.readdirSync(abs, { withFileTypes: true }).filter(e => e.isDirectory() && isRealPackFolder(e.name)).map(e => e.name).sort() : [];
+  }
+  const r = git(['ls-tree', '--name-only', `${commit}:${PACKS_DIR}`]);
+  if (r.error) fail(`ledger:check: git failed: ${r.error.message}`);
+  if (r.status !== 0) return [];
+  return r.stdout.split('\n').filter(isRealPackFolder).sort();
+}
+
+function packProblems(commit: string, where: string): string[] {
+  const out: string[] = [];
+  const here = packFoldersAt(null);
+  const there = packFoldersAt(commit);
+  for (const lang of there) if (!here.includes(lang)) out.push(`pack ${lang} exists at ${where} but was removed from the working tree`);
+  for (const lang of here) {
+    if (CORE_LOGGED_PACKS.includes(lang)) continue;
+    const rel = (f: string) => `${PACKS_DIR}/${lang}/${f}`;
+    const read = (f: string) => { try { return fs.readFileSync(path.join(root, rel(f)), 'utf8'); } catch { return null; } };
+    const metaText = read('meta.json'), csvText = read('senses.csv');
+    if (metaText === null || csvText === null) { out.push(`${PACKS_DIR}/${lang}: meta.json or senses.csv is missing in the working tree`); continue; }
+    const after: PackFiles = { metaText, csvText, logText: read(PACK_CHANGE_LOG) };
+    let before: PackFiles | null = null;
+    if (there.includes(lang)) {
+      const bm = showAt(commit, rel('meta.json')), bc = showAt(commit, rel('senses.csv'));
+      if (bm === null || bc === null) { out.push(`${PACKS_DIR}/${lang}: meta.json or senses.csv is not readable at ${where}`); continue; }
+      before = { metaText: bm, csvText: bc, logText: showAt(commit, rel(PACK_CHANGE_LOG)) };
+    }
+    const r = checkPackHistory(lang, before, after, where);
+    for (const n of r.notes) console.log(`  note: ${n}`);
+    out.push(...r.errors);
+  }
+  return out;
+}
+
 if (!errors.length) {
   if (pinnedCommit === null || historyCommit === null) errors.push('no pinned baseline commit to compare the content with');
   else {
     const anc = ancestorProblem(pinnedCommit);
     if (anc) errors.push(anc);
     else {
+      const where = historyCommit === pinnedCommit ? `the pinned baseline (${historyCommit.slice(0, 7)})` : `${ref} (${historyCommit.slice(0, 7)})`;
       errors.push(...historyProblems(historyCommit));
-      console.log(`  note: content history compared against ${historyCommit === pinnedCommit ? 'the pinned baseline' : `${ref} (${historyCommit.slice(0, 7)})`}`);
+      errors.push(...packProblems(historyCommit, where));
+      console.log(`  note: content history compared against ${where}`);
     }
   }
 }
@@ -165,4 +212,4 @@ if (errors.length) {
   console.error('');
   process.exit(1);
 }
-console.log(`\n✅ ledger:check against ${label}: transitions legal, ledger valid, content history logged.\n`);
+console.log(`\n✅ ledger:check against ${label}: transitions legal, ledger valid, core and pack content history logged.\n`);

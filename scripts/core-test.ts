@@ -620,6 +620,138 @@ test('L11 ledger:check content history in a temp git repo: unlogged edit, lemma 
   }
 });
 
+test('L12 ledger:check pack history (Phase 3B.2.1): every real pack, first record vs later changes, log append-only, fixtures excluded', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-packhist-'));
+  const git = (args: string[]) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  const ledger = L.serializeLedger([lrow(1), lrow(2)]);
+  const core = [row(), row({ id: '2', lemma: 'book', example: 'I read a book.' })];
+  const packRows = (lang: string, meanings: [string, string], over: Partial<SenseRow>[] = []): SenseRow[] => core.map((c, i) => ({
+    senseId: `s${c.id}`, wordId: c.id, word: c.lemma, partOfSpeech: c.pos, example: c.example, meaning: meanings[i], exampleTranslation: '',
+    source: `${lang}-src`, status: 'draft', reviewer: '', notes: '', ...over[i],
+  }));
+  const metaOf = (lang: string, version: string, over: Record<string, unknown> = {}) => JSON.stringify({
+    format: 1, lang, packVersion: version, coreVersion: '1', status: 'draft',
+    source: { name: `${lang} pack`, licence: null, licenceStatus: 'unverified' },
+    sources: { [`${lang}-src`]: { name: 'AI draft', licence: 'AI output', licenceStatus: 'unverified', method: 'ai-assisted', tool: 'x' } }, ...over,
+  }, null, 2);
+  const putPack = (lang: string, version: string, rows: SenseRow[], meta: Record<string, unknown> = {}, folder = lang) => {
+    put(`content/packs/${folder}/meta.json`, metaOf(lang, version, meta));
+    put(`content/packs/${folder}/senses.csv`, serializeSenseRows(rows));
+  };
+  const LOG_HEAD = 'packVersion,senseId,field,old,new,reason,method\n';
+  const putLog = (lang: string, body: string) => put(`content/packs/${lang}/changes.csv`, LOG_HEAD + body);
+  const cli = (ref?: string) => run('ledger-check.ts', ['--root', dir, ...(ref ? [ref] : [])]);
+  const out = (r: ReturnType<typeof cli>) => `${r.stdout}${r.stderr}`;
+  const ES = packRows('es', ['lápiz', 'libro']);
+  try {
+    git(['init', '-q', '-b', 'main']);
+    put(C.CORE_PATHS.ledgerCsv, ledger);
+    put(C.CORE_PATHS.coreJson, JSON.stringify({ format: 1, coreVersion: '1' }));
+    put(C.CORE_PATHS.coreCsv, C.serializeCoreRows(core));
+    put(C.CORE_PATHS.trCsv, serializeSenseRows(packRows('tr', ['kalem', 'kitap'])));
+    put('content/packs/tr/meta.json', metaOf('tr', 'tr-legacy.1'));
+    putPack('de', 'fixture.1', packRows('de', ['Bleistift', 'Buch']), { status: 'fixture' }, '_fixture-sample/de');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'core, tr and a fixture']);
+    const pinned = git(['rev-parse', 'HEAD']);
+    put(C.CORE_PATHS.ledgerBaselineJson, baselineJson(pinned, ledger));
+
+    // a new pack is a first record: no history before it, nothing to log
+    putPack('es', 'es-draft.0', ES);
+    const first = cli();
+    eq(first.status, 0, `first record: ${out(first)}`);
+    ok(/es: first record/.test(first.stdout), `the first record is reported as such: ${first.stdout}`);
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'es draft 0']);
+    const es0 = git(['rev-parse', 'HEAD']);
+    eq(cli(es0).status, 0, 'unchanged against its own commit');
+
+    // later changes need the pack's change log
+    const edited = packRows('es', ['lápiz', 'libro'], [{ meaning: 'lapicero' }]);
+    putPack('es', 'es-draft.1', edited);
+    const unlogged = cli(es0);
+    eq(unlogged.status, 1, 'an unlogged meaning change');
+    ok(/es s1 meaning/.test(unlogged.stderr) && /no change-log/.test(unlogged.stderr), `names pack, sense and field: ${unlogged.stderr}`);
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\n');
+    eq(cli(es0).status, 0, `logged: ${out(cli(es0))}`);
+    putPack('es', 'es-draft.0', edited);
+    ok(cli(es0).status === 1 && /version/.test(cli(es0).stderr), 'a logged change without a pack version bump');
+    putPack('es', 'es-draft.1', edited);
+    putLog('es', 'es-draft.0,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\n');
+    ok(cli(es0).status === 1 && /es-draft\.0/.test(cli(es0).stderr), 'a record backdated to the compared version');
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,,\n');
+    ok(cli(es0).status === 1 && /reason|method/.test(cli(es0).stderr), 'a record without reason and method (actor)');
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\n');
+
+    // example translation, source and review status are audited the same way
+    for (const [field, value] of [['exampleTranslation', 'Escribo con un lápiz.'], ['source', 'other-src'], ['status', 'reviewed'], ['reviewer', 'Jane Doe']] as const) {
+      putPack('es', 'es-draft.1', packRows('es', ['lapicero', 'libro'], [{}, { [field]: value }]));
+      const r = cli(es0);
+      ok(r.status === 1 && new RegExp(`es s2 ${field}`).test(r.stderr), `an unlogged ${field} change: ${r.stderr}`);
+    }
+    // the read-only English copies follow the core log, identity never changes
+    putPack('es', 'es-draft.1', packRows('es', ['lapicero', 'libro'], [{}, { word: 'table' }]));
+    ok(cli(es0).status === 1 && /es s2 word.*identity/.test(cli(es0).stderr), 'a word swap in a pack');
+    // order alone is not a content change (canonical order is pack:validate's rule)
+    putPack('es', 'es-draft.1', [...edited].reverse());
+    eq(cli(es0).status, 0, `reordered rows only: ${out(cli(es0))}`);
+    putPack('es', 'es-draft.1', edited);
+
+    // pack-level provenance and status in meta.json
+    putPack('es', 'es-draft.1', edited, { sources: { 'es-src': { name: 'AI draft', licence: 'CC0', licenceStatus: 'verified', method: 'ai-assisted', tool: 'x' } } });
+    const metaEdit = cli(es0);
+    ok(metaEdit.status === 1 && /es meta sources\.es-src\.licence/.test(metaEdit.stderr) && /licenceStatus/.test(metaEdit.stderr), `an unlogged source licence claim: ${metaEdit.stderr}`);
+    putPack('es', 'es-draft.1', edited, { status: 'reviewed' });
+    ok(cli(es0).status === 1 && /es meta status/.test(cli(es0).stderr), 'an unlogged pack status change');
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\nes-draft.1,meta,status,draft,reviewed,human review done,human: Jane Doe\n');
+    eq(cli(es0).status, 0, `pack status change, logged: ${out(cli(es0))}`);
+    putPack('es', 'es-draft.1', edited, { sources: { 'es-src': { name: 'AI draft', licence: 'AI output', licenceStatus: 'unverified', method: 'ai-assisted', tool: 'x' }, 'es-new': { name: 'n', licence: 'l', licenceStatus: 'unverified', method: 'human' } } });
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\n');
+    eq(cli(es0).status, 0, 'a new source entry is an addition, not a change');
+    putPack('es', 'es-draft.1', edited);
+
+    // the log is append-only: a committed record cannot be rewritten or dropped
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'es draft 1']);
+    const es1 = git(['rev-parse', 'HEAD']);
+    eq(cli(es1).status, 0, 'clean at es draft 1');
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,REWRITTEN,ai-adjudicated: x\n');
+    ok(cli(es1).status === 1 && /append-only|rewritten/.test(cli(es1).stderr), 'a rewritten record');
+    fs.rmSync(path.join(dir, 'content/packs/es/changes.csv'));
+    ok(cli(es1).status === 1 && /append-only|rewritten|removed/.test(cli(es1).stderr), 'a dropped log');
+    putLog('es', 'es-draft.1,s1,meaning,lápiz,lapicero,regional fix,ai-adjudicated: x\n');
+
+    // fixtures are not real packs; tr keeps its history in content/core/changes
+    putPack('de', 'fixture.1', packRows('de', ['Stift', 'Buch']), { status: 'fixture' }, '_fixture-sample/de');
+    eq(cli(es1).status, 0, `a fixture edit needs no log: ${out(cli(es1))}`);
+    put(C.CORE_PATHS.trCsv, serializeSenseRows(packRows('tr', ['kurşun kalem', 'kitap'])));
+    const trEdit = cli(es1);
+    ok(trEdit.status === 1 && /s1 tr\.meaning/.test(trEdit.stderr), `tr is still checked through the core change log: ${trEdit.stderr}`);
+    put(C.CORE_PATHS.trCsv, serializeSenseRows(packRows('tr', ['kalem', 'kitap'])));
+
+    // a second real language works without new code
+    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro']));
+    eq(cli(es1).status, 0, 'pt-BR first record');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'pt-BR']);
+    const pt0 = git(['rev-parse', 'HEAD']);
+    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['caneta', 'livro']));
+    ok(cli(pt0).status === 1 && /pt-BR s1 meaning/.test(cli(pt0).stderr), 'pt-BR later change unlogged');
+
+    // a real pack that disappears is not silently accepted
+    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro']));
+    fs.rmSync(path.join(dir, 'content/packs/es'), { recursive: true });
+    ok(cli(pt0).status === 1 && /es.*removed/.test(cli(pt0).stderr), 'a removed pack');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ═══ S. Source registry ════════════════════════════════════════════════════════
 
 const NGSL_BYTES = fs.readFileSync(path.join(ROOT, 'content/sources/NGSL_1.2_stats.csv'));

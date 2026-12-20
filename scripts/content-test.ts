@@ -17,6 +17,7 @@ import { execFileSync, spawnSync } from 'child_process';
 
 import * as P from './lib/packPipeline';
 import { checkPackWithEngines } from './lib/packEngineCheck';
+import { forbiddenInProduction, productionGraph } from './lib/productionGraph';
 import { createHash } from 'crypto';
 import type { Issue, PackMeta, SenseRow } from './lib/packPipeline';
 import { CORE } from '../src/content/core';
@@ -974,6 +975,37 @@ test('R4 pack:generate output is never imported by app code; the registry built-
     const mod = require(path.join(SRC, 'content', 'packs', base)) as Record<string, LanguagePack>;
     for (const [name, pack] of Object.entries(mod)) eq(checkPackWithEngines(pack), [], `${base} ${name}`);
   }
+});
+
+test('R4b the production graph from package.json main (index.js → App.js → src) never reaches a generated or fixture pack', () => {
+  const g = productionGraph(ROOT);
+  eq(g.errors, [], 'graph errors');
+  ok(g.files.includes('index.js') && g.files.includes('App.js'), `the root entry files are in the graph: ${g.files.slice(0, 5).join(', ')}`);
+  ok(g.files.filter(f => f.startsWith('src/')).length > 50, `the graph reaches the app sources (${g.files.length} files)`);
+  ok(g.files.includes('src/content/registry.ts') && g.files.includes('src/content/packs/tr.ts'), 'the registry and the built-in Turkish pack are reached');
+  eq(g.unresolved, [], 'every relative import resolves (an unresolved edge could hide a module)');
+  eq(forbiddenInProduction(g.files), [], 'forbidden modules reachable from the app entry');
+
+  // regression: the root entry files are part of the check, not only src/
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-r4b-'));
+  try {
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+    put('package.json', JSON.stringify({ main: 'index.js' }));
+    put('src/content/packs/es.generated.ts', 'export const ES_PACK = {};\n');
+    put('src/content/packs/fixtures.ts', 'export const FIXTURE_PACKS = [];\n');
+    put('src/content/registry.ts', 'export const x = 1;\n');
+    put('src/screens/Home.native.tsx', "import { x } from '../content/registry';\n");
+    put('src/screens/Home.tsx', 'export {};\n');
+    const leakFrom = (indexJs: string, appJs: string) => { put('index.js', indexJs); put('App.js', appJs); return forbiddenInProduction(productionGraph(root).files); };
+    eq(leakFrom("import App from './App';\n", "import Home from './src/screens/Home';\n"), [], 'clean temp app');
+    ok(leakFrom("import App from './App';\n", "import { ES_PACK } from './src/content/packs/es.generated';\n").some(m => /es\.generated/.test(m)), 'App.js importing the draft pack is caught');
+    ok(leakFrom("import './src/content/packs/fixtures';\nimport App from './App';\n", 'export default 1;\n').some(m => /fixtures/.test(m)), 'index.js importing the fixtures is caught');
+    ok(leakFrom("const App = require('./App');\n", "export default import('./src/content/packs/es.generated');\n").some(m => /es\.generated/.test(m)), 'require() and dynamic import() are followed');
+    put('src/screens/Home.native.tsx', "import { ES_PACK } from '../content/packs/es.generated';\n");
+    ok(leakFrom("import App from './App';\n", "import Home from './src/screens/Home';\n").some(m => /es\.generated/.test(m)), 'a platform variant (.native.tsx) is followed too');
+    put('package.json', JSON.stringify({ main: 'missing.js' }));
+    ok(productionGraph(root).errors.some(e => /main/.test(e)), 'a main that does not resolve is an error, not an empty (clean) graph');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('R5 checkPackWithEngines: the fixture packs are fine; a pool that cannot make 4 options, a conflict or an unregistrable pack is reported', () => {

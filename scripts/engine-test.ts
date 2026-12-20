@@ -559,6 +559,38 @@ test('T11 markReviewed: signs one generated row with the current hash; refuses A
   throws(() => St.markReviewed(validateInput(broken), 's4', 'Jane Doe', AT), /EMPTY_CONTENT/, 'a row with validation errors is not signed');
 });
 
+test('T11b markReviewed: batch-level errors block every signature; another row\'s own error does not', () => {
+  const g = goodBatch();
+  const AT = '2026-12-21T10:00:00.000Z';
+  const sign = (input: St.ValidateInput) => St.markReviewed(input, 's4', 'Jane Doe', AT);
+  // errors that belong to the whole batch carry no senseId: each one must stop the signature
+  throws(() => sign(validateInput(g, { coreVersion: '8', activePacks: { tr: { metaText: JSON.stringify({ ...JSON.parse(fxMeta), coreVersion: '8' }), csvText: ACTIVE_TR } } })), /STALE_CORE/, 'a batch staged against an older core');
+  throws(() => sign(validateInput(g, { registry: REGISTRY.map(e => (e.id === 'ngsl-1.2' ? { ...e, sha256: '0'.repeat(64) } : e)) })), /SOURCE_CHANGED/, 'a selection source whose bytes changed');
+  throws(() => sign(validateInput({ ...g, meta: { ...g.meta, rows: { ...g.meta.rows, s9: { state: 'generated', contentHash: '' } } } })), /ROWS_MISMATCH/, 'batch.json and core.csv disagree');
+  throws(() => sign(validateInput(g, { packCsv: {} })), /PACK_FILE_MISSING/, 'an active pack has no staged file');
+  throws(() => sign(validateInput(g, { activePacks: { tr: { metaText: '{', csvText: ACTIVE_TR } } })), /PACK_ACTIVE_INVALID/, 'the active pack meta cannot be read');
+  // missing, broken or invalid batch.json: a clear validation error, not a raw SyntaxError
+  throws(() => sign(validateInput(g, { batchJson: '' })), /BATCH_JSON/, 'empty batch.json');
+  throws(() => sign(validateInput(g, { batchJson: '{"rows":' })), /BATCH_JSON/, 'truncated batch.json');
+  throws(() => sign(validateInput(g, { batchJson: JSON.stringify({ ...g.meta, rows: [] }) })), /BATCH_JSON/, 'rows is not an object');
+  throws(() => sign(validateInput(g, { coreCsv: 'id,lemma\n4,mother\n' })), /CSV_FORMAT/, 'a broken core.csv');
+  // an error on another row that names this row is about this row too
+  const twin = { ...g, coreRows: g.coreRows.map(c => (c.id === '5' ? { ...c, lemma: 'mother', pos: 'noun' } : c)) };
+  const twinErrors = St.validateBatch(validateInput(twin)).errors.filter(e => e.code === 'DUPLICATE_SENSE');
+  ok(twinErrors.length > 0 && twinErrors.every(e => e.senseId === 's5') && twinErrors.some(e => /\bs4\b/.test(e.message)), `fixture: the duplicate is reported on s5 and names s4: ${JSON.stringify(twinErrors)}`);
+  throws(() => sign(validateInput(twin)), /DUPLICATE_SENSE/, 'a duplicate reported on s5 that names s4 blocks s4');
+  // a problem of s5 alone leaves s4 signable (the workflow is not locked by an unrelated row)
+  const other = { ...g, coreRows: g.coreRows.map(c => (c.id === '5' ? { ...c, gloss: '' } : c)) };
+  ok(St.validateBatch(validateInput(other)).errors.every(e => e.senseId === 's5'), 'fixture: only s5 is broken');
+  const m = sign(validateInput(other));
+  eq(m.rows.s4.state, 'reviewed', 's4 is signed although s5 has its own error');
+  eq(m.rows.s4.contentHash, hashRows(other).s4, 'with the current content hash');
+  throws(() => St.markReviewed(validateInput(other), 's5', 'Jane Doe', AT), /EMPTY_CONTENT/, 's5 itself stays blocked');
+  // the signature stays bound to the content: editing s4 afterwards is CHANGED_AFTER_REVIEW
+  const edited = { ...other, meta: m, coreRows: other.coreRows.map(c => (c.id === '4' ? { ...c, gloss: 'a woman who has a child' } : c)) };
+  ok(St.validateBatch(validateInput(edited)).errors.some(e => e.code === 'CHANGED_AFTER_REVIEW' && e.senseId === 's4'), 'content fingerprint still guards the signed row');
+});
+
 test('T12 setRowState and rebase drop the signature with the review', () => {
   const r = reviewedBatch();
   const reset = St.setRowState(r.meta, 's4', 'reset');
