@@ -34,7 +34,7 @@ export const CORE_PATHS = {
 
 const LEVELS = ['easy', 'medium', 'hard'];
 const CEFR_BAND: Record<string, string> = { A1: 'easy', A2: 'easy', B1: 'medium', B2: 'medium', C1: 'hard', C2: 'hard' };
-const POS = ['noun', 'verb', 'adjective', 'adverb', 'phrase', 'other'];
+const POS = ['noun', 'verb', 'adjective', 'adverb', 'preposition', 'phrase', 'other'];
 const TOPICS = ['daily', 'academic', 'business', 'nature', 'social', 'emotions', 'travel', 'health', 'technology', 'education'];
 /** ai-estimate: assigned by an AI model from the level band, not checked against a CEFR list. */
 export const CEFR_BASES = ['ai-estimate', 'reference-list', 'human-reviewed'];

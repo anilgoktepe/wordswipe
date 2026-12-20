@@ -16,6 +16,8 @@ import * as path from 'path';
 import { execFileSync, spawnSync } from 'child_process';
 
 import * as P from './lib/packPipeline';
+import { checkPackWithEngines } from './lib/packEngineCheck';
+import { createHash } from 'crypto';
 import type { Issue, PackMeta, SenseRow } from './lib/packPipeline';
 import { CORE } from '../src/content/core';
 import * as Reg from '../src/content/registry';
@@ -411,6 +413,17 @@ test('J4 REVIEWER_MISSING: reviewed and verified rows name their reviewer', () =
   ok(!has(check(meta(), rows()).errors, 'REVIEWER_MISSING'), 'draft rows need none');
 });
 
+test('J4b REVIEWER_AI: a reviewed or verified row cannot name an AI as its reviewer; a person passes', () => {
+  for (const status of ['reviewed', 'verified'] as const) {
+    for (const name of ['Claude', 'Claude Sonnet 4', 'gpt-4o', 'OpenAI', 'Gemini', 'AI', 'Fable', 'Haiku', 'Opus']) {
+      const rs = patch(asStatus(rows(), status), 's1', { reviewer: name });
+      ok(has(check(meta({ status }), rs).errors, 'REVIEWER_AI', 's1'), `${status} row reviewed by ${name}`);
+    }
+    ok(!has(check(meta({ status }), asStatus(rows(), status)).errors, 'REVIEWER_AI'), `${status} row, human reviewer`);
+  }
+  ok(!has(check(meta(), patch(rows(), 's1', { reviewer: 'Claude' })).errors, 'REVIEWER_AI'), 'draft rows are not signed off, so the name is not judged');
+});
+
 test('J5 VERIFIED_LICENCE: verified packs and rows need verified licences', () => {
   const unverified = meta({ status: 'verified' });
   ok(has(check(unverified, asStatus(rows(), 'verified')).errors, 'VERIFIED_LICENCE'), 'verified pack, unverified licences');
@@ -578,7 +591,7 @@ test('M2 the committed sample is exactly what the exporter produces, and validat
 test('M3 the sample is not presented as a pack: nothing under src/content/packs, nothing registered', () => {
   ok(!fs.existsSync(path.join(SRC, 'content', 'packs', 'de.ts')), 'no de pack in src');
   const packFiles = fs.readdirSync(path.join(SRC, 'content', 'packs')).sort();
-  eq(packFiles, ['fixtures.ts', 'tr.ts'], 'src/content/packs unchanged');
+  eq(packFiles.filter(f => !f.endsWith('.generated.ts')), ['fixtures.ts', 'tr.ts'], 'src/content/packs: only pack:generate output besides the fixtures and tr');
   ok(/engineering test fixture/i.test(JSON.parse(fs.readFileSync(path.join(SAMPLE_DIR, 'meta.json'), 'utf8')).source.name), 'source name says fixture');
 });
 
@@ -793,6 +806,180 @@ test('P2 boundary rules fire on synthetic violations and stay quiet on legitimat
   ok(v({ 'components/X.tsx': 'return <DiscoverWordsScreen />;' }).length === 1, 'DiscoverWordsScreen rendered');
   ok(v({ 'screens/DiscoverWordsScreen.tsx': 'export default function DiscoverWordsScreen() {}' }).length === 0, 'its own file');
   ok(v({ 'screens/HomeScreen.tsx': '// DiscoverWordsScreen is unregistered' }).length === 0, 'a comment is not a rendering site');
+});
+
+// ═══ R. pack:generate ═══════════════════════════════════════════════════════════
+
+const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+const mini = () => ({ metaText: P.serializeMeta(meta()), csvText: P.serializeSenseRows(rows()) });
+const gen = (m = mini(), core: CoreContent = MINI, dir = 'content/packs/es') => P.generatePackModule(m.metaText, m.csvText, dir, core, dir);
+const errorCodes = (g: P.GeneratedPack) => [...new Set(g.errors.map(e => e.code))].sort();
+
+test('R1 generatePackModule: deterministic, header says what it is, body is buildLanguagePack in core order', () => {
+  const a = gen();
+  const b = gen();
+  ok(a.ok && b.ok, `generated: ${JSON.stringify(a.ok ? '' : a.errors)}`);
+  if (!a.ok || !b.ok) return;
+  eq(a.source, b.source, 'two runs, same bytes');
+  eq([a.file, a.constName], ['es.generated.ts', 'ES_PACK'], 'file and export name');
+  const m = mini();
+  for (const needle of [
+    'GENERATED', 'do not edit', 'content/packs/es', sha(m.metaText), sha(m.csvText), 'packVersion', 'es-test.1', 'coreVersion', 'T1', 'status', 'draft',
+    'not imported by app code', 'allowUnreleased',
+  ]) ok(a.source.includes(needle), `header mentions ${JSON.stringify(needle)}`);
+  ok(a.source.endsWith('\n') && !a.source.endsWith('\n\n'), 'one trailing newline');
+  ok(a.source.includes('export const ES_PACK: LanguagePack = {'), 'typed export');
+  const reversed = gen({ ...m, csvText: P.serializeSenseRows([...rows()].reverse()) });
+  ok(reversed.ok, 'reversed rows generate');
+  if (reversed.ok) eq(reversed.source.slice(reversed.source.indexOf('export const')), a.source.slice(a.source.indexOf('export const')), 'translations follow the core order, not the CSV order');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-gen-mod-'));
+  try {
+    const f = path.join(tmp, a.file);
+    fs.writeFileSync(f, a.source);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const loaded = require(f).ES_PACK;
+    eq(loaded, P.buildLanguagePack(meta(), rows()), 'the module evaluates to buildLanguagePack(meta, rows)');
+    eq(Object.keys(loaded), ['format', 'lang', 'packVersion', 'coreVersion', 'status', 'source', 'translations'], 'stable key order');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  const pt = gen({ metaText: P.serializeMeta(meta({ lang: 'pt-BR' })), csvText: P.serializeSenseRows(patch(rows(), 's15', { meaning: 'montanha', exampleTranslation: 'Veo la montanha hoy.' })) }, MINI, 'content/packs/pt-BR');
+  ok(pt.ok && pt.file === 'pt-BR.generated.ts' && pt.constName === 'PT_BR_PACK', `pt-BR: ${JSON.stringify(pt.ok ? [pt.file, pt.constName] : pt.errors)}`);
+});
+
+test('R2 generatePackModule refuses: check errors, stale coreVersion, incomplete coverage, fixture status; nothing is produced', () => {
+  const m = mini();
+  const withRows = (rs: SenseRow[], metaOver: Partial<PackMeta> = {}) => ({ metaText: P.serializeMeta(meta(metaOver)), csvText: P.serializeSenseRows(rs) });
+  ok(gen(m).ok, 'baseline generates');
+  const bad = gen(withRows(patch(rows(), 's1', { meaning: '  manzana ' })));
+  ok(!bad.ok && errorCodes(bad).length > 0, 'a check error refuses');
+  const stale = gen(withRows(rows(), { coreVersion: 'OLD' }));
+  ok(!stale.ok && errorCodes(stale).includes('CORE_VERSION') && stale.errors.some(e => /OLD/.test(e.message)), `stale coreVersion: ${JSON.stringify(errorCodes(stale))}`);
+  const incomplete = gen(withRows(patch(rows(), 's3', { meaning: '', exampleTranslation: '' })));
+  ok(!incomplete.ok && errorCodes(incomplete).includes('GENERATE_INCOMPLETE'), `incomplete: ${JSON.stringify(errorCodes(incomplete))}`);
+  ok(!incomplete.ok && incomplete.errors.some(e => /s3/.test(e.message)), 'names the missing sense');
+  const fixture = gen(withRows(rows().map(r => ({ ...r, status: 'fixture', source: 'editor' })), { status: 'fixture' }));
+  ok(!fixture.ok && errorCodes(fixture).includes('GENERATE_FIXTURE'), `fixture: ${JSON.stringify(errorCodes(fixture))}`);
+  const wrongFolder = gen(m, MINI, 'content/packs/de');
+  ok(!wrongFolder.ok && errorCodes(wrongFolder).includes('LANG_FOLDER'), 'folder must be meta.lang');
+  const notJson = P.generatePackModule('{', m.csvText, 'content/packs/es', MINI);
+  ok(!notJson.ok, 'unreadable meta.json refuses, never throws');
+});
+
+/** A complete Spanish pack over the real core: every sense a distinct meaning. */
+function fullEs(): { metaText: string; csvText: string } {
+  const t = P.templateFor('es');
+  const m: PackMeta = {
+    ...t.meta,
+    source: { name: 'Test editors', licence: 'CC0-1.0', licenceStatus: 'unverified' },
+    sources: { editor: { name: 'Test editor', licence: 'CC0-1.0', licenceStatus: 'unverified', method: 'human' } },
+  };
+  return { metaText: P.serializeMeta(m), csvText: P.serializeSenseRows(t.rows.map(r => ({ ...r, meaning: `palabra ${r.wordId}`, source: 'editor' }))) };
+}
+
+test('R3 pack:generate CLI: writes src/content/packs/<lang>.generated.ts, is byte-stable, --check never writes, refusals write nothing', () => {
+  const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+  const script = path.join(ROOT, 'scripts', 'generate-pack.ts');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-gen-cli-'));
+  const dir = path.join(root, 'content', 'packs', 'es');
+  const out = path.join(root, 'src', 'content', 'packs', 'es.generated.ts');
+  const run = (args: string[]) => spawnSync(tsx, [script, ...args, '--root', root], { cwd: ROOT, encoding: 'utf8' });
+  const authoring = () => [fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'), fs.readFileSync(path.join(dir, 'senses.csv'), 'utf8')];
+  try {
+    const f = fullEs();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'meta.json'), f.metaText);
+    fs.writeFileSync(path.join(dir, 'senses.csv'), f.csvText);
+
+    const missing = run([dir, '--check']);
+    eq(missing.status, 1, `--check with no file: ${missing.stdout}${missing.stderr}`);
+    ok(!fs.existsSync(out), '--check never writes');
+
+    const first = run([dir]);
+    eq(first.status, 0, `generate: ${first.stdout}${first.stderr}`);
+    ok(fs.existsSync(out), 'file written under src/content/packs');
+    const bytes = fs.readFileSync(out, 'utf8');
+    eq(authoring(), [f.metaText, f.csvText], 'the authoring files are untouched');
+    ok(bytes.includes(sha(f.metaText)) && bytes.includes(sha(f.csvText)), 'header carries the sha256 of both authoring files');
+
+    eq(run([dir]).status, 0, 'second run');
+    ok(fs.readFileSync(out, 'utf8') === bytes, 'byte-identical on a second run');
+    eq(run([dir, '--check']).status, 0, '--check on an up-to-date file');
+
+    fs.writeFileSync(out, bytes + '// edited by hand\n');
+    const drift = run([dir, '--check']);
+    eq(drift.status, 1, `--check on a hand-edited file: ${drift.stdout}${drift.stderr}`);
+    ok(fs.readFileSync(out, 'utf8') === bytes + '// edited by hand\n', '--check does not repair the file');
+    fs.writeFileSync(out, bytes);
+
+    fs.writeFileSync(path.join(dir, 'senses.csv'), f.csvText.replace('palabra 1,', 'palabra uno,'));
+    eq(run([dir, '--check']).status, 1, '--check after the authoring CSV changed');
+    ok(fs.readFileSync(out, 'utf8') === bytes, 'still not written');
+    fs.writeFileSync(path.join(dir, 'senses.csv'), f.csvText);
+
+    fs.rmSync(out);
+    const stale = JSON.parse(f.metaText); stale.coreVersion = '1';
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(stale, null, 2));
+    const refusedStale = run([dir]);
+    eq(refusedStale.status, 1, `stale coreVersion: ${refusedStale.stdout}${refusedStale.stderr}`);
+    ok(!fs.existsSync(out), 'no file for a stale pack');
+    fs.writeFileSync(path.join(dir, 'meta.json'), f.metaText);
+
+    fs.writeFileSync(path.join(dir, 'senses.csv'), f.csvText.replace('palabra 1,', ','));
+    const refusedIncomplete = run([dir]);
+    eq(refusedIncomplete.status, 1, `incomplete coverage: ${refusedIncomplete.stdout}${refusedIncomplete.stderr}`);
+    ok(!fs.existsSync(out), 'no file for an incomplete pack');
+    fs.writeFileSync(path.join(dir, 'senses.csv'), f.csvText);
+
+    eq(run([path.join(root, 'content', 'packs', 'nope')]).status, 1, 'missing directory');
+    eq(run([]).status, 1, 'no directory given');
+    eq(run([dir, '--bogus']).status, 1, 'unknown flag');
+    ok(!fs.existsSync(out), 'nothing written by any refusal');
+
+    // the generated module is a valid pack that only tests and the QA lab can register
+    eq(run([dir]).status, 0, 'regenerate');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const pack = require(out).ES_PACK as LanguagePack;
+    ok(Reg.validatePack(pack).ok, `validatePack: ${JSON.stringify(Reg.validatePack(pack).errors.slice(0, 3))}`);
+    eq(Reg.validatePack(pack).coverage, 1, 'complete');
+    try {
+      const refused = Reg.registerPack(pack);
+      ok(!refused.ok && /allowUnreleased/.test(refused.errors.join(' ')), `refused without allowUnreleased: ${JSON.stringify(refused.errors)}`);
+      ok(!Reg.offeredMeaningLangs().includes('es'), 'not offered after the refusal');
+      const accepted = Reg.registerPack(pack, { allowUnreleased: true });
+      ok(accepted.ok, `accepted with allowUnreleased: ${JSON.stringify(accepted.errors)}`);
+      eq(checkPackWithEngines(pack), [], 'the real quiz and Word Match engines accept the generated pack');
+    } finally { Reg.resetRegistry(); }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('R4 pack:generate output is never imported by app code; the registry built-ins stay Turkish only', () => {
+  const generated = fs.readdirSync(path.join(SRC, 'content', 'packs')).filter(f => f.endsWith('.generated.ts')).map(f => f.replace(/\.ts$/, ''));
+  const files = readSrc();
+  for (const base of generated) {
+    const users = Object.entries(files).filter(([f, text]) => !f.endsWith(`${base}.ts`) && new RegExp(`['"][^'"]*\\b${base.replace(/[.-]/g, '\\$&')}['"]`).test(text)).map(([f]) => f);
+    eq(users, [], `${base} is imported by app code`);
+  }
+  Reg.resetRegistry();
+  eq(Reg.offeredMeaningLangs(), ['tr'], 'built-ins: Turkish only');
+  eq(Reg.listMeaningLanguages().filter(l => l.offered).map(l => l.lang), ['tr'], 'offered languages');
+  // every committed generated pack passes the real engines (none exist until a pack is generated)
+  for (const base of generated) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require(path.join(SRC, 'content', 'packs', base)) as Record<string, LanguagePack>;
+    for (const [name, pack] of Object.entries(mod)) eq(checkPackWithEngines(pack), [], `${base} ${name}`);
+  }
+});
+
+test('R5 checkPackWithEngines: the fixture packs are fine; a pool that cannot make 4 options, a conflict or an unregistrable pack is reported', () => {
+  for (const pack of FIXTURE_PACKS) eq(checkPackWithEngines(pack), [], `fixture ${pack.lang}`);
+  const wrong = (patchOf: (p: LanguagePack) => LanguagePack) => checkPackWithEngines(patchOf(FIXTURE_ES));
+  const tiny = wrong(p => ({ ...p, translations: p.translations.slice(0, 3) }));
+  ok(tiny.some(m => /options/.test(m)), `3 senses cannot fill a four-option question: ${JSON.stringify(tiny.slice(0, 3))}`);
+  ok(tiny.some(m => /Word Match/.test(m)), `nor a Word Match round: ${JSON.stringify(tiny.slice(0, 3))}`);
+  const same = wrong(p => ({ ...p, translations: p.translations.map((t, i) => (i < 2 ? { ...t, meaning: 'igual' } : t)) }));
+  eq(same, [], 'two senses with one meaning are kept out of each other\'s questions and rounds by the engines');
+  const unregistrable = wrong(p => ({ ...p, coreVersion: 'OLD' }));
+  ok(unregistrable.length === 1 && /register/i.test(unregistrable[0]), `stale pack: ${JSON.stringify(unregistrable)}`);
+  eq(Reg.offeredMeaningLangs(), ['tr'], 'the helper leaves the registry as it found it');
 });
 
 // ═══ Summary ═══════════════════════════════════════════════════════════════════

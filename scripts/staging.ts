@@ -19,6 +19,10 @@
  *   npm run staging:reset -- <batchId> <senseId>
  *       generated / reviewed / rejected → pending, contentHash cleared; the
  *       content files are kept, the caller regenerates the row (same id)
+ *   npm run staging:review -- <batchId> <senseId> --reviewer "<name>"
+ *       generated → reviewed: a person signs off the content as it is now
+ *       (contentHash, reviewer, reviewedAt).  AI names (claude, gpt, gemini,
+ *       ai, …) are refused; AI review stays in review-ai*.json.  batch.json only
  *   npm run staging:rebase -- <batchId>
  *       after a core version bump: validates the batch against the current
  *       core (only the version mismatch is ignored), then moves batch.json to
@@ -39,7 +43,7 @@ import * as path from 'path';
 import { CORE_PATHS, EDITORIAL } from './lib/coreContent';
 import { isBatchId, serializeLedger } from './lib/idLedger';
 import {
-  activePackLangs, batchDir, loadRepo, newBatch, readBatch, rebaseBatch, setRowState, validateBatch, writeBatch, writeBatchMeta,
+  activePackLangs, batchDir, loadRepo, markReviewed, newBatch, readBatch, rebaseBatch, setRowState, validateBatch, writeBatch, writeBatchMeta,
   type BatchMeta, type Pick,
 } from './lib/staging';
 import { candidateKeyOf, extractCandidates, loadEngineInput, STAGING_DIR } from './lib/vocabEngine';
@@ -53,16 +57,17 @@ function fail(msg: string): never {
 
 function parseArgs(argv: string[]) {
   const [cmd, ...rest] = argv;
-  const opts = { cmd, batchId: null as string | null, senseId: null as string | null, from: null as number | null, lemmas: null as string | null, root: ROOT };
+  const opts = { cmd, batchId: null as string | null, senseId: null as string | null, from: null as number | null, lemmas: null as string | null, reviewer: null as string | null, root: ROOT };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     const value = () => { const v = rest[++i]; if (v === undefined) fail(`${a} needs a value`); return v; };
     if (a === '--from-candidates') { const n = Number(value()); if (!Number.isInteger(n) || n < 1) fail('--from-candidates must be a positive integer'); opts.from = n; }
     else if (a === '--lemmas') opts.lemmas = value();
+    else if (a === '--reviewer') opts.reviewer = value();
     else if (a === '--root') opts.root = path.resolve(value());
     else if (a.startsWith('--')) fail(`unknown argument ${a}`);
     else if (opts.batchId === null) opts.batchId = a;
-    else if (opts.senseId === null && (cmd === 'reset' || cmd === 'reject')) opts.senseId = a;
+    else if (opts.senseId === null && (cmd === 'reset' || cmd === 'reject' || cmd === 'review')) opts.senseId = a;
     else fail(`unexpected argument ${a}`);
   }
   return opts;
@@ -176,6 +181,21 @@ function cmdRowState(opts: ReturnType<typeof parseArgs>, action: 'reset' | 'reje
 `);
 }
 
+function cmdReview(opts: ReturnType<typeof parseArgs>): void {
+  const usage = 'staging:review -- <batchId> <senseId> --reviewer "<name>"';
+  const { batchId } = existingBatch(opts, usage);
+  if (!opts.senseId || opts.reviewer === null) fail(`usage: ${usage}`);
+  const repo = loadRepo(opts.root);
+  if (repo.errors.length) fail(repo.errors.join('\n   '));
+  let next: BatchMeta;
+  try { next = markReviewed({ batchId, ...readBatch(opts.root, batchId), ...repo }, opts.senseId, opts.reviewer, new Date().toISOString()); } catch (e) { fail(e instanceof Error ? e.message : String(e)); }
+  writeBatchMeta(opts.root, next);
+  const row = next.rows[opts.senseId];
+  console.log(`
+✅ ${batchId} ${opts.senseId}: generated → reviewed by ${row.reviewer} at ${row.reviewedAt} (batch.json only; content files and ledger unchanged)
+`);
+}
+
 function cmdRebase(opts: ReturnType<typeof parseArgs>): void {
   const { batchId, meta } = existingBatch(opts, 'staging:rebase -- <batchId>');
   const repo = loadRepo(opts.root);
@@ -196,5 +216,6 @@ const opts = parseArgs(process.argv.slice(2));
 if (opts.cmd === 'new') cmdNew(opts);
 else if (opts.cmd === 'validate') cmdValidate(opts);
 else if (opts.cmd === 'reset' || opts.cmd === 'reject') cmdRowState(opts, opts.cmd);
+else if (opts.cmd === 'review') cmdReview(opts);
 else if (opts.cmd === 'rebase') cmdRebase(opts);
-else fail('usage: staging.ts new <batchId> --from-candidates N | --lemmas a,b:pos  ·  validate [batchId]  ·  reset|reject <batchId> <senseId>  ·  rebase <batchId>');
+else fail('usage: staging.ts new <batchId> --from-candidates N | --lemmas a,b:pos  ·  validate [batchId]  ·  reset|reject <batchId> <senseId>  ·  review <batchId> <senseId> --reviewer "<name>"  ·  rebase <batchId>');

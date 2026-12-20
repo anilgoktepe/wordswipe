@@ -60,6 +60,7 @@ const POS_LABEL_TR: Partial<Record<PartOfSpeech, string>> = {
   verb: 'fiil',
   adjective: 'sıfat',
   adverb: 'zarf',
+  preposition: 'edat',
   phrase: 'kalıp',
 };
 

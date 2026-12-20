@@ -948,7 +948,7 @@ test('K3 the keys built at run time exist in both tables', () => {
   const want: string[] = [];
   for (let i = 0; i < 7; i++) want.push(`weekStrip.day.${i}`);
   for (let i = 0; i < 12; i++) want.push(`month.${i}`);
-  for (const pos of ['noun', 'verb', 'adjective', 'adverb', 'phrase']) want.push(`word.pos.${pos}`);
+  for (const pos of ['noun', 'verb', 'adjective', 'adverb', 'preposition', 'phrase']) want.push(`word.pos.${pos}`);
   for (const lvl of ['easy', 'medium', 'hard']) want.push(`word.level.${lvl}`);
   for (const [lang, table] of Object.entries(S.STRING_TABLES as Record<string, Record<string, string>>)) {
     eq(want.filter(k => !(k in table)), [], `${lang}: run-time keys missing`);

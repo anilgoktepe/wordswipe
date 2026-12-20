@@ -49,7 +49,7 @@ const CEFR_LEVEL_MAP: Record<string, string> = {
 };
 
 const VALID_POS: Set<string> = new Set<PartOfSpeech>([
-  'noun', 'verb', 'adjective', 'adverb', 'phrase', 'other',
+  'noun', 'verb', 'adjective', 'adverb', 'preposition', 'phrase', 'other',
 ]);
 
 const VALID_TOPICS: Set<string> = new Set<WordTopic>([

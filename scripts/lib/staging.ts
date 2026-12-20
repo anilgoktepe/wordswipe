@@ -20,7 +20,7 @@ import * as path from 'path';
 import type { CoreContent, LexemeSense } from '../../src/content/types';
 import { CORE_COLUMNS, CORE_PATHS, EDITORIAL, parseCoreRows, validateCore, type CoreRow } from './coreContent';
 import { allocateForBatch, isBatchId, parseLedger, BUILTIN_ID_MAX, type LedgerRow } from './idLedger';
-import { checkPack, parseMeta, parseSenseRows, ROW_COLUMNS, scanCsv, toCsv, type Issue, type SenseRow } from './packPipeline';
+import { checkPack, isAiReviewer, parseMeta, parseSenseRows, ROW_COLUMNS, scanCsv, toCsv, type Issue, type SenseRow } from './packPipeline';
 import { parseRegistry, type SourceEntry } from './sourceRegistry';
 import { inflectionsOf, STAGING_DIR } from './vocabEngine';
 
@@ -29,7 +29,8 @@ export type StagedCoreRow = Record<typeof STAGED_CORE_COLUMNS[number], string>;
 
 /**
  * pending: reserved, no content · generated: content filled, not reviewed ·
- * reviewed: a human signed off this exact content (contentHash) · rejected: not
+ * reviewed: a named human (reviewer, reviewedAt) signed off this exact content
+ * (contentHash); AI review lives in review-ai*.json and never sets it · rejected: not
  * used; the id stays reserved for this batch (never handed to anything else) and
  * is retired at promotion.  staging:reset sends a row back to pending (same id).
  */
@@ -48,7 +49,7 @@ export interface BatchMeta {
   reviewStatus: typeof REVIEW_STATUSES[number];
   /** sourceId → sha256 of the registered source file at staging time. */
   sources: Record<string, string>;
-  rows: Record<string, { state: RowState; contentHash: string }>;
+  rows: Record<string, { state: RowState; contentHash: string; reviewer?: string; reviewedAt?: string }>;
   /** staging:rebase moves: the core version the batch left and the one it moved to. */
   coreHistory?: { from: string; to: string; at: string }[];
 }
@@ -246,6 +247,8 @@ function batchJsonProblems(raw: unknown, batchId: string): string[] {
     for (const [id, r] of Object.entries(raw.rows)) {
       if (!isObj(r) || !(ROW_STATES as readonly unknown[]).includes(r.state) || typeof r.contentHash !== 'string') {
         p.push(`rows.${id} must be { state: ${ROW_STATES.join(' | ')}, contentHash: string }`);
+      } else if (['reviewer', 'reviewedAt'].some(k => r[k] !== undefined && typeof r[k] !== 'string')) {
+        p.push(`rows.${id}: reviewer and reviewedAt must be strings`);
       }
     }
   }
@@ -272,6 +275,13 @@ export function exampleUsesLemma(lemma: string, example: string): boolean {
   const tokens: string[] = ex.match(/\p{L}+(?:['’]\p{L}+)*/gu) ?? [];
   return tokens.some(t => forms.has(t) || forms.has(t.replace(/['’]s$/, '')));
 }
+
+const isIsoDate = (v: unknown): boolean =>
+  typeof v === 'string' && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(v) && !Number.isNaN(Date.parse(v));
+
+/** The hash of a core.csv row against the <lang>.csv rows of the same sense. */
+const rowHash = (r: StagedCoreRow, packs: Record<string, SenseRow[]>): string =>
+  contentHash(r, Object.fromEntries(Object.keys(packs).map(lang => [lang, packs[lang].find(p => p.senseId === `s${r.id}`)])));
 
 export function validateBatch(input: ValidateInput): ValidateResult {
   const errors: Issue[] = [];
@@ -437,7 +447,14 @@ export function validateBatch(input: ValidateInput): ValidateResult {
     const sid = `s${r.id}`;
     const rs = meta.rows[sid];
     if (rs?.state !== 'reviewed') continue;
-    const now = contentHash(r, Object.fromEntries(Object.keys(packs).map(lang => [lang, packs[lang].find(p => p.senseId === sid)])));
+    const unsigned = [
+      ...(rs.reviewer?.trim() ? [] : ['reviewer']),
+      ...(isIsoDate(rs.reviewedAt) ? [] : ['reviewedAt (ISO date)']),
+      ...(rs.contentHash ? [] : ['contentHash']),
+    ];
+    if (unsigned.length) { E('REVIEW_UNSIGNED', `reviewed row has no ${unsigned.join(', no ')}; sign it with staging:review`, sid); continue; }
+    if (isAiReviewer(rs.reviewer!)) { E('REVIEW_UNSIGNED', `reviewer ${JSON.stringify(rs.reviewer)} is an AI; only a person signs a row off`, sid); continue; }
+    const now = rowHash(r, packs);
     if (rs.contentHash !== now) E('CHANGED_AFTER_REVIEW', `content changed after review (hash ${rs.contentHash || 'none'} → ${now}); set the row back to generated and review it again`, sid);
   }
   return done();
@@ -457,6 +474,28 @@ export function setRowState(meta: BatchMeta, senseId: string, action: 'reset' | 
   if (action === 'reject' && row.state === 'rejected') throw new Error(`${senseId} is already rejected`);
   const state: RowState = action === 'reset' ? 'pending' : 'rejected';
   return { ...meta, rows: { ...meta.rows, [senseId]: { state, contentHash: '' } } };
+}
+
+/**
+ * generated → reviewed: records who signed off (a person, never an AI name) and
+ * when, with the hash of the content as it is now.  Refuses a row that is not
+ * generated or that does not validate.  batch.json only; content files untouched.
+ */
+export function markReviewed(input: ValidateInput, senseId: string, reviewer: string, at: string): BatchMeta {
+  const meta = JSON.parse(input.batchJson) as BatchMeta;
+  const row = Object.hasOwn(meta.rows, senseId) ? meta.rows[senseId] : undefined;
+  if (!row) throw new Error(`${senseId} is not a row of batch ${meta.batchId}`);
+  const name = reviewer.trim();
+  if (!name) throw new Error('reviewer is required: a person signs a row off');
+  if (isAiReviewer(name)) throw new Error(`reviewer ${JSON.stringify(name)} is an AI; AI review stays in review-ai*.json and never sets reviewed`);
+  if (row.state === 'reviewed') throw new Error(`${senseId} is already reviewed (by ${row.reviewer ?? 'unknown'}); staging:reset it first to review again`);
+  if (row.state !== 'generated') throw new Error(`${senseId} is ${row.state}; only a generated row can be reviewed`);
+  const own = validateBatch(input).errors.filter(e => e.senseId === senseId);
+  if (own.length) throw new Error(`${senseId} does not validate: ${own.map(e => `${e.code} ${e.message}`).join('; ')}`);
+  const packs: Record<string, SenseRow[]> = Object.create(null);
+  for (const [lang, text] of Object.entries(input.packCsv)) packs[lang] = parseSenseRows(text).rows;
+  const core = parseStagedCore(input.coreCsv).rows.find(r => `s${r.id}` === senseId)!;
+  return { ...meta, rows: { ...meta.rows, [senseId]: { state: 'reviewed', contentHash: rowHash(core, packs), reviewer: name, reviewedAt: at } } };
 }
 
 export type RebaseResult = { ok: true; errors: Issue[]; meta: BatchMeta } | { ok: false; errors: Issue[] };

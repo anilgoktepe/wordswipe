@@ -10,7 +10,7 @@
  */
 
 import {
-  generateQuiz, chooseDirection, scheduleReask, mulberry32,
+  generateQuiz, chooseDirection, isPlayableQuestion, scheduleReask, mulberry32,
   type QuizQuestion, type QuizDirection,
 } from '../src/utils/quizGenerator';
 import { computeAnswerXp, wrongAnswerStreak, BASE_QUIZ_XP, tallyAnswer, EMPTY_TALLY } from '../src/utils/quizScoring';
@@ -351,6 +351,35 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('G5 same-POS fallback before off-POS level words; level before off-POS fallback', tierBad, 0);
 }
 
+// ── G5b: a part of speech with too few words — same-POS first, then still playable ──
+{
+  console.log('\n\x1b[1mG5b: Lone / scarce part of speech falls back to other POS, same POS first\x1b[0m');
+  const others = [
+    pw(2, 'table', 'masa', 'noun', 'hard'), pw(3, 'river', 'nehir', 'noun', 'hard'), pw(4, 'garden', 'bahçe', 'noun', 'hard'),
+    pw(5, 'think', 'düşünmek', 'verb', 'hard'), pw(6, 'loud', 'gürültülü', 'adjective', 'hard'), pw(7, 'slowly', 'yavaşça', 'adverb', 'hard'),
+  ];
+  const sameOf = (q: QuizQuestion, pool: Word[]) =>
+    q.options.filter((_, k) => k !== q.correctIndex).filter(o => pool.find(p => (q.direction === 'meaning-term' ? p.word : p.translation) === o)?.partOfSpeech === 'preposition').length;
+  for (const dir of ['term-meaning', 'meaning-term'] as const) {
+    for (const lonely of [0, 1, 2]) {
+      const mates = [pw(8, 'during', 'boyunca', 'preposition', 'hard'), pw(9, 'beneath', 'altında', 'preposition', 'hard')].slice(0, lonely);
+      const target = pw(1, 'throughout', 'her yerinde', 'preposition', 'hard');
+      const level = [target, ...others, ...mates];
+      let notPlayable = 0, samePosShort = 0, multi = 0;
+      for (let i = 0; i < 150; i++) {
+        const [q] = generateQuiz([target], 'hard', level, { rng: mulberry32(i), fallbackPool: level, ...both(dir) });
+        if (!isPlayableQuestion(q) || q.options.length !== 4) notPlayable++;
+        if (new Set(q.options.map(optNorm(q))).size !== 4) notPlayable++;
+        if (q.options.filter(o => optNorm(q)(o) === optNorm(q)(answerOf(q))).length !== 1) multi++;
+        if (sameOf(q, level) !== mates.length) samePosShort++;   // every same-POS word that exists is used, before any off-POS word
+      }
+      expect(`G5b ${dir}, ${lonely} same-POS mate(s): 4 distinct options, playable`, notPlayable, 0);
+      expect(`G5b ${dir}, ${lonely} same-POS mate(s): exactly one correct option`, multi, 0);
+      expect(`G5b ${dir}, ${lonely} same-POS mate(s): all of them are used first`, samePosShort, 0);
+    }
+  }
+}
+
 // ── G6: the real vocabulary, both directions ──────────────────────────────────
 {
   console.log('\n\x1b[1mG6: Real vocabulary sweep — every word, both directions\x1b[0m');
@@ -360,7 +389,7 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
     (enToTr.get(enNorm(v.word)) ?? enToTr.set(enNorm(v.word), new Set()).get(enNorm(v.word))!).add(trNorm(v.translation));
     (trToEn.get(trNorm(v.translation)) ?? trToEn.set(trNorm(v.translation), new Set()).get(trNorm(v.translation))!).add(enNorm(v.word));
   }
-  let questions = 0, multiCorrect = 0, dupes = 0, notFour = 0, wrongIndex = 0, offPos = 0, distractors = 0;
+  let questions = 0, multiCorrect = 0, dupes = 0, notFour = 0, wrongIndex = 0, offPos = 0, distractors = 0, scarce = 0;
   const rng = mulberry32(2026);
   for (const dir of ['term-meaning', 'meaning-term'] as const) {
     for (const lvl of ['easy', 'medium', 'hard'] as const) {
@@ -374,22 +403,26 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
         if (new Set(q.options.map(n)).size !== q.options.length) dupes++;
         if (q.options.length !== 4) notFour++;
         if (q.options[q.correctIndex] !== answerOf(q)) wrongIndex++;
+        const pos = target.partOfSpeech;
+        const candidates = new Set([...lvlPool, ...vocabulary].filter(v => v.id !== target.id && v.partOfSpeech === pos).map(v => v.id));
+        const strict = pos !== undefined && candidates.size >= 3;   // a scarce POS may fall back to others (G5b)
+        if (!strict) scarce++;
         for (const [k, o] of q.options.entries()) {
           if (k === q.correctIndex) continue;
           distractors++;
           const samePos = vocabulary.some(v =>
             (dir === 'term-meaning' ? v.translation : v.word) === o && v.partOfSpeech === target.partOfSpeech);
-          if (!samePos) offPos++;
+          if (strict && !samePos) offPos++;
         }
       }
     }
   }
-  console.log(`      ${questions} questions, ${distractors} distractors, ${offPos} off-POS`);
+  console.log(`      ${questions} questions, ${distractors} distractors, ${offPos} off-POS, ${scarce} with a scarce part of speech`);
   expect('G6 exactly one correct option in every question', multiCorrect, 0);
   expect('G6 0 normalisation duplicates', dupes, 0);
   expect('G6 every question has 4 options', notFour, 0);
   expect('G6 correctIndex always points at the answer', wrongIndex, 0);
-  expect('G6 0 off-POS distractors (every POS has ≥ 3 same-POS candidates)', offPos, 0);
+  expect('G6 0 off-POS distractors for every target whose POS has ≥ 3 same-POS candidates', offPos, 0);
 }
 
 // ── G7: seeded RNG — deterministic in tests, varied in production ─────────────

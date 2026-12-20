@@ -10,7 +10,7 @@
 export type CEFRLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 
 /** Grammatical category — optional metadata, never affects lesson engine logic. */
-export type PartOfSpeech = 'noun' | 'verb' | 'adjective' | 'adverb' | 'phrase' | 'other';
+export type PartOfSpeech = 'noun' | 'verb' | 'adjective' | 'adverb' | 'preposition' | 'phrase' | 'other';
 
 /**
  * Thematic group — optional metadata for future topic-based lesson filtering.

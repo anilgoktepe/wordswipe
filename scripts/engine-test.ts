@@ -19,7 +19,7 @@ import * as V from './lib/versioning';
 import * as C from './lib/coreContent';
 import * as S from './lib/sourceRegistry';
 import * as X from './lib/xlsxReader';
-import { parseSenseRows, serializeSenseRows, ROW_COLUMNS, type SenseRow } from './lib/packPipeline';
+import { isAiReviewer, parseSenseRows, serializeSenseRows, ROW_COLUMNS, type SenseRow } from './lib/packPipeline';
 import { API_ID_OFFSET } from '../src/services/vocabularyService';
 import { vocabulary, type Word } from '../src/data/vocabulary';
 import { generateQuiz, mulberry32, wordsConflict } from '../src/utils/quizGenerator';
@@ -476,10 +476,19 @@ test('T7 a language with no active pack can be staged with a batch-local <lang>.
   ok(codes(St.validateBatch(validateInput(g, { packCsv: { tr: packCsv.tr, es: serializeSenseRows(es.map(p => ({ ...p, source: 'nope' }))) }, stagedPackMeta: { es: JSON.stringify(esMetaObj) } }))).some(c => c.startsWith('PACK_')), 'row source must be declared in the staged meta');
 });
 
+const SIGN = { reviewer: 'Test Reviewer', reviewedAt: '2026-12-18T10:00:00.000Z' };
+const signedRow = (contentHash: string, over: Record<string, unknown> = {}) => ({ state: 'reviewed' as St.RowState, contentHash, ...SIGN, ...over });
+const hashRows = (g: ReturnType<typeof goodBatch>) => Object.fromEntries(g.coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: g.tr.find(p => p.senseId === `s${r.id}`) })]));
+function reviewedBatch(over: Record<string, unknown> = {}) {
+  const g = goodBatch();
+  const hashes = hashRows(g);
+  return { ...g, meta: { ...g.meta, rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, signedRow(h, over)])) } };
+}
+
 test('T4 CHANGED_AFTER_REVIEW: a reviewed row whose content changed goes back to review; status-only edits do not', () => {
   const g = goodBatch();
   const hashes = Object.fromEntries(g.coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: g.tr.find(p => p.senseId === `s${r.id}`) })]));
-  const reviewed = { ...g, meta: { ...g.meta, rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, { state: 'reviewed' as St.RowState, contentHash: h }])) } };
+  const reviewed = { ...g, meta: { ...g.meta, rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, signedRow(h)])) } };
   eq(St.validateBatch(validateInput(reviewed)).errors, [], 'reviewed and unchanged');
   const statusOnly = { ...reviewed, tr: reviewed.tr.map(p => ({ ...p, reviewer: 'someone', notes: 'ok' })) };
   eq(St.validateBatch(validateInput(statusOnly)).errors, [], 'reviewer/notes are not content');
@@ -489,6 +498,79 @@ test('T4 CHANGED_AFTER_REVIEW: a reviewed row whose content changed goes back to
   eq(r.errors[0].senseId, 's4', 'names the sense');
   const editedCore = { ...reviewed, coreRows: reviewed.coreRows.map((c, i) => (i === 0 ? { ...c, gloss: 'a parent' } : c)) };
   eq(codes(St.validateBatch(validateInput(editedCore))), ['CHANGED_AFTER_REVIEW'], 'English edited after review');
+});
+
+test('T9 a reviewed row is signed: reviewer, reviewedAt and the current hash are all required', () => {
+  eq(St.validateBatch(validateInput(reviewedBatch())).errors, [], 'a signed row validates');
+  eq(St.validateBatch(validateInput(reviewedBatch({ reviewedAt: '2026-12-18' }))).errors, [], 'a plain ISO date is a date');
+  const unsigned: [string, Record<string, unknown>][] = [
+    ['no reviewer', { reviewer: undefined }],
+    ['blank reviewer', { reviewer: '   ' }],
+    ['no reviewedAt', { reviewedAt: undefined }],
+    ['reviewedAt not a date', { reviewedAt: 'yesterday' }],
+    ['reviewedAt impossible', { reviewedAt: '2026-13-45' }],
+    ['empty contentHash', { contentHash: '' }],
+    ['an AI reviewer', { reviewer: 'Claude Sonnet' }],
+  ];
+  for (const [label, over] of unsigned) {
+    const r = St.validateBatch(validateInput(reviewedBatch(over)));
+    ok(codes(r).includes('REVIEW_UNSIGNED'), `${label}: got ${JSON.stringify(codes(r))}`);
+    eq(r.errors.find(e => e.code === 'REVIEW_UNSIGNED')?.senseId, 's4', `${label}: names the sense`);
+  }
+  const wrongHash = St.validateBatch(validateInput(reviewedBatch({ contentHash: 'a'.repeat(64) })));
+  eq(codes(wrongHash), ['CHANGED_AFTER_REVIEW'], 'a signed row with another hash is not the reviewed content');
+  const generated = goodBatch();
+  generated.meta.rows.s4 = { ...generated.meta.rows.s4, reviewer: 'Test Reviewer' } as never;
+  eq(St.validateBatch(validateInput(generated)).errors, [], 'a generated row needs no signature');
+  ok(codes(St.validateBatch(validateInput(reviewedBatch({ reviewer: 7 })))).includes('BATCH_JSON'), 'reviewer must be a string');
+  ok(codes(St.validateBatch(validateInput(reviewedBatch({ reviewedAt: 7 })))).includes('BATCH_JSON'), 'reviewedAt must be a string');
+});
+
+test('T10 isAiReviewer: AI names are refused, human names are not', () => {
+  for (const n of ['claude', 'Claude', 'Claude Sonnet 4', 'sonnet', 'OPUS', 'Haiku', 'fable', 'GPT', 'gpt-4o', 'ChatGPT', 'OpenAI', 'Gemini Pro', 'AI', 'ai', 'AI reviewer', 'reviewer (Claude Code)', 'ClaudeBot']) {
+    ok(isAiReviewer(n), `${JSON.stringify(n)} is an AI`);
+  }
+  for (const n of ['Anıl Göktepe', 'Aidan Brown', 'Hailey Moore', 'Gaia', 'Maria López', 'Test Reviewer']) {
+    ok(!isAiReviewer(n), `${JSON.stringify(n)} is a person`);
+  }
+});
+
+test('T11 markReviewed: signs one generated row with the current hash; refuses AI names, blanks and unreviewable rows', () => {
+  const g = goodBatch();
+  const input = validateInput(g);
+  const AT = '2026-12-18T10:00:00.000Z';
+  const m = St.markReviewed(input, 's4', '  Jane Doe ', AT);
+  eq(m.rows.s4, { state: 'reviewed', contentHash: hashRows(g).s4, reviewer: 'Jane Doe', reviewedAt: AT }, 'the signed row');
+  eq(m.rows.s5, g.meta.rows.s5, 'the other row is untouched');
+  eq(g.meta.rows.s4.state, 'generated', 'input not mutated');
+  eq(St.validateBatch(validateInput({ ...g, meta: m })).errors, [], 'the result validates');
+  for (const n of ['Claude', 'gpt-4', 'OpenAI', 'Gemini', 'AI', 'Fable', 'Haiku', 'Opus', 'Sonnet', 'ChatGPT']) throws(() => St.markReviewed(input, 's4', n, AT), /AI/, `refuses ${n}`);
+  throws(() => St.markReviewed(input, 's4', '   ', AT), /reviewer/, 'blank reviewer');
+  throws(() => St.markReviewed(input, 's99', 'Jane Doe', AT), /s99/, 'unknown sense');
+  throws(() => St.markReviewed(validateInput({ ...g, meta: m }), 's4', 'Jane Doe', AT), /already reviewed/, 'already reviewed');
+  const pending = { ...g, meta: St.setRowState(g.meta, 's4', 'reset') };
+  throws(() => St.markReviewed(validateInput(pending), 's4', 'Jane Doe', AT), /pending/, 'a pending row has no content to review');
+  const rejected = { ...g, meta: St.setRowState(g.meta, 's4', 'reject') };
+  throws(() => St.markReviewed(validateInput(rejected), 's4', 'Jane Doe', AT), /rejected/, 'a rejected row is not reviewed');
+  const broken = { ...g, coreRows: g.coreRows.map((c, i) => (i === 0 ? { ...c, gloss: '' } : c)) };
+  throws(() => St.markReviewed(validateInput(broken), 's4', 'Jane Doe', AT), /EMPTY_CONTENT/, 'a row with validation errors is not signed');
+});
+
+test('T12 setRowState and rebase drop the signature with the review', () => {
+  const r = reviewedBatch();
+  const reset = St.setRowState(r.meta, 's4', 'reset');
+  eq(reset.rows.s4, { state: 'pending', contentHash: '' }, 'reset clears reviewer and reviewedAt');
+  eq(St.setRowState(r.meta, 's4', 'reject').rows.s4, { state: 'rejected', contentHash: '' }, 'reject clears them too');
+  const NEXT = '8';
+  const kept = St.rebaseBatch(validateInput(r, { coreVersion: NEXT }), '2026-12-18T00:00:00.000Z');
+  ok(kept.ok, 'rebase');
+  if (kept.ok) eq(kept.meta.rows.s4, r.meta.rows.s4, 'an unchanged reviewed row keeps its signature');
+  const edited = { ...r, tr: r.tr.map((p, i) => (i === 0 ? { ...p, meaning: 'annecik' } : p)) };
+  const back = St.rebaseBatch(validateInput(edited, { coreVersion: NEXT }), '2026-12-18T00:00:00.000Z');
+  ok(back.ok, 'rebase with an edited row');
+  if (back.ok) eq(back.meta.rows.s4, { state: 'generated', contentHash: '' }, 'a changed row loses its signature');
+  const unsigned = reviewedBatch({ reviewer: undefined });
+  ok(!St.rebaseBatch(validateInput(unsigned, { coreVersion: NEXT }), '2026-12-18T00:00:00.000Z').ok, 'an unsigned reviewed row blocks the rebase');
 });
 
 // ─── CLI in a temp copy of the content tree ──────────────────────────────────
@@ -541,6 +623,40 @@ test('T5 staging CLI: new reserves ids and refuses to overwrite; validate passes
     const vb = run('staging.ts', ['validate', 't5-a', '--root', dir]);
     eq(vb.status, 1, 'a changed source hash fails validation');
     ok(/SOURCE_CHANGED/.test(vb.stdout), 'names the code');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('T13 staging:review signs a generated row; an AI name or a missing reviewer changes nothing; pilot-001 stays valid', () => {
+  const dir = tempRoot();
+  try {
+    const bj = path.join(dir, 'content', 'staging', 'pilot-001', 'batch.json');
+    const before = fs.readFileSync(bj, 'utf8');
+    const rows = JSON.parse(before).rows as Record<string, { state: string }>;
+    const [sid, other] = Object.keys(rows).filter(id => rows[id].state === 'generated');
+    eq(run('staging.ts', ['validate', 'pilot-001', '--root', dir]).status, 0, 'pilot-001 validates before');
+    for (const args of [['--reviewer', 'Claude'], ['--reviewer', 'gpt-4o'], ['--reviewer', '  '], []]) {
+      const r = run('staging.ts', ['review', 'pilot-001', sid, ...args, '--root', dir]);
+      eq(r.status, 1, `refused ${JSON.stringify(args)}: ${r.stdout}${r.stderr}`);
+      ok(fs.readFileSync(bj, 'utf8') === before, `batch.json untouched after ${JSON.stringify(args)}`);
+    }
+    eq(run('staging.ts', ['review', 'pilot-001', 's999999', '--reviewer', 'Test Person', '--root', dir]).status, 1, 'unknown sense');
+    const good = run('staging.ts', ['review', 'pilot-001', sid, '--reviewer', 'Test Person', '--root', dir]);
+    eq(good.status, 0, `review: ${good.stdout}${good.stderr}`);
+    const after = JSON.parse(fs.readFileSync(bj, 'utf8'));
+    const row = after.rows[sid];
+    eq([row.state, row.reviewer], ['reviewed', 'Test Person'], 'signed');
+    ok(/^[0-9a-f]{64}$/.test(row.contentHash), 'sha256 hash');
+    ok(!Number.isNaN(Date.parse(row.reviewedAt)) && new Date(row.reviewedAt).toISOString() === row.reviewedAt, `ISO reviewedAt ${row.reviewedAt}`);
+    eq(after.rows[other], JSON.parse(before).rows[other], 'other rows untouched');
+    eq(run('staging.ts', ['validate', 'pilot-001', '--root', dir]).status, 0, 'validates after the review');
+    eq(run('staging.ts', ['review', 'pilot-001', sid, '--reviewer', 'Test Person', '--root', dir]).status, 1, 'a reviewed row is not signed twice');
+    after.rows[sid].reviewer = '';
+    fs.writeFileSync(bj, JSON.stringify(after, null, 2));
+    const unsigned = run('staging.ts', ['validate', 'pilot-001', '--root', dir]);
+    eq(unsigned.status, 1, 'staging:validate fails an unsigned reviewed row');
+    ok(/REVIEW_UNSIGNED/.test(unsigned.stdout), 'names the code');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -709,7 +825,7 @@ test('R3 reset and reject: state moves, content files untouched, same id after r
 test('R4 rebaseBatch: a batch moves to the current core only when it validates; reviewed rows keep review only with an unchanged hash', () => {
   const g = goodBatch();
   const hashes = Object.fromEntries(g.coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: g.tr.find(p => p.senseId === `s${r.id}`) })]));
-  const reviewed = { ...g, meta: { ...g.meta, rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, { state: 'reviewed' as St.RowState, contentHash: h }])) } };
+  const reviewed = { ...g, meta: { ...g.meta, rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, signedRow(h)])) } };
   const NEXT = '8';
   const at = '2026-12-17T12:00:00.000Z';
   ok(codes(St.validateBatch(validateInput(reviewed, { coreVersion: NEXT }))).includes('STALE_CORE'), 'stale before the rebase');
@@ -768,7 +884,7 @@ function promotable() {
     return c.lemma === 'lamp' ? { ...p, word: 'lamp', partOfSpeech: 'noun', example: c.example, meaning: 'lamba', exampleTranslation: 'Lamba açık.' } : p;
   });
   const hashes = Object.fromEntries(coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: tr.find(p => p.senseId === `s${r.id}`) })]));
-  const meta: St.BatchMeta = { ...g.meta, reviewStatus: 'reviewed', rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, { state: 'reviewed' as St.RowState, contentHash: h }])) };
+  const meta: St.BatchMeta = { ...g.meta, reviewStatus: 'reviewed', rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, signedRow(h)])) };
   const validation: St.ValidateResult | undefined = St.validateBatch(validateInput({ meta, coreRows, tr, ledger: g.ledger }));
   return {
     core: { coreVersion: FX_VERSION, rows: ACTIVE },
@@ -833,7 +949,7 @@ test('V4 promotion is bound to the validated content: a changed batch or core af
     // a reviewer could also refresh the contentHash: the old validation still does not fit
     p.batch.rows = p.batch.rows.map((r, i) => (i === 0 ? { ...r, gloss: 'a parent' } : r));
     const sid = `s${p.batch.rows[0].id}`;
-    p.batch.meta.rows[sid] = { state: 'reviewed', contentHash: St.contentHash(p.batch.rows[0], { tr: p.batch.packRows.tr.find(x => x.senseId === sid) }) };
+    p.batch.meta.rows[sid] = signedRow(St.contentHash(p.batch.rows[0], { tr: p.batch.packRows.tr.find(x => x.senseId === sid) }));
   }, /STALE_VALIDATION/, 'modified batch with matching hashes and an old validation result');
   refuse(p => { p.batch.meta.reviewStatus = 'generated'; }, /STALE_VALIDATION/, 'batch.json edited after validation');
   refuse(p => { p.batch.stagedPackMeta = { es: '{}' }; }, /STALE_VALIDATION/, 'a staged meta added after validation');
@@ -893,7 +1009,7 @@ test('V7 second sense: allowed with its own id when every sense of the lemma has
   const g = goodBatch();
   const coreRows = g.coreRows.map(r => (r.lemma === 'light' ? { ...r, gloss: lightVerb.gloss } : r));
   const hashes = Object.fromEntries(coreRows.map(r => [`s${r.id}`, St.contentHash(r, { tr: g.tr.find(x => x.senseId === `s${r.id}`) })]));
-  const meta: St.BatchMeta = { ...g.meta, reviewStatus: 'reviewed', rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, { state: 'reviewed' as St.RowState, contentHash: h }])) };
+  const meta: St.BatchMeta = { ...g.meta, reviewStatus: 'reviewed', rows: Object.fromEntries(Object.entries(hashes).map(([id, h]) => [id, signedRow(h)])) };
   const validation = St.validateBatch(validateInput({ meta, coreRows, tr: g.tr, ledger: g.ledger }, { activeCoreRows: core }));
   eq(validation.errors, [], 'staging accepts the second sense');
   const w = validation.warnings.find(x => x.code === 'MULTI_SENSE');

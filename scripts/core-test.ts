@@ -83,6 +83,12 @@ test('C1 core CSV: exact header, round trip, committed file is in canonical form
   ok(C.parseCoreRows(`${C.CORE_COLUMNS.join(',')}\n1,x\n`).issues.length > 0, 'wrong column count is an issue');
 });
 
+test('C2b validateCore accepts every part of speech the app knows, preposition included', () => {
+  for (const pos of ['noun', 'verb', 'adjective', 'adverb', 'preposition', 'phrase', 'other', '']) eq(coreErrors([row({ pos })]), [], `pos ${JSON.stringify(pos)}`);
+  const typed: import('../src/data/vocabulary').PartOfSpeech = 'preposition';
+  eq(typed, 'preposition', 'PartOfSpeech includes preposition');
+});
+
 test('C2 validateCore: clean rows pass, every rule fires on a minimal bad row', () => {
   eq(coreErrors([row(), row({ id: '2', lemma: 'book', sourceId: 'ngsl-1.2', sourceRank: '410' })]), [], 'clean');
   eq(coreErrors(coreRows()), [], 'committed core is clean');
