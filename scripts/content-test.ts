@@ -959,6 +959,56 @@ test('R3 pack:generate CLI: writes src/content/packs/<lang>.generated.ts, is byt
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('O1 sortPackCsv (pack:sort): rows move into the core order, every field of every senseId unchanged; refuses what it cannot reorder byte-exactly', () => {
+  const trText = fs.readFileSync(path.join(ROOT, 'content/packs/tr/senses.csv'), 'utf8');
+  const ORDER = P.coreCsvOrder(fs.readFileSync(path.join(ROOT, P.CORE_SENSES_CSV), 'utf8'));
+  eq(ORDER.length, 1000, 'core order: 1,000 senses');
+  const body = P.parseSenseRows(trText).rows;
+  const csvOf = (rows: SenseRow[]) => P.serializeSenseRows(rows);
+  eq(csvOf(body), trText, 'fixture: the committed tr pack is in serializer form');
+  // the committed tr pack is in core order: swap two blocks the way es was
+  const shuffled = csvOf([...body.slice(100, 200), ...body.slice(0, 100), ...body.slice(200)]);
+  const sorted = P.sortPackCsv(shuffled, ORDER);
+  eq(sorted.problems, [], 'no problems');
+  ok(sorted.changed, 'changed');
+  eq(sorted.csv, trText, 'back to the canonical file, byte for byte');
+  eq(sorted.moved, 200, 'rows whose position changed');
+  const again = P.sortPackCsv(sorted.csv, ORDER);
+  ok(!again.changed && again.csv === sorted.csv, 'idempotent');
+  // what it refuses (and never returns a csv for)
+  const refuse = (text: string, re: RegExp, label: string) => { const r = P.sortPackCsv(text, ORDER); ok(r.csv === null && r.problems.some(p => re.test(p)), `${label}: ${JSON.stringify(r.problems.slice(0, 2))}`); };
+  refuse(csvOf([body[1], body[0], body[0]]), /duplicate/, 'a duplicate senseId');
+  refuse(csvOf([body[0], { ...body[1], senseId: 's999999' }]), /not a core sense/, 'a sense the core does not have');
+  refuse(csvOf([body[1], body[0]]).replace(',noun,', ',"noun",'), /canonical/, 'a file that is not in the serializer\'s form (quoting would change)');
+  refuse('senseId,meaning\ns1,x\n', /header/, 'a broken header');
+  // the check the CLI runs on its own output
+  ok(P.sameRowsBySenseId(P.parseSenseRows(shuffled).rows, P.parseSenseRows(sorted.csv!).rows), 'same rows by senseId');
+  const tampered = P.parseSenseRows(sorted.csv!).rows.map((r, i) => (i === 3 ? { ...r, notes: 'x' } : r));
+  ok(!P.sameRowsBySenseId(P.parseSenseRows(shuffled).rows, tampered), 'a changed field is detected');
+});
+
+test('O2 pack:sort CLI: --check reports the order, writing touches senses.csv only', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-sort-'));
+  try {
+    const dir = path.join(root, 'tr');
+    fs.mkdirSync(dir);
+    const trText = fs.readFileSync(path.join(ROOT, 'content/packs/tr/senses.csv'), 'utf8');
+    const meta = fs.readFileSync(path.join(ROOT, 'content/packs/tr/meta.json'), 'utf8');
+    const rows = P.parseSenseRows(trText).rows;
+    fs.writeFileSync(path.join(dir, 'meta.json'), meta);
+    fs.writeFileSync(path.join(dir, 'senses.csv'), P.serializeSenseRows([rows[1], rows[0], ...rows.slice(2)]));
+    const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+    const cli = (args: string[]) => spawnSync(tsx, [path.join(ROOT, 'scripts/sort-pack.ts'), ...args], { cwd: ROOT, encoding: 'utf8' });
+    const check = cli([dir, '--check']);
+    eq(check.status, 1, `--check on an unsorted pack: ${check.stdout}${check.stderr}`);
+    eq(cli([dir]).status, 0, 'sort');
+    eq(fs.readFileSync(path.join(dir, 'senses.csv'), 'utf8'), trText, 'sorted file');
+    eq(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'), meta, 'meta.json untouched');
+    eq(cli([dir, '--check']).status, 0, '--check on a sorted pack');
+    eq(cli([]).status, 1, 'no directory');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('R4 pack:generate output is never imported by app code; the registry built-ins stay Turkish only', () => {
   const generated = fs.readdirSync(path.join(SRC, 'content', 'packs')).filter(f => f.endsWith('.generated.ts')).map(f => f.replace(/\.ts$/, ''));
   const files = readSrc();

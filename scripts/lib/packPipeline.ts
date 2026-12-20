@@ -171,6 +171,64 @@ export function parseSenseRows(text: string): { rows: SenseRow[]; issues: Issue[
 
 // ─── meta.json ───────────────────────────────────────────────────────────────
 
+// ─── Canonical row order (Phase 3B.2.1) ──────────────────────────────────────
+//
+// A pack's senses.csv lists its rows in the English core's authoring order:
+// the row order of content/core/senses.csv (not CORE.senses, which follows
+// vocabulary.ts).  pack:sort moves rows only: the
+// file must already be in serializeSenseRows form so the reorder is byte-exact
+// per row, and the result is checked field by field against the input.
+
+/** True when both lists hold the same senseIds with identical fields. */
+export function sameRowsBySenseId(a: readonly SenseRow[], b: readonly SenseRow[]): boolean {
+  if (a.length !== b.length) return false;
+  const byId = new Map(a.map(r => [r.senseId, r]));
+  if (byId.size !== a.length) return false;
+  return b.every(r => { const o = byId.get(r.senseId); return !!o && ROW_COLUMNS.every(c => o[c] === r[c]); });
+}
+
+export const CORE_SENSES_CSV = 'content/core/senses.csv';
+
+/** senseIds in the row order of content/core/senses.csv (first column = id). */
+export function coreCsvOrder(coreCsvText: string): string[] {
+  return scanCsv(coreCsvText).table.slice(1).map(r => `s${r[0]}`);
+}
+
+/** The first pair of rows out of core order, or null. Rows the core does not have are ignored here (checkPack reports them). */
+export function rowOrderProblem(rows: readonly SenseRow[], coreOrder: readonly string[]): string | null {
+  const order = new Map(coreOrder.map((id, i) => [id, i]));
+  let prev: SenseRow | null = null;
+  for (const r of rows) {
+    if (!order.has(r.senseId)) continue;
+    if (prev && order.get(r.senseId)! < order.get(prev.senseId)!) return `${r.senseId} comes after ${prev.senseId}, but the core lists it earlier; run: npm run pack:sort -- <pack dir>`;
+    prev = r;
+  }
+  return null;
+}
+
+export interface SortResult { csv: string | null; changed: boolean; moved: number; problems: string[] }
+
+export function sortPackCsv(csvText: string, coreOrder: readonly string[]): SortResult {
+  const refuse = (problems: string[]): SortResult => ({ csv: null, changed: false, moved: 0, problems });
+  const parsed = parseSenseRows(csvText);
+  if (parsed.issues.length) return refuse(parsed.issues.map(i => i.message));
+  if (serializeSenseRows(parsed.rows) !== csvText) return refuse(['the file is not in canonical CSV form (serializeSenseRows would change quoting or line endings), so a row-only reorder cannot be guaranteed; fix the file first']);
+  const order = new Map(coreOrder.map((id, i) => [id, i]));
+  const seen = new Set<string>();
+  const problems: string[] = [];
+  for (const r of parsed.rows) {
+    if (seen.has(r.senseId)) problems.push(`duplicate senseId ${r.senseId}`);
+    seen.add(r.senseId);
+    if (!order.has(r.senseId)) problems.push(`${r.senseId} is not a core sense (${CORE_SENSES_CSV})`);
+  }
+  if (problems.length) return refuse(problems);
+  const sorted = [...parsed.rows].sort((a, b) => order.get(a.senseId)! - order.get(b.senseId)!);
+  const csv = serializeSenseRows(sorted);
+  if (!sameRowsBySenseId(parsed.rows, parseSenseRows(csv).rows)) return refuse(['internal: the sorted rows differ from the input']);
+  const moved = sorted.filter((r, i) => parsed.rows[i].senseId !== r.senseId).length;
+  return { csv, changed: csv !== csvText, moved, problems: [] };
+}
+
 export const serializeMeta = (meta: PackMeta): string => JSON.stringify(meta, null, 2) + '\n';
 
 /** Shape check only; content rules are checkPack's. */

@@ -31,6 +31,7 @@
     "pack:template": "tsx scripts/export-pack-template.ts",
     "pack:validate": "tsx scripts/validate-pack.ts",
     "pack:generate": "tsx scripts/generate-pack.ts",
+    "pack:sort": "tsx scripts/sort-pack.ts",
     "vocab:export": "tsx scripts/export-vocabulary.ts",
     "vocab:generate": "tsx scripts/generate-vocabulary.ts",
     "vocab:sync": "npm run vocab:generate -- --write && npm run validate:vocab",
