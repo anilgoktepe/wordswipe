@@ -16,7 +16,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { generatePackModule, loadPackDir } from './lib/packPipeline';
+import { CORE_SENSES_CSV, coreCsvOrder, generatePackModule, loadPackDir } from './lib/packPipeline';
 
 const USAGE = 'usage: npm run pack:generate -- content/packs/<lang> [--check]';
 
@@ -44,7 +44,8 @@ let files: ReturnType<typeof loadPackDir>;
 try { files = loadPackDir(absDir); } catch (e) { fail(e instanceof Error ? e.message : String(e)); }
 
 const sourceDir = path.relative(root, absDir).split(path.sep).join('/');
-const result = generatePackModule(files.metaText, files.csvText, sourceDir, undefined, absDir);
+const coreOrder = coreCsvOrder(fs.readFileSync(path.join(__dirname, '..', CORE_SENSES_CSV), 'utf8'));
+const result = generatePackModule(files.metaText, files.csvText, sourceDir, undefined, absDir, coreOrder);
 if (!result.ok) {
   console.error(`\n❌ ${sourceDir}: not generated; ${result.errors.length} error(s)`);
   for (const i of result.errors.slice(0, 30)) console.error(`   ✗ ${i.code}${i.senseId ? ` ${i.senseId}` : ''}: ${i.message}`);

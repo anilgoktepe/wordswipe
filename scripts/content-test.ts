@@ -602,8 +602,12 @@ test('N1 templateFor: one row per core sense, English filled, translation empty,
   const t = P.templateFor('de', CORE);
   eq(t.rows.length, CORE.senses.length, 'row count');
   eq(CORE.senses.length, 1000, 'the core has 1000 senses');
+  // Phase 3B.2.1: rows come in the canonical order of content/core/senses.csv (not CORE.senses' app order)
+  eq(t.rows.map(r => r.senseId), P.repoCoreOrder(), 'canonical core row order');
+  const rowOf = new Map(t.rows.map(r => [r.senseId, r]));
   CORE.senses.forEach((s, i) => {
-    const r = t.rows[i];
+    const r = rowOf.get(s.senseId);
+    if (!r) throw new Error(`row for ${s.senseId} is missing`);
     if (r.senseId !== s.senseId || r.wordId !== String(s.id) || r.word !== s.lemma
       || r.partOfSpeech !== (s.pos ?? '') || r.example !== s.example) throw new Error(`row ${i} differs from the core`);
     if (r.meaning !== '' || r.exampleTranslation !== '' || r.status !== 'draft' || r.reviewer !== '') throw new Error(`row ${i} is not empty draft`);
@@ -985,6 +989,36 @@ test('O1 sortPackCsv (pack:sort): rows move into the core order, every field of 
   ok(P.sameRowsBySenseId(P.parseSenseRows(shuffled).rows, P.parseSenseRows(sorted.csv!).rows), 'same rows by senseId');
   const tampered = P.parseSenseRows(sorted.csv!).rows.map((r, i) => (i === 3 ? { ...r, notes: 'x' } : r));
   ok(!P.sameRowsBySenseId(P.parseSenseRows(shuffled).rows, tampered), 'a changed field is detected');
+});
+
+test('O3 ROW_ORDER: pack:validate and pack:generate refuse a real pack out of core order; fixtures are exempt; every committed real pack is in order', () => {
+  const ORDER = P.coreCsvOrder(fs.readFileSync(path.join(ROOT, P.CORE_SENSES_CSV), 'utf8'));
+  const trDir = path.join(ROOT, 'content/packs/tr');
+  const tr = P.loadPackDir(trDir);
+  const rows = P.parseSenseRows(tr.csvText).rows;
+  const swapped = P.serializeSenseRows([rows[1], rows[0], ...rows.slice(2)]);
+  const codesOf = (r: { errors: Issue[] }) => r.errors.map(e => e.code);
+  ok(codesOf(P.checkPackFiles(tr.metaText, swapped, CORE, trDir, ORDER)).includes('ROW_ORDER'), 'tr with two rows swapped');
+  ok(!codesOf(P.checkPackFiles(tr.metaText, tr.csvText, CORE, trDir, ORDER)).includes('ROW_ORDER'), 'tr as committed');
+  ok(!codesOf(P.checkPackFiles(tr.metaText, swapped, CORE, trDir)).includes('ROW_ORDER'), 'no order given, no order rule (library callers that pass none)');
+  const fixtureMeta = JSON.stringify({ ...JSON.parse(tr.metaText), status: 'fixture' });
+  ok(!codesOf(P.checkPackFiles(fixtureMeta, swapped, CORE, trDir, ORDER)).includes('ROW_ORDER'), 'a fixture pack keeps its own order');
+  const gen = P.generatePackModule(tr.metaText, swapped, 'content/packs/tr', CORE, trDir, ORDER);
+  ok(!gen.ok && gen.errors.some(e => e.code === 'ROW_ORDER'), 'pack:generate refuses it too');
+  // every real pack committed today
+  const real = fs.readdirSync(path.join(ROOT, 'content/packs'), { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('_')).map(e => e.name);
+  ok(real.includes('es') && real.includes('tr'), `real packs: ${real.join(', ')}`);
+  for (const lang of real) eq(P.rowOrderProblem(P.parseSenseRows(P.loadPackDir(path.join(ROOT, 'content/packs', lang)).csvText).rows, ORDER), null, `${lang} is in core order`);
+  // the CLI wires the order in
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-order-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'tr'));
+    fs.writeFileSync(path.join(tmp, 'tr', 'meta.json'), tr.metaText);
+    fs.writeFileSync(path.join(tmp, 'tr', 'senses.csv'), swapped);
+    const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+    const v = spawnSync(tsx, [path.join(ROOT, 'scripts/validate-pack.ts'), path.join(tmp, 'tr')], { cwd: ROOT, encoding: 'utf8' });
+    ok(v.status === 1 && /ROW_ORDER/.test(v.stdout + v.stderr), `pack:validate CLI: ${v.status}`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('O2 pack:sort CLI: --check reports the order, writing touches senses.csv only', () => {

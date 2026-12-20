@@ -189,6 +189,9 @@ export function sameRowsBySenseId(a: readonly SenseRow[], b: readonly SenseRow[]
 
 export const CORE_SENSES_CSV = 'content/core/senses.csv';
 
+/** The repo's content/core/senses.csv order (the order CORE's authoring file has). */
+export const repoCoreOrder = (): string[] => coreCsvOrder(fs.readFileSync(path.join(__dirname, '..', '..', CORE_SENSES_CSV), 'utf8'));
+
 /** senseIds in the row order of content/core/senses.csv (first column = id). */
 export function coreCsvOrder(coreCsvText: string): string[] {
   return scanCsv(coreCsvText).table.slice(1).map(r => `s${r[0]}`);
@@ -596,7 +599,12 @@ function checkMatchPool(words: Word[], W: Emit): void {
 }
 
 /** meta.json text + senses.csv text → everything checkPack finds, plus the file-level problems (and, given `folder`, a folder name that is not meta.lang). Never throws. */
-export function checkPackFiles(metaText: string, csvText: string, core: CoreContent = CORE, folder?: string): CheckResult {
+/**
+ * coreOrder (senseIds in content/core/senses.csv order; the CLIs pass it): a
+ * real pack whose rows are out of that order is ROW_ORDER.  Fixture packs keep
+ * their own order.
+ */
+export function checkPackFiles(metaText: string, csvText: string, core: CoreContent = CORE, folder?: string, coreOrder?: readonly string[]): CheckResult {
   const issues: Issue[] = [];
   let raw: unknown = null;
   try { raw = JSON.parse(metaText); } catch (e) { issues.push({ code: 'META', message: `meta.json is not valid JSON: ${e instanceof Error ? e.message : String(e)}` }); }
@@ -615,6 +623,10 @@ export function checkPackFiles(metaText: string, csvText: string, core: CoreCont
   }
   if (folder !== undefined && path.basename(folder) !== parsedMeta.meta.lang) {
     issues.push({ code: 'LANG_FOLDER', message: `folder ${JSON.stringify(path.basename(folder))} does not match meta.lang ${JSON.stringify(parsedMeta.meta.lang)}` });
+  }
+  if (coreOrder && parsedMeta.meta.status !== 'fixture') {
+    const order = rowOrderProblem(parsedRows.rows, coreOrder);
+    if (order) issues.push({ code: 'ROW_ORDER', message: order });
   }
   const result = checkPack(parsedMeta.meta, parsedRows.rows, core);
   return { ...result, errors: [...issues, ...result.errors] };
@@ -681,11 +693,14 @@ export function packToAuthoring(pack: LanguagePack, core: CoreContent = CORE): {
 }
 
 /** An empty draft for one language: every core sense, English filled, translations empty.  The skeleton must be filled in before it validates. */
-export function templateFor(lang: MeaningLang, core: CoreContent = CORE): { meta: PackMeta; rows: SenseRow[]; metaJson: string; csv: string } {
+/** Rows of a new pack in canonical row order (content/core/senses.csv); senses that file does not list keep their order at the end. */
+export function templateFor(lang: MeaningLang, core: CoreContent = CORE, coreOrder: readonly string[] = repoCoreOrder()): { meta: PackMeta; rows: SenseRow[]; metaJson: string; csv: string } {
+  const rank = new Map(coreOrder.map((id, i) => [id, i]));
+  const at = (id: string) => rank.get(id) ?? Number.MAX_SAFE_INTEGER;
   const rows: SenseRow[] = core.senses.map(s => ({
     senseId: s.senseId, wordId: String(s.id), word: s.lemma, partOfSpeech: s.pos ?? '', example: s.example,
     meaning: '', exampleTranslation: '', source: '', status: 'draft', reviewer: '', notes: '',
-  }));
+  })).sort((a, b) => at(a.senseId) - at(b.senseId));
   const meta: PackMeta = {
     format: 1, lang, packVersion: `${lang}-draft.0`, coreVersion: core.coreVersion, status: 'draft',
     source: { name: '', licence: null, licenceStatus: 'unverified' },
@@ -699,8 +714,8 @@ export function templateFor(lang: MeaningLang, core: CoreContent = CORE): { meta
 /** ok: `source` is the module text for `file`.  Otherwise `errors` says why nothing was generated (file, constName and source are empty). */
 export interface GeneratedPack { ok: boolean; errors: Issue[]; file: string; constName: string; source: string }
 
-export function generatePackModule(metaText: string, csvText: string, sourceDir: string, core: CoreContent = CORE, folder?: string): GeneratedPack {
-  const checked = checkPackFiles(metaText, csvText, core, folder);
+export function generatePackModule(metaText: string, csvText: string, sourceDir: string, core: CoreContent = CORE, folder?: string, coreOrder?: readonly string[]): GeneratedPack {
+  const checked = checkPackFiles(metaText, csvText, core, folder, coreOrder);
   const errors = [...checked.errors];
   let raw: unknown = null;
   try { raw = JSON.parse(metaText); } catch { /* checkPackFiles reported it */ }
