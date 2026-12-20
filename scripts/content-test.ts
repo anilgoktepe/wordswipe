@@ -1087,6 +1087,10 @@ test('R4b the production graph from package.json main (index.js → App.js → s
     ok(leakFrom("const App = require('./App');\n", "export default import('./src/content/packs/es.generated');\n").some(m => /es\.generated/.test(m)), 'require() and dynamic import() are followed');
     put('src/screens/Home.native.tsx', "import { ES_PACK } from '../content/packs/es.generated';\n");
     ok(leakFrom("import App from './App';\n", "import Home from './src/screens/Home';\n").some(m => /es\.generated/.test(m)), 'a platform variant (.native.tsx) is followed too');
+    put('src/screens/Home.native.tsx', 'export {};\n');
+    put('content/packs/es/meta.json', '{}\n');
+    ok(leakFrom("import App from './App';\n", "import meta from './content/packs/es/meta.json';\n").some(m => /content\/packs\/es\/meta\.json/.test(m)), 'a JSON authoring file is in the graph (security review 3B.2.1)');
+    ok(leakFrom("import App from './App';\n", 'const p = require(`./src/content/packs/es.generated`);\n').some(m => /es\.generated/.test(m)), 'a template-literal require() is followed');
     put('package.json', JSON.stringify({ main: 'missing.js' }));
     ok(productionGraph(root).errors.some(e => /main/.test(e)), 'a main that does not resolve is an error, not an empty (clean) graph');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

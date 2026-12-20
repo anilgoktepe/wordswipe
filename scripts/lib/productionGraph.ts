@@ -8,7 +8,8 @@
 // Resolution is deliberately a superset of Metro's: every platform variant that
 // exists (.ios / .android / .native / .web and the plain file) and index files
 // are followed, and any import-looking text counts (a commented-out import is
-// an edge too).  Bare package imports and non-code assets are not followed.
+// an edge too).  Bare package imports are not followed; assets and JSON files
+// are listed but not parsed.  require.context is not followed (not used here).
 
 import * as fs from 'fs';
 import * as path from 'path';
@@ -21,6 +22,8 @@ const IMPORT_RES = [
   /\bimport\s*['"]([^'"]+)['"]/g,
   /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
   /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  // a template literal without substitutions is a static path to Metro
+  /\b(?:require|import)\s*\(\s*`([^`$]+)`\s*\)/g,
 ];
 
 export function importSpecifiers(text: string): string[] {
@@ -29,6 +32,7 @@ export function importSpecifiers(text: string): string[] {
   return [...out];
 }
 
+const ASSET_RE = /\.(png|jpe?g|gif|wav|mp3|m4a|ttf|otf|json|svg|webp)$/i;
 const isFile = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 
 /** Every existing code file a relative specifier can resolve to (all platform variants). */
@@ -61,6 +65,7 @@ export function productionGraph(root: string): ProductionGraph {
   if (entries.length === 0) errors.push(`package.json main ${JSON.stringify(main)} does not resolve to a code file`);
   const seen = new Set<string>();
   const unresolved: string[] = [];
+  const assets = new Set<string>();
   const stack = [...entries];
   while (stack.length) {
     const f = stack.pop()!;
@@ -69,12 +74,15 @@ export function productionGraph(root: string): ProductionGraph {
     for (const spec of importSpecifiers(fs.readFileSync(f, 'utf8'))) {
       if (!spec.startsWith('.')) continue;
       const hits = resolveAll(f, spec);
-      if (hits.length === 0 && !/\.(png|jpe?g|gif|wav|mp3|m4a|ttf|otf|json|svg|webp)$/i.test(spec)) unresolved.push(`${path.relative(root, f)} → ${spec}`);
+      // assets and JSON are bundled too: listed (so FORBIDDEN_IN_PRODUCTION sees content/… files), not parsed
+      const asset = ASSET_RE.test(spec) ? path.resolve(path.dirname(f), spec) : null;
+      if (asset && isFile(asset)) assets.add(asset);
+      else if (hits.length === 0 && !asset) unresolved.push(`${path.relative(root, f)} → ${spec}`);
       stack.push(...hits);
     }
   }
   const rel = (p: string) => path.relative(root, p).split(path.sep).join('/');
-  return { files: [...seen].map(rel).sort(), unresolved: unresolved.sort(), errors };
+  return { files: [...seen, ...assets].map(rel).sort(), unresolved: unresolved.sort(), errors };
 }
 
 /** Modules that must never be in the production graph: generated packs (draft until released through a reviewed path) and test fixtures. */
