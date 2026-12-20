@@ -5,7 +5,7 @@
 //
 //   source dir   content/packs/es
 //   meta.json    sha256 d152d9128ce32be8a428ba655c1394f868fe39eb6ead853151bfafb3e7629b8b
-//   senses.csv   sha256 1fa2fdd922315cfb2361ede14d9221856b67e5811ee284e8fd49de884731cbbb
+//   senses.csv   sha256 810288e88fbb177e93813c68f9d2045cb7409ae76ecd25f8de649622c78c0e42
 //   packVersion  es-draft.0
 //   coreVersion  3
 //   status       draft
