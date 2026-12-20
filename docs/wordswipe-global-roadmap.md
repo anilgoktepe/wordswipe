@@ -178,11 +178,18 @@ yapılmadı.
 - İnsan incelemesi: **yok**. VERIFIED statüsü yok. Fiziksel cihaz: **NOT TESTED**.
   App Store: **HAZIR DEĞİL**.
 
-### Phase 3B.2 — Multilingual Content Production
+### Phase 3B.2 — International Content Production
 
-**Durum: BAŞLAMADI.** es, pt-BR, fr, de paketleri (ve Türkçe doğrulaması) dil başına ayrı
-üretim + bağımsız dil incelemesi; `pack:generate`. Ön koşul: 3B.1'in çekirdek sürümü (çekirdek 2) ve
-standartlar; çekirdeğin ~3.000'e büyümesi ayrı karar.
+**Durum: İspanyolca TAMAMLANDI (taslak) — checkpoint, taslak PR #25'te; main'e merge yok.**
+pt-BR, fr ve de toplu üretimi **başlamadı** (ayrı onay).
+
+- Çekirdek 3: TR anlam kararları, `legacy-blind-matched` etiketi, TDK şapka kuralı, 876
+  `preposition`, 6 örnek tekrarı (`docs/content-inventory.md`, çekirdek 3).
+- Altyapı: imzalı insan incelemesi (`staging:review`), `pack:generate` (+ CI `--check`), gerçek
+  quiz/Word Match motoruyla paket uyumluluk testi, kıt tür için quiz sözleşmesi (G6/G5b).
+- `es` paketi: 1.000/1.000, `draft`, AI üretim + bağımsız AI inceleme; insan incelemesi yok
+  (`docs/content-inventory.md` §6). Uygulama kodu import etmez; yalnızca lab.
+- Hedef 3.000 kelime ayrı kilometre taşı. Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
 
 ### Phase 3C — Localization & Global QA
 

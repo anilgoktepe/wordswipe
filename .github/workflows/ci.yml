@@ -163,6 +163,12 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:content
 
+      # Generated language packs (Phase 3B.2) must equal their authoring files:
+      # content/packs/es → src/content/packs/es.generated.ts.  Never writes.
+      - name: Generated packs in sync
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run pack:generate -- content/packs/es --check
+
       # Vocabulary engine (Phase 3B.0): canonical English core, id ledger,
       # Turkish authoring pack, generated files in sync, source registry rules.
       - name: Core vocabulary tests

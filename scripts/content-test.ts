@@ -825,8 +825,10 @@ test('R1 generatePackModule: deterministic, header says what it is, body is buil
   const m = mini();
   for (const needle of [
     'GENERATED', 'do not edit', 'content/packs/es', sha(m.metaText), sha(m.csvText), 'packVersion', 'es-test.1', 'coreVersion', 'T1', 'status', 'draft',
-    'not imported by app code', 'allowUnreleased',
+    'not imported by app code', 'unreleased-pack test door',
   ]) ok(a.source.includes(needle), `header mentions ${JSON.stringify(needle)}`);
+  // language-test M11 forbids the option name anywhere under src/, generated files included.
+  ok(!/allowUnreleased/.test(a.source), 'header does not name the registry option (M11)');
   ok(a.source.endsWith('\n') && !a.source.endsWith('\n\n'), 'one trailing newline');
   ok(a.source.includes('export const ES_PACK: LanguagePack = {'), 'typed export');
   const reversed = gen({ ...m, csvText: P.serializeSenseRows([...rows()].reverse()) });

@@ -149,3 +149,27 @@ Teknik borç (bu fazda düzeltilmedi): Sentence Builder'ın iki yerel kural yanl
 
 Kapı: 5 anlam hâlâ `legacy-2026-03`, 173 `legacy-blind-matched` (köken kanıtsız); TR paketi
 `reviewed`/`verified` olamaz, yayın kapısı exit 1'de.
+
+## 6. İspanyolca paket (`es`, es-419) — Phase 3B.2, taslak
+
+`content/packs/es/` (`es-draft.0`, `coreVersion 3`, `status: draft`), üretilen modül
+`src/content/packs/es.generated.ts` (`npm run pack:generate -- content/packs/es`; CI `--check`).
+**Uygulama kodundan import edilmez**; kullanıcıya ve üretime açık değildir, yalnızca testler ve
+QA lab'ı kayıt eder.
+
+| Ölçü | Sonuç |
+|---|---|
+| Kapsam | 1.000/1.000 sense, 1.000 anlam, 1.000 örnek çevirisi; en uzun anlam 19 karakter (s974) |
+| Quiz | 2.000/2.000 soru oynanabilir (iki yön); gerçek `generateQuiz` ve Word Match `buildRound` her sense için `test:content` R4'te |
+| Üretim | Claude Opus 5.5, tek bağlam, 5 × 200 satır; girdi yalnızca çekirdek 3 İngilizce sense'i (gloss + örnek); sözlük veya dış servis yok. Bölgesel tercihler bir kez kararlaştırıldı: `content/review/es-style.md` |
+| Bağımsız inceleme | Claude Sonnet 5.5, ayrı bağlam, 1.000 satırın hepsi: 974 ok, 26 minor, 0 error, 0 reject (batch başına 196/4, 193/7, 191/9, 196/4, 198/2) |
+| Koordinatör | 26 minor'dan 13'ü uygulandı (6 anlam: s209 escéptico, s300 oscurecer, s481 empatizar, s546 exigente, s659 imagen, s708 período escolar; 7 örnek çevirisi), 13'ü + s651/s770 insan kararına açık bırakıldı; s839 "función" önerisi s997 function ile çakıştığı için reddedildi. Koordinatör ayrıca orta güvenli 73 satırı taradı (ek hata yok) |
+| Kaynaklar | `claude-es-2026-12` 994 satır, `review-es-2026-12` 6 anlam + 7 örnek çevirisi (`notes`) |
+| Uyarılar | 21 ortak anlam grubu (quiz aynı soruya koymaz), 36 eş köken (color, hotel …), 35 "örnekte anlam kökü yok" (çoğu düzensiz fiil çekimi; gerçek eksik 4: s78, s93, s572, s823 — doğal İspanyolca gereği) |
+| İnsan incelemesi | **Yok.** Liste: `content/review/es-draft-0.{md,csv}` (öncelik sırasıyla, karar sütunları boş) |
+
+Paket `content/packs/` altında olduğu için **zorunlu paket** oldu: bundan sonraki her kelime
+promotion'ı İspanyolca anlam da ister (`staging:new` artık `es.csv` üretir). pilot-001'in
+staged `es.meta.json`'ı bu yüzden kaldırıldı; tek kaynak anahtarı (`claude-pilot-2026-12`)
+`content/packs/es/meta.json`'a taşındı (TR paketindeki düzenle aynı).
+
