@@ -105,6 +105,11 @@ inceleme yakalar. Şema kontrolü kalite kanıtı değildir.
   geçmek bulgudur.
 - **Mevcut satırda her değişiklik kayıtlıdır:** `coreVersion` artar ve her alan değişikliği
   `content/core/changes/<coreVersion>.csv`'ye eski değer, yeni değer, gerekçe ve yöntemle
-  yazılır. `id`, `senseId` ve `lemma` değişmez (başka kelime = yeni id). `test:language`
+  yazılır. `id`, `senseId` ve `lemma` değişmez (başka kelime = yeni id). **Dil paketlerinde**
+  (TR hariç) her değişiklik `content/packs/<lang>/changes.csv`'ye yeni `packVersion` ile yazılır
+  (3B.2.1, `docs/vocabulary-pipeline.md` §6); kayıt yalnızca eklenir, hatalı kayıt metni
+  `content/core/changes/ERRATA.md`'de düzeltilir. `test:language`
   parmak izi değişirse eski ve yeni değer, değişen alanlar ve gerekçe test dosyasına geçmişiyle
   yazılır.
+- **Satır sırası:** paket `senses.csv` satırları `content/core/senses.csv` sırasındadır
+  (`ROW_ORDER`); sırayı yalnızca `npm run pack:sort` düzeltir.

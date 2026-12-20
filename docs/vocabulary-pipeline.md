@@ -22,6 +22,7 @@ yoktur.
 | `content/core/id-ledger.csv` | Her yerleşik id'nin durumu: `active` / `reserved` / `retired` + batch + not | Yalnızca script'lerle |
 | `content/packs/<lang>/meta.json` | Paket sürümü, durumu, satır kaynakları (`sources`: yöntem, araç, lisans) | Evet |
 | `content/packs/<lang>/senses.csv` | Anlam + örnek çevirisi; İngilizce sütunlar **salt okunur kopya** | Evet (yalnızca çeviri sütunları) |
+| `content/packs/<lang>/changes.csv` | Paket değişiklik kaydı (3B.2.1): `packVersion,senseId,field,old,new,reason,method`; yalnızca ekleme. `tr` için yalnızca `senseId=meta` kayıtları (TR satır geçmişi `content/core/changes/`'te) | Yalnızca sonuna ekleme |
 | `content/sources/sources.json` | Dış kaynak kaydı (sha256, lisans, kullanım) | Evet (hash değişikliği bilinçli) |
 | `content/staging/<batchId>/` | Henüz aktif olmayan yeni anlamlar | Evet |
 | `src/data/vocabulary.ts` (VOCABULARY DATA bloğu), `src/content/coreMeta.generated.ts`, `src/data/attributions.generated.ts` | **Üretilir** | **Hayır** |
@@ -182,6 +183,36 @@ npm run staging:validate -- <batchId>
   `oldVersion+1 … newVersion` kayıtlarında eski → yeni zinciri olmalı ve sürüm artmış olmalı
   (`checkContentHistory`, `test:core` C7/L11). 3B.1'de kayıtsız değişiklik ve lemma takası
   gerçek veride denendi: ikisi de exit 1.
+- **Dil paketlerinin geçmişi (3B.2.1, `scripts/lib/packHistory.ts`):** `ledger:check` aynı
+  karşılaştırma commit'ine karşı `content/packs/` altındaki **her gerçek paketi** denetler
+  (`_` ile başlayan klasörler fixture/örnektir, denetlenmez; `tr` satırları yukarıdaki çekirdek
+  kaydıyla, `tr/meta.json` buradaki kayıtla denetlenir). Dil başına kod yok: yeni bir dil klasörü
+  otomatik kapsanır. Dil adına benzemeyen veya symlink olan klasör exit 1'dir, atlanmaz.
+  - **Karşılaştırma commit'i (paket başına):** paketi içeren ilk commit — `<git-ref>`, sonra
+    `content/core/pack-history-baseline.json`'daki **paket geçmişi baseline'ı** (şu an
+    `168b522`, es-draft.0), sonra ledger baseline'ı. Paket baseline'ı HEAD'in atasıdır; taban bir
+    baseline sabitlemişse yalnızca **tabanda zaten bulunan** bir commit'e ileri gider (bir PR
+    kendi kayıtsız değişikliğini sabitleyemez). İlk sabitleme incelemeyle güvenilir.
+  - **İlk kayıt:** paket hiçbir karşılaştırma commit'inde yoksa geçmiş yoktur; "first record"
+    notu basılır. Kayıt varsa hepsi güncel `packVersion`'ı taşır (geriye dönük kayıt yok).
+  - **Sonraki değişiklik:** satırlar `senseId` ile eşleşir (sıra içerik değildir; sıra kuralı
+    `ROW_ORDER`). `senseId`/`wordId`/`word` değişemez; `partOfSpeech`/`example` çekirdeğin
+    kopyasıdır ve çekirdek kaydını izler. `meaning`, `exampleTranslation`, `source`, `status`,
+    `reviewer`, `notes` ve `meta.json`'daki `status`, `source.*`, `sources.<id>.*`
+    (kayıtta `senseId=meta`) için karşılaştırmadan sonra eklenen kayıtlarda eski → yeni zinciri
+    gerekir. Yeni anlam ve yeni kaynak girdisi eklemedir; var olan kaynağa eklenen anahtar
+    değişikliktir (eski değer boş). Silinen anlam exit 1'dir (sil-yeniden-ekle aklama olurdu).
+    Kaynak id'si `[A-Za-z0-9-]`, anahtar düz ad olmalı.
+  - **Kayıt yalnızca eklenir:** karşılaştırma commit'indeki kayıtlar bugünkü kaydın önekidir.
+    Yeni kayıtlar karşılaştırılan sürümden yeni bir `packVersion` taşır (geriye tarihleme
+    yok), `reason` ve `method` (kim/ne karar verdi) boş olamaz, değişiklik varsa
+    `meta.packVersion` son kaydın sürümüne taşınır. Silinen gerçek paket exit 1.
+  - **CI:** taban (`main`) paket içermediği için `es` ve `tr` paket baseline'ına (`168b522`)
+    karşı denetlenir; `ledger:check -- origin/main` üzerinde kayıtsız `es` denemesi exit 1.
+    Squash merge sonrası `168b522` `main`'in atası olmaz → merge sonrası ledger baseline'ıyla
+    birlikte paket baseline'ı da `main`'deki bir commit'e yeniden sabitlenmeli.
+  - **Errata:** kayıt metni hatalı çıkarsa kayıt yeniden yazılmaz; düzeltme
+    `content/core/changes/ERRATA.md`'ye yazılır (ilk girdi: s57).
 - Promotion bu aşamada da **gerçek veride çalıştırılmadı**; yalnızca fixture testleri var.
 
 ## 7. Kalite kapıları
@@ -198,6 +229,9 @@ npm run staging:validate -- <batchId>
 | `content:similarity` (yerel) | Gloss/örneklerin OEWN 2026 tanım ve örnekleriyle ortak kelime dizisi; iç tekrarlar | **Özgünlüğü kanıtlamaz**: ticari öğrenci sözlükleri derlemde yok; bayrak ihlal kanıtı değil. Derlem yoksa exit 2 ("NOT RUN") |
 | `review:sheet` | İnsan incelemesi için id bazlı liste | Hiçbir şeyi onaylamaz |
 | `pack:generate -- content/packs/<lang> [--check]` | `src/content/packs/<lang>.generated.ts`'nin yazım dosyalarından deterministik üretildiği (başlıkta kaynak sha256'ları, core sırası, sabit anahtar sırası); `--check` (CI) sapmayı exit 1 ile yakalar. Hatası olan, çekirdek sürümü eski, eksik kapsamlı, `fixture` statülü veya klasörü `lang` ile uyuşmayan paketi reddeder ve hiçbir şey yazmaz | Çevirinin doğruluğu. Üretilen dosya uygulama kodundan **import edilmez** (`test:content` R4); taslak paket yalnızca `allowUnreleased` ile, lab'da kaydedilir |
+| `pack:sort -- content/packs/<lang> [--check]` | Satırları `content/core/senses.csv` satır sırasına koyar; yalnızca sıra değişir (dosya serializer biçiminde olmalı, her `senseId`'nin her alanı karşılaştırılır; tekrar/bilinmeyen sense reddedilir) | Çevirinin doğruluğu |
+| `ROW_ORDER` (`pack:validate`, `pack:generate`) | Gerçek paketin satırları kanonik çekirdek sırasında; `pack:template` yeni paketi bu sırada yazar (`CORE.senses` uygulama sırasıdır, kanonik değil). Fixture'lar muaf | — |
+| `test:content` R4b (`scripts/lib/productionGraph.ts`) | `package.json` `main` → `index.js` → `App.js` → `src` gerçek import grafiğinde (tüm platform varyantları, `require`, `import()`) üretilmiş veya fixture paket yok; eski R4 yalnızca `src/`'yi tarıyordu | Grafik dışındaki (lab) girişler |
 | `test:content` R3–R5 (`packEngineCheck`) | Her üretilmiş pakette gerçek `generateQuiz` (iki yön, her sense) ve Word Match `buildRound` (4/5/6 çift): 4 farklı seçenek, tek doğru, çakışan seçenek/çift yok | Öğretim kalitesi |
 
 Şema kontrolü kalite kanıtı değildir. Dil kalitesi bağımsız inceleme ister; insan incelemesi

@@ -191,6 +191,22 @@ pt-BR, fr ve de toplu üretimi **başlamadı** (ayrı onay).
   (`docs/content-inventory.md` §6). Uygulama kodu import etmez; yalnızca lab.
 - Hedef 3.000 kelime ayrı kilometre taşı. Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
 
+### Phase 3B.2.1 — Content Pipeline Stabilization & Spanish Final QA
+
+**Durum: TAMAMLANDI — taslak PR #25'te; main'e merge yok.** pt-BR üretimi **başlamadı**.
+
+- İçerik geçmişi tüm gerçek paketlerde (`content/packs/<lang>/changes.csv`, `ledger:check`);
+  paket geçmişi baseline'ı `168b522` (CI'da `es` artık korunuyor); `tr/meta.json` de denetleniyor.
+- `markReviewed` toplu-doğrulama hatalarında kilitli; R4b gerçek üretim giriş grafiği
+  (`index.js` → `App.js` → `src`); `pack:sort` + `ROW_ORDER` (kanonik çekirdek sırası).
+- `es-draft.1`: hedefli bağımsız AI incelemesi (31 satır), 1 düzeltme (s597 örnek), 10 açık
+  insan kararı (`content/review/es-draft-1-targeted.md`). `tr-legacy.4`: s57 köken etiketi
+  düzeltmesi (`content/core/changes/ERRATA.md`).
+- Simulator QA (lab): ES Flashcard/Quiz iki yön/Word Match/dil değişimi/ilerleme/flag-off PASS;
+  gerçek offline NOT TESTED; AXXXL'de 3 yerleşim hatası (Word Match kelime bölme, çıkış
+  diyalogları, Flashcard bitiş ekranı) — açık, dilden bağımsız.
+- Merge sonrası: ledger baseline'ı **ve** paket baseline'ı `main`'deki bir commit'e yeniden sabitle.
+
 ### Phase 3C — Localization & Global QA
 
 **Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz. Phase 4+

@@ -147,12 +147,12 @@ listesinin tamamı Claude Sonnet 5.5 ile ayrı bağlamda incelendi (22 satır: 1
 Teknik borç (bu fazda düzeltilmedi): Sentence Builder'ın iki yerel kural yanlış pozitifi
 (yukarıda) aynen duruyor.
 
-Kapı: 5 anlam hâlâ `legacy-2026-03`, 173 `legacy-blind-matched` (köken kanıtsız); TR paketi
+Kapı: 5 anlam hâlâ `legacy-2026-03`, 173 `legacy-blind-matched` (köken kanıtsız; 172'si 3B.1 kör türetimle harfi harfine, s57 `dükkân` ise yalnızca 3B.2 TDK yazımından sonra eşleşti — `content/core/changes/ERRATA.md`); TR paketi
 `reviewed`/`verified` olamaz, yayın kapısı exit 1'de.
 
 ## 6. İspanyolca paket (`es`, es-419) — Phase 3B.2, taslak
 
-`content/packs/es/` (`es-draft.0`, `coreVersion 3`, `status: draft`), üretilen modül
+`content/packs/es/` (`es-draft.1` — 3B.2.1: kanonik sıra + s597 örnek düzeltmesi, `changes.csv`; `coreVersion 3`, `status: draft`), üretilen modül
 `src/content/packs/es.generated.ts` (`npm run pack:generate -- content/packs/es`; CI `--check`).
 **Uygulama kodundan import edilmez**; kullanıcıya ve üretime açık değildir, yalnızca testler ve
 QA lab'ı kayıt eder.
