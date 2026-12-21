@@ -207,10 +207,31 @@ pt-BR, fr ve de toplu üretimi **başlamadı** (ayrı onay).
   diyalogları, Flashcard bitiş ekranı) — açık, dilden bağımsız.
 - Merge sonrası: ledger baseline'ı **ve** paket baseline'ı `main`'deki bir commit'e yeniden sabitle.
 
+### Phase 3B.2.2 — Brazilian Portuguese Content Production
+
+**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** fr/de **başlamadı**.
+
+- `pt-BR` paketi: 1.000/1.000 anlam + örnek çevirisi, `pt-BR-draft.0`, `draft`; Opus üretim
+  (5 × 200), bağımsız Sonnet inceleme (898 OK / 95 MINOR / 7 FIX / 0 REJECT), 13 düzeltme,
+  değişen 15 satır yeniden denetlendi; insan incelemesi yok (`docs/content-inventory.md` §7,
+  `content/review/pt-BR-draft-0.md`). pilot-001'e `pt-BR.csv`; promotion yok.
+- Altyapı: `pack:generate --all` (CI keşifle tüm gerçek paketler, eksik/eski/yetim modül
+  exit 1), yeni paketin geçmişi giriş commit'ine karşı (`first record`'da kalamaz), sayısal
+  sürüm sırası (`.10` > `.9`), `ROW_ORDER` muafiyeti konuma bağlı, `review:sheet` pt-BR'yi
+  gösteriyor.
+- Quiz/Word Match: iki yön 2.000/2.000 (gerçek motorlar). Word Hunt politikası `en`/`tr`: kapsam
+  dışı. Simulator QA: bkz. PR #25. Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
 ### Phase 3C — Localization & Global QA
 
 **Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz. Phase 4+
 değişmedi.
+
+**İş listesi (3B.2.1/3B.2.2 simulator QA'dan, dilden bağımsız, açık):**
+
+1. AXXXL: Word Match kartlarında kelime ortasından bölünme.
+2. AXXXL: çıkış (ders/test bırakma) diyaloglarında yerleşim taşması.
+3. AXXXL: Flashcard bitiş (özet) ekranında yerleşim taşması.
 
 ## Phase 4 — Gamification & Engagement
 

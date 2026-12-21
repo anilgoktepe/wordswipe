@@ -173,3 +173,26 @@ promotion'ı İspanyolca anlam da ister (`staging:new` artık `es.csv` üretir).
 staged `es.meta.json`'ı bu yüzden kaldırıldı; tek kaynak anahtarı (`claude-pilot-2026-12`)
 `content/packs/es/meta.json`'a taşındı (TR paketindeki düzenle aynı).
 
+
+## 7. Brezilya Portekizcesi paketi (`pt-BR`) — Phase 3B.2.2, taslak
+
+`content/packs/pt-BR/` (`pt-BR-draft.0`, `coreVersion 3`, `status: draft`, lisans doğrulanmadı),
+üretilen modül `src/content/packs/pt-BR.generated.ts` (`npm run pack:generate -- --all`; CI
+`--all --check`). **Uygulama kodundan import edilmez**; yalnızca testler ve QA lab'ı
+(`-ptpack 1`) kayıt eder.
+
+| Ölçü | Sonuç |
+|---|---|
+| Kapsam | 1.000/1.000 sense, 1.000 anlam, 1.000 örnek çevirisi; en uzun anlam 17 karakter (s470 ponto de encontro, s974 entrar em contato) |
+| Quiz | 2.000/2.000 soru oynanabilir (iki yön, 4 ayrı seçenek); gerçek `generateQuiz` ve Word Match `buildRound` her sense için `test:content` R4'te |
+| Üretim | Claude Opus 5.5, 5 × 200 satır, kanonik çekirdek sırasında, her parti ayrı ajan bağlamı; girdi yalnızca İngilizce sense (lemma, POS, gloss, örnek). TR/ES üzerinden zincirleme çeviri, sözlük veya dış servis yok. Bölgesel standart: `content/review/pt-BR-style.md` |
+| Bağımsız inceleme | Claude Sonnet 5.5, ayrı bağlam, 1.000 satırın hepsi: 898 OK, 95 MINOR, 7 FIX, 0 REJECT (parti başına 196/4/0, 177/22/1, 172/24/4, 174/24/2, 179/21/0) |
+| Koordinatör | 13 satır düzeltildi: 5 uydurma cinsiyet (s171, s427, s480, s571, s747 → eril genel), doğallık/pt-PT (s20 tomar, s821 "a sua"), zaman (s476, s694), birim (s379 milhas), fiil (s986 assado), anlam (s276 generalizado, s790 ensolarado). Değişen her satır aynı bağımsız inceleyiciyle yeniden denetlendi: 15/15 onay (pilot dahil) |
+| Kaynaklar | `claude-ptbr-2026-12` 998 satır, `review-ptbr-2026-12` 2 anlam + 11 örnek çevirisi (`notes`) |
+| Uyarılar | 28 ortak anlam grubu (quiz aynı soruya/tura koymaz), 34 eş köken (hospital, popular …), 23 "örnekte anlam kökü yok" (çoğu çekim: loja/lojinha, bom/boa; gerçek eksikler s522, s572, s680, s731, s942 insan listesinde) |
+| İnsan incelemesi | **Yok.** Liste: `content/review/pt-BR-draft-0.{md,csv}` — 13 düzeltilmiş, 75 açık soru, 45 orta güven, 22 ortak anlam, 845 rutin |
+
+Paket `content/packs/` altında olduğu için **zorunlu paket** oldu: `staging:new` artık
+`pt-BR.csv` de üretir. pilot-001'e `pt-BR.csv` (50 satır, aynı yöntem, 44 OK / 6 MINOR,
+promotion yok) eklendi; `staging:validate` 0 hata. Word Hunt dil politikası yalnızca `en`/`tr`
+(`src/games/wordhunt/engine.ts:14`): pt-BR Word Hunt kapsamı dışında, genişletilmedi.
