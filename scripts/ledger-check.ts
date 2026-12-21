@@ -27,7 +27,9 @@
  * compared with the same pack at the first of these commits that has it:
  * <git-ref>, the pack history baseline pinned in
  * content/core/pack-history-baseline.json, the ledger baseline.  A pack none of
- * them has is a first record; any later change goes through
+ * them has is compared with the commit in HEAD's history that first added it
+ * (so it is a first record once, in that commit; an uncommitted new pack is a
+ * first record); any later change goes through
  * content/packs/<lang>/changes.csv (scripts/lib/packHistory.ts).  tr rows are
  * covered above through content/core/changes; its meta.json is audited here.
  * The pack baseline is an ancestor of HEAD and, once <git-ref> pins one, only
@@ -207,6 +209,14 @@ const isAncestor = (a: string, b: string): boolean | null => {
   return r.status === 0 ? true : r.status === 1 ? false : null;
 };
 
+/** The oldest commit in HEAD's history that added content/packs/<lang>/meta.json, or null (not committed yet). */
+function introducedAt(lang: string): string | null {
+  const r = git(['log', '--format=%H', '--diff-filter=A', 'HEAD', '--', `${PACKS_DIR}/${lang}/meta.json`]);
+  if (r.error || r.status !== 0) fail(`ledger:check: cannot read the history of ${PACKS_DIR}/${lang}: ${r.stderr || r.error?.message}`);
+  const shas = r.stdout.split('\n').filter(l => /^[0-9a-f]{40}$/.test(l));
+  return shas.length ? shas[shas.length - 1] : null;
+}
+
 function packProblems(refSha: string | null, pinned: string): string[] {
   const out: string[] = [];
   const here = packFoldersAt(null, out);
@@ -234,7 +244,13 @@ function packProblems(refSha: string | null, pinned: string): string[] {
     const read = (f: string) => { try { return fs.readFileSync(path.join(root, rel(f)), 'utf8'); } catch { return null; } };
     const metaText = read('meta.json'), csvText = read('senses.csv');
     const metaOnly = CORE_LOGGED_PACKS.includes(lang);
-    const at = candidates.find(c => c.langs.includes(lang));
+    let at: { sha: string; where: string } | undefined = candidates.find(c => c.langs.includes(lang));
+    // none of them has it: the commit in HEAD's history that first added it is
+    // its first record, and everything since is a change (3B.2.2)
+    if (!at) {
+      const intro = introducedAt(lang);
+      if (intro) at = { sha: intro, where: `the commit that introduced it (${intro.slice(0, 7)})` };
+    }
     // tr without meta.json here and at the compared commit: rows are checked above, there is no meta to audit
     if (metaOnly && metaText === null && (!at || showAt(at.sha, rel('meta.json')) === null)) continue;
     if (metaText === null || csvText === null) { out.push(`${PACKS_DIR}/${lang}: meta.json or senses.csv is missing in the working tree`); continue; }

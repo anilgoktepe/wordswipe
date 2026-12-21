@@ -16,6 +16,7 @@ import { spawnSync } from 'child_process';
 import * as C from './lib/coreContent';
 import * as L from './lib/idLedger';
 import * as S from './lib/sourceRegistry';
+import { checkPackHistory, type PackFiles } from './lib/packHistory';
 import { checkPackFiles, filledReviewRows, loadPackDir, parseCsv, parseSenseRows, serializeSenseRows, type SenseRow } from './lib/packPipeline';
 import { CORE } from '../src/content/core';
 import * as Meta from '../src/content/coreMeta.generated';
@@ -765,14 +766,14 @@ test('L12 ledger:check pack history (Phase 3B.2.1): every real pack, first recor
     putPack('es', 'es-draft.1', edited);
     eq(cli(es1).status, 0, 'restored');
     // a first record cannot carry history from earlier versions (no backfill)
-    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro'], [{ notes: 'checked' }]));
-    put('content/packs/pt-BR/changes.csv', `${LOG_HEAD}pt-old.0,s1,notes,,checked,backfill,human: J. Doe\n`);
+    // (an uncommitted pack: a committed one is compared with the commit that introduced it)
+    putPack('ko', 'ko-draft.0', packRows('ko', ['연필', '책'], [{ notes: 'checked' }]));
+    put('content/packs/ko/changes.csv', `${LOG_HEAD}ko-old.0,s1,notes,,checked,backfill,human: J. Doe\n`);
     const backfill = cli(es1);
-    ok(backfill.status === 1 && /pt-BR.*first record.*pt-old\.0/.test(backfill.stderr), `a backdated record on a first record: ${out(backfill)}`);
-    put('content/packs/pt-BR/changes.csv', `${LOG_HEAD}pt-draft.0,s1,notes,,checked,first review note,ai-assisted: x\n`);
+    ok(backfill.status === 1 && /ko.*first record.*ko-old\.0/.test(backfill.stderr), `a backdated record on a first record: ${out(backfill)}`);
+    put('content/packs/ko/changes.csv', `${LOG_HEAD}ko-draft.0,s1,notes,,checked,first review note,ai-assisted: x\n`);
     eq(cli(es1).status, 0, `a first-record log at the current version: ${out(cli(es1))}`);
-    fs.rmSync(path.join(dir, 'content/packs/pt-BR/changes.csv'));
-    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro']));
+    fs.rmSync(path.join(dir, 'content/packs/ko'), { recursive: true });
     // folders that look like packs but are not matched fail closed
     putPack('es', 'es-draft.1', edited, {}, 'es_old');
     const upper = cli(es1);
@@ -805,7 +806,7 @@ test('L12 ledger:check pack history (Phase 3B.2.1): every real pack, first recor
     git(['branch', 'bare', pinned]);
     putPack('es', 'es-draft.1', packRows('es', ['lapicero', 'librito']));
     const noPin = cli('bare');
-    eq(noPin.status, 0, `without a pack baseline the change is a first record (the hole): ${out(noPin)}`);
+    ok(noPin.status === 1 && /since the commit that introduced it/.test(noPin.stderr), `without a pack baseline the change is caught against the commit that introduced es (3B.2.2; it was a first record before): ${out(noPin)}`);
     put(PB, JSON.stringify({ commit: es1 }));
     const pinnedPack = cli('bare');
     ok(pinnedPack.status === 1 && /es s2 meaning/.test(pinnedPack.stderr), `base without es, pack baseline with es: ${out(pinnedPack)}`);
@@ -837,12 +838,44 @@ test('L12 ledger:check pack history (Phase 3B.2.1): every real pack, first recor
     put(PB, JSON.stringify({ commit: es0 }));
     eq(cli('pinnedbase').status, 0, 'unchanged pin');
 
+    // 3B.2.2: a pack that none of the comparison commits has is compared with
+    // the commit that introduced it, so it is a first record once, not forever
+    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['caneta', 'livro']));
+    const sinceIntro = cli('bare');
+    ok(sinceIntro.status === 1 && /pt-BR s1 meaning/.test(sinceIntro.stderr) && new RegExp(pt0.slice(0, 7)).test(sinceIntro.stderr), `a later unlogged change to a pack the base does not have: ${out(sinceIntro)}`);
+    putPack('pt-BR', 'pt-draft.1', packRows('pt-BR', ['caneta', 'livro']));
+    putLog('pt-BR', 'pt-draft.1,s1,meaning,lápis,caneta,regional fix,ai-adjudicated: x\n');
+    eq(cli('bare').status, 0, `logged since its introduction: ${out(cli('bare'))}`);
+    fs.rmSync(path.join(dir, 'content/packs/pt-BR/changes.csv'));
+    putPack('pt-BR', 'pt-draft.0', packRows('pt-BR', ['lápis', 'livro']));
+    putPack('ko', 'ko-draft.0', packRows('ko', ['연필', '책']));
+    ok(/ko: first record/.test(cli('bare').stdout), 'an uncommitted new pack is still a first record');
+    fs.rmSync(path.join(dir, 'content/packs/ko'), { recursive: true });
+
     // a real pack that disappears is not silently accepted
     fs.rmSync(path.join(dir, 'content/packs/es'), { recursive: true });
     ok(cli(pt0).status === 1 && /es.*removed/.test(cli(pt0).stderr), 'a removed pack');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('L13 pack versions move forward numerically (.10 after .9); a regression or an out-of-order record is an error', () => {
+  const rows = (meaning: string): SenseRow[] => [{ senseId: 's1', wordId: '1', word: 'pencil', partOfSpeech: 'noun', example: 'x', meaning, exampleTranslation: '', source: 'src', status: 'draft', reviewer: '', notes: '' }];
+  const meta = (v: string) => JSON.stringify({ format: 1, lang: 'es', packVersion: v, coreVersion: '1', status: 'draft', source: { name: 'n', licence: null, licenceStatus: 'unverified' }, sources: { src: { name: 'n', licence: 'l', licenceStatus: 'unverified', method: 'ai-assisted', tool: 't' } } });
+  const HEAD = 'packVersion,senseId,field,old,new,reason,method\n';
+  const files = (v: string, meaning: string, log: string): PackFiles => ({ metaText: meta(v), csvText: serializeSenseRows(rows(meaning)), logText: HEAD + log });
+  const rec = (v: string, o: string, n: string) => `${v},s1,meaning,${o},${n},r,ai-assisted: x\n`;
+  const errs = (before: PackFiles, after: PackFiles) => checkPackHistory('es', before, after, 'base').errors;
+  const before9 = files('es-draft.9', 'b', rec('es-draft.9', 'a', 'b'));
+  eq(errs(before9, files('es-draft.10', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.10', 'b', 'c'))), [], '.10 is after .9 (not a string comparison)');
+  const back = errs(before9, files('es-draft.8', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.8', 'b', 'c')));
+  ok(back.some(e => /es-draft\.8.*not after|regress|backward/i.test(e)), `a numerically older, never-used version: ${JSON.stringify(back)}`);
+  const order = errs(before9, files('es-draft.11', 'd', rec('es-draft.9', 'a', 'b') + rec('es-draft.11', 'b', 'c') + rec('es-draft.10', 'c', 'd')));
+  ok(order.some(e => /es-draft\.10/.test(e)), `appended records out of version order: ${JSON.stringify(order)}`);
+  const bad = errs(before9, files('es-draft.x', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.x', 'b', 'c')));
+  ok(bad.some(e => /<name>\.<number>|number/.test(e)), `a version without a numeric suffix: ${JSON.stringify(bad)}`);
+  eq(errs(before9, files('es-draft.10', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.10', 'b', 'c') + rec('es-draft.10', 'c', 'c2').replace('c,c2', 'c,c') )).filter(e => /version/.test(e)), [], 'two records in one version are fine');
 });
 
 // ═══ S. Source registry ════════════════════════════════════════════════════════

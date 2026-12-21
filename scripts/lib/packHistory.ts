@@ -90,6 +90,12 @@ function parseMetaObj(text: string, where: string, errors: string[]): Record<str
   return null;
 }
 
+/** The numeric suffix of `<name>.<number>` (es-draft.10 → 10), or null. */
+export const versionNumber = (v: string): number | null => {
+  const m = /^[A-Za-z0-9][A-Za-z0-9-]*\.(\d{1,9})$/.exec(v);
+  return m ? Number(m[1]) : null;
+};
+
 const SEP = '\u0000';
 const key = (senseId: string, field: string) => `${senseId}${SEP}${field}`;
 const recKey = (r: Rec) => [r.packVersion, r.senseId, r.field, r.old, r.next, r.reason, r.method].join('\u0000');
@@ -180,6 +186,16 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
   for (const r of appended) {
     if (usedBefore.has(r.packVersion)) errors.push(`${name} record ${r.line}: version ${r.packVersion} is not newer than ${compared} (pack ${oldVersion}); records are never backdated`);
   }
+  // versions move forward by their numeric suffix (.10 is after .9), never by text order
+  const oldNum = versionNumber(oldVersion);
+  let prev: { v: string; n: number } | null = null;
+  for (const r of appended) {
+    const n = versionNumber(r.packVersion);
+    if (n === null) { errors.push(`${name} record ${r.line}: version ${JSON.stringify(r.packVersion)} must be <name>.<number>`); continue; }
+    if (oldNum !== null && n <= oldNum) errors.push(`${name} record ${r.line}: version ${r.packVersion} is not after ${oldVersion} (${compared}); versions only move forward`);
+    else if (prev && n < prev.n) errors.push(`${name} record ${r.line}: version ${r.packVersion} is not after ${prev.v} (the record before it); versions only move forward`);
+    prev = { v: r.packVersion, n };
+  }
 
   // what changed
   const changed = new Set<string>();
@@ -224,6 +240,11 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
     const last = appended.length ? appended[appended.length - 1].packVersion : null;
     if (newVersion === oldVersion) errors.push(`${lang}: content changed but packVersion ${newVersion} is the version at ${compared}; move it to a new version`);
     else if (last !== null && last !== newVersion) errors.push(`${lang}: packVersion ${newVersion} is not the version of the latest change-log record (${last})`);
+    if (newVersion !== oldVersion) {
+      const nv = versionNumber(newVersion);
+      if (nv === null) errors.push(`${lang}: packVersion ${JSON.stringify(newVersion)} must be <name>.<number>`);
+      else if (oldNum !== null && nv <= oldNum) errors.push(`${lang}: packVersion ${newVersion} is not after ${oldVersion} (${compared}); versions only move forward`);
+    }
   }
   return { errors, notes };
 }

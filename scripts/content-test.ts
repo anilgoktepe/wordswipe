@@ -1001,8 +1001,16 @@ test('O3 ROW_ORDER: pack:validate and pack:generate refuse a real pack out of co
   ok(codesOf(P.checkPackFiles(tr.metaText, swapped, CORE, trDir, ORDER)).includes('ROW_ORDER'), 'tr with two rows swapped');
   ok(!codesOf(P.checkPackFiles(tr.metaText, tr.csvText, CORE, trDir, ORDER)).includes('ROW_ORDER'), 'tr as committed');
   ok(!codesOf(P.checkPackFiles(tr.metaText, swapped, CORE, trDir)).includes('ROW_ORDER'), 'no order given, no order rule (library callers that pass none)');
+  // a real pack location (content/packs/<lang>) cannot opt out of the order by
+  // declaring itself a fixture (3B.2.2); the fixture sample folder can
   const fixtureMeta = JSON.stringify({ ...JSON.parse(tr.metaText), status: 'fixture' });
-  ok(!codesOf(P.checkPackFiles(fixtureMeta, swapped, CORE, trDir, ORDER)).includes('ROW_ORDER'), 'a fixture pack keeps its own order');
+  ok(codesOf(P.checkPackFiles(fixtureMeta, swapped, CORE, trDir, ORDER)).includes('ROW_ORDER'), 'a real folder whose meta says fixture is still ordered');
+  const deDir = path.join(ROOT, 'content/packs/_fixture-sample/de');
+  const de = P.loadPackDir(deDir);
+  const deRows = P.parseSenseRows(de.csvText).rows;
+  const deSwapped = P.serializeSenseRows([deRows[1], deRows[0], ...deRows.slice(2)]);
+  ok(!codesOf(P.checkPackFiles(de.metaText, deSwapped, CORE, deDir, ORDER)).includes('ROW_ORDER'), 'a fixture folder (_fixture-sample) keeps its own order');
+  ok(!codesOf(P.checkPackFiles(fixtureMeta, swapped, CORE, undefined, ORDER)).includes('ROW_ORDER'), 'no folder given: a fixture meta keeps its own order (in-memory callers)');
   const gen = P.generatePackModule(tr.metaText, swapped, 'content/packs/tr', CORE, trDir, ORDER);
   ok(!gen.ok && gen.errors.some(e => e.code === 'ROW_ORDER'), 'pack:generate refuses it too');
   // every real pack committed today
@@ -1019,6 +1027,53 @@ test('O3 ROW_ORDER: pack:validate and pack:generate refuse a real pack out of co
     const v = spawnSync(tsx, [path.join(ROOT, 'scripts/validate-pack.ts'), path.join(tmp, 'tr')], { cwd: ROOT, encoding: 'utf8' });
     ok(v.status === 1 && /ROW_ORDER/.test(v.stdout + v.stderr), `pack:validate CLI: ${v.status}`);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('O5 pack:generate --all: every generatable real pack is found and checked; missing, stale and orphan modules fail; tr and fixtures are not generated', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wordswipe-genall-'));
+  const tsx = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+  const cli = (args: string[]) => spawnSync(tsx, [path.join(ROOT, 'scripts/generate-pack.ts'), '--root', root, ...args], { cwd: ROOT, encoding: 'utf8' });
+  const outOf = (r: ReturnType<typeof cli>) => `${r.stdout}${r.stderr}`;
+  const copy = (from: string, to: string) => { fs.mkdirSync(path.dirname(path.join(root, to)), { recursive: true }); fs.copyFileSync(path.join(ROOT, from), path.join(root, to)); };
+  try {
+    for (const f of ['meta.json', 'senses.csv']) {
+      copy(`content/packs/es/${f}`, `content/packs/es/${f}`);
+      copy(`content/packs/tr/${f}`, `content/packs/tr/${f}`);
+      copy(`content/packs/_fixture-sample/de/${f}`, `content/packs/_fixture-sample/de/${f}`);
+    }
+    copy('src/content/packs/es.generated.ts', 'src/content/packs/es.generated.ts');
+    const clean = cli(['--all', '--check']);
+    eq(clean.status, 0, `es in sync: ${outOf(clean)}`);
+    ok(/es\.generated\.ts/.test(clean.stdout) && !/tr\.generated|de\.generated/.test(clean.stdout), `checks es only (tr is built in, _fixture-sample is a fixture): ${clean.stdout}`);
+    // a second real pack with no module yet
+    const ptMeta = { ...JSON.parse(fs.readFileSync(path.join(ROOT, 'content/packs/es/meta.json'), 'utf8')), lang: 'pt-BR', packVersion: 'pt-BR-draft.0' };
+    fs.mkdirSync(path.join(root, 'content/packs/pt-BR'));
+    fs.writeFileSync(path.join(root, 'content/packs/pt-BR/meta.json'), JSON.stringify(ptMeta, null, 2) + '\n');
+    // es rows stand in for a Portuguese pack; drop the letters only Spanish has (WRONG_LANG)
+    fs.writeFileSync(path.join(root, 'content/packs/pt-BR/senses.csv'), fs.readFileSync(path.join(ROOT, 'content/packs/es/senses.csv'), 'utf8').replace(/ñ/g, 'n').replace(/[¿¡]/g, ''));
+    const missing = cli(['--all', '--check']);
+    ok(missing.status === 1 && /pt-BR\.generated\.ts is missing/.test(outOf(missing)), `a new pack without its module: ${outOf(missing)}`);
+    eq(cli(['--all']).status, 0, 'generate all');
+    ok(fs.existsSync(path.join(root, 'src/content/packs/pt-BR.generated.ts')) && !fs.existsSync(path.join(root, 'src/content/packs/tr.generated.ts')), 'writes pt-BR, never tr');
+    eq(cli(['--all', '--check']).status, 0, 'all in sync');
+    fs.appendFileSync(path.join(root, 'src/content/packs/pt-BR.generated.ts'), '// edited\n');
+    ok(cli(['--all', '--check']).status === 1, 'a stale module');
+    eq(cli(['--all']).status, 0, 'regenerated');
+    fs.writeFileSync(path.join(root, 'src/content/packs/fr.generated.ts'), 'export {};\n');
+    const orphan = cli(['--all', '--check']);
+    ok(orphan.status === 1 && /fr\.generated\.ts/.test(outOf(orphan)), `a module with no authoring pack: ${outOf(orphan)}`);
+    fs.rmSync(path.join(root, 'src/content/packs/fr.generated.ts'));
+    fs.mkdirSync(path.join(root, 'content/packs/fr'));
+    fs.writeFileSync(path.join(root, 'content/packs/fr/senses.csv'), 'x\n');
+    const noMeta = cli(['--all', '--check']);
+    ok(noMeta.status === 1 && /content\/packs\/fr/.test(outOf(noMeta)), `a pack folder without meta.json fails closed: ${outOf(noMeta)}`);
+    fs.rmSync(path.join(root, 'content/packs/fr'), { recursive: true });
+    ok(cli(['--all', 'content/packs/es']).status === 1, '--all takes no directory');
+    // determinism: two runs give the same bytes
+    const first = fs.readFileSync(path.join(root, 'src/content/packs/pt-BR.generated.ts'), 'utf8');
+    eq(cli(['--all']).status, 0, 'regenerate');
+    eq(fs.readFileSync(path.join(root, 'src/content/packs/pt-BR.generated.ts'), 'utf8'), first, 'same input, same module');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('O2 pack:sort CLI: --check reports the order, writing touches senses.csv only', () => {

@@ -602,8 +602,15 @@ function checkMatchPool(words: Word[], W: Emit): void {
 /**
  * coreOrder (senseIds in content/core/senses.csv order; the CLIs pass it): a
  * real pack whose rows are out of that order is ROW_ORDER.  Fixture packs keep
- * their own order.
+ * their own order, except in a real pack location (content/packs/<lang>): a
+ * real pack cannot leave the order by declaring status fixture.
  */
+/** A real pack location: a folder directly in a `packs` directory whose name does not start with `_`. */
+export const isRealPackLocation = (folder: string): boolean => {
+  const abs = path.resolve(folder);
+  return path.basename(path.dirname(abs)) === 'packs' && !path.basename(abs).startsWith('_');
+};
+
 export function checkPackFiles(metaText: string, csvText: string, core: CoreContent = CORE, folder?: string, coreOrder?: readonly string[]): CheckResult {
   const issues: Issue[] = [];
   let raw: unknown = null;
@@ -624,7 +631,8 @@ export function checkPackFiles(metaText: string, csvText: string, core: CoreCont
   if (folder !== undefined && path.basename(folder) !== parsedMeta.meta.lang) {
     issues.push({ code: 'LANG_FOLDER', message: `folder ${JSON.stringify(path.basename(folder))} does not match meta.lang ${JSON.stringify(parsedMeta.meta.lang)}` });
   }
-  if (coreOrder && parsedMeta.meta.status !== 'fixture') {
+  const exempt = parsedMeta.meta.status === 'fixture' && !(folder !== undefined && isRealPackLocation(folder));
+  if (coreOrder && !exempt) {
     const order = rowOrderProblem(parsedRows.rows, coreOrder);
     if (order) issues.push({ code: 'ROW_ORDER', message: order });
   }
