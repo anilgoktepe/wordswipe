@@ -196,7 +196,9 @@ npm run staging:validate -- <batchId>
     Bunların hiçbirinde yoksa (3B.2.2): HEAD geçmişinde `content/packs/<lang>/meta.json`'ı
     **ekleyen en eski commit** — yani yeni bir paket commit'lendiği andan itibaren kendi giriş
     commit'ine karşı denetlenir; baseline'lar değişmeden yeni paket "first record" olarak
-    kalamaz.
+    kalamaz. Giriş commit'inin kendi kaydı da ilk kayıt kuralına tabidir (yalnızca giriş
+    `packVersion`'ı; geriye tarihlenmiş kayıt exit 1); merge commit'inin kendisiyle eklenen paket
+    de bulunur (`git log -m`); commit'lenmiş ama girişi bulunamayan paket exit 1.
   - **İlk kayıt:** paket henüz hiçbir commit'te yoksa (commit'lenmemiş yeni klasör) geçmiş
     yoktur; "first record" notu basılır. Kayıt varsa hepsi güncel `packVersion`'ı taşır
     (geriye dönük kayıt yok).
@@ -212,7 +214,8 @@ npm run staging:validate -- <batchId>
     Yeni kayıtlar karşılaştırılan sürümden yeni bir `packVersion` taşır (geriye tarihleme
     yok). Sürüm `<ad>.<sayı>` biçimindedir ve **sayısal** karşılaştırılır (3B.2.2: `.10`,
     `.9`'dan sonradır; aynı veya küçük sayı, kendinden önceki kayıttan küçük sayı ve sayısız
-    sürüm exit 1), `reason` ve `method` (kim/ne karar verdi) boş olamaz, değişiklik varsa
+    sürüm exit 1). Sınır, şimdiye dek kullanılan **en yüksek** sürümdür (eski `packVersion` veya
+    eski kayıtlardan biri) ve başka hiçbir şey değişmese de `packVersion` geri gidemez, `reason` ve `method` (kim/ne karar verdi) boş olamaz, değişiklik varsa
     `meta.packVersion` son kaydın sürümüne taşınır. Silinen gerçek paket exit 1.
   - **CI:** taban (`main`) paket içermediği için `es` ve `tr` paket baseline'ına (`168b522`),
     `pt-BR` ise giriş commit'ine (`033374a`) karşı denetlenir; `ledger:check -- origin/main`
