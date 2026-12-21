@@ -117,6 +117,8 @@ function metaNameProblems(meta: Record<string, unknown>, where: string): string[
 export interface PackHistoryOptions {
   /** tr: rows are logged in content/core/changes; only meta.json is audited here. */
   metaOnly?: boolean;
+  /** `before` is the commit that introduced the pack: its own log is a first record (3B.2.2). */
+  introduced?: boolean;
 }
 
 export function checkPackHistory(lang: string, before: PackFiles | null, after: PackFiles, compared: string, opts: PackHistoryOptions = {}): { errors: string[]; notes: string[] } {
@@ -182,17 +184,22 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
   const appended = log.slice(bLog.length);
   const oldVersion = str(bMeta.packVersion);
   const newVersion = str(meta.packVersion);
+  // the commit that introduced the pack is its first record: its log claims no earlier version
+  if (opts.introduced) for (const r of bLog) if (r.packVersion !== oldVersion) errors.push(`${name} record ${r.line} at ${compared}: ${lang} was introduced there at packVersion ${oldVersion}, so its log carries ${oldVersion}, not ${r.packVersion} (no backfilled history)`);
   const usedBefore = new Set([oldVersion, ...bLog.map(r => r.packVersion)]);
   for (const r of appended) {
     if (usedBefore.has(r.packVersion)) errors.push(`${name} record ${r.line}: version ${r.packVersion} is not newer than ${compared} (pack ${oldVersion}); records are never backdated`);
   }
-  // versions move forward by their numeric suffix (.10 is after .9), never by text order
-  const oldNum = versionNumber(oldVersion);
+  // versions move forward by their numeric suffix (.10 is after .9), never by text order,
+  // past the highest version used so far (the old packVersion or any old record)
+  let oldNum = versionNumber(oldVersion);
+  let oldMax = oldVersion;
+  for (const r of bLog) { const n = versionNumber(r.packVersion); if (n !== null && (oldNum === null || n > oldNum)) { oldNum = n; oldMax = r.packVersion; } }
   let prev: { v: string; n: number } | null = null;
   for (const r of appended) {
     const n = versionNumber(r.packVersion);
     if (n === null) { errors.push(`${name} record ${r.line}: version ${JSON.stringify(r.packVersion)} must be <name>.<number>`); continue; }
-    if (oldNum !== null && n <= oldNum) errors.push(`${name} record ${r.line}: version ${r.packVersion} is not after ${oldVersion} (${compared}); versions only move forward`);
+    if (oldNum !== null && n <= oldNum) errors.push(`${name} record ${r.line}: version ${r.packVersion} is not after ${oldMax} (${compared}); versions only move forward`);
     else if (prev && n < prev.n) errors.push(`${name} record ${r.line}: version ${r.packVersion} is not after ${prev.v} (the record before it); versions only move forward`);
     prev = { v: r.packVersion, n };
   }
@@ -240,11 +247,12 @@ export function checkPackHistory(lang: string, before: PackFiles | null, after: 
     const last = appended.length ? appended[appended.length - 1].packVersion : null;
     if (newVersion === oldVersion) errors.push(`${lang}: content changed but packVersion ${newVersion} is the version at ${compared}; move it to a new version`);
     else if (last !== null && last !== newVersion) errors.push(`${lang}: packVersion ${newVersion} is not the version of the latest change-log record (${last})`);
-    if (newVersion !== oldVersion) {
-      const nv = versionNumber(newVersion);
-      if (nv === null) errors.push(`${lang}: packVersion ${JSON.stringify(newVersion)} must be <name>.<number>`);
-      else if (oldNum !== null && nv <= oldNum) errors.push(`${lang}: packVersion ${newVersion} is not after ${oldVersion} (${compared}); versions only move forward`);
-    }
+  }
+  // a new packVersion moves forward even when nothing else changed
+  if (newVersion !== oldVersion) {
+    const nv = versionNumber(newVersion);
+    if (nv === null) errors.push(`${lang}: packVersion ${JSON.stringify(newVersion)} must be <name>.<number>`);
+    else if (oldNum !== null && nv <= oldNum) errors.push(`${lang}: packVersion ${newVersion} is not after ${oldMax} (${compared}); versions only move forward`);
   }
   return { errors, notes };
 }

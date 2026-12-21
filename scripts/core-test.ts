@@ -852,6 +852,39 @@ test('L12 ledger:check pack history (Phase 3B.2.1): every real pack, first recor
     ok(/ko: first record/.test(cli('bare').stdout), 'an uncommitted new pack is still a first record');
     fs.rmSync(path.join(dir, 'content/packs/ko'), { recursive: true });
 
+    // security review 3B.2.2 (1): the introducing commit's own log obeys the
+    // first-record rule — it cannot be committed with backfilled older versions
+    putPack('it', 'it-draft.3', packRows('it', ['matita', 'libro']));
+    putLog('it', 'it-draft.1,s1,meaning,penna,matita,native review,human: J. Doe\nit-draft.3,s2,meaning,libretto,libro,x,ai-assisted: x\n');
+    git(['add', 'content/packs/it']);
+    git(['commit', '-q', '-m', 'it with a backfilled log']);
+    const itBack = cli('bare');
+    ok(itBack.status === 1 && /it.*it-draft\.1.*backfilled/.test(itBack.stderr), `a backfilled log in the commit that introduced the pack: ${out(itBack)}`);
+    putLog('it', 'it-draft.3,s1,meaning,penna,matita,first fix,ai-assisted: x\n');
+    git(['add', 'content/packs/it']);
+    git(['commit', '-q', '-m', 'it log rewritten']);
+    ok(cli('bare').status === 1, 'rewriting the introducing log later is still caught (append-only against the introduction)');
+    fs.rmSync(path.join(dir, 'content/packs/it'), { recursive: true });
+    git(['add', '-A', 'content/packs/it']);
+    git(['commit', '-q', '-m', 'drop it']);
+
+    // security review 3B.2.2 (2): a pack added by a merge commit itself has an introduction too
+    const mainBranch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+    git(['checkout', '-q', '-b', 'side-nl']);
+    put('side-nl.txt', 'x\n');
+    git(['add', 'side-nl.txt']);
+    git(['commit', '-q', '-m', 'side']);
+    git(['checkout', '-q', mainBranch]);
+    git(['merge', '-q', '--no-ff', '--no-commit', 'side-nl']);
+    putPack('nl', 'nl-draft.0', packRows('nl', ['potlood', 'boek']));
+    git(['add', 'content/packs/nl']);
+    git(['commit', '-q', '-m', 'merge side-nl, adding nl']);
+    const nlMerge = git(['rev-parse', 'HEAD']);
+    putPack('nl', 'nl-draft.0', packRows('nl', ['pen', 'boek']));
+    const nlLater = cli('bare');
+    ok(nlLater.status === 1 && /nl s1 meaning/.test(nlLater.stderr) && new RegExp(nlMerge.slice(0, 7)).test(nlLater.stderr), `a later unlogged change to a pack introduced in a merge commit: ${out(nlLater)}`);
+    fs.rmSync(path.join(dir, 'content/packs/nl'), { recursive: true });
+
     // a real pack that disappears is not silently accepted
     fs.rmSync(path.join(dir, 'content/packs/es'), { recursive: true });
     ok(cli(pt0).status === 1 && /es.*removed/.test(cli(pt0).stderr), 'a removed pack');
@@ -876,6 +909,13 @@ test('L13 pack versions move forward numerically (.10 after .9); a regression or
   const bad = errs(before9, files('es-draft.x', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.x', 'b', 'c')));
   ok(bad.some(e => /<name>\.<number>|number/.test(e)), `a version without a numeric suffix: ${JSON.stringify(bad)}`);
   eq(errs(before9, files('es-draft.10', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.10', 'b', 'c') + rec('es-draft.10', 'c', 'c2').replace('c,c2', 'c,c') )).filter(e => /version/.test(e)), [], 'two records in one version are fine');
+  // security review 3B.2.2 (3): the version alone cannot move back, and the bound is the highest version ever used
+  const onlyVersion = errs(before9, files('es-draft.2', 'b', rec('es-draft.9', 'a', 'b')));
+  ok(onlyVersion.some(e => /es-draft\.2.*not after/.test(e)), `packVersion moved back with nothing else changed: ${JSON.stringify(onlyVersion)}`);
+  const regressed = files('es-draft.2', 'b', rec('es-draft.9', 'a', 'b'));
+  const under = errs(regressed, files('es-draft.3', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.3', 'b', 'c')));
+  ok(under.some(e => /es-draft\.3.*not after/.test(e)), `a record under a version already in the log: ${JSON.stringify(under)}`);
+  eq(errs(regressed, files('es-draft.10', 'c', rec('es-draft.9', 'a', 'b') + rec('es-draft.10', 'b', 'c'))), [], 'above the highest logged version is fine');
 });
 
 // ═══ S. Source registry ════════════════════════════════════════════════════════

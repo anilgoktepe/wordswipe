@@ -209,9 +209,12 @@ const isAncestor = (a: string, b: string): boolean | null => {
   return r.status === 0 ? true : r.status === 1 ? false : null;
 };
 
-/** The oldest commit in HEAD's history that added content/packs/<lang>/meta.json, or null (not committed yet). */
+/**
+ * The oldest commit in HEAD's history that added content/packs/<lang>/meta.json, or null (not committed yet).
+ * -m: a merge commit that adds the pack itself counts as its introduction.
+ */
 function introducedAt(lang: string): string | null {
-  const r = git(['log', '--format=%H', '--diff-filter=A', 'HEAD', '--', `${PACKS_DIR}/${lang}/meta.json`]);
+  const r = git(['log', '-m', '--format=%H', '--diff-filter=A', 'HEAD', '--', `${PACKS_DIR}/${lang}/meta.json`]);
   if (r.error || r.status !== 0) fail(`ledger:check: cannot read the history of ${PACKS_DIR}/${lang}: ${r.stderr || r.error?.message}`);
   const shas = r.stdout.split('\n').filter(l => /^[0-9a-f]{40}$/.test(l));
   return shas.length ? shas[shas.length - 1] : null;
@@ -247,9 +250,12 @@ function packProblems(refSha: string | null, pinned: string): string[] {
     let at: { sha: string; where: string } | undefined = candidates.find(c => c.langs.includes(lang));
     // none of them has it: the commit in HEAD's history that first added it is
     // its first record, and everything since is a change (3B.2.2)
+    let introduced = false;
     if (!at) {
       const intro = introducedAt(lang);
-      if (intro) at = { sha: intro, where: `the commit that introduced it (${intro.slice(0, 7)})` };
+      if (intro) { at = { sha: intro, where: `the commit that introduced it (${intro.slice(0, 7)})` }; introduced = true; }
+      // committed but no introduction found: fail closed instead of a first record forever
+      else if (showAt('HEAD', rel('meta.json')) !== null) { out.push(`${PACKS_DIR}/${lang}: committed at HEAD, but no commit in its history adds meta.json; cannot tell where its history starts`); continue; }
     }
     // tr without meta.json here and at the compared commit: rows are checked above, there is no meta to audit
     if (metaOnly && metaText === null && (!at || showAt(at.sha, rel('meta.json')) === null)) continue;
@@ -263,7 +269,7 @@ function packProblems(refSha: string | null, pinned: string): string[] {
       before = { metaText: bm, csvText: bc, logText: showAt(at.sha, rel(PACK_CHANGE_LOG)) };
     }
     if (at) console.log(`  note: ${lang} pack history compared against ${where}`);
-    const r = checkPackHistory(lang, before, after, where, { metaOnly });
+    const r = checkPackHistory(lang, before, after, where, { metaOnly, introduced });
     for (const n of r.notes) console.log(`  note: ${n}`);
     out.push(...r.errors);
   }
