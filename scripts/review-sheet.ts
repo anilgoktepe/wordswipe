@@ -66,7 +66,8 @@ function batchSheet(batchId: string): void {
   if (!existsSync(join(dir, 'batch.json'))) fail(`no staging batch ${batchId}`);
   const batch = JSON.parse(readFileSync(join(dir, 'batch.json'), 'utf8'));
   const core = readTable(join(dir, 'core.csv'));
-  const langs = readdirSync(dir).filter((f) => /^[a-z]{2}\.csv$/.test(f)).map((f) => f.slice(0, 2)).sort();
+  // Every pack file of the batch, as staging reads it (readBatch): any *.csv but core.csv, so pt-BR.csv too.
+  const langs = readdirSync(dir).filter((f) => f.endsWith('.csv') && f !== 'core.csv').map((f) => f.slice(0, -'.csv'.length)).sort();
   const packs = Object.fromEntries(langs.map((l) => [l, new Map(readTable(join(dir, `${l}.csv`)).map((r) => [r.senseId, r]))]));
   // Only the latest AI review is shown: earlier ones were made against older
   // standards (e.g. the 3B.0 review proposed Spain-Spanish words, which the

@@ -1093,6 +1093,19 @@ test('V3 coreDelta: added, changed (re-review), retired', () => {
   eq(V.coreDelta(old, old), { added: [], changed: [], retired: [] }, 'no change');
 });
 
+test('V9 review:sheet shows every staged language: a committed batch sheet lists each pack file of its batch (pt-BR, not only two-letter codes)', () => {
+  const stagingDir = path.join(ROOT, 'content', 'staging');
+  const batches = fs.readdirSync(stagingDir).filter(d => fs.existsSync(path.join(ROOT, 'content', 'review', `${d}.md`)));
+  ok(batches.length > 0, 'at least one staging batch has a review sheet');
+  for (const id of batches) {
+    const langs = Object.keys(St.readBatch(ROOT, id).packCsv).sort();
+    const md = fs.readFileSync(path.join(ROOT, 'content', 'review', `${id}.md`), 'utf8');
+    eq(md.match(/languages: ([^.\n]*)\./)?.[1], ['en', ...langs].join(', '), `${id}.md languages`);
+    const header = fs.readFileSync(path.join(ROOT, 'content', 'review', `${id}.csv`), 'utf8').split('\n')[0].split(',');
+    for (const l of langs) ok(header.includes(`${l}.meaning`) && header.includes(`${l}.exampleTranslation`), `${id}.csv has ${l} columns`);
+  }
+});
+
 // ═══ X. ZIP / XLSX reader ═════════════════════════════════════════════════════
 
 function zipOf(files: [string, Buffer, 0 | 8][]): Buffer {
