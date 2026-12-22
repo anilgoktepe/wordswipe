@@ -222,12 +222,28 @@ pt-BR, fr ve de toplu üretimi **başlamadı** (ayrı onay).
 - Quiz/Word Match: iki yön 2.000/2.000 (gerçek motorlar). Word Hunt politikası `en`/`tr`: kapsam
   dışı. Simulator QA: bkz. PR #25. Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
 
+### Phase 3B.2.3 — French Content Production
+
+**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** Almanca (de) **başlamadı**.
+
+- `fr` paketi: 1.000/1.000 anlam + örnek çevirisi, `fr-draft.0`, `draft`, Fransa merkezli
+  standart Fransızca (`content/review/fr-style.md`, `nounArticles: forbid`); Opus üretim
+  (5 × 200), bağımsız Sonnet inceleme (938 OK / 55 MINOR / 7 FIX / 0 REJECT), 47 satır
+  düzeltildi, değişen her satır yeniden denetlendi (pilot dahil 50/50); insan incelemesi yok
+  (`docs/content-inventory.md` §8, `content/review/fr-draft-0.md`). pilot-001'e `fr.csv`;
+  promotion yok.
+- Altyapı değişmedi: `fr` keşifle zorunlu paket oldu (`pack:generate --all`, `staging`);
+  engine-test T5/V5 dil listeleri güncellendi.
+- Quiz/Word Match: iki yön 2.000/2.000 (gerçek motorlar), 21 ortak anlam grubu. Word Hunt
+  politikası `en`/`tr`: kapsam dışı. Simulator QA: bkz. PR #25. Fiziksel cihaz: **NOT TESTED**.
+  App Store: **HAZIR DEĞİL**.
+
 ### Phase 3C — Localization & Global QA
 
 **Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz. Phase 4+
 değişmedi.
 
-**İş listesi (3B.2.1/3B.2.2 simulator QA'dan, dilden bağımsız, açık):**
+**İş listesi (3B.2.1/3B.2.2/3B.2.3 simulator QA'dan, dilden bağımsız, açık):**
 
 1. AXXXL: Word Match kartlarında kelime ortasından bölünme.
 2. AXXXL: çıkış (ders/test bırakma) diyaloglarında yerleşim taşması.

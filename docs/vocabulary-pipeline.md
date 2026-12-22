@@ -218,7 +218,7 @@ npm run staging:validate -- <batchId>
     eski kayıtlardan biri) ve başka hiçbir şey değişmese de `packVersion` geri gidemez, `reason` ve `method` (kim/ne karar verdi) boş olamaz, değişiklik varsa
     `meta.packVersion` son kaydın sürümüne taşınır. Silinen gerçek paket exit 1.
   - **CI:** taban (`main`) paket içermediği için `es` ve `tr` paket baseline'ına (`168b522`),
-    `pt-BR` ise giriş commit'ine (`033374a`) karşı denetlenir; `ledger:check -- origin/main`
+    `pt-BR` ve `fr` ise giriş commit'lerine (`033374a`, `7f7e02c`) karşı denetlenir; `ledger:check -- origin/main`
     üzerinde kayıtsız `es` ve kayıtsız `pt-BR` denemesi exit 1.
     Squash merge sonrası `168b522` `main`'in atası olmaz → merge sonrası ledger baseline'ıyla
     birlikte paket baseline'ı da `main`'deki bir commit'e yeniden sabitlenmeli.
@@ -361,7 +361,7 @@ Merge bu fazda yapılmaz; ürün sahibi onayıyla yapıldığında:
    baseline'ı o commit'e ve defterin o anki sha256'sına taşı, `ledger:check`'i `main`'e karşı
    koştur (exit 0).
 2. CI'ın `main` push koşusunun merge SHA'sında yeşil olduğunu doğrula.
-3. `pack:generate -- --all --check` `main`'de de exit 0 (es, pt-BR).
-4. Squash merge'de `033374a` da `main`'in atası olmaz; `pt-BR` o zaman `main`'deki giriş
-   commit'ine (merge commit'i) karşı denetlenir — ek sabitleme gerekmez, ama `ledger:check`
-   çıktısındaki "pt-BR pack history compared against …" notunu doğrula.
+3. `pack:generate -- --all --check` `main`'de de exit 0 (es, fr, pt-BR).
+4. Squash merge'de `033374a` ve `7f7e02c` de `main`'in atası olmaz; `pt-BR` ve `fr` o zaman
+   `main`'deki giriş commit'ine (merge commit'i) karşı denetlenir — ek sabitleme gerekmez, ama
+   `ledger:check` çıktısındaki "pt-BR/fr pack history compared against …" notlarını doğrula.

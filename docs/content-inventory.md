@@ -196,3 +196,30 @@ Paket `content/packs/` altında olduğu için **zorunlu paket** oldu: `staging:n
 `pt-BR.csv` de üretir. pilot-001'e `pt-BR.csv` (50 satır, aynı yöntem, 44 OK / 6 MINOR,
 promotion yok) eklendi; `staging:validate` 0 hata. Word Hunt dil politikası yalnızca `en`/`tr`
 (`src/games/wordhunt/engine.ts:14`): pt-BR Word Hunt kapsamı dışında, genişletilmedi.
+
+## 8. Fransızca paketi (`fr`) — Phase 3B.2.3, taslak
+
+`content/packs/fr/` (`fr-draft.0`, `coreVersion 3`, `status: draft`, lisans doğrulanmadı),
+üretilen modül `src/content/packs/fr.generated.ts` (`npm run pack:generate -- --all`; CI
+`--all --check`). **Uygulama kodundan import edilmez**; yalnızca testler ve QA lab'ı
+(`-frpack 1`) kayıt eder. Production bundle'ında (`expo export:embed --entry-file index.js`)
+`fr-draft.0` ve fr'ye özgü metinler yok (statik grep, 2026-12-22).
+
+| Ölçü | Sonuç |
+|---|---|
+| Kapsam | 1.000/1.000 sense, 1.000 anlam, 1.000 örnek çevirisi; en uzun anlam 21 karakter (s473 passer en contrebande), en uzun tek kelime s780 vraisemblablement (17), en uzun örnek s996 (130) |
+| Quiz | 2.000/2.000 soru oynanabilir (iki yön, 4 ayrı seçenek); gerçek `generateQuiz` ve Word Match `buildRound` her sense için `test:content` R4'te |
+| Üretim | Claude Opus 5.5, 5 × 200 satır, kanonik çekirdek sırasında; girdi yalnızca İngilizce sense (lemma, POS, gloss, örnek). TR/ES/pt-BR üzerinden zincirleme çeviri, sözlük veya dış servis yok. Standart: Fransa merkezli standart Fransızca, `content/review/fr-style.md` (anlam alanında artikel yok, fiil mastar, sıfat eril tekil; ASCII kesme işareti, `? ! ; :` ve `« »` önünde U+202F) |
+| Bağımsız inceleme | Claude Sonnet 5.5, ayrı bağlam, 1.000 satırın hepsi: 938 OK, 55 MINOR, 7 FIX, 0 REJECT (parti başına 190/8/2, 185/14/1, 187/11/2, 186/13/1, 190/9/1) |
+| Koordinatör | 47 satır düzeltildi (7 FIX'in hepsi + seçilmiş MINOR'lar + 4 partiler arası çakışma: s153 performant, s266 saisir, s456 ajuster, s532 surtout). Örnekler: yalancı eşdeğer (s18 recommandé → commandé, s362 excité → enthousiaste), anlam (s641 à distance → loin, s986 sur place → localement, s519 avoir faim), birim geri alındı (s379 miles), uydurma dişil cinsiyet (s890, s977 → eril genel). Değişen her satır aynı bağımsız inceleyiciyle yeniden denetlendi: 50/50 onay (pilot dahil) |
+| Kaynaklar | `claude-fr-2026-12` 987 satır, `review-fr-2026-12` 13 anlam + 47 örnek çevirisi (`notes`) |
+| Yalancı eşdeğerler | actually → en fait, library → bibliothèque, attend → assister à, demand → demande, opportunity → occasion, comprehensive → exhaustif, currently → actuellement, realize → se rendre compte, excited → enthousiaste, sympathize → compatir, lucid → limpide, grandiose → démesuré, implication → répercussion, dissertation → thèse, condition → état, domestic → intérieur, significant → notable. eventually / sensible / assist / location / pretend / deception / lecture çekirdekte yok; örnek çevirilerinde `sensibles`, `location`, `lecture`, `assister à` yalnızca doğru anlamda |
+| Unicode | Hepsi NFC; kıvrık kesme işareti, NBSP, çift boşluk yok; anlamlar kesme işareti/kısa çizgi/boşluk farkıyla çakışmıyor; yalnızca aksanla ayrışan çiftler (zèle/zélé, fatigue/fatigué) motorda ayrı kalır (`normalizeMeaning` aksanı korur) |
+| Uyarılar | 21 ortak anlam grubu (quiz aynı soruya/tura koymaz; State/condition = État/état büyük-küçük harf farkıyla aynı grup), 91 eş köken (UNTRANSLATED? uyarısı), 20 "örnekte anlam kökü yok" |
+| İnsan incelemesi | **Yok.** Liste: `content/review/fr-draft-0.{md,csv}` — 47 düzeltilmiş, 23 açık soru, 37 ortak anlam, 15 yalancı eşdeğer, 878 rutin |
+
+Paket `content/packs/` altında olduğu için **zorunlu paket** oldu: `staging:new` artık `fr.csv`
+de üretir. pilot-001'e `fr.csv` (50 satır, aynı yöntem, 46 OK / 4 MINOR, 3 MINOR uygulandı ve
+yeniden denetlendi, promotion yok) eklendi; `staging:validate` 0 hata. Word Hunt dil politikası
+yalnızca `en`/`tr` (`src/games/wordhunt/engine.ts:14`): fr Word Hunt kapsamı dışında,
+genişletilmedi.
