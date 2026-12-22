@@ -570,7 +570,17 @@ const FlashCard: React.FC<{
                   </View>
                 ) : null}
               </View>
-              <Text maxFontSizeMultiplier={1.3} style={[styles.meaningText, { color: theme.text }]}>{word.translation}</Text>
+              {/* Same rule as the front word: a one-word meaning (pt-BR "consequentemente")
+                  stays on one line, shrunk to fit; a phrase wraps between its words. */}
+              <Text
+                maxFontSizeMultiplier={1.3}
+                numberOfLines={/\s/.test(word.translation.trim()) ? undefined : 1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.5}
+                style={[styles.meaningText, { color: theme.text }]}
+              >
+                {word.translation}
+              </Text>
               <View style={[styles.sentenceBg, { backgroundColor: well.bg, borderColor: well.line }]}>
                 <Text maxFontSizeMultiplier={1.3} style={[styles.sentenceText, { color: theme.text }]}>
                   "{exampleSegments.map((seg, i) => (

@@ -1009,6 +1009,14 @@ test('L4 the Word Match column headers stay on one line, so both columns start l
   ok(/numberOfLines=\{1\}/.test(head![0]) && /adjustsFontSizeToFit/.test(head![0]), head![0]);
 });
 
+test('L5 the flashcard back meaning: a one-word meaning stays on one line and shrinks (pt-BR "consequentemente" broke mid-word on an SE)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/screens/FlashcardScreen.tsx'), 'utf8');
+  const tag = src.match(/<Text\s[^>]*styles\.meaningText[^>]*>/);
+  ok(!!tag, 'back meaning Text found');
+  ok(/adjustsFontSizeToFit/.test(tag![0]) && /minimumFontScale/.test(tag![0]), `shrinks to fit: ${tag![0]}`);
+  ok(/numberOfLines=\{\/\\s\/\.test\(word\.translation\.trim\(\)\) \? undefined : 1\}/.test(tag![0]), `one line for a single word, phrases wrap between words: ${tag![0]}`);
+});
+
 // ═══ M. Meaning-language release policy (Phase 3A) ══════════════════════════
 // A pack is offered to users only when it is built in (the Turkish prototype)
 // or release-ready (verified status, verified pack and core licences, full
