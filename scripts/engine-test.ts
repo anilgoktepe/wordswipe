@@ -626,7 +626,7 @@ test('T5 staging CLI: new reserves ids and refuses to overwrite; validate passes
     eq(a.status, 0, `staging:new: ${a.stdout}${a.stderr}`);
     const bdir = path.join(dir, 'content', 'staging', 't5-a');
     // One staged file per active pack: es joined tr in Phase 3B.2 (content/packs/es), pt-BR in Phase 3B.2.2, fr in Phase 3B.2.3.
-    eq(fs.readdirSync(bdir).sort(), ['batch.json', 'core.csv', 'es.csv', 'fr.csv', 'pt-BR.csv', 'tr.csv'], 'batch files');
+    eq(fs.readdirSync(bdir).sort(), ['batch.json', 'core.csv', 'de.csv', 'es.csv', 'fr.csv', 'pt-BR.csv', 'tr.csv'], 'batch files');
     const top = Math.max(...committedLedger().map(r => r.id));
     const ledger = L.parseLedger(fs.readFileSync(path.join(dir, C.CORE_PATHS.ledgerCsv), 'utf8')).rows;
     eq(ledger.filter(r => r.state === 'reserved' && r.batch === 't5-a').map(r => r.id), [top + 1, top + 2, top + 3], 'reserved in the ledger');
@@ -1003,7 +1003,7 @@ test('V5 packs: every required pack must be ready for the new version with a new
   refuse(p => { p.packs = [p.packs[0], { ...p.packs[0] }]; }, /PACK/, 'a language listed twice');
   refuse(p => { p.requiredPackLangs = ['tr', 'es']; p.packs = [...p.packs, { ...p.packs[0], lang: 'es', senseIds: ['s1', 's2', 's4'] }]; }, /PACK_COVERAGE.*es.*s5/, 'a second required pack with a gap');
   // Phase 3B.2 added the draft es pack under content/packs/, Phase 3B.2.2 the draft pt-BR pack, Phase 3B.2.3 the draft fr pack, so new words now need all of them too.
-  eq(St.activePackLangs(ROOT), ['es', 'fr', 'pt-BR', 'tr'], 'the required list on disk today: es, fr, pt-BR, tr');
+  eq(St.activePackLangs(ROOT), ['de', 'es', 'fr', 'pt-BR', 'tr'], 'the required list on disk today: de, es, fr, pt-BR, tr');
 });
 
 test('V6 rollbackBatch: senses removed, ledger active→retired (rollback:<batch>), coreVersion bumped, ids never reused; ledger:check passes', () => {

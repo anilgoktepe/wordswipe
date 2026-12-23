@@ -49,6 +49,7 @@ const Lesson = require('../src/utils/activeLesson') as typeof import('../src/uti
 const Mig = require('../src/utils/progressMigration') as typeof import('../src/utils/progressMigration');
 const App = require('../src/context/AppContext') as typeof import('../src/context/AppContext');
 const MV = require('../src/utils/meaningVocab') as typeof import('../src/utils/meaningVocab');
+const PQ = require('../src/utils/practiceQuiz') as typeof import('../src/utils/practiceQuiz');
 
 const SRC = path.join(__dirname, '..', 'src');
 const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8');
@@ -392,6 +393,14 @@ test('E1 normalisation keeps meaning: Turkish I/İ, NFC, no accent or ß folding
   eq(Norm.normalizeMeaning('STRAẞE', 'de'), 'straße', 'capital ẞ');
   ok(Norm.normalizeMeaning('Straße', 'de') !== Norm.normalizeMeaning('Strasse', 'de'), 'ß not folded');
   eq(Norm.normalizeMeaning('  Cœur   de  ', 'fr'), 'cœur de', 'spaces, œ kept');
+  // Phase 3B.2.4 German: umlauts are letters, not accents; hyphen and space are not folded.
+  eq(Norm.normalizeMeaning('Gru\u0308n', 'de'), Norm.normalizeMeaning('Grün', 'de'), 'de NFD umlaut = NFC');
+  ok(Norm.normalizeMeaning('Bär', 'de') !== Norm.normalizeMeaning('Bar', 'de'), 'ä not folded to a');
+  ok(Norm.normalizeMeaning('schwül', 'de') !== Norm.normalizeMeaning('schwuel', 'de'), 'ü not folded to ue');
+  ok(Norm.normalizeMeaning('Maße', 'de') !== Norm.normalizeMeaning('Masse', 'de'), 'Maße ≠ Masse');
+  ok(Norm.normalizeMeaning('E-Mail', 'de') !== Norm.normalizeMeaning('E Mail', 'de'), 'hyphen ≠ space');
+  ok(Norm.normalizeMeaning('weit verbreitet', 'de') !== Norm.normalizeMeaning('weitverbreitet', 'de'), 'spaced ≠ compound');
+  eq(Norm.normalizeMeaning('Morgen', 'de'), Norm.normalizeMeaning('morgen', 'de'), 'case is the only German fold (noun/adverb pair = one conflict group)');
 });
 
 test('E2 conflicts are per language: house/home clash in Turkish only; time/weather in es/pt/fr only', () => {
@@ -1268,6 +1277,61 @@ test('N5 DISCARD_LESSON clears only the paused lesson: xp, word progress, goal a
   eq(rest(s1), rest(s0), 'everything else is untouched (xp, wordProgress, learned and difficult words, dailyLessonsCompleted, streak)');
   ok(run(s0, act({ type: 'DISCARD_LESSON', id: 'someone-else' })) === s0, 'another lesson id is a no-op');
   eq(run(s1, act({ type: 'START_LESSON', id: 'S3', kind: 'premium', words: Reg.getVocabulary('tr')!.slice(0, 3) })).activeLesson?.id, 'S3', 'a new lesson can start afterwards');
+});
+
+test('N6 custom words stay out of the built-in pools of every real pack: standalone quiz, quiz distractors, Word Match; My Words keeps them, one language each', () => {
+  // The real committed packs (lab door: drafts are never registered by the app) and Turkish.
+  const packs = ['de', 'es', 'fr', 'pt-BR'].map(l => require(`../src/content/packs/${l}.generated`)[`${l.replace('-', '_').toUpperCase()}_PACK`]);
+  Reg.resetRegistry();
+  for (const p of packs) eq(Reg.registerPack(p, { allowUnreleased: true }).ok, true, `${p.lang} registered in the lab`);
+  const langs = ['tr', ...packs.map(p => p.lang)] as const;
+  const levels = ['easy', 'medium', 'hard'] as const;
+  // Per language: a custom word of every level, and one that duplicates a built-in English word.
+  let nextId = 3000001;
+  const customs: Word[] = langs.flatMap(lang => [
+    ...levels.map(level => ({ id: nextId++, word: `zzcustom ${lang} ${level}`, translation: `zzmeaning ${lang} ${level}`, example: '', level, source: 'custom', addedAt: 1, meaningLang: lang } as Word)),
+    { id: nextId++, word: Reg.getVocabulary(lang as never)![0].word, translation: `zzduplicate ${lang}`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: lang } as Word,
+  ]);
+  const customIds = new Set(customs.map(w => w.id));
+  const customText = (s: string) => /^zz(custom|meaning|duplicate)/.test(s);
+  for (const lang of langs) {
+    const builtIn = MV.vocabularyFor(lang);
+    ok(builtIn.length === 1000 && builtIn.every(w => !customIds.has(w.id) && w.source !== 'custom'), `${lang}: vocabularyFor is the 1000 built-in words only`);
+    const session = MV.sessionPool(lang, customs);
+    ok(session.some(w => customIds.has(w.id)), `${lang}: the session pool does carry this language's custom words (precondition)`);
+    for (const level of levels) {
+      const levelWords = builtIn.filter(w => w.level === level);
+      // Standalone quiz (Home / Results): the whole level, even when handed the mixed pool.
+      for (const src of [builtIn, session]) {
+        const picked = PQ.pickPracticeWords(src, { level, wordProgress: {}, rng: Quiz.mulberry32(1), size: 5000 });
+        eq(picked.filter(w => customIds.has(w.id)).length, 0, `${lang} ${level}: standalone quiz picks no custom word (${src === session ? 'session' : 'built-in'} pool)`);
+      }
+      eq(PQ.pickPracticeWords(builtIn, { level, wordProgress: {}, rng: Quiz.mulberry32(1), size: 5000 }).length, levelWords.length, `${lang} ${level}: the whole level is reachable`);
+      // Quiz distractors (QuizScreen): every built-in word of the level, both directions.
+      for (const direction of ['term-meaning', 'meaning-term'] as const) {
+        const qs = Quiz.generateQuiz(levelWords, level, levelWords, { rng: Quiz.mulberry32(7), directionFor: () => direction, fallbackPool: builtIn });
+        eq(qs.length, levelWords.length, `${lang} ${level} ${direction}: one question per word`);
+        eq(qs.filter(q => q.options.some(customText)).length, 0, `${lang} ${level} ${direction}: no custom option`);
+      }
+      // Word Match (normal): rounds from the built-in words of the level.
+      for (let seed = 1; seed <= 50; seed++) {
+        const r = Match.buildRound(levelWords, { size: 6, seed });
+        ok(!!r && r.pairs.every(p => !customIds.has(p.id) && !customText(p.meaning)), `${lang} ${level} seed ${seed}: Word Match round has no custom pair`);
+      }
+    }
+    // My Words: only this language's custom words, and a quiz started there still works.
+    const mine = MV.customWordsIn(customs, lang);
+    eq(mine.map(w => w.meaningLang), [lang, lang, lang, lang], `${lang}: My Words holds only its own four custom words`);
+    const session2 = PQ.pickCustomSession(mine, [], 10);
+    eq(session2.length, 4, `${lang}: a My Words session takes its custom words`);
+    const myQs = Quiz.generateQuiz(session2, 'easy', builtIn.filter(w => w.level === 'easy'), { rng: Quiz.mulberry32(3), fallbackPool: builtIn });
+    eq(myQs.map(q => q.word.id).sort(), session2.map(w => w.id).sort(), `${lang}: the My Words quiz asks every custom word`);
+  }
+  // The screens use those pools (the selection is inline, so the source is checked).
+  ok(/pickPracticeWords\(vocabulary,/.test(read('screens/HomeScreen.tsx')) && /pickPracticeWords\(vocabulary,/.test(read('screens/ResultsScreen.tsx')), 'Home and Results start the standalone quiz from the built-in vocabulary');
+  ok(/:\s*vocabulary\.filter\(w => w\.level ===/.test(read('screens/WordMatchScreen.tsx')), 'Word Match (not "mine") draws from the built-in vocabulary');
+  ok(/const langPool = vocabularyFor\(sessionLang\)/.test(read('screens/QuizScreen.tsx')), 'quiz distractors come from the built-in vocabulary');
+  Reg.resetRegistry();
 });
 
 // ─── Report ──────────────────────────────────────────────────────────────────
