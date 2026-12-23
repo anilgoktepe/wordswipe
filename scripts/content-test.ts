@@ -17,6 +17,7 @@ import { execFileSync, spawnSync } from 'child_process';
 
 import * as P from './lib/packPipeline';
 import { checkPackWithEngines } from './lib/packEngineCheck';
+import * as B from './lib/packBatch';
 import { forbiddenInProduction, productionGraph } from './lib/productionGraph';
 import { createHash } from 'crypto';
 import type { Issue, PackMeta, SenseRow } from './lib/packPipeline';
@@ -1162,6 +1163,107 @@ test('R5 checkPackWithEngines: the fixture packs are fine; a pool that cannot ma
   const unregistrable = wrong(p => ({ ...p, coreVersion: 'OLD' }));
   ok(unregistrable.length === 1 && /register/i.test(unregistrable[0]), `stale pack: ${JSON.stringify(unregistrable)}`);
   eq(Reg.offeredMeaningLangs(), ['tr'], 'the helper leaves the registry as it found it');
+});
+
+// ═══ S. pack:batch — batch production tools (Phase 3B.2.4) ═══════════════════════
+
+const CORE_CSV_TEXT = fs.readFileSync(path.join(ROOT, 'content', 'core', 'senses.csv'), 'utf8');
+const throwsLike = (fn: () => unknown, re: RegExp, label: string) => {
+  try { fn(); } catch (e) { ok(re.test(String((e as Error).message)), `${label}: wrong error ${(e as Error).message}`); return; }
+  throw new Error(`${label}: did not throw`);
+};
+
+test('S1 pack:batch split: canonical pack order in batches of 200, English sense only (id, lemma, POS, core gloss, example)', () => {
+  const tpl = P.templateFor('de');
+  const batches = B.splitBatches(tpl.csv, CORE_CSV_TEXT, 200);
+  eq(batches.length, 5, 'five batches');
+  const lines = batches.map(b => b.trimEnd().split('\n'));
+  eq(lines.map(l => l.length), [200, 200, 200, 200, 200], 'two hundred each');
+  eq(lines.flat().map(l => l.split('\t')[0]), tpl.rows.map(r => r.senseId), 'pack order, nothing lost or repeated');
+  const gloss = new Map(P.parseCsv(CORE_CSV_TEXT).slice(1).map(r => [`s${r[0]}`, r[3]]));
+  for (const l of lines.flat()) {
+    const c = l.split('\t');
+    eq(c.length, 5, `${c[0]} columns`);
+    eq(c[3], gloss.get(c[0]), `${c[0]} gloss from core`);
+  }
+  ok(!lines.flat().some(l => /\t(ev|casa|maison)\b/.test(l)), 'no meaning of another pack leaks into the input');
+});
+
+function miniPack(n = 3): { csv: string; ids: string[]; inTsv: string } {
+  const tpl = P.templateFor('de');
+  const table = P.parseCsv(tpl.csv).slice(0, n + 1);
+  const inTsv = B.splitBatches(P.toCsv(table), CORE_CSV_TEXT, 200)[0];
+  return { csv: P.toCsv(table), ids: table.slice(1).map(r => r[0]), inTsv };
+}
+const col = (csv: string, id: string, name: string) => { const t = P.parseCsv(csv); return t.find(r => r[0] === id)![t[0].indexOf(name)]; };
+
+test('S2 pack:batch apply: fills meaning, example and source; rejects wrong order, missing, extra, duplicate, column count and spacing', () => {
+  const m = miniPack();
+  const out = m.ids.map((id, i) => `${id}\tWort${i}\tDas ist Satz ${i}.`).join('\n');
+  const r = B.applyBatch(m.csv, m.inTsv, out, { lang: 'de', source: 'claude-de-2026-12' });
+  eq([r.applied, r.filled, r.total], [3, 3, 3], 'counts');
+  eq([col(r.csv, m.ids[1], 'meaning'), col(r.csv, m.ids[1], 'exampleTranslation'), col(r.csv, m.ids[1], 'source')], ['Wort1', 'Das ist Satz 1.', 'claude-de-2026-12'], 'row filled');
+  const lines = out.split('\n');
+  throwsLike(() => B.applyBatch(m.csv, m.inTsv, [lines[1], lines[0], lines[2]].join('\n'), { lang: 'de', source: 'x' }), /want/, 'order');
+  throwsLike(() => B.applyBatch(m.csv, m.inTsv, lines.slice(0, 2).join('\n'), { lang: 'de', source: 'x' }), /rows/, 'missing');
+  throwsLike(() => B.applyBatch(m.csv, m.inTsv, [...lines, lines[0]].join('\n'), { lang: 'de', source: 'x' }), /rows/, 'extra');
+  throwsLike(() => B.applyBatch(m.csv, m.inTsv, [lines[0], lines[0], lines[2]].join('\n'), { lang: 'de', source: 'x' }), /want|duplicate/, 'duplicate');
+  throwsLike(() => B.applyBatch(m.csv, m.inTsv, [lines[0], `${m.ids[1]}\tWort`, lines[2]].join('\n'), { lang: 'de', source: 'x' }), /columns/, 'columns');
+  throwsLike(() => B.applyBatch(m.csv, m.inTsv, [lines[0], `${m.ids[1]}\tWort  eins\tSatz.`, lines[2]].join('\n'), { lang: 'de', source: 'x' }), /spacing/, 'double space');
+  throwsLike(() => B.applyBatch(m.csv, m.inTsv, [lines[0], `${m.ids[1]}\t\tSatz.`, lines[2]].join('\n'), { lang: 'de', source: 'x' }), /empty/, 'empty');
+  eq(col(m.csv, m.ids[1], 'meaning'), '', 'a rejected batch changes nothing');
+});
+
+test('S3 pack:batch typography: NFC for every language; U+202F before ? ! ; : only in fr; German ß, ẞ and umlauts kept', () => {
+  eq(B.typography('de', 'Gru\u0308n'), 'Grün', 'NFD umlaut → NFC');
+  eq(B.typography('de', 'Wie geht\u2019s?'), "Wie geht's?", 'curly apostrophe → ASCII, no space before ?');
+  eq(B.typography('de', 'Straße GROẞ'), 'Straße GROẞ', 'ß and ẞ kept');
+  eq(B.typography('fr', 'Vraiment ?'), 'Vraiment\u202F?', 'fr narrow no-break space');
+  eq(B.typography('es', '¿Qué ?'), '¿Qué ?', 'no French rule outside fr');
+});
+
+test('S4 pack:batch fix: a meaning fix moves the source to the review id; an example fix records its source in notes once; bad lines are refused', () => {
+  const m = miniPack();
+  const filled = B.applyBatch(m.csv, m.inTsv, m.ids.map((id, i) => `${id}\tWort${i}\tSatz ${i}.`).join('\n'), { lang: 'de', source: 'claude-de-2026-12' }).csv;
+  const fix = [`${m.ids[0]}\tmeaning\tBegriff\treview FIX: wrong sense`, `${m.ids[1]}\texample\tNeuer Satz.\treview MINOR: word order`].join('\n');
+  const r = B.applyFixes(filled, fix, { lang: 'de', reviewSource: 'review-de-2026-12' });
+  eq(r.applied, 2, 'two fixes');
+  eq([col(r.csv, m.ids[0], 'meaning'), col(r.csv, m.ids[0], 'source')], ['Begriff', 'review-de-2026-12'], 'meaning fix');
+  eq([col(r.csv, m.ids[1], 'exampleTranslation'), col(r.csv, m.ids[1], 'source')], ['Neuer Satz.', 'claude-de-2026-12'], 'example fix keeps the row source');
+  eq(col(r.csv, m.ids[1], 'notes'), 'exampleTranslation source: review-de-2026-12; review MINOR: word order', 'example provenance');
+  eq(col(B.applyFixes(r.csv, fix, { lang: 'de', reviewSource: 'review-de-2026-12' }).csv, m.ids[1], 'notes'), col(r.csv, m.ids[1], 'notes'), 'note not repeated');
+  throwsLike(() => B.applyFixes(filled, 's99999\tmeaning\tX\tn', { lang: 'de', reviewSource: 'r' }), /unknown/, 'unknown id');
+  throwsLike(() => B.applyFixes(filled, `${m.ids[0]}\tsource\tX\tn`, { lang: 'de', reviewSource: 'r' }), /field/, 'bad field');
+});
+
+test('S5 pack:batch sheet: priorities fixed > open > shared > false friend > routine; case-folded shared groups; AI verdicts counted; never claims human review', () => {
+  const m = miniPack(5);
+  const out = m.ids.map((id, i) => `${id}\t${['Haus', 'haus', 'Zeit', 'also', 'Weg'][i]}\tSatz ${i}.`).join('\n');
+  const pack = B.applyBatch(m.csv, m.inTsv, out, { lang: 'de', source: 'g' }).csv;
+  const sheet = B.buildReviewSheet({
+    lang: 'de', langName: 'German', packVersion: 'de-draft.0', styleFile: 'de-style.md', phase: 'Phase 3B.2.4', date: '2026-12-23',
+    packCsv: pack, coreCsv: CORE_CSV_TEXT,
+    reviews: [`${m.ids[2]}\tMINOR\texample\tx\tstiff`],
+    fixes: [`${m.ids[4]}\texample\tNeu.\tFIX`],
+    human: { [m.ids[3]]: 'also = so/therefore, not "also"' },
+    falseFriends: [m.ids[3], m.ids[4]],
+  });
+  const rows = P.parseCsv(sheet.csv);
+  const pr = new Map(rows.slice(1).map(r => [r[rows[0].indexOf('senseId')], r[0]]));
+  eq([m.ids[4], m.ids[2], m.ids[3], m.ids[0], m.ids[1]].map(id => pr.get(id)), ['1-fixed', '2-open', '2-open', '3-shared-meaning', '3-shared-meaning'], 'priorities');
+  eq(rows.slice(1).map(r => r[0]), [...rows.slice(1).map(r => r[0])].sort(), 'sorted by priority');
+  ok(sheet.md.includes('No row has human review'), 'no human-review claim');
+  ok(/ok 4, minor 1, fix 0, reject 0/.test(sheet.md), `verdict counts: ${sheet.md.match(/AI review verdicts[^\n]*/)?.[0]}`);
+  ok(/\| haus \| s\d+, s\d+ \|/.test(sheet.md), 'shared group is case-folded');
+});
+
+test('S6 pack:batch CLI: usage, unknown command, bad language code and a missing pack exit 1 without writing', () => {
+  const before = fs.readFileSync(path.join(ROOT, 'content', 'packs', 'fr', 'senses.csv'), 'utf8');
+  for (const args of [[], ['nope', 'fr'], ['split', '../fr', '/tmp/x'], ['split', 'xx', '/tmp/x'], ['apply', 'fr', '/nonexistent/in', '/nonexistent/out', '--source', 's']]) {
+    const r = spawnSync('npx', ['tsx', path.join(ROOT, 'scripts', 'pack-batch.ts'), ...args], { cwd: ROOT, encoding: 'utf8' });
+    eq(r.status, 1, `exit for ${JSON.stringify(args)}`);
+  }
+  eq(fs.readFileSync(path.join(ROOT, 'content', 'packs', 'fr', 'senses.csv'), 'utf8'), before, 'fr pack untouched');
 });
 
 // ═══ Summary ═══════════════════════════════════════════════════════════════════
