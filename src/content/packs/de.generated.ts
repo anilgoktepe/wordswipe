@@ -4,9 +4,9 @@
 // Change the authoring files and run it again; --check fails when this file drifts.
 //
 //   source dir   content/packs/de
-//   meta.json    sha256 86d0908e05792e77ea5ea097f6c0de440d65175d96297826ce32b71f73df0c74
-//   senses.csv   sha256 23f03f592216f3e90201134543d60641e6b6984f1e26af7a79b5dcf50fe1cfeb
-//   packVersion  de-draft.0
+//   meta.json    sha256 ef13df2193fe1933afba5a0ec5e28f42e759663f4bb3e079c7491a107b038814
+//   senses.csv   sha256 648e70b4c08afcbfc82b4de3cc4fbab4c799b874bab36677cb6b0b07476fdc67
+//   packVersion  de-draft.1
 //   coreVersion  3
 //   status       draft
 //
@@ -18,11 +18,11 @@ import type { LanguagePack } from '../types';
 export const DE_PACK: LanguagePack = {
   format: 1,
   lang: "de",
-  packVersion: "de-draft.0",
+  packVersion: "de-draft.1",
   coreVersion: "3",
   status: "draft",
   source: {
-    name: "German meanings and example translations: written by Claude Opus 5.5 in Claude Code (2026-12-23) in five batches of 200 from the English core 3 sense only; each batch independently AI-reviewed by Claude Sonnet 5.5 in a separate context; coordinator fixes by Claude Opus 5.5; every changed row re-read by the coordinator (the reviewer's re-check pass was not row by row). AI-reviewed only, not human-reviewed",
+    name: "German meanings and example translations: written by Claude Opus 5.5 in Claude Code (2026-12-23) in five batches of 200 from the English core 3 sense only; each batch independently AI-reviewed by Claude Sonnet 5.5 in a separate context; coordinator fixes by Claude Opus 5.5; every changed row re-read by the coordinator (the reviewer's re-check pass was not row by row). AI-reviewed only, not human-reviewed; Phase 3C.1: 7 example translations corrected after an independent row-by-row AI re-review of the 53 fixed rows (content/packs/de/changes.csv)",
     licence: null,
     licenceStatus: "unverified",
   },
@@ -440,7 +440,7 @@ export const DE_PACK: LanguagePack = {
     { senseId: "s165", meaning: "Partner", exampleTranslation: "Die beiden Unternehmen vereinbarten, bei dem neuen Projekt als gleichberechtigte Partner zusammenzuarbeiten." },
     { senseId: "s166", meaning: "Projekt", exampleTranslation: "Das Team schloss das Projekt zwei Wochen früher als geplant und unter dem Budget ab." },
     { senseId: "s167", meaning: "Nachfrage", exampleTranslation: "Die starke Nachfrage der Verbraucher veranlasste das Unternehmen, seine Produktionskapazität zu verdoppeln." },
-    { senseId: "s168", meaning: "Vorrat", exampleTranslation: "Während des Engpasses fiel es dem Unternehmen schwer, einen ausreichenden Vorrat an Teilen zu halten." },
+    { senseId: "s168", meaning: "Vorrat", exampleTranslation: "Während des Engpasses fiel es dem Unternehmen schwer, einen ausreichenden Vorrat an Teilen vorzuhalten." },
     { senseId: "s169", meaning: "organisieren", exampleTranslation: "Sie hat sich freiwillig gemeldet, dieses Jahr die jährliche Mitarbeiterveranstaltung der Firma zu organisieren." },
     { senseId: "s170", meaning: "kommunizieren", exampleTranslation: "Es ist wichtig, offen mit deinem Vorgesetzten zu kommunizieren, wenn du ein Problem hast." },
     { senseId: "s171", meaning: "Fortschritt", exampleTranslation: "Ihr Lehrer war mit den schnellen Fortschritten zufrieden, die sie in nur einem Halbjahr gemacht hatte." },
@@ -458,7 +458,7 @@ export const DE_PACK: LanguagePack = {
     { senseId: "s183", meaning: "möglich", exampleTranslation: "Ist es möglich, den Termin auf einen späteren Zeitpunkt in dieser Woche zu verschieben?" },
     { senseId: "s184", meaning: "schwierig", exampleTranslation: "Im lauten Café war es schwierig, sich zu konzentrieren, also ging sie in die Bibliothek." },
     { senseId: "s185", meaning: "anders", exampleTranslation: "In einer großen Stadt zu leben ist ganz anders, als in einer Kleinstadt auf dem Land aufzuwachsen." },
-    { senseId: "s186", meaning: "häufig", exampleTranslation: "Zu vergessen, die Arbeit zu speichern, bevor man ein Dokument schließt, ist ein sehr häufiger Fehler." },
+    { senseId: "s186", meaning: "häufig", exampleTranslation: "Ein sehr häufiger Fehler ist es, vor dem Schließen eines Dokuments das Speichern zu vergessen." },
     { senseId: "s187", meaning: "allgemein", exampleTranslation: "Die allgemeine Regel lautet, mindestens zwei Stunden vor dem Abflug am Flughafen zu sein." },
     { senseId: "s188", meaning: "genau", exampleTranslation: "Der Arzt bat sie, die genaue Stelle und die Stärke der Schmerzen zu beschreiben." },
     { senseId: "s189", meaning: "beliebt", exampleTranslation: "Das Restaurant wurde sehr beliebt, nachdem es in einer bekannten Gastronomiezeitschrift vorgestellt worden war." },
@@ -636,7 +636,7 @@ export const DE_PACK: LanguagePack = {
     { senseId: "s702", meaning: "eventuell", exampleTranslation: "Eventuell sollten wir das Hotel jetzt buchen, bevor alle Zimmer vergeben sind." },
     { senseId: "s703", meaning: "Kosten", exampleTranslation: "Die Kosten für die Miete eines Büros in der Innenstadt sind sehr hoch." },
     { senseId: "s707", meaning: "öffentlich", exampleTranslation: "Die Bibliothek ist öffentlich, sodass jeder sie kostenlos nutzen kann." },
-    { senseId: "s708", meaning: "Halbjahr", exampleTranslation: "Das Halbjahr im Herbst beginnt am ersten Montag im September." },
+    { senseId: "s708", meaning: "Halbjahr", exampleTranslation: "Das erste Halbjahr beginnt im Herbst, am ersten Montag im September." },
     { senseId: "s709", meaning: "vorstellen", exampleTranslation: "Sie wird dem Team am Freitag ihre Forschungsergebnisse vorstellen." },
     { senseId: "s710", meaning: "Sorge", exampleTranslation: "Der Arzt äußerte Sorge über den hohen Blutdruck des Patienten." },
     { senseId: "s711", meaning: "Produkt", exampleTranslation: "Das Unternehmen brachte ein neues Produkt auf den Markt, das online schnell beliebt wurde." },
@@ -654,7 +654,7 @@ export const DE_PACK: LanguagePack = {
     { senseId: "s735", meaning: "echt", exampleTranslation: "Allein in eine neue Stadt zu ziehen, war für ihr soziales Leben eine echte Herausforderung." },
     { senseId: "s736", meaning: "imstande", exampleTranslation: "Mit dieser Software bist du imstande, Fotos auf deinem Handy schnell zu bearbeiten." },
     { senseId: "s737", meaning: "bedeutend", exampleTranslation: "Das Unternehmen traf eine bedeutende Entscheidung, auf den europäischen Markt zu expandieren." },
-    { senseId: "s738", meaning: "individuell", exampleTranslation: "Der Lehrer gab jedem Schüler nach der Prüfung individuelles Feedback." },
+    { senseId: "s738", meaning: "individuell", exampleTranslation: "Der Lehrer gab jedem Schüler nach der Prüfung eine individuelle Rückmeldung." },
     { senseId: "s739", meaning: "menschlich", exampleTranslation: "Regelmäßiger Schlaf ist für die menschliche Gesundheit und das seelische Wohlbefinden unerlässlich." },
     { senseId: "s740", meaning: "sonst", exampleTranslation: "Wenn du keine Pizza willst, was möchtest du sonst zum Abendessen?" },
     { senseId: "s741", meaning: "Sprache", exampleTranslation: "Eine neue Sprache zu lernen braucht Zeit, eröffnet aber viele berufliche Möglichkeiten." },
@@ -700,7 +700,7 @@ export const DE_PACK: LanguagePack = {
     { senseId: "s791", meaning: "ausländisch", exampleTranslation: "Ausländische Studenten an der Universität kennenzulernen, öffnete ihr die Augen für viele verschiedene Kulturen." },
     { senseId: "s792", meaning: "ehemalig", exampleTranslation: "Ihr ehemaliger Kollege rief an, um ihr zu ihrem neuen Job und ihrer Beförderung zu gratulieren." },
     { senseId: "s794", meaning: "sich konzentrieren", exampleTranslation: "Das Entwicklungsteam beschloss, sich auf die Behebung von Fehlern zu konzentrieren, bevor es neue Funktionen veröffentlicht." },
-    { senseId: "s796", meaning: "sich bewerben", exampleTranslation: "Studenten können sich vor März über das Onlineformular für das Stipendium bewerben." },
+    { senseId: "s796", meaning: "sich bewerben", exampleTranslation: "Studenten können sich vor März für das Stipendium bewerben, indem sie das Onlineformular ausfüllen." },
     { senseId: "s797", meaning: "betreuen", exampleTranslation: "Das Unternehmen betreut Kunden in mehr als vierzig Ländern weltweit." },
     { senseId: "s798", meaning: "Sicherheit", exampleTranslation: "Starke und einzigartige Passwörter sind für den Schutz deiner Sicherheit im Internet unerlässlich." },
     { senseId: "s799", meaning: "Daten", exampleTranslation: "Alle von der App erfassten Daten werden verschlüsselt und auf einem sicheren Server gespeichert." },
@@ -887,7 +887,7 @@ export const DE_PACK: LanguagePack = {
     { senseId: "s219", meaning: "fortwährend", exampleTranslation: "Das Leben unter fortwährendem Druck bei der Arbeit führte schließlich zu einem schweren Burn-out." },
     { senseId: "s220", meaning: "widerstandsfähig", exampleTranslation: "Sie erwies sich als bemerkenswert widerstandsfähig, nachdem sie ihren Job verloren und ihre Karriere von Grund auf neu aufgebaut hatte." },
     { senseId: "s221", meaning: "tiefgreifend", exampleTranslation: "Das Auslandsstudium hatte eine tiefgreifende Wirkung auf ihr Verständnis verschiedener Kulturen." },
-    { senseId: "s222", meaning: "Ehrgeiz", exampleTranslation: "Sein Ehrgeiz, Chirurg zu werden, hielt ihn sechs Jahre Medizinstudium hindurch konzentriert." },
+    { senseId: "s222", meaning: "Ehrgeiz", exampleTranslation: "Sein Ehrgeiz, Chirurg zu werden, ließ ihn während des sechsjährigen Medizinstudiums konzentriert bleiben." },
     { senseId: "s223", meaning: "schlüssig", exampleTranslation: "Der Vorschlag war gut strukturiert und schlüssig, sodass der Vorstand ihn leicht bewerten konnte." },
     { senseId: "s224", meaning: "Dilemma", exampleTranslation: "Sie steckte in einem echten Dilemma, als ihre beiden besten Freunde sie baten, Partei zu ergreifen." },
     { senseId: "s225", meaning: "prägnant", exampleTranslation: "Der Redakteur bat den Autor, den Artikel prägnanter zu fassen, ohne wichtige Details zu verlieren." },
@@ -910,7 +910,7 @@ export const DE_PACK: LanguagePack = {
     { senseId: "s242", meaning: "darstellen", exampleTranslation: "Die Weitergabe persönlicher Patientendaten ohne Einwilligung stellt einen schweren Verstoß gegen den Datenschutz dar." },
     { senseId: "s243", meaning: "umstritten", exampleTranslation: "Die neue Schuluniformregel war umstritten und löste unter den Eltern eine hitzige Debatte aus." },
     { senseId: "s244", meaning: "veraltet", exampleTranslation: "Papierkarten sind fast veraltet, seit alle ihr Handy nutzen, um sich den Weg zeigen zu lassen." },
-    { senseId: "s245", meaning: "verständlich", exampleTranslation: "Dank ihrer verständlichen Erklärung der komplexen Theorie konnten alle sie leicht nachvollziehen." },
+    { senseId: "s245", meaning: "verständlich", exampleTranslation: "Dank ihrer verständlichen Erklärung konnten alle die komplexe Theorie leicht nachvollziehen." },
     { senseId: "s246", meaning: "einschüchternd", exampleTranslation: "Zum ersten Mal allein in ein fremdes Land zu ziehen, kann sich äußerst einschüchternd anfühlen." },
     { senseId: "s247", meaning: "filigran", exampleTranslation: "Die Uhr hat einen filigranen Mechanismus mit Dutzenden winziger beweglicher Teile." },
     { senseId: "s248", meaning: "Redegewandtheit", exampleTranslation: "Die Redegewandtheit der Anwältin vor Gericht half, die Geschworenen von der Unschuld ihres Mandanten zu überzeugen." },

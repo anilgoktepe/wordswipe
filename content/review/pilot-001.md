@@ -643,7 +643,7 @@ Standards: `docs/content-standards.md`. Checks per row: one sense; gloss, exampl
 - state: `generated` · level easy · CEFR A2 (ai-estimate, approximate)
 - gloss: to have a different opinion from someone else
 - example: My brother and I often disagree about which movie to watch on Friday nights.
-- de: **anderer Meinung sein** — Mein Bruder und ich sind oft unterschiedlicher Meinung darüber, welchen Film wir am Freitagabend schauen.
+- de: **anderer Meinung sein** — Mein Bruder und ich sind freitagabends oft unterschiedlicher Meinung darüber, welchen Film wir sehen.
 - es: **estar en desacuerdo** — Mi hermano y yo a menudo estamos en desacuerdo sobre qué película ver los viernes por la noche.
 - fr: **être en désaccord** — Mon frère et moi sommes souvent en désaccord sur le film à regarder le vendredi soir.
 - pt-BR: **discordar** — Meu irmão e eu muitas vezes discordamos sobre qual filme assistir nas sextas à noite.
