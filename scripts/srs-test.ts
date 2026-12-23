@@ -1240,6 +1240,17 @@ test('Q16 [criterion 21]: an empty word pool is safe everywhere', () => {
   eq(Queue.buildReviewQueue(pool(3), {}, { now: now(), cap: 5 }).mode, 'none', 'words never answered');
 });
 
+test('Q17 [3C.1]: a custom word and the built-in word with the same English text are two words — queue, difficult list and lesson pool keep both', () => {
+  // Phase 3C.1: a normal lesson teaches the built-in word, My Words the custom one; each
+  // has progress of its own, so the selectors work by id and never merge the pair by text.
+  const builtIn = word(1, { word: 'apple' });
+  const custom  = word(900001, { word: ' Apple ', source: 'custom' });
+  const wpm = Object.fromEntries([due(1, { isDifficult: true }), due(900001, { isDifficult: true })]);
+  eq(Queue.buildReviewQueue([builtIn, custom], wpm, { now: T0, cap: 5 }).words.map(w => w.id).sort((a, b) => a - b).join(','), '1,900001', 'Tekrar Et reviews both');
+  eq(Queue.selectDifficultWords([builtIn, custom], wpm, T0).map(w => w.id).sort((a, b) => a - b).join(','), '1,900001', 'Zorlandıklarım keeps both');
+  eq(lesson([builtIn, custom], {}).join(','), '1,900001', 'the selector itself keeps both (the pool decides what a lesson may hold)');
+});
+
 // ═══ S. Sentence Builder → SRS (criteria 14, 15) ═════════════════════════════
 // SentenceBuilderScreen dispatches exactly sentenceSrsAction(decideSentenceReward(…)).
 

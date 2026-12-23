@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "lang": "de",
+  "packVersion": "de-fixture.1",
+  "coreVersion": "3",
+  "status": "fixture",
+  "source": {
+    "name": "WordSwipe engineering test fixture (not language-reviewed)",
+    "licence": "test-only, not for release",
+    "licenceStatus": "unverified"
+  },
+  "sources": {
+    "fixture": {
+      "name": "WordSwipe engineering test fixture (not language-reviewed)",
+      "licence": "test-only, not for release",
+      "licenceStatus": "unverified",
+      "method": "fixture"
+    }
+  }
+}

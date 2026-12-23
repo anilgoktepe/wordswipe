@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   FlatList,
   TouchableOpacity,
   Alert,
-  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Speech from 'expo-speech';
@@ -22,9 +21,8 @@ import { getUiLang, t, tn } from '../i18n/strings';
 import { LANGUAGE_NAMES, langBadge, wordMeaningLang, type MeaningLang } from '../i18n/languages';
 import { useVocabulary } from '../hooks/useVocabulary';
 import { customWordsIn } from '../utils/meaningVocab';
-
-// Same threshold as Home: from here the practice buttons stack, one per row.
-const COMPACT_FONT_SCALE = 1.35;
+import { useTextWidths, useRevealAfterMeasure } from '../hooks/useTextWidths';
+import { rowFits, MY_WORDS_BUTTON_CHROME, FIXED_COPY_MAX_SCALE } from '../utils/textFit';
 
 interface Props {
   navigation: any;
@@ -53,7 +51,17 @@ function WordCard({
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleRow}>
-          <Text style={[styles.wordEn, { color: theme.text }]}>{word.word}</Text>
+          {/* A one-word label keeps one line and fits its card; a phrase wraps
+              between words.  Capped at 2x (Phase 3C.1: "xenop/hobia" at AXXXL). */}
+          <Text
+            maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE}
+            numberOfLines={/\s/.test(word.word.trim()) ? undefined : 1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+            style={[styles.wordEn, { color: theme.text }]}
+          >
+            {word.word}
+          </Text>
           {otherLang ? (
             <View
               style={[styles.langTag, { backgroundColor: theme.surfaceSecondary }]}
@@ -67,36 +75,48 @@ function WordCard({
             </View>
           ) : null}
         </View>
-        <TouchableOpacity
-          onPress={() => {
-            Speech.stop();
-            Speech.speak(word.word, { language: 'en-US', rate: 0.85 });
-          }}
-          style={styles.deleteBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('myWords.listen', { word: word.word })}
-        >
-          <Ionicons name="volume-medium-outline" size={20} color={theme.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={onEdit}
-          style={styles.deleteBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('myWords.editA11y', { word: word.word })}
-        >
-          <Ionicons name="create-outline" size={20} color={theme.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={onDelete}
-          style={styles.deleteBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('myWords.deleteA11y', { word: word.word })}
-        >
-          <Ionicons name="trash-outline" size={20} color={theme.textSecondary} />
-        </TouchableOpacity>
+        {/* May wrap below a phrase too wide to share the row (cardHeader flexWrap);
+            a single word instead fits its row by shrinking (above). */}
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            onPress={() => {
+              Speech.stop();
+              Speech.speak(word.word, { language: 'en-US', rate: 0.85 });
+            }}
+            style={styles.deleteBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('myWords.listen', { word: word.word })}
+          >
+            <Ionicons name="volume-medium-outline" size={20} color={theme.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={onEdit}
+            style={styles.deleteBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('myWords.editA11y', { word: word.word })}
+          >
+            <Ionicons name="create-outline" size={20} color={theme.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={onDelete}
+            style={styles.deleteBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('myWords.deleteA11y', { word: word.word })}
+          >
+            <Ionicons name="trash-outline" size={20} color={theme.textSecondary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <Text style={[styles.wordTr, { color: theme.textSecondary }]}>{word.translation}</Text>
+      <Text
+        maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE}
+        numberOfLines={/\s/.test(word.translation.trim()) ? undefined : 1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.5}
+        style={[styles.wordTr, { color: theme.textSecondary }]}
+      >
+        {word.translation}
+      </Text>
 
       {word.example ? (
         <Text style={[styles.example, { color: theme.textSecondary }]} numberOfLines={2}>
@@ -110,8 +130,6 @@ function WordCard({
 
 export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   const { state, dispatch } = useApp();
-  const { fontScale } = useWindowDimensions();
-  const playBtnStyle = fontScale >= COMPACT_FONT_SCALE ? styles.playBtnStacked : styles.playBtn;
   const theme = getTheme(state.darkMode);
   const isPremium = state.isPremium;
 
@@ -131,6 +149,18 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
     dispatch({ type: 'MARK_CUSTOM_PRACTICED', wordIds: picked.map(w => w.id) });
     return picked;
   };
+
+  // The three practice buttons share a row only when each measured label fits
+  // a third of it on one line; otherwise one per row ("Kartla/r" broke on an
+  // iPhone SE at the default text size, and a longer translation can too).
+  const playLabels = [t('myWords.flashcard'), t('myWords.quiz'), t('myWords.match')];
+  const playWidths = useTextWidths(playLabels, styles.playLabelMeasure, { whole: true });
+  const [playRowWidth, setPlayRowWidth] = useState(0);
+  const measuredPlay = playWidths.measured(playLabels);
+  const playReady = measuredPlay !== null && playRowWidth > 0;
+  const playVisible = useRevealAfterMeasure(playReady, playLabels.join('|'), sorted.length > 0);
+  const playInRow = playReady && rowFits(measuredPlay!, playRowWidth, playLabels.length, spacing.sm, MY_WORDS_BUTTON_CHROME);
+  const playBtnStyle = playInRow ? styles.playBtn : styles.playBtnStacked;
 
   const handleStartCustomSession = () => {
     dispatch({ type: 'SET_SESSION_WORDS', words: sessionWords() });
@@ -172,7 +202,13 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
           {t('myWords.noneInLang', { lang: langName })}
         </Text>
       ) : (
-        <View style={styles.playRow}>
+        <View
+          style={[styles.playRow, { opacity: playVisible ? 1 : 0 }]}
+          // Restyling mounted buttons from stacked to the row basis kept them
+          // at full width on device; a fresh row lays out like a first mount.
+          key={playInRow ? 'row' : 'stack'}
+          onLayout={e => setPlayRowWidth(e.nativeEvent.layout.width)}
+        >
           <Button
             title={t('myWords.flashcard')}
             onPress={handleCustomCards}
@@ -218,8 +254,8 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   const listEmpty = (
     <View style={styles.empty}>
       <Ionicons name="bookmark-outline" size={48} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-      <Text style={[styles.emptyTitle, { color: theme.text }]}>{t('myWords.emptyTitle')}</Text>
-      <Text style={[styles.emptyDesc, { color: theme.textSecondary }]}>
+      <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.emptyTitle, { color: theme.text }]}>{t('myWords.emptyTitle')}</Text>
+      <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.emptyDesc, { color: theme.textSecondary }]}>
         {t('myWords.emptyDesc1')}{'\n'}
         {t('myWords.emptyDesc2')}
       </Text>
@@ -228,6 +264,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
         onPress={() => navigation.navigate('AddWord')}
         theme={theme}
         size="lg"
+        maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE}
         icon={<Ionicons name="add-circle-outline" size={20} color={theme.onPrimary} />}
       />
     </View>
@@ -266,6 +303,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
           />
         )}
       />
+      {playWidths.measurer}
     </SafeAreaView>
   );
 };
@@ -293,14 +331,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
   },
+  // Sized by its content (not flex: 1), so a phrase too wide to share the
+  // row with the icons may send them to the next line.
   cardTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     flexWrap: 'wrap',
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    maxWidth: '100%',
   },
+  cardActions: { flexDirection: 'row', marginLeft: 'auto' },
   wordEn: { ...typography.h3, fontWeight: '700' },
   langTag: { paddingHorizontal: spacing.xs + 2, paddingVertical: 2, borderRadius: radius.full },
   langTagText: { ...typography.caption, fontWeight: '700' },
@@ -326,4 +370,6 @@ const styles = StyleSheet.create({
   playRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   playBtn: { flexGrow: 1, flexBasis: 96 },
   playBtnStacked: { flexBasis: '100%' },
+  // The label of an outline md Button (components/Button.tsx), for measuring.
+  playLabelMeasure: { fontSize: 16, fontWeight: '600', letterSpacing: 0.1, fontFamily: 'Inter_600SemiBold' },
 });

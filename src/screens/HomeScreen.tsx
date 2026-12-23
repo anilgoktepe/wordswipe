@@ -29,7 +29,7 @@ import { useApp } from '../context/AppContext';
 import { WeekStrip } from '../components/WeekStrip';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { useLessonStart } from '../hooks/useLessonStart';
-import { getEffectiveVocab } from '../services/vocabularyService';
+import { progressVocab } from '../utils/meaningVocab';
 import { useVocabulary } from '../hooks/useVocabulary';
 import { countStudied } from '../utils/progressStats';
 import { pickPracticeWords } from '../utils/practiceQuiz';
@@ -126,7 +126,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation, onSelectTab }) => {
   }, [isPremium, lessonSize, dispatch]);
 
   // Studied = graded in a quiz or shown as a card (progressStats countStudied).
-  const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
+  // Built-in and custom words, nothing shadowed (meaningVocab progressVocab).
+  const effectiveVocab = progressVocab(vocabulary, state.customWords);
   const studiedCount = countStudied(effectiveVocab, state.wordProgress, state.cardsSeenWordIds);
   const myWordsCount = state.customWords.length;
 

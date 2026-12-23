@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "lang": "tr",
+  "packVersion": "tr-legacy.4",
+  "coreVersion": "3",
+  "status": "prototype",
+  "source": {
+    "name": "Turkish meanings and example translations: Claude via Claude Code. Meanings: 805 by Claude Sonnet 4.6 (2026-04..05), 7 corrected by Claude Opus 5.5 (2026-12), 10 decided by Claude Opus 5.5 from product-owner suggestions (2026-12), 173 from the March 2026 set whose origin is not proven but which an independent blind AI derivation reproduced, 5 of undocumented origin from the March 2026 set. Example translations: Claude Sonnet 4.6, with 2026-12 revisions by Claude Opus 5.5. AI-reviewed only, not human-reviewed",
+    "licence": null,
+    "licenceStatus": "unverified"
+  },
+  "sources": {
+    "claude-code-2026": {
+      "name": "Written by Claude Sonnet 4.6 in Claude Code for WordSwipe (2026-04-24 .. 2026-05-26)",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Sonnet 4.6 via Claude Code"
+    },
+    "legacy-2026-03": {
+      "name": "March 2026 legacy set from the initial commit 91920b9; origin undocumented. The owner reports a ChatGPT-prepared 300-word JSON/CSV of 2026-03-13; that file was not matched (supporting evidence only)",
+      "licence": "unknown: origin not documented",
+      "licenceStatus": "unverified",
+      "method": "unknown"
+    },
+    "claude-pilot-2026-12": {
+      "name": "Phase 3B.0 pilot batch pilot-001: written by Claude Opus 5.5 in Claude Code for WordSwipe (2026-12-17); staged only, not in the active pool",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Opus 5.5 via Claude Code"
+    },
+    "claude-3b1-2026-12": {
+      "name": "Phase 3B.1 (2026-12-17), Claude Opus 5.5 in Claude Code: meanings corrected in the same sense and example translations revised; each change checked by Claude Sonnet 5.5 in a separate context (AI review, not human review). Every change is in content/core/changes/2.csv",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Opus 5.5 via Claude Code"
+    },
+    "legacy-blind-matched": {
+      "name": "March 2026 legacy meaning from the initial commit 91920b9 whose historical origin is NOT proven. An independent blind derivation by Claude Opus 5.5 in Phase 3B.1 (without seeing the old text; content/review/core-2-tr-blind.csv) gave the same meaning: 172 rows matched letter for letter in Phase 3B.1; 1 row (s57 shop) differed then only in the circumflex (legacy dükkan, blind dükkân) and matches only since the Phase 3B.2 TDK spelling (content/core/changes/3.csv, content/core/changes/ERRATA.md). Not human-reviewed",
+      "licence": "unknown: origin not documented; matching AI derivation is supporting evidence only",
+      "licenceStatus": "unverified",
+      "method": "unknown"
+    },
+    "review-3b2-2026-12": {
+      "name": "Phase 3B.2 (2026-12-20), Claude Opus 5.5 in Claude Code: meanings and example translations decided from product-owner suggestions (prepared with ChatGPT), the Phase 3B.1 blind derivation and AI review; checked by Claude Sonnet 5.5 in a separate context (AI review, not human review). Every change is in content/core/changes/3.csv",
+      "licence": "AI-generated output; Anthropic's usage terms assign outputs to the user. Not legally reviewed.",
+      "licenceStatus": "unverified",
+      "method": "ai-assisted",
+      "tool": "Claude Opus 5.5 via Claude Code"
+    }
+  }
+}

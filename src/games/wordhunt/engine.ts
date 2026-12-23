@@ -45,7 +45,8 @@ export const letters = (s: string): string[] => Array.from(s);
  * of trusting the JS engine's locale data (Hermes; same rule as quizGenerator).
  */
 export function norm(s: string, lang: GameLang): string {
-  const n = s.normalize('NFC').trim();
+  // The grid has no Â/Î/Û: drop only the circumflex (U+0302), keep ğ ş ç ü ö.
+  const n = s.normalize('NFD').replace(/\u0302/g, '').normalize('NFC').trim();
   return lang === 'tr' ? n.replace(/i/g, 'İ').replace(/ı/g, 'I').toUpperCase() : n.toUpperCase();
 }
 

@@ -10,7 +10,7 @@
  */
 
 import {
-  generateQuiz, chooseDirection, scheduleReask, mulberry32,
+  generateQuiz, chooseDirection, isPlayableQuestion, scheduleReask, mulberry32,
   type QuizQuestion, type QuizDirection,
 } from '../src/utils/quizGenerator';
 import { computeAnswerXp, wrongAnswerStreak, BASE_QUIZ_XP, tallyAnswer, EMPTY_TALLY } from '../src/utils/quizScoring';
@@ -351,6 +351,35 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
   expect('G5 same-POS fallback before off-POS level words; level before off-POS fallback', tierBad, 0);
 }
 
+// ── G5b: a part of speech with too few words — same-POS first, then still playable ──
+{
+  console.log('\n\x1b[1mG5b: Lone / scarce part of speech falls back to other POS, same POS first\x1b[0m');
+  const others = [
+    pw(2, 'table', 'masa', 'noun', 'hard'), pw(3, 'river', 'nehir', 'noun', 'hard'), pw(4, 'garden', 'bahçe', 'noun', 'hard'),
+    pw(5, 'think', 'düşünmek', 'verb', 'hard'), pw(6, 'loud', 'gürültülü', 'adjective', 'hard'), pw(7, 'slowly', 'yavaşça', 'adverb', 'hard'),
+  ];
+  const sameOf = (q: QuizQuestion, pool: Word[]) =>
+    q.options.filter((_, k) => k !== q.correctIndex).filter(o => pool.find(p => (q.direction === 'meaning-term' ? p.word : p.translation) === o)?.partOfSpeech === 'preposition').length;
+  for (const dir of ['term-meaning', 'meaning-term'] as const) {
+    for (const lonely of [0, 1, 2]) {
+      const mates = [pw(8, 'during', 'boyunca', 'preposition', 'hard'), pw(9, 'beneath', 'altında', 'preposition', 'hard')].slice(0, lonely);
+      const target = pw(1, 'throughout', 'her yerinde', 'preposition', 'hard');
+      const level = [target, ...others, ...mates];
+      let notPlayable = 0, samePosShort = 0, multi = 0;
+      for (let i = 0; i < 150; i++) {
+        const [q] = generateQuiz([target], 'hard', level, { rng: mulberry32(i), fallbackPool: level, ...both(dir) });
+        if (!isPlayableQuestion(q) || q.options.length !== 4) notPlayable++;
+        if (new Set(q.options.map(optNorm(q))).size !== 4) notPlayable++;
+        if (q.options.filter(o => optNorm(q)(o) === optNorm(q)(answerOf(q))).length !== 1) multi++;
+        if (sameOf(q, level) !== mates.length) samePosShort++;   // every same-POS word that exists is used, before any off-POS word
+      }
+      expect(`G5b ${dir}, ${lonely} same-POS mate(s): 4 distinct options, playable`, notPlayable, 0);
+      expect(`G5b ${dir}, ${lonely} same-POS mate(s): exactly one correct option`, multi, 0);
+      expect(`G5b ${dir}, ${lonely} same-POS mate(s): all of them are used first`, samePosShort, 0);
+    }
+  }
+}
+
 // ── G6: the real vocabulary, both directions ──────────────────────────────────
 {
   console.log('\n\x1b[1mG6: Real vocabulary sweep — every word, both directions\x1b[0m');
@@ -360,7 +389,8 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
     (enToTr.get(enNorm(v.word)) ?? enToTr.set(enNorm(v.word), new Set()).get(enNorm(v.word))!).add(trNorm(v.translation));
     (trToEn.get(trNorm(v.translation)) ?? trToEn.set(trNorm(v.translation), new Set()).get(trNorm(v.translation))!).add(enNorm(v.word));
   }
-  let questions = 0, multiCorrect = 0, dupes = 0, notFour = 0, wrongIndex = 0, offPos = 0, distractors = 0;
+  let questions = 0, multiCorrect = 0, dupes = 0, notFour = 0, wrongIndex = 0, offPos = 0, distractors = 0, scarce = 0;
+  const scarceLemmas = new Set<string>();
   const rng = mulberry32(2026);
   for (const dir of ['term-meaning', 'meaning-term'] as const) {
     for (const lvl of ['easy', 'medium', 'hard'] as const) {
@@ -374,22 +404,29 @@ function pw(id: number, word: string, translation: string, partOfSpeech: Word['p
         if (new Set(q.options.map(n)).size !== q.options.length) dupes++;
         if (q.options.length !== 4) notFour++;
         if (q.options[q.correctIndex] !== answerOf(q)) wrongIndex++;
+        const pos = target.partOfSpeech;
+        const candidates = new Set([...lvlPool, ...vocabulary].filter(v => v.id !== target.id && v.partOfSpeech === pos).map(v => v.id));
+        const strict = pos !== undefined && candidates.size >= 3;   // a scarce POS may fall back to others (G5b)
+        if (!strict) { scarce++; scarceLemmas.add(target.word); }
         for (const [k, o] of q.options.entries()) {
           if (k === q.correctIndex) continue;
           distractors++;
           const samePos = vocabulary.some(v =>
             (dir === 'term-meaning' ? v.translation : v.word) === o && v.partOfSpeech === target.partOfSpeech);
-          if (!samePos) offPos++;
+          if (strict && !samePos) offPos++;
         }
       }
     }
   }
-  console.log(`      ${questions} questions, ${distractors} distractors, ${offPos} off-POS`);
+  console.log(`      ${questions} questions, ${distractors} distractors, ${offPos} off-POS, ${scarce} with a scarce part of speech`);
+  // The exemption is not open-ended: only these targets may use off-POS distractors.
+  // A data change that leaves another POS with < 3 candidates must update this list on purpose.
+  expect('G6 only the known scarce-POS targets are exempt (core 3: throughout, preposition)', [...scarceLemmas].sort().join(','), 'throughout');
   expect('G6 exactly one correct option in every question', multiCorrect, 0);
   expect('G6 0 normalisation duplicates', dupes, 0);
   expect('G6 every question has 4 options', notFour, 0);
   expect('G6 correctIndex always points at the answer', wrongIndex, 0);
-  expect('G6 0 off-POS distractors (every POS has ≥ 3 same-POS candidates)', offPos, 0);
+  expect('G6 0 off-POS distractors for every target whose POS has ≥ 3 same-POS candidates', offPos, 0);
 }
 
 // ── G7: seeded RNG — deterministic in tests, varied in production ─────────────
@@ -977,6 +1014,131 @@ console.log('\n\x1b[1mStandalone Quiz picker\x1b[0m');
   // XP: four first-try corrects at +5, plus the +3 streak bonus on the third
   // in a row.  The retry and the re-ask pay nothing.
   expect('R6 XP: only the four first-try corrects (+ one streak bonus)', xp, 4 * BASE_QUIZ_XP + 3);
+}
+
+// ── PL: a question is only shown when it can be played ───────────────────────
+//
+// generateQuiz degrades gracefully (Q6/Q7: a tiny pool yields fewer than four
+// options).  isPlayableQuestion is the screen's gate: exactly four different
+// options, one of them the word's own text, at correctIndex.
+{
+  console.log('\n\x1b[1mPL: isPlayableQuestion / playableQuestions\x1b[0m');
+  try {
+    const QG = require('../src/utils/quizGenerator');
+    const { isPlayableQuestion, playableQuestions } = QG;
+    const ok4 = generateQuiz(POOL_NORMAL.slice(0, 1), 'easy', POOL_NORMAL, { rng: mulberry32(7) })[0];
+    expect('PL1 a four-option question from a normal pool is playable', isPlayableQuestion(ok4), true);
+
+    // The whole Turkish vocabulary, every word, both directions.
+    let bad = 0, total = 0;
+    for (const direction of ['term-meaning', 'meaning-term'] as const) {
+      for (const level of ['easy', 'medium', 'hard'] as const) {
+        const words = vocabulary.filter(x => x.level === level);
+        const qs = generateQuiz(words, level, getWordsByLevel(level), { rng: mulberry32(11), directionFor: () => direction, fallbackPool: vocabulary });
+        for (const q of qs) { total++; if (!isPlayableQuestion(q)) bad++; }
+      }
+    }
+    expect('PL2 every question generated from the full Turkish vocabulary (both directions) is playable', `${bad}/${total}`, `0/${vocabulary.length * 2}`);
+
+    const TINY3: Word[] = [...POOL_TINY, w(3, 'sleep', 'uyumak')];
+    for (const n of [1, 2, 3]) {
+      const pool = TINY3.slice(0, n);
+      const [q] = generateQuiz([pool[0]], 'easy', pool);
+      expect(`PL3 a tiny pool of ${n} gives ${n} option(s) and is not playable`, `${q.options.length}|${isPlayableQuestion(q)}`, `${n}|false`);
+    }
+
+    const withOptions = (q: QuizQuestion, options: string[], correctIndex = q.correctIndex): QuizQuestion => ({ ...q, options, correctIndex });
+    expect('PL4 duplicate options after normalising (case, spaces) → not playable',
+      isPlayableQuestion(withOptions(ok4, ok4.options.map((o, i) => (i === (ok4.correctIndex + 1) % 4 ? ok4.options[ok4.correctIndex].toUpperCase() + ' ' : o)))), false);
+    const termQ = generateQuiz(POOL_NORMAL.slice(0, 1), 'easy', POOL_NORMAL, { rng: mulberry32(7), directionFor: () => 'meaning-term' })[0];
+    expect('PL4 … also for meaning-term (English words compared as terms)',
+      isPlayableQuestion(withOptions(termQ, termQ.options.map((o, i) => (i === (termQ.correctIndex + 1) % 4 ? termQ.options[termQ.correctIndex].toUpperCase() : o)))), false);
+    for (const bad of [-1, 4, 1.5, NaN, null as unknown as number]) {
+      expect(`PL5 correctIndex ${String(bad)} → not playable`, isPlayableQuestion(withOptions(ok4, ok4.options, bad)), false);
+    }
+    expect('PL6 the option at correctIndex is not the word\'s own text → not playable',
+      isPlayableQuestion(withOptions(ok4, ok4.options, (ok4.correctIndex + 1) % 4)), false);
+    expect('PL7 a blank option → not playable', isPlayableQuestion(withOptions(ok4, ok4.options.map((o, i) => (i === (ok4.correctIndex + 1) % 4 ? '  ' : o)))), false);
+    expect('PL8 five options → not playable', isPlayableQuestion(withOptions(ok4, [...ok4.options, 'extra'])), false);
+    expect('PL8 a word with a blank own text → not playable', isPlayableQuestion({ ...ok4, word: { ...ok4.word, translation: ' ' } }), false);
+
+    const mixed = [ok4, generateQuiz([POOL_TINY[0]], 'easy', POOL_TINY.slice(0, 2))[0], withOptions(ok4, ok4.options, 9)];
+    expect('PL9 playableQuestions keeps only the playable ones, in order', playableQuestions(mixed).length === 1 && playableQuestions(mixed)[0] === ok4, true);
+    expect('PL9 … and an empty list stays empty', playableQuestions([]).length, 0);
+  } catch (e) {
+    expect('PL section ran', e instanceof Error ? e.message : String(e), null);
+  }
+}
+
+// ─── TF: one shared option size per question (Phase 3C.1) ──────────────────
+//
+// Simulator QA (Phase 3B.2.4): each option shrank on its own
+// (adjustsFontSizeToFit), so only a long correct answer such as de
+// "Fremdenfeindlichkeit" turned small next to large distractors — the size gave
+// the answer away.  QuizScreen now asks utils/textFit for ONE scale from the
+// measured width of every option's widest unbreakable run.  Widths here are
+// synthetic (n characters ≈ n × 0.55 em); real Inter metrics are in theme-test.
+{
+  console.log('\n\x1b[1mTF: Quiz options share one size\x1b[0m');
+  try {
+    const F = require('../src/utils/textFit');
+    const SE = 375 - 2 * 24;      // options row: screen minus the 24 pt side padding
+    const PRO_MAX = 440 - 2 * 24;
+    const natural = (fs: number) => 16 * Math.min(fs, 2);
+    const wide = (chars: number, fs: number) => chars * 0.55 * natural(fs);
+    const fitOf = (chars: number[], row: number, fs: number) => F.quizOptionFit(chars.map(c => wide(c, fs)), row, fs);
+    const permutations = <T,>(xs: T[]): T[][] => xs.length <= 1 ? [xs]
+      : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map(p => [x, ...p]));
+
+    const short = fitOf([5, 4, 6, 5], SE, 1);
+    expect('TF1 short options at the default size keep the full size (scale 1, regular layout)', `${short.scale}|${short.layout}|${short.fits}`, '1|0|true');
+
+    // One long answer among short ones, at the largest size the options allow.
+    const chars = [20, 5, 6, 4];
+    const reference = JSON.stringify(fitOf(chars, SE, 2));
+    const all = permutations(chars).map(p => JSON.stringify(fitOf(p, SE, 2)));
+    expect('TF2 the fit is the same for all 24 orders — so for every position of the correct answer', all.every(x => x === reference), true);
+    expect('TF2 … and it takes no correct-answer input at all (widths, row, fontScale)', F.quizOptionFit.length, 3);
+    const long = JSON.parse(reference);
+    expect('TF3 the long answer forces a shrink (scale < 1) that applies to all four alike', long.scale < 1, true);
+    const room = F.quizOptionLayouts(SE)[long.layout] * F.FIT_MARGIN;
+    expect('TF3 at that one scale the widest word fits its line (no mid-word break)', wide(20, 2) * long.scale <= room + 1e-9, true);
+    expect('TF4 never below the standard 16 pt while a layout can avoid it', natural(2) * long.scale >= 16 - 1e-9, true);
+
+    // A shorter word only shrinks as far as it must.
+    const mid = fitOf([12, 5, 6, 4], SE, 2);
+    expect('TF5 the scale is the largest that fits, not a fixed shrink', Math.abs(wide(12, 2) * mid.scale - F.quizOptionLayouts(SE)[mid.layout] * F.FIT_MARGIN) < 1e-6 || mid.scale === 1, true);
+
+    // A word that does not fit at 16 pt in the regular row: the compact row
+    // (smaller padding and gaps) takes it, still at 16 pt.
+    const regular = F.quizOptionLayouts(SE);
+    const compactOnly = (regular[0] / F.FIT_MARGIN + 6) / (0.55 * 16);
+    const c = fitOf([compactOnly, 5, 6, 4], SE, 1);
+    expect('TF6 the compact layout has more room than the regular one', regular[1] > regular[0], true);
+    expect('TF6 a word too wide for the regular row at 16 pt moves to the compact layout', c.layout, 1);
+    expect('TF6 … and keeps the 16 pt floor there', natural(1) * c.scale >= 16 - 1e-9 && c.fits, true);
+
+    // Beyond the compact row: one shared size down to the hard minimum.
+    const huge = fitOf([60, 5, 6, 4], SE, 1);
+    expect('TF7 a 60-letter custom word: compact layout, shared hard minimum, reported as not fitting', `${huge.layout}|${natural(1) * huge.scale}|${huge.fits}`, '1|12|false');
+
+    // A user who chose a smaller text size is never enlarged to 16 pt.
+    const small = fitOf([20, 5, 6, 4], SE, 0.823);
+    expect('TF8 at a smaller-than-default text size nothing is enlarged (scale ≤ 1)', small.scale <= 1, true);
+
+    expect('TF9 a wider screen never gets a smaller size', fitOf([20, 5, 6, 4], PRO_MAX, 2).scale >= long.scale, true);
+
+    // The unbreakable runs a measuring <Text> renders, one per line.
+    expect('TF10 a phrase is measured by its words, one per line', F.measureLines('  sich   konzentrieren '), 'sich\nkonzentrieren');
+    expect('TF10 a no-break space keeps its words together (iOS does not break there)', F.measureLines('100\u00A0km et\u202F?'), '100\u00A0km\net\u202F?');
+    expect('TF10 a one-word option is one line', F.measureLines('Fremdenfeindlichkeit'), 'Fremdenfeindlichkeit');
+
+    // Empty measurement (no option measured yet) never divides by zero.
+    const none = F.quizOptionFit([], SE, 1);
+    expect('TF11 nothing measured → full size', `${none.scale}|${none.layout}`, '1|0');
+  } catch (e) {
+    expect('TF section ran', e instanceof Error ? e.message : String(e), null);
+  }
 }
 
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);

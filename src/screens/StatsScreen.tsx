@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
-import { getEffectiveVocab } from '../services/vocabularyService';
+import { progressVocab } from '../utils/meaningVocab';
 import { useVocabulary } from '../hooks/useVocabulary';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { getTheme, spacing, radius, typography } from '../utils/theme';
@@ -32,7 +32,8 @@ export const StatsScreen: React.FC<{ navigation?: any }> = () => {
   // Phase 1.1: only measured numbers — streak, points, studied words and the
   // first-attempt quiz rate.  The SRS stages and the daily lesson goal belong
   // to the old lesson model and left the UX (their data is kept).
-  const effectiveVocab = getEffectiveVocab(vocabulary, state.customWords);
+  // Built-in and custom words, nothing shadowed (meaningVocab progressVocab).
+  const effectiveVocab = progressVocab(vocabulary, state.customWords);
   const studiedCount = countStudied(effectiveVocab, state.wordProgress, state.cardsSeenWordIds);
   // Only answers counted since this version: earlier counts may be made up by
   // the pre-Sprint 7 migration (A9, utils/progressStats.ts).

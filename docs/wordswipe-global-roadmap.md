@@ -114,7 +114,213 @@ Uygulanan mimari: `docs/language-architecture.md`.
 
 İlk hedef diller: Türkçe, İspanyolca, Brezilya Portekizcesi, Fransızca, Almanca. Kelime
 anlamları, örnek cümle çevirileri, arayüz metinleri, içerik lisansları ve dil kalite
-kontrolleri. Doğrulanmamış dil paketi yayına girmez.
+kontrolleri. Doğrulanmamış dil paketi yayına girmez. Üç alt göreve ayrıldı; hepsi
+`feat/wordswipe-global-phase3` dalında, `feat/wordswipe-global-phase2` tabanlı draft PR'da.
+
+### Phase 3A — Content Foundation & License Validation
+
+**Durum (2026-12-16): GELİŞTİRİLDİ — draft PR, merge edilmedi.** Lisans **sorunları
+kapanmadı**; teknik kapılar ayrı.
+
+- Kaynak/lisans araştırması: `docs/content-sources-and-licences.md`. NGSL 1.2 = CC BY-SA 4.0
+  (ticari serbest; atıf uygulamada yok). Türkçe içerik ve İngilizce örnek cümlelerin kökeni
+  **doğrulanamadı** (yalnızca id 903–1002'nin AI destekli üretimi Git'te kanıtlı).
+- Yayın güvenliği: `verified` durumu tek başına yeterli değil (`isReleaseReady`); draft /
+  reviewed / kayıtlı prototype paket kullanıcıya açılmaz; `npm run validate:release-content`
+  bugün exit 1.
+- Quiz: yalnızca 4 seçenekli, tek doğrulu oynanabilir soru gösterilir; hiç soru yoksa boş durum.
+- 3B üretim hattı: `content/packs/<lang>/` biçimi, `pack:template`, `pack:validate`,
+  `test:content`.
+- Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.0 — Scalable Vocabulary Engine & Content Pipeline
+
+**Durum (2026-12-17): GELİŞTİRİLDİ — draft PR #25, merge edilmedi.** (Önceki "Phase 3B
+International Content Production" talimatının yerini aldı.) Ayrıntı: `docs/vocabulary-pipeline.md`.
+
+- Kanonik İngilizce çekirdek (`content/core/`) + dil paketleri (`content/packs/<lang>/`),
+  kayıpsız geçiş (`vocabulary.ts` byte byte aynı üretildi); `content/vocabulary.csv` kaldırıldı.
+- Kaynak kaydı (sha256, lisans, kullanım): NGSL 1.2, NGSL-GR 1.0, CEFR-J 1.6 (yalnızca referans),
+  OEWN (kullanılmıyor). Ayarlar → **Kaynaklar ve Lisanslar** kayıttan üretilir.
+- Aday motoru: 3 katman, açıklanabilir sınıflar, bağlam adayları dışlanmaz. Gerçek sayı:
+  NGSL'den bugün staging'e alınabilecek **1.882** hazır aday → çekirdekle **2.882**;
+  3.000 için NGSL-GR'nin lisans incelemesiyle seçime açılması gerekir.
+- Stabil id defteri (emekli id yeniden kullanılmaz, üst sınır 99.999), staging batch'leri,
+  append-only sürümleme (`promoteBatch`, `coreDelta`) — sürümleme gerçek veride çalıştırılmadı.
+- EAS `production` **ve `testflight`** profilleri fail-closed içerik kapısından geçer (bugün
+  engelli; testflight'ı kapsamak geri alınabilir ürün kararı). CI: `staging:validate` +
+  `ledger:check` (defter append-only).
+- Pilot: 50 NGSL kelimesi, tr + es, `content/staging/pilot-001/` — aktif havuzda değil.
+  Bağımsız AI incelemesi (aynı model ailesi): 22 sorunsuz / 26 küçük / 2 düzeltme / 0 ret;
+  düzeltmeler uygulandı, satırlar `generated` (insan incelemesi yok).
+- Güvenlik incelemesi: 3 önemli + 12 küçük bulgu düzeltildi, test-önce (kırmızı → yeşil).
+- Simulator QA: TR akışları + Kaynaklar ve Lisanslar (açık/koyu, TR/EN, büyük metin, linkler,
+  erişilebilirlik rolleri) PASS.
+- Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.1 — Content Quality & Production Standards
+
+**Durum: TAMAMLANDI — checkpoint, taslak PR #25'te; main'e merge yok.** Kapsam 2026-12-17
+brief'iyle "çekirdek büyütme"den **içerik kalitesine** daraltıldı; ~3.000'e büyüme bu fazda
+yapılmadı.
+
+- Üretim standartları: `docs/content-standards.md` (tek sense id = tek anlam, dil varyantları,
+  özgünlük, quiz dengesi, durumlar).
+- Çekirdek 2: 1.000 gloss, 3 kökeni belirsiz örnek yeniden yazıldı, 183 Mart anlamının kör
+  yeniden türetimi (172 aynı, 11 insan kararına), 6 örnek öğretilen anlama hizalandı.
+  Id/ilerleme korundu; her alan `content/core/changes/2.csv`'de. Sonuçlar:
+  `docs/content-inventory.md` §5.
+- Arayüz: CEFR aralıkları "yaklaşık" (Ayarlar + onboarding).
+- pilot-001: ikinci bağımsız AI incelemesi, çekirdek 2'ye rebase; satırlar `generated`.
+- Altyapı: sabit ledger baseline, içerik parmak izine bağlı promotion, zorunlu paketler,
+  `rollbackBatch` (ileri yönlü), `rejected` durumu, ikinci anlam politikası, yerel OEWN
+  benzerlik kontrolü, id bazlı insan inceleme listeleri (`docs/vocabulary-pipeline.md` §11).
+- İnsan incelemesi: **yok**. VERIFIED statüsü yok. Fiziksel cihaz: **NOT TESTED**.
+  App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.2 — International Content Production
+
+**Durum: İspanyolca TAMAMLANDI (taslak) — checkpoint, taslak PR #25'te; main'e merge yok.**
+pt-BR, fr ve de toplu üretimi **başlamadı** (ayrı onay).
+
+- Çekirdek 3: TR anlam kararları, `legacy-blind-matched` etiketi, TDK şapka kuralı, 876
+  `preposition`, 6 örnek tekrarı (`docs/content-inventory.md`, çekirdek 3).
+- Altyapı: imzalı insan incelemesi (`staging:review`), `pack:generate` (+ CI `--check`), gerçek
+  quiz/Word Match motoruyla paket uyumluluk testi, kıt tür için quiz sözleşmesi (G6/G5b).
+- `es` paketi: 1.000/1.000, `draft`, AI üretim + bağımsız AI inceleme; insan incelemesi yok
+  (`docs/content-inventory.md` §6). Uygulama kodu import etmez; yalnızca lab.
+- Hedef 3.000 kelime ayrı kilometre taşı. Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.2.1 — Content Pipeline Stabilization & Spanish Final QA
+
+**Durum: TAMAMLANDI — taslak PR #25'te; main'e merge yok.** pt-BR üretimi **başlamadı**.
+
+- İçerik geçmişi tüm gerçek paketlerde (`content/packs/<lang>/changes.csv`, `ledger:check`);
+  paket geçmişi baseline'ı `168b522` (CI'da `es` artık korunuyor); `tr/meta.json` de denetleniyor.
+- `markReviewed` toplu-doğrulama hatalarında kilitli; R4b gerçek üretim giriş grafiği
+  (`index.js` → `App.js` → `src`); `pack:sort` + `ROW_ORDER` (kanonik çekirdek sırası).
+- `es-draft.1`: hedefli bağımsız AI incelemesi (31 satır), 1 düzeltme (s597 örnek), 10 açık
+  insan kararı (`content/review/es-draft-1-targeted.md`). `tr-legacy.4`: s57 köken etiketi
+  düzeltmesi (`content/core/changes/ERRATA.md`).
+- Simulator QA (lab): ES Flashcard/Quiz iki yön/Word Match/dil değişimi/ilerleme/flag-off PASS;
+  gerçek offline NOT TESTED; AXXXL'de 3 yerleşim hatası (Word Match kelime bölme, çıkış
+  diyalogları, Flashcard bitiş ekranı) — açık, dilden bağımsız.
+- Merge sonrası: ledger baseline'ı **ve** paket baseline'ı `main`'deki bir commit'e yeniden sabitle.
+
+### Phase 3B.2.2 — Brazilian Portuguese Content Production
+
+**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** fr/de **başlamadı**.
+
+- `pt-BR` paketi: 1.000/1.000 anlam + örnek çevirisi, `pt-BR-draft.0`, `draft`; Opus üretim
+  (5 × 200), bağımsız Sonnet inceleme (898 OK / 95 MINOR / 7 FIX / 0 REJECT), 13 düzeltme,
+  değişen 15 satır yeniden denetlendi; insan incelemesi yok (`docs/content-inventory.md` §7,
+  `content/review/pt-BR-draft-0.md`). pilot-001'e `pt-BR.csv`; promotion yok.
+- Altyapı: `pack:generate --all` (CI keşifle tüm gerçek paketler, eksik/eski/yetim modül
+  exit 1), yeni paketin geçmişi giriş commit'ine karşı (`first record`'da kalamaz), sayısal
+  sürüm sırası (`.10` > `.9`), `ROW_ORDER` muafiyeti konuma bağlı, `review:sheet` pt-BR'yi
+  gösteriyor.
+- Quiz/Word Match: iki yön 2.000/2.000 (gerçek motorlar). Word Hunt politikası `en`/`tr`: kapsam
+  dışı. Simulator QA: bkz. PR #25. Fiziksel cihaz: **NOT TESTED**. App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.2.3 — French Content Production
+
+**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** Almanca (de) o fazda başlamadı (3B.2.4'te üretildi).
+
+- `fr` paketi: 1.000/1.000 anlam + örnek çevirisi, `fr-draft.0`, `draft`, Fransa merkezli
+  standart Fransızca (`content/review/fr-style.md`, `nounArticles: forbid`); Opus üretim
+  (5 × 200), bağımsız Sonnet inceleme (938 OK / 55 MINOR / 7 FIX / 0 REJECT), 47 satır
+  düzeltildi, değişen her satır yeniden denetlendi (pilot dahil 50/50); insan incelemesi yok
+  (`docs/content-inventory.md` §8, `content/review/fr-draft-0.md`). pilot-001'e `fr.csv`;
+  promotion yok.
+- Altyapı değişmedi: `fr` keşifle zorunlu paket oldu (`pack:generate --all`, `staging`);
+  engine-test T5/V5 dil listeleri güncellendi.
+- Quiz/Word Match: iki yön 2.000/2.000 (gerçek motorlar), 21 ortak anlam grubu. Word Hunt
+  politikası `en`/`tr`: kapsam dışı. Simulator QA: bkz. PR #25. Fiziksel cihaz: **NOT TESTED**.
+  App Store: **HAZIR DEĞİL**.
+
+### Phase 3B.2.4 — German Content Production & Final Language Pack QA
+
+**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** Hedeflenen beş anlam
+dilinin (tr, es, pt-BR, fr, de) hepsi 1.000/1.000 dosya kapsamında; **hiçbiri yayına hazır değil**.
+
+- `de` paketi: 1.000/1.000 anlam + örnek çevirisi, `de-draft.0`, `draft`, Almanya merkezli
+  Standarddeutsch (`content/review/de-style.md`, `nounArticles: forbid`); Opus üretim
+  (5 × 200), bağımsız Sonnet inceleme (940 OK / 51 MINOR / 9 FIX / 0 REJECT), 53 satır
+  düzeltildi ve yeniden okundu; insan incelemesi yok (`docs/content-inventory.md` §9,
+  `content/review/de-draft-0.md`). pilot-001'e `de.csv` (45/4/1; 4 düzeltme); promotion yok.
+- Araç: `.s8-local`'deki tek kullanımlık parti araçları dilden bağımsız hâle getirilip kalıcı
+  oldu — `npm run pack:batch -- split|apply|fix|sheet` (`scripts/pack-batch.ts`,
+  `scripts/lib/packBatch.ts`, `test:content` S1–S6). Mevcut hat yeniden tasarlanmadı.
+- Quiz/Word Match: iki yön 2.000/2.000 (gerçek motorlar), 22 ortak anlam grubu; ß/ss, umlaut,
+  boşluk/kısa çizgi katlaması yok (`language-test` E1). Word Hunt `en`/`tr`: kapsam dışı.
+- Özel kelime izolasyonu: beş dilin tamamında, havuzun **tamamı** üzerinde deterministik test
+  (`language-test` N6): bağımsız quiz, quiz çeldiricileri ve normal Word Match özel kelime
+  içermiyor; Kelimelerim quiz'i/eşleştirmesi yalnızca o dilin özel kelimelerini kullanıyor.
+  **Açık ürün kararı:** normal "Kartlar" dersi (`getDailyWords` → `sessionPool`) yeni özel
+  kelimeleri **içerebilir** (yeni kelime sayılırlar) — değiştirilmedi, bkz. 3C listesi #7.
+- Simulator QA (iPhone SE 3 + iPhone 17 Pro Max; açık/koyu; normal ve AXXXL; 164 ekran
+  görüntüsü): Flashcard, Quiz (EN→DE; retry XP vermiyor), Word Match, 5 dil arası geçiş, ortak
+  ilerleme + yeniden açılış, Kelimelerim quiz'i, normal uygulamada Almanca seçilemiyor → PASS.
+  DE→EN yön simulator'da görülmedi (yeni kelimeler önce EN→DE sorulur, `chooseDirection`);
+  motorda 1.000/1.000 test edildi. Almanca bulgu: Word Match kutucukları uzun bileşik
+  kelimeleri ortasından bölüyordu (SE, normal boyut) → `c049837` ile düzeltildi (L6), SE'de
+  yeniden doğrulandı. Production bundle'ında taslak paket yok (statik grep). Fiziksel cihaz:
+  **NOT TESTED**. Gerçek offline: **NOT TESTED** (ana makinenin ağı değiştirilmedi). App Store:
+  **HAZIR DEĞİL**.
+
+### Phase 3C — Localization & Global QA
+
+Ürün sahibi 2026-12-23'te Phase 3C'yi üç alt faza böldü; her alt faz ayrı talimatla başlar
+(otomatik geçiş yok). Phase 4+ değişmedi.
+
+| Alt faz | Kapsam | Durum |
+|---|---|---|
+| **3C.1** Learning Experience, Accessibility & Quiz Integrity | aşağıdaki iş listesi #1–#8, Almanca 57 satır yeniden inceleme, DE→EN simulator kanıtı | **TAMAMLANDI** (2026-12-24, PR #25, draft) — sonuçlar aşağıda |
+| **3C.2** Global UI Localization & Language Preferences | arayüz dilleri (`STRING_TABLES`), dil tercihleri | BAŞLAMADI |
+| **3C.3** Global UI/UX Review & Final Integration QA | global UI/UX incelemesi, son entegrasyon QA'sı, fiziksel cihaz | BAŞLAMADI |
+
+**İş listesi (3B.2.1–3B.2.4 simulator QA'dan, dilden bağımsız) — 3C.1 sonucu "3C.1 sonuçları"nda:**
+
+1. AXXXL: Word Match kartlarında kelime ortasından bölünme. 3B.2.4'ten sonra tek kelimeler tek
+   satırda küçülüyor (`c049837`); kalan: içindeki bir kelime kutudan geniş olan **öbek**
+   ("sich konzentri/eren") ve AXXXL'de küçülen Almanca kelimenin İngilizce sütundan belirgin
+   küçük görünmesi.
+2. AXXXL: çıkış (ders/test bırakma) diyaloglarında yerleşim taşması.
+3. AXXXL: Flashcard bitiş (özet) ekranında yerleşim taşması.
+4. AXXXL: Kelimelerim boş durum metninde kelime ortasından bölünme.
+5. **ÖNCELİKLİ — iPhone SE, normal metin boyutu:** Kelimelerim'deki "Kartlar" / "Eşleştir"
+   etiketleri kelime ortasından bölünüyor (erişilebilirlik ayarı gerekmeden, en küçük desteklenen
+   ekranda varsayılan boyutta görülüyor).
+6. Gerçek offline QA (ağ ayarına dokunmadan yapılabilecek bir yöntemle ya da fiziksel cihazda).
+7. Ürün kararı: yeni özel kelimeler normal "Kartlar" dersine girmeli mi? Bugün girebiliyor;
+   bağımsız quiz, çeldiriciler ve normal Word Match onları dışarıda tutuyor (`language-test` N6).
+8. AXXXL Quiz: tek kelimelik uzun **doğru** seçenek (Fremdenfeindlichkeit, unmissverständlich)
+   sığmak için küçülüyor, kısa çeldiriciler büyük kalıyor → küçük yazı cevabı ele veriyor (SE ve
+   Pro Max). Mevcut küçültme kuralının (seçenek başına) Almanca uzun kelimelerle görünür olan
+   yan etkisi; çözüm tüm seçeneklerde ortak ölçek — dar bir düzeltme değil, 3C işi.
+
+#### 3C.1 sonuçları (2026-12-24)
+
+| # | Sonuç | Kanıt |
+|---|---|---|
+| 8 | **Düzeldi.** Quiz'in dört seçeneği tek ölçeği paylaşıyor (en geniş bölünemez kelimeden), 16 pt taban, gerekirse ortak 12 pt'ye kadar; kelime ortasından bölünme yok, öbekler satır kırıyor. Puanlama değişmedi. | `917ba98`; `quiz-test` TF1–TF11; sim: SE + Pro Max AXXXL BEFORE FAIL → AFTER PASS (5 dil), normal boyutta BEFORE = AFTER |
+| 1 | **Düzeldi.** Word Match tahtası tek ölçek (iki sütun birlikte), öbekler kırılıyor. Eşleştirme/zamanlama/puan değişmedi. | `917ba98`; `wordmatch-test` F1–F4, `language-test` L6 (mutasyonla doğrulandı) |
+| 5 | **Düzeldi.** Kelimelerim butonları ölçülen etiketler sığmazsa alt alta (SE normalde alt alta, Pro Max normalde tek satır). | `917ba98` + `94dd4fd` (Pro Max'te satırın geri gelmemesi regresyonu, `wordmatch-test` Q3) |
+| 4 | **Düzeldi.** Boş durum ve liste kartları AXXXL'de kelimeyi bölmüyor. | `917ba98`, `5c79a06` (`language-test` L7) |
+| 3 | **Düzeldi (PARTIAL tasarım notu).** Özet istatistikleri sığmazsa alt alta; başlıklar sınırlı. Uzun dipnot AXXXL'de aksiyonları kaydırma gerektirecek kadar aşağı itiyor → 3C.3. | `917ba98`; `theme-test` X0–X4 |
+| 2 | **Düzeldi.** Çıkış diyalogları (Quiz, Kartlar; açık/koyu) taşmıyor; davranış aynı. Koyu Quiz diyaloğunda kart kenarı perde altından görünüyor (P3) → 3C.3. | `917ba98`; `DIALOG_MAX_SCALE` |
+| 7 | **Karar uygulandı:** özel kelimeler normal Kartlar dersine **girmiyor**; Kelimelerim'den başlayan oturumlar onları kullanıyor. Kayıtlı ilerleme, SRS, zor kelime, yarım ders özel kelimeleri kaybetmiyor (`progressPool`). `sessionPool` değişmedi. | `61942af`; `language-test` N7 (5 dil, aynı İngilizce metin), `srs-test` Q17 |
+| 6 | **NOT TESTED** (gerçek offline). Ağ hatası simülasyonu (`fetch`/XHR reddi, lab-only) PASS — gerçek offline değildir. | `.g1-lab` `-nonet` |
+| — | Almanca 57 satır: KEEP 44 · MINOR 9 · FIX 2 · HUMAN_DECISION 2; 8 düzeltme `de-draft.1` olarak uygulandı (8/8 yeniden kontrol KEEP). İnsan kararı bekleyen 5 satır: s72, s247, s276, s293, s1035. **AI incelemesi; insan incelemesi değil.** | `5aabf36`; `content/review/de-draft-1*.{md,csv}` |
+| — | DE→EN simulator kanıtı PASS (lab senaryosu `dedir`). | `.s8-local/p3c1/qa` (izlenmiyor) |
+
+**3C.2 / 3C.3'e kalanlar:** gerçek offline QA; Flashcard özet dipnotu AXXXL; koyu diyalog
+perdesi; AXXXL'de ortak ölçeğin bedeli (bir uzun seçenek dördünü de küçültüyor — bilinçli
+adalet tercihi); ~26 karakteri aşan özel kelime 12 pt'de yine bölünebilir; Kelimelerim yapışkan
+başlığının kaydırılan içeriği kesmesi; challenge bildirimi yolunun (`sessionPool`) özel kelime
+sorabilmesi ve gölgelenen yerleşik kelimeyi bulamaması (güvenlik notu N2); VoiceOver canlı
+testi, kontrast ölçümü, fiziksel cihaz. Release-content kapısı hâlâ 3 blocker ile çıkıyor
+(core/tr lisans, tr durum) — 3C.1 dokunmadı.
 
 ## Phase 4 — Gamification & Engagement
 
@@ -221,6 +427,15 @@ nihai Premium avantajları burada doğrulanır. Mevcut abonelerin hakları korun
 Analitik (SDK kararı dahil), veri güvenliği, **içerik lisansı**, gizlilik, **kapsamlı fiziksel
 cihaz testleri**, yayın engellerinin kapatılması, mağaza hazırlığı. D1 / D7 / D30 retention,
 reklam geliri, Premium dönüşümü, ülke bazlı ölçüm.
+
+**Yayın kontrol listesi — içerik kapısı (3B.1'de eklendi):**
+- [ ] **EAS dışı archive riski:** içerik kapısı (`eas-build-post-install`) yalnızca EAS
+  build'lerinde çalışır. Xcode'dan yerel archive (Product → Archive) veya `xcodebuild archive`
+  ile alınan mağaza build'i kapıyı **atlar**. Yayından önce: mağazaya giden her build'in EAS
+  `production`/`testflight` profilinden geldiği doğrulanır ya da yerel archive için aynı kapı
+  (`npm run validate:release-content`) zorunlu bir adım olarak koşturulur.
+- [ ] NGSL / NGSL-GR ShareAlike hukuki incelemesi (`docs/content-sources-and-licences.md` §0.4).
+- [ ] TR paketi `prototype` → insan incelemesi + lisans doğrulaması olmadan `verified` olmaz.
 
 ## Phase 7 — Global Launch
 

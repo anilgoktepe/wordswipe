@@ -2,15 +2,25 @@
 
 **Durum:** Phase 2'de **altyapı** uygulandı (dal `feat/wordswipe-global-phase2`, başlangıç
 `6de339e`). Uygulamada sunulan tek anlam dili hâlâ **Türkçe** ve o da **yayına hazır değil**
-(lisans doğrulanmadı). İspanyolca, Brezilya Portekizcesi, Fransızca ve Almanca için yalnızca
-**test fixture'ları** var; kullanıcıya açılmazlar. Gerçek çeviriler Phase 3'ün işidir (§ 8).
+(lisans doğrulanmadı). Phase 2 yazıldığında İspanyolca, Brezilya Portekizcesi, Fransızca ve
+Almanca için yalnızca **test fixture'ları** vardı; gerçek çeviriler Phase 3'ün işiydi (§ 8).
+
+**Güncelleme (Phase 3B.2.4, 2026-12-23):** O fixture-only durum artık geçerli değil. `es`
+(3B.2), `pt-BR` (3B.2.2), `fr` (3B.2.3) ve `de` (3B.2.4) için 1.000/1.000 anlam + örnek
+çevirisi içeren **gerçek `draft` paketler** var (`content/packs/<lang>/`, üretilmiş modül
+`src/content/packs/<lang>.generated.ts`). Hepsi yalnızca AI incelemeli, insan incelemesi ve
+lisans doğrulaması yok; `isReleaseReady` değiller, **uygulama kodu onları import etmez** ve
+kullanıcıya açılmazlar — yalnızca testler ve QA lab'ı `registerPack(…, { allowUnreleased: true })`
+ile yükler. Ayrım şöyle: **draft paket var** ≠ **üretimde sunulan dil**. Üretimde sunulan tek
+anlam dili bugün de Türkçe (prototip, yayına hazır değil). Fixture'lar (`fixtures.ts`,
+`_fixture-sample/de`) mühendislik testi için yerinde duruyor.
 
 Üç ayrı dil kavramı vardır ve birbirine bağlanmaz:
 
 | Kavram | Örnek | Kod | Bugün |
 |---|---|---|---|
 | **Arayüz dili** (UI) | Düğme metinleri | `state.uiLang`, `t()` | `tr`, `en`; varsayılan = cihaz dili, yoksa İngilizce |
-| **Anlam dili** (meaning) | "house" → "ev" / "casa" | `state.meaningLang`, paket | `tr` (prototip); `es`/`pt-BR`/`fr`/`de` yalnızca fixture |
+| **Anlam dili** (meaning) | "house" → "ev" / "casa" | `state.meaningLang`, paket | Üretimde `tr` (prototip); `es`/`pt-BR`/`fr`/`de` gerçek `draft` paket, yalnızca test/lab (Phase 2'de fixture'dı) |
 | **Hedef dil** (target) | İngilizce kelime, örnek cümle, TTS | `CORE` | İngilizce (sabit) |
 
 Arayüzü İngilizce, anlamları Türkçe olan bir kullanıcı geçerli bir durumdur. Arayüz dilinin
@@ -79,12 +89,26 @@ interface LanguagePack { format: 1; lang: MeaningLang; packVersion: string;
 | Durum | Anlamı | Uygulamada seçilebilir mi? |
 |---|---|---|
 | `fixture` | Mühendislik test verisi, dil incelemesi yok | **Hayır.** Yalnızca `registerPack(p, { allowFixture: true })` ile (testler, QA lab) |
-| `prototype` | Mevcut Türkçe içerik — kullanılıyor, doğrulanmadı | Evet (yalnızca TR) |
-| `draft` / `reviewed` | Phase 3 çeviri ara aşamaları | Hayır |
-| `verified` | Dil incelemesi + lisans tamam | Evet |
+| `prototype` | Mevcut Türkçe içerik — kullanılıyor, doğrulanmadı | Yalnızca **yerleşik** paket (`resetRegistry()` kurar; bugün Türkçe). `registerPack` ile gelen prototype reddedilir |
+| `draft` / `reviewed` | Phase 3 çeviri ara aşamaları | **Hayır** — `registerPack` reddeder; yalnızca `allowUnreleased` (QA lab, testler) |
+| `verified` | Dil incelemesi tamam | **Yalnızca yayına hazırsa** (`isReleaseReady`): paket lisansı + çekirdek lisansı doğrulanmış, doğrulama hatasız, kapsam %100. `verified` durumu **tek başına** ticari yayın izni değildir |
 
-- **`releaseReady`** = paket `verified` + paket lisansı doğrulanmış + çekirdek lisansı
-  doğrulanmış + kapsam %100. Bugün hiçbir dil `releaseReady` değil; Türkçe dahil.
+**Phase 3A yayın politikası (2026-12-16):** `allowUnreleased` yalnızca testler ve QA lab
+içindir; `src/` altında hiçbir dosya geçemez (`language-test` M11). Çekirdek lisansı bugün
+doğrulanmadığı için çalışma anında hiçbir yeni `verified` paket sunulamaz — bilinçli.
+`releaseBlockers()` registry'nin ticari olarak yayınlanamaz olma nedenlerini listeler;
+`npm run validate:release-content` bunları basar ve engel varken **exit 1** verir. Bugünkü
+çıktı (dürüst durum): çekirdek (NGSL) lisansı doğrulanmadı · tr: `prototype` · tr: paket
+lisansı doğrulanmadı. Kapı CI'da ve EAS'te **yayın kapısı olarak koşulmuyor** (bugün kırmızı
+olurdu); CI yalnızca `test:language` M12 içinde bugünkü **exit 1** sonucunu doğruluyor — lisanslar
+çözüldüğünde M12 de güncellenmeli. App Store
+gönderiminden önce elle koşulacak yayın adımıdır — EAS `production` profiline bağlanması ürün
+sahibinin kararıdır. Türkçe yerleşik paket geliştirme, QA ve mevcut kullanıcılar için her
+ortamda çalışmaya devam eder.
+
+- **`releaseReady`** = `isReleaseReady(pack, report, coreLicence)`: paket `verified` + paket
+  lisansı doğrulanmış + çekirdek lisansı doğrulanmış + doğrulama hatasız + kapsam %100. Bugün
+  hiçbir dil `releaseReady` değil; Türkçe dahil.
 - `validatePack` hiç exception atmaz; bozuk girdide gerekçeli hata listesi döner. Denetimler:
   biçim, desteklenen dil kodu (tam eşleşme), `coreVersion` uyumu, durum, kaynak biçimi,
   `verified` için adı konmuş lisans, bilinmeyen / tekrarlanan `senseId`, boş veya kenarı
@@ -157,6 +181,22 @@ interface LanguagePack { format: 1; lang: MeaningLang; packVersion: string;
   kişisel kelimeler. Etiketsiz eski kişisel kelime Türkçe sayılır; bozuk etiketli kelime hiçbir
   oturuma girmez ama Kelimelerim'de `?` rozetiyle görünür. Aktif ekranlardaki modül düzeyi
   `getLocalWords()` kaldırıldı (`language-test` I7 bunu korur).
+- **Hangi havuz nerede (Phase 3C.1 ürün kararı, 2026-12-23):** kişisel kelimeler normal
+  derse **otomatik eklenmez**.
+  - `newLessonPool(lang)` — yeni normal "Kartlar" dersi (`getDailyWords`): yalnızca yerleşik
+    paket. Bağımsız quiz ve normal Word Match zaten öyleydi.
+  - Kelimelerim'den başlatılan Kartlar / Quiz / Eşleştir: yalnızca o dilin kişisel kelimeleri
+    (`customWordsIn`).
+  - `progressPool(lang, customWords)` — ilerleme taşıyan her kelime, **gölgeleme yok**:
+    duraklatılmış dersin devamı (`activeLessonWords`), Tekrar Et, Zorlandıklarım, son ders.
+    Aynı İngilizce metne sahip kişisel kelime ile yerleşik kelime iki ayrı kelimedir (ayrı id,
+    ayrı ilerleme); normal ders yerleşik olanı, Kelimelerim kişisel olanı öğretir, hiçbiri
+    yetim kalmaz. Bu değişiklikten önce kaydedilmiş, kişisel kelime id'si taşıyan bir ders de
+    devam eder.
+  - `progressVocab(builtIn, customWords)` — Ana sayfa / Profil / Ayarlar sayaçları (id
+    birleşimi; sayaç yalnızca artabilir, hiçbir şey iki kez sayılmaz).
+  - `sessionPool` değişmedi (`useVocabulary().pool`: bildirim kelimesi seçimi).
+  Testler: `language-test` N6–N7, `srs-test` Q17.
 - **Arayüz dili:** `AppNavigator` `state.uiLang ?? cihaz dili` ile `setUiLang` çağırır;
   değişimde `NavigationContainer` yeni anahtarla yeniden kurulur ve son gezinme durumundan
   başlar (kullanıcı Ayarlar'da kalır; kaydırma konumu sıfırlanır).
@@ -167,7 +207,7 @@ interface LanguagePack { format: 1; lang: MeaningLang; packVersion: string;
 - **Ayarlar:** "Uygulama dili" (Cihaz dili / Türkçe / English) ve "Kelime anlamlarının dili"
   (yalnızca sunulan paketler, endonim ile). Duraklatılmış dersin dili farklıysa not gösterilir.
 - **Dersler:** `START_LESSON` dersi **kelimelerin diline** sabitler; devam eden ders kendi
-  dilinin havuzundan çözülür. Dili artık sunulmayan ders güvenle atılır; ilerleme İngilizce
+  dilinin ilerleme havuzundan (`progressPool`) çözülür. Dili artık sunulmayan ders güvenle atılır; ilerleme İngilizce
   kelime id'sine bağlı olduğu için kaybolmaz.
 - **Quiz:** çeldiriciler oturumun dil paketinden; rozet, yönerge ve erişilebilirlik metni
   anlam dilinin adını kullanır. Çok kelimeli seçenekler satır sınırı olmadan sarar.
@@ -183,27 +223,104 @@ interface LanguagePack { format: 1; lang: MeaningLang; packVersion: string;
 
 ## 8. Phase 3: gerçek dil paketi ekleme
 
-**Paket biçimi:** `LanguagePack` `format: 1` (yukarıda). Bir paket, `src/content/packs/<lang>.ts`
-içinde tek bir `export const <LANG>_PACK: LanguagePack` olarak durur; çeviriler tercihen bir
-CSV'den (`content/packs/<lang>.csv`: `senseId,meaning,exampleTranslation`) üretilir — Türkçe
-içerikle aynı "CSV → üretilmiş TS" yolu.
+Phase 3 alt görevleri: **3A** içerik temeli + lisans doğrulaması (bu bölümün altyapısı),
+**3B.0** ölçeklenebilir kelime motoru ve içerik hattı (2026-12-17; §8.6), **3B.1** İngilizce
+çekirdek genişletme, **3B.2** çok dilli içerik üretimi, **3C** yerelleştirme + global QA.
+Kaynak/lisans kanıtı: `docs/content-sources-and-licences.md`. Hattın tamamı:
+`docs/vocabulary-pipeline.md`.
 
-**Adımlar:**
-1. **Kaynak ve lisans:** her dil için kaynak ve lisans belirlenir, `source` alanına yazılır.
-   Lisans doğrulanmadan paket `verified` olamaz. Çekirdek (NGSL) lisansı da doğrulanmalı.
-2. **Çeviri:** 1.000 anlamın karşılıkları ve mümkünse örnek cümle çevirileri. Eksik örnek
-   çevirisi boş bırakılır — uydurulmaz, başka dilden doldurulmaz.
-3. **Doğrulama:** `validatePack` hatasız; dile özel çakışma raporu (aynı anlama düşen
-   kelimeler) incelenir; en uzun anlamlar uzun metin ekranlarında kontrol edilir.
-4. **Durum ilerlemesi:** `draft` → `reviewed` (dil incelemesi) → `verified` (inceleme +
-   lisans). Yalnızca `verified` sunulur.
-5. **Kayıt:** paket `resetRegistry()` içindeki yerleşik paketlere eklenir; test fixture'ı o
-   dil için emekliye ayrılır veya yalnızca testte kalır.
+### 8.1 Yazım biçimi (`content/packs/<lang>/`)
+
+| Dosya | Seviye | İçerik |
+|---|---|---|
+| `meta.json` | **Paket** | `format`, `lang`, `packVersion`, `coreVersion`, `status`, `source` (adı, lisansı, lisans durumu, atıf) → çalışma anındaki `LanguagePack` alanları. Ayrıca `sources`: satırların başvurduğu kaynak kimlikleri (ad, lisans, lisans durumu, yöntem `human` / `ai-assisted` / `licensed-dataset` / `fixture`, araç, URL) — yalnızca yazım tarafında, uygulamaya girmez |
+| `senses.csv` | **Satır** | `senseId, wordId, word, partOfSpeech, example, meaning, exampleTranslation, source, status, reviewer, notes`. `word` / `partOfSpeech` / `example` İngilizce çekirdeğin salt okunur kopyasıdır (çevirmen bağlamı + sapma denetimi). `source` → `meta.sources` anahtarı; `status` draft / reviewed / verified; reviewed ve verified satırda `reviewer` zorunlu. Kaynağın yöntemi `unknown` ise satır (veya paket) reviewed/verified olamaz (`UNKNOWN_ORIGIN`) |
+
+Çalışma anındaki paket yalnızca `senseId / meaning / exampleTranslation` taşır
+(`buildLanguagePack`); satır kaynağı ve inceleme durumu denetimde kullanılır, bundle'a girmez.
+Paket durumu en düşük satır durumunu aşamaz (`STATUS_RANK`). Phase 3B.0'dan beri paket durumu
+`prototype` da olabilir (Türkçe paket: mevcut kullanıcılar için sunulur, `draft` gibi sıralanır,
+yayına hazır sayılmaz) ve kaynak yöntemi `unknown` olabilir (kökeni belgelenmemiş satırlar).
+Türkçe paket artık `content/packs/tr/` altında yazılır; `vocab:generate` ondan üretir.
+
+### 8.2 Kalite hattı
+
+- `npm run pack:template -- <lang> --write` — 1.000 çekirdek anlamla boş şablon (var olan
+  dosyanın üzerine yazmaz; dosyalardan biri bile varsa hiçbir şey yazmadan reddeder).
+  `--write` olmadan yalnızca planı yazdırır. Şablon, `source` ve editör lisansı
+  doldurulana kadar bilerek `SOURCE_META` / `REGISTRY` hatası verir.
+- `npm run pack:validate -- content/packs/<lang>` — kimlik (eksik/tekrar/uyumsuz), çekirdek
+  sapması ve sürümü, boş çeviri, Unicode/görünmez karakter, uzunluk (registry sınırları + kart
+  sığması uyarısı), yanlış dil sezgileri, kelime türü biçimi, örnek ↔ anlam uyumu, dil bazlı
+  çakışmalar, Quiz oynanabilirliği (`isPlayableQuestion`) ve Word Match havuzu, kaynak/lisans
+  metadata bütünlüğü, kapsam; sonunda registry'nin kendi `validatePack`'i. Hata varsa exit 1.
+  Testi: `npm run test:content` (CI'da "Content pack pipeline tests" adımı).
+  - Ciddiyet duruma bağlıdır: boş anlam `draft`/`fixture`'da uyarı, `reviewed`/`verified`'da
+    hata; `META` (bozuk `meta.json`) ve `CSV_FORMAT` (başlık/sütun) her zaman hata.
+  - Çakışma ve Quiz/Word Match denetimleri uygulamayla **aynı** eşlemeyi kullanır
+    (`registry.ts` → `wordsFromPack`). Word Match uyarı eşiği seviye başına 5 karşılıklı
+    çakışmasız anlam (açgözlü alt sınır; zincirli çakışmada fazla uyarabilir).
+  - `WRONG_LANG` / `POS_SHAPE` küçük sezgilerdir: Türkçe sızıntısını ve yanlış dilde
+    yapıştırmayı yakalar, **yanlış çeviriyi yakalamaz**. Anlam İngilizce kelimeyle aynıysa
+    `UNTRANSLATED?` uyarısı verir.
+- **Otomatik şema doğrulaması çeviri kalitesini garanti etmez.** Doğal, günlük, pedagojik
+  olarak tutarlı çeviri için her dil bağımsız bir insan dil incelemesinden geçer (`reviewed`).
+- Hattın kendisi mühendislik fixture'ından mekanik olarak türetilmiş bir örnekle doğrulandı:
+  `content/packs/_fixture-sample/de/` (durum `fixture`, kapsam 36/1000) — **dil paketi değildir**.
+
+### 8.3 Adımlar (her dil ayrı görev)
+
+1. **Kaynak ve lisans:** satır kaynakları `meta.sources`'ta; AI destekli üretimde araç, hesap
+   türü ve koşulları kaydedilir. Örnek **çevirileri**, İngilizce örnek cümlelerin lisansı
+   temizlenene kadar bekler (her dilin örnek çevirisi o cümleden türer).
+2. **Üretim:** şablondan; eksik örnek çevirisi boş bırakılır — uydurulmaz, başka dilden
+   doldurulmaz.
+3. **Doğrulama:** `pack:validate` hatasız; uyarılar (çakışma, uzunluk, biçim) incelenir.
+4. **Durum:** `draft` → `reviewed` (bağımsız dil incelemesi) → `verified` (inceleme + lisans).
+   Kullanıcıya yalnızca `isReleaseReady` paket sunulur.
+5. **Kayıt:** `pack:generate` (3B.2'de eklendi) `src/content/packs/<lang>.generated.ts` üretir.
+   `draft` paket bu modülle yalnızca testte/lab'da kaydedilir; `resetRegistry()`'deki yerleşik
+   paketlere ancak paket yayına hazır olduğunda eklenir (bugün hiçbiri). Fixture o dil için
+   yalnızca testte kalır.
 6. **Testler:** `language-test`'e paketin `validatePack` sonucu, kapsamı ve Quiz/Word Match
-   tekliği eklenir; `listMeaningLanguages()` ile `releaseReady` durumu doğrulanır.
-7. **Ayar:** yeni dil Ayarlar'daki anlam dili listesinde kendiliğinden görünür (sunulan
-   paketler). Arayüz dili ayrıca bir tablo (`STRING_TABLES.<lang>`) gerektirir; o, anlam
-   paketinden bağımsız bir iştir.
+   tekliği; `validate:release-content` çıktısı.
+7. **Arayüz dili** ayrıca bir tablo (`STRING_TABLES.<lang>`) gerektirir — 3C'nin işi.
+
+### 8.4 Anlam değişikliği ve ilerleme
+
+İlerleme İngilizce kelime id'sine bağlıdır (`wordProgress[wordId]`, `senseId = s<id>`).
+- Yazım, ton, doğal ifade düzeltmesi → **aynı** `senseId`; ilerleme geçerli kalır.
+- Bir kelimenin **anlamı esaslı değişiyorsa** (başka bir sense: "bank" = banka → kıyı) eski id
+  **emekliye ayrılır**: çekirdekte kalır, yeni derslere ve havuzlara girmez, eski ilerleme kaydı
+  silinmez ama yeni anlama taşınmaz. Yeni anlam **yeni id** alır. Çekirdek sürümü artar; o
+  sense'in tüm dillerdeki örnek çevirileri yeniden incelenir.
+- Id'ler hiçbir zaman yeniden numaralanmaz veya başka anlama verilmez. Phase 3B.0'dan beri bu
+  kural makine tarafından tutulur: `content/core/id-ledger.csv` her id'nin durumunu
+  (`active` / `reserved` / `retired`) kaydeder, emekli id'ler (bugün 164, 460) yeniden
+  kullanılamaz, yeni id = en yüksek id + 1, üst sınır 99.999 (`API_ID_OFFSET` = 100.000'in
+  altında). Ayrıntı: `docs/vocabulary-pipeline.md` §4.
+
+### 8.5 Quiz güvenliği (Phase 3A)
+
+`generateQuiz` küçük havuzda 4'ten az seçenek döndürebilir (motor davranışı, `quiz-test` Q6).
+Kullanıcıya yalnızca **oynanabilir** soru gösterilir (`isPlayableQuestion`: tam 4 seçenek,
+normalize edilmiş hâliyle hepsi farklı, tek doğru, doğru seçenek kelimenin kendisi).
+Oynanamayan soru oturumdan çıkarılır (XP ve ilerleme getirmez); yanlış cevaptan sonraki
+yeniden sorma yeni seçenekler oynanamazsa orijinal soruyu tekrarlar (Policy A değişmedi);
+hiç soru kalmazsa açıklayıcı boş durum + Ana Sayfa düğmesi gösterilir. Türkçe 1.000 kelimede
+iki yönde de 2.000/2.000 soru oynanabilir (`quiz-test` PL1).
+
+### 8.6 Phase 3B.0 — kelime motoru (özet)
+
+- İngilizce çekirdek (`content/core/senses.csv`) ve dil paketleri (`content/packs/<lang>/`)
+  ayrı; her alanın tek düzenlenebilir kaynağı var; `src/data/vocabulary.ts` üretilir ve
+  `Word[]` adaptörü değişmedi.
+- Yeni kelimeler önce `content/staging/<batchId>/`'ye girer; uygulamaya ancak tüm satırlar
+  insan tarafından `reviewed` olduğunda ve her aktif paket yeni `coreVersion` için hazır
+  olduğunda `promoteBatch` ile geçer. Henüz aktif paketi olmayan dil (ör. `es`) batch içinde
+  kendi `draft` meta'sıyla tutulabilir.
+- 50 kelimelik pilot (`content/staging/pilot-001/`; başta tr + es, bugün tr, es, pt-BR, fr, de)
+  staging'de; aktif havuzda değil.
 
 ## 9. Açık konular
 

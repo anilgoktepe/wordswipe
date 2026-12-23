@@ -14,7 +14,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, Animated, Easing, SafeAreaView, ScrollView, StyleSheet, Text,
+  AccessibilityInfo, Animated, Easing, SafeAreaView, ScrollView, type ScrollViewInstance, StyleSheet, Text,
   TouchableOpacity, useWindowDimensions, View,
 } from 'react-native';
 import * as Speech from 'expo-speech';
@@ -24,6 +24,8 @@ import { useVocabulary } from '../hooks/useVocabulary';
 import { customWordsIn } from '../utils/meaningVocab';
 import { Button } from '../components/Button';
 import { useReduceMotion } from '../hooks/useReduceMotion';
+import { useTextWidths, useRevealAfterMeasure } from '../hooks/useTextWidths';
+import { matchBoardFit, MATCH_TILE } from '../utils/textFit';
 import { getTheme, spacing, radius, typography, minTouch, motion, elevation, type Theme } from '../utils/theme';
 import { hapticLight, hapticError } from '../utils/haptics';
 import { SoundService } from '../utils/sound';
@@ -76,6 +78,7 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
   const [wrong, setWrong] = useState<{ left: number; right: number; token: number } | null>(null);
   // The authoritative game state for taps: two taps in one frame both see
   // the latest state, so a pair can never be matched (or counted) twice.
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const gameRef = useRef<MatchState | null>(null);
   const recordedRef = useRef<string | null>(null);
   // Rounds finished in this visit: leaving after one ends the first session.
@@ -187,6 +190,23 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const close = () => { Speech.stop(); navigation.goBack(); };
 
+  // One text size for the whole board, both columns (utils/textFit): sized
+  // tile by tile, a long German word left its column much smaller than the
+  // English one, and a phrase's long word broke mid-word.
+  const termLabels = game ? game.round.pairs.map(p => p.term) : [];
+  const meaningLabels = game ? game.round.pairs.map(p => p.meaning) : [];
+  const termWidths = useTextWidths(termLabels, styles.termText, { maxFontSizeMultiplier: MATCH_TILE.maxScale });
+  const meaningWidths = useTextWidths(meaningLabels, styles.meaningText, { maxFontSizeMultiplier: MATCH_TILE.maxScale });
+  const [boardWidth, setBoardWidth] = useState(0);
+  const measuredTerms = termWidths.measured(termLabels);
+  const measuredMeanings = meaningWidths.measured(meaningLabels);
+  const boardReady = !!game && measuredTerms !== null && measuredMeanings !== null && boardWidth > 0;
+  const boardVisible = useRevealAfterMeasure(boardReady, roundId, !!game);
+  const boardFit = boardReady
+    ? matchBoardFit([...measuredTerms!, ...measuredMeanings!], boardWidth, fontScale)
+    : { scale: 1, layout: 0, fits: true };
+  const tileLayout = MATCH_TILE.layouts[boardFit.layout];
+
   const header = (
     <View style={styles.header}>
       <TouchableOpacity
@@ -255,14 +275,23 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
         <View style={[styles.trackFill, { width: `${(done / total) * 100}%`, backgroundColor: theme.family.apricot.ink }]} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.scroll}
+        onContentSizeChange={() => { if (game.completed) scrollRef.current?.scrollToEnd({ animated: !reduceMotion }); }}
+      >
         {!game.completed ? (
           <Text style={[styles.howTo, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.6}>
             {t('match.howTo')}
           </Text>
         ) : null}
 
-        <View style={styles.columns}>
+        <View
+          // Held invisible until the round's labels are measured, so the
+          // tiles never visibly change size.
+          style={[styles.columns, { gap: tileLayout.gap, opacity: boardVisible ? 1 : 0 }]}
+          onLayout={e => setBoardWidth(e.nativeEvent.layout.width)}
+        >
           {(['left', 'right'] as Side[]).map(side => (
             <View key={side} style={styles.column}>
               <Text style={[styles.colHead, { color: theme.textTertiary }]} importantForAccessibility="no" accessibilityElementsHidden maxFontSizeMultiplier={1.4} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
@@ -280,6 +309,8 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
                     onPress={() => handleTap(side, id)}
                     theme={theme}
                     reduceMotion={reduceMotion}
+                    textScale={boardFit.scale}
+                    padding={tileLayout.pad}
                   />
                 );
               })}
@@ -317,6 +348,8 @@ export const WordMatchScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         ) : null}
       </ScrollView>
+      {termWidths.measurer}
+      {meaningWidths.measurer}
     </SafeAreaView>
   );
 };
@@ -331,7 +364,10 @@ const MatchCard: React.FC<{
   onPress: () => void;
   theme: Theme;
   reduceMotion: boolean;
-}> = ({ label, side, status, wrongToken, onPress, theme, reduceMotion }) => {
+  /** The board's shared text scale and tile padding (utils/textFit matchBoardFit). */
+  textScale: number;
+  padding: number;
+}> = ({ label, side, status, wrongToken, onPress, theme, reduceMotion, textScale, padding }) => {
   const shake = useRef(new Animated.Value(0)).current;
   const pop = useRef(new Animated.Value(1)).current;
 
@@ -372,7 +408,7 @@ const MatchCard: React.FC<{
         activeOpacity={0.8}
         style={[
           styles.card,
-          { backgroundColor: look.bg, borderColor: look.border, borderWidth: look.width },
+          { paddingHorizontal: padding, backgroundColor: look.bg, borderColor: look.border, borderWidth: look.width },
           status === 'idle' ? elevation(theme, 'sm') : null,
         ]}
         accessibilityRole="button"
@@ -380,9 +416,14 @@ const MatchCard: React.FC<{
         accessibilityHint={status === 'matched' && side === 'left' ? t('match.listen', { term: label }) : undefined}
         accessibilityState={{ selected: status === 'selected' }}
       >
+        {/* The board's shared size fits its widest word (de "Fremdenfeindlichkeit")
+            on one line; a phrase wraps between its words. */}
         <Text
-          style={[side === 'left' ? styles.termText : styles.meaningText, { color: look.ink }]}
-          maxFontSizeMultiplier={1.8}
+          style={[
+            side === 'left' ? styles.termText : styles.meaningText,
+            { color: look.ink, fontSize: MATCH_TILE.fontSize * textScale, lineHeight: typography.body.lineHeight * textScale },
+          ]}
+          maxFontSizeMultiplier={MATCH_TILE.maxScale}
         >
           {label}
         </Text>
@@ -414,13 +455,12 @@ const styles = StyleSheet.create({
   trackFill: { height: '100%', borderRadius: radius.full },
   scroll: { padding: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xxl },
   howTo: { ...typography.body, textAlign: 'center', marginBottom: spacing.md },
-  columns: { flexDirection: 'row', gap: spacing.md },
+  columns: { flexDirection: 'row' },
   column: { flex: 1, gap: spacing.sm },
   colHead: { ...typography.label, letterSpacing: 0.6, textAlign: 'center' },
   card: {
     minHeight: 60,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm + 2,
     alignItems: 'center',
     justifyContent: 'center',

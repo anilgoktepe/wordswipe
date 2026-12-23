@@ -49,6 +49,7 @@ const Lesson = require('../src/utils/activeLesson') as typeof import('../src/uti
 const Mig = require('../src/utils/progressMigration') as typeof import('../src/utils/progressMigration');
 const App = require('../src/context/AppContext') as typeof import('../src/context/AppContext');
 const MV = require('../src/utils/meaningVocab') as typeof import('../src/utils/meaningVocab');
+const PQ = require('../src/utils/practiceQuiz') as typeof import('../src/utils/practiceQuiz');
 
 const SRC = path.join(__dirname, '..', 'src');
 const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8');
@@ -176,12 +177,37 @@ function fingerprint(words: readonly Word[]): string {
 test('C1 the content at Phase 2 start is intact (count, ids, every field) — baseline 6de339e', () => {
   // Measured on 6de339e before any Phase 2 change.  A content edit must
   // update these on purpose (and bump CORE.coreVersion if English changed).
+  //
+  // Fingerprint history (count, id sum and levels have never changed):
+  //   d78e4653  6de339e .. 9ca85df  core 1
+  //   9b443adb  2b512cd (local only, never pushed): first cut of core 2 —
+  //             299 Word field values on 194 ids
+  //   334dd7ed  cc971e9: a second independent language check fixed s831 example,
+  //             s213 and s123 exampleTr (pushed in cf08750; CI red on test:corpus)
+  //   e06fe455  Phase 3B.1, core 2: intentional edits of 300 Word field values on
+  //             195 ids vs core 1 — example 128, exampleTr 164, translation 7,
+  //             partOfSpeech 1 (s486 stream).  The step from 334dd7ed: s252 and
+  //             s755 example + exampleTr reworded because the earlier wording hit
+  //             Sentence Builder local-rule false positives (test:corpus).
+  //             Rationale: docs/content-standards.md
+  //             (taught sense kept, American English, no proper nouns, fixed
+  //             translations).  Every value is logged in content/core/changes/2.csv,
+  //             which test:core checks against the files; ids, levels, CEFR and
+  //             topics are unchanged.
+  //   aca61995  Phase 3B.2, core 3: intentional edits of 77 Word field values on
+  //             56 ids — 10 Turkish meaning decisions (product-owner suggestions,
+  //             AI-adjudicated), TDK circumflex spelling across the pack (dükkân,
+  //             hâl, hükûmet, resmî …; verified at sozluk.gov.tr), 7 near-duplicate
+  //             or misaligned examples replaced (s108 s353 s630 s380 s802 s815 s707),
+  //             s107 punctuation, s876 throughout pos adverb → preposition.  Every
+  //             value is logged in content/core/changes/3.csv; ids, levels, CEFR and
+  //             topics are unchanged.
   eq(V.vocabulary.length, 1000, 'word count');
   eq(V.vocabulary.reduce((a, w) => a + w.id, 0), 501879, 'id sum');
   const lv = { easy: 0, medium: 0, hard: 0 };
   V.vocabulary.forEach(w => { lv[w.level]++; });
   eq(lv, { easy: 347, medium: 492, hard: 161 }, 'levels');
-  eq(fingerprint(V.vocabulary), 'd78e4653', 'content fingerprint');
+  eq(fingerprint(V.vocabulary), 'aca61995', 'content fingerprint');
 });
 
 test('C2 the core: one sense per word, same ids and order, stable sense ids, English only', () => {
@@ -203,7 +229,7 @@ test('C3 Turkish through the registry = the original Word list, field by field',
   const diff = tr.filter((w, i) => JSON.stringify(Object.entries(strip(w)).sort()) !== JSON.stringify(Object.entries(V.vocabulary[i]).sort()));
   eq(diff.map(w => w.id), [], 'words that differ from the original');
   ok(tr.every(w => w.meaningLang === 'tr'), 'every built-in word carries its meaning language');
-  eq(fingerprint(tr), 'd78e4653', 'same fingerprint');
+  eq(fingerprint(tr), 'aca61995', 'same fingerprint');
   ok(Reg.getVocabulary('tr') === tr, 'cached: the same list on the next call');
 });
 
@@ -308,9 +334,11 @@ test('D3b a valid pack that could not be offered never replaces one that is; a r
   eq(partial.ok, false, 'a pack with lower coverage does not replace the offered one');
   ok(partial.errors.some(e => /coverage/.test(e)), `reason given: ${JSON.stringify(partial.errors)}`);
   eq(Reg.getVocabulary('tr')!.length, trFull, 'Turkish list intact');
-  // Where nothing is offered yet, a draft may be registered (it is just not selectable).
-  eq(Reg.registerPack({ ...goodPack(), status: 'draft' }).ok, true, 'draft es accepted');
-  eq(Reg.isMeaningLangOffered('es'), false, 'but not offered');
+  // Phase 3A: a pack users could not be offered is refused outright, even where nothing is offered yet.
+  const draft = Reg.registerPack({ ...goodPack(), status: 'draft' });
+  eq(draft.ok, false, 'draft es refused');
+  ok(draft.errors.some(e => /draft/.test(e)), `reason given: ${JSON.stringify(draft.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'and not offered');
   // Registered packs are copies: changing the caller's object afterwards changes nothing.
   const mine = goodPack();
   eq(Reg.registerPack(mine, { allowFixture: true }).ok, true, 'es fixture');
@@ -365,6 +393,14 @@ test('E1 normalisation keeps meaning: Turkish I/İ, NFC, no accent or ß folding
   eq(Norm.normalizeMeaning('STRAẞE', 'de'), 'straße', 'capital ẞ');
   ok(Norm.normalizeMeaning('Straße', 'de') !== Norm.normalizeMeaning('Strasse', 'de'), 'ß not folded');
   eq(Norm.normalizeMeaning('  Cœur   de  ', 'fr'), 'cœur de', 'spaces, œ kept');
+  // Phase 3B.2.4 German: umlauts are letters, not accents; hyphen and space are not folded.
+  eq(Norm.normalizeMeaning('Gru\u0308n', 'de'), Norm.normalizeMeaning('Grün', 'de'), 'de NFD umlaut = NFC');
+  ok(Norm.normalizeMeaning('Bär', 'de') !== Norm.normalizeMeaning('Bar', 'de'), 'ä not folded to a');
+  ok(Norm.normalizeMeaning('schwül', 'de') !== Norm.normalizeMeaning('schwuel', 'de'), 'ü not folded to ue');
+  ok(Norm.normalizeMeaning('Maße', 'de') !== Norm.normalizeMeaning('Masse', 'de'), 'Maße ≠ Masse');
+  ok(Norm.normalizeMeaning('E-Mail', 'de') !== Norm.normalizeMeaning('E Mail', 'de'), 'hyphen ≠ space');
+  ok(Norm.normalizeMeaning('weit verbreitet', 'de') !== Norm.normalizeMeaning('weitverbreitet', 'de'), 'spaced ≠ compound');
+  eq(Norm.normalizeMeaning('Morgen', 'de'), Norm.normalizeMeaning('morgen', 'de'), 'case is the only German fold (noun/adverb pair = one conflict group)');
 });
 
 test('E2 conflicts are per language: house/home clash in Turkish only; time/weather in es/pt/fr only', () => {
@@ -929,7 +965,7 @@ test('K3 the keys built at run time exist in both tables', () => {
   const want: string[] = [];
   for (let i = 0; i < 7; i++) want.push(`weekStrip.day.${i}`);
   for (let i = 0; i < 12; i++) want.push(`month.${i}`);
-  for (const pos of ['noun', 'verb', 'adjective', 'adverb', 'phrase']) want.push(`word.pos.${pos}`);
+  for (const pos of ['noun', 'verb', 'adjective', 'adverb', 'preposition', 'phrase']) want.push(`word.pos.${pos}`);
   for (const lvl of ['easy', 'medium', 'hard']) want.push(`word.level.${lvl}`);
   for (const [lang, table] of Object.entries(S.STRING_TABLES as Record<string, Record<string, string>>)) {
     eq(want.filter(k => !(k in table)), [], `${lang}: run-time keys missing`);
@@ -980,6 +1016,421 @@ test('L4 the Word Match column headers stay on one line, so both columns start l
   const head = src.match(/<Text\s[^>]*styles\.colHead[^>]*>/);
   ok(!!head, 'column header Text found');
   ok(/numberOfLines=\{1\}/.test(head![0]) && /adjustsFontSizeToFit/.test(head![0]), head![0]);
+});
+
+test('L6 the Word Match tile: no per-tile shrinking — one board size from both columns\' measured words (de "Fremdenfeindlichkeit" broke mid-word on an SE; per-tile shrinking then made one column smaller)', () => {
+  // Phase 3C.1: the size comes from utils/textFit matchBoardFit (wordmatch-test F1–F4: one scale
+  // for the board, the widest word fits at that scale, phrases measured by their longest word;
+  // theme-test X3: every built-in word fits a tile on an SE at fontScale 1 and AXXXL).
+  const src = fs.readFileSync(path.join(__dirname, '../src/screens/WordMatchScreen.tsx'), 'utf8');
+  const tag = src.match(/<Text\s[^>]*styles\.termText[^>]*>/);
+  ok(!!tag, 'tile label Text found');
+  ok(!/adjustsFontSizeToFit|minimumFontScale|numberOfLines/.test(tag![0]), `no per-tile shrink or line cap: ${tag![0]}`);
+  ok(/fontSize: MATCH_TILE\.fontSize \* textScale/.test(tag![0]), `size from the board scale: ${tag![0]}`);
+  ok(/matchBoardFit\(\[\.\.\.measuredTerms!, \.\.\.measuredMeanings!\]/.test(src), 'one fit over both columns');
+  eq((src.match(/textScale=\{boardFit\.scale\}/g) || []).length, 1, 'every tile gets the same board scale (one Tile render site)');
+});
+
+test('L5 the flashcard back meaning: a one-word meaning stays on one line and shrinks (pt-BR "consequentemente" broke mid-word on an SE)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/screens/FlashcardScreen.tsx'), 'utf8');
+  const tag = src.match(/<Text\s[^>]*styles\.meaningText[^>]*>/);
+  ok(!!tag, 'back meaning Text found');
+  ok(/adjustsFontSizeToFit/.test(tag![0]) && /minimumFontScale/.test(tag![0]), `shrinks to fit: ${tag![0]}`);
+  ok(/numberOfLines=\{\/\\s\/\.test\(word\.translation\.trim\(\)\) \? undefined : 1\}/.test(tag![0]), `one line for a single word, phrases wrap between words: ${tag![0]}`);
+});
+
+test('L7 the My Words card: a long word never breaks mid-word at AXXXL (en "xenop/hobia", "bridg/e" beside the three icon buttons)', () => {
+  // Phase 3C.1 simulator QA.  The word is capped at 2x; a one-word label (word or meaning) keeps
+  // one line and fits its own row (seen on an SE at AXXXL: "xenophobia", "Fremdenfeindlichkeit"
+  // whole); phrases wrap between words, and the header may wrap the icon group below a phrase.
+  const src = fs.readFileSync(path.join(__dirname, '../src/screens/MyWordsScreen.tsx'), 'utf8');
+  const header = src.match(/cardHeader: \{[^}]*\}/);
+  ok(!!header && /flexWrap: 'wrap'/.test(header[0]), `the card header wraps: ${header && header[0]}`);
+  ok(/<View style=\{styles\.cardActions\}>/.test(src), 'the three icon buttons move as one group');
+  for (const [style, field] of [['wordEn', 'word.word'], ['wordTr', 'word.translation']]) {
+    const tag = src.match(new RegExp(`<Text\\s[^>]*styles\\.${style}[^>]*>`));
+    ok(!!tag, `${style} Text found`);
+    const t = tag ? tag[0] : '';
+    ok(/maxFontSizeMultiplier=\{FIXED_COPY_MAX_SCALE\}/.test(t), `${style} capped at 2x: ${t}`);
+    ok(/adjustsFontSizeToFit/.test(t) && /minimumFontScale/.test(t), `${style} shrinks to fit its own card: ${t}`);
+    ok(new RegExp(`numberOfLines=\\{/\\\\s/\\.test\\(${field.replace('.', '\\.')}\\.trim\\(\\)\\) \\? undefined : 1\\}`).test(t), `${style}: one line for a single word, phrases wrap: ${t}`);
+  }
+});
+
+// ═══ M. Meaning-language release policy (Phase 3A) ══════════════════════════
+// A pack is offered to users only when it is built in (the Turkish prototype)
+// or release-ready (verified status, verified pack and core licences, full
+// coverage).  `allowUnreleased` is for tests and the QA lab, like `allowFixture`.
+
+const fullPack = (over: Record<string, unknown> = {}) => ({
+  format: 1, lang: 'es', packVersion: 'es-release-test', coreVersion: Core.CORE.coreVersion, status: 'verified',
+  source: { name: 'release test', licence: 'CC0-1.0', licenceStatus: 'verified' },
+  translations: Core.CORE.senses.map(c => ({ senseId: c.senseId, meaning: 'es' + c.id })), ...over,
+});
+const partialPack = (over: Record<string, unknown> = {}) => fullPack({ translations: fullPack().translations.slice(0, 500), ...over });
+const reportOf = (p: unknown) => Reg.validatePack(p);
+
+test('M1 verified alone is not permission to ship: an unverified pack licence is refused and not offered', () => {
+  Reg.resetRegistry();
+  const r = Reg.registerPack(fullPack({ source: { name: 'x', licence: null, licenceStatus: 'unverified' } }));
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /licen[cs]e/i.test(e)), `reason names the licence: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  eq(Reg.getVocabulary('es'), null, 'no vocabulary');
+  Reg.resetRegistry();
+});
+
+test('M2 verified with coverage below 1 is refused and not offered', () => {
+  Reg.resetRegistry();
+  const r = Reg.registerPack(partialPack());
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /coverage/i.test(e)), `reason names coverage: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  Reg.resetRegistry();
+});
+
+test('M3 verified, licensed, full coverage — still not offered while the core licence is unverified', () => {
+  Reg.resetRegistry();
+  eq(Core.CORE.source.licenceStatus, 'unverified', 'premise: core licence unverified today');
+  const r = Reg.registerPack(fullPack());
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /core/i.test(e)), `reason names the core: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  eq(Reg.offeredMeaningLangs(), ['tr'], 'only the built-in Turkish');
+  Reg.resetRegistry();
+});
+
+test('M4 isReleaseReady: the positive case needs every condition', () => {
+  const p = fullPack() as any;
+  const rep = reportOf(p);
+  eq(rep.ok, true, 'premise: valid');
+  eq(rep.coverage, 1, 'premise: full coverage');
+  eq(Reg.isReleaseReady(p, rep, 'verified'), true, 'all conditions met');
+  eq(Reg.isReleaseReady(p, rep, 'unverified'), false, 'core licence unverified');
+  eq(Reg.isReleaseReady({ ...p, status: 'reviewed' }, rep, 'verified'), false, 'status reviewed');
+  eq(Reg.isReleaseReady({ ...p, status: 'prototype' }, rep, 'verified'), false, 'status prototype');
+  eq(Reg.isReleaseReady({ ...p, source: { ...p.source, licenceStatus: 'unverified' } }, rep, 'verified'), false, 'pack licence unverified');
+  eq(Reg.isReleaseReady(p, { ...rep, coverage: 0.99 }, 'verified'), false, 'coverage below 1');
+  eq(Reg.isReleaseReady(p, { ...rep, ok: false }, 'verified'), false, 'report not ok');
+});
+
+test('M5 a prototype pack registered through registerPack is refused; allowUnreleased offers it', () => {
+  Reg.resetRegistry();
+  const r = Reg.registerPack(fullPack({ status: 'prototype' }));
+  eq(r.ok, false, 'refused');
+  ok(r.errors.some(e => /prototype/i.test(e)), `reason names the status: ${JSON.stringify(r.errors)}`);
+  eq(Reg.isMeaningLangOffered('es'), false, 'not offered');
+  eq(Reg.registerPack(fullPack({ status: 'prototype' }), { allowUnreleased: true }).ok, true, 'accepted in the lab');
+  eq(Reg.isMeaningLangOffered('es'), true, 'offered with allowUnreleased');
+  Reg.resetRegistry();
+  eq(Reg.isMeaningLangOffered('es'), false, 'reset drops it');
+});
+
+test('M6 draft and reviewed packs are not offered; allowUnreleased offers them', () => {
+  for (const status of ['draft', 'reviewed'] as const) {
+    Reg.resetRegistry();
+    eq(Reg.registerPack(fullPack({ status })).ok, false, `${status} refused`);
+    eq(Reg.isMeaningLangOffered('es'), false, `${status} not offered`);
+    eq(Reg.registerPack(fullPack({ status }), { allowUnreleased: true }).ok, true, `${status} accepted with allowUnreleased`);
+    eq(Reg.isMeaningLangOffered('es'), true, `${status} offered with allowUnreleased`);
+  }
+  Reg.resetRegistry();
+});
+
+test('M7 allowUnreleased offers a verified pack that is not release-ready; allowFixture is still required for fixtures', () => {
+  Reg.resetRegistry();
+  eq(Reg.registerPack(partialPack(), { allowUnreleased: true }).ok, true, 'verified partial, lab only');
+  eq(Reg.isMeaningLangOffered('es'), true, 'offered');
+  eq(Reg.listMeaningLanguages().find(l => l.lang === 'es')!.releaseReady, false, 'never release-ready');
+  Reg.resetRegistry();
+  eq(Reg.registerPack(Fx.FIXTURE_ES, { allowUnreleased: true }).ok, false, 'allowUnreleased does not open fixtures');
+  eq(Reg.isMeaningLangOffered('es'), false, 'fixture not offered');
+  eq(Reg.registerPack(Fx.FIXTURE_ES, { allowFixture: true }).ok, true, 'allowFixture does');
+  eq(Reg.isMeaningLangOffered('es'), true, 'fixture offered with allowFixture');
+  Reg.resetRegistry();
+});
+
+test('M8 the built-in Turkish prototype stays offered in every state, never release-ready', () => {
+  Reg.resetRegistry();
+  eq(Reg.isMeaningLangOffered('tr'), true, 'offered after reset');
+  eq(Reg.getVocabulary('tr')!.length, 1000, 'full list');
+  fixtures();
+  eq(Reg.isMeaningLangOffered('tr'), true, 'offered next to fixtures');
+  Reg.resetRegistry();
+  const tr = Reg.listMeaningLanguages().find(l => l.lang === 'tr')!;
+  eq([tr.offered, tr.status, tr.releaseReady], [true, 'prototype', false], 'built-in prototype');
+});
+
+test('M9 releaseBlockers lists the core licence and the Turkish prototype; fixtures and allowUnreleased are named', () => {
+  Reg.resetRegistry();
+  const b = Reg.releaseBlockers();
+  ok(b.some(x => /core/i.test(x) && /licen[cs]e/i.test(x)), `core licence: ${JSON.stringify(b)}`);
+  ok(b.some(x => /^tr\b/.test(x) && /prototype/.test(x)), `tr prototype: ${JSON.stringify(b)}`);
+  ok(b.some(x => /^tr\b/.test(x) && /licen[cs]e/i.test(x)), `tr licence: ${JSON.stringify(b)}`);
+  fixtures();
+  ok(Reg.releaseBlockers().some(x => /^es\b/.test(x) && /allowFixture/.test(x)), 'fixture offered only because of allowFixture');
+  Reg.resetRegistry();
+  Reg.registerPack(partialPack(), { allowUnreleased: true });
+  const lab = Reg.releaseBlockers().filter(x => /^es\b/.test(x));
+  ok(lab.some(x => /coverage/.test(x)) && lab.some(x => /allowUnreleased/.test(x)), `lab pack: ${JSON.stringify(lab)}`);
+  Reg.resetRegistry();
+});
+
+test('M10 a language that is not offered gives no session language and no words (the gate asks again)', () => {
+  Reg.resetRegistry();
+  Reg.registerPack(partialPack());
+  Reg.registerPack(fullPack({ status: 'prototype' }));
+  for (const lang of ['es', 'pt-BR', 'fr', 'de'] as const) {
+    eq(MV.effectiveMeaningLang(lang), null, `${lang} effective language`);
+    eq(MV.vocabularyFor(lang), [], `${lang} vocabulary`);
+    eq(MV.sessionPool(lang, []), [], `${lang} pool`);
+  }
+  eq(MV.effectiveMeaningLang('tr'), 'tr', 'Turkish still offered');
+  ok(MV.sessionPool('tr', []).length === 1000, 'Turkish pool intact');
+});
+
+/** Comments do not count: only code can open the registry's test-only doors. */
+function stripCodeComments(s: string): string {
+  return s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+}
+/** `files` maps a path relative to src/ (forward slashes) to its text; the registry itself is the one allowed place. */
+function registryTestDoorUsers(files: Record<string, string>): string[] {
+  return Object.entries(files)
+    .filter(([f, text]) => f !== 'content/registry.ts' && /\b(?:allowFixture|allowUnreleased|registerPack|resetRegistry)\b/.test(stripCodeComments(text)))
+    .map(([f]) => f);
+}
+
+test('M11 only tests and the QA lab may pass allowUnreleased (no file under src/ outside the registry)', () => {
+  const users = walk(SRC).filter(f => !f.endsWith(path.join('content', 'registry.ts')))
+    .filter(f => /allowUnreleased/.test(fs.readFileSync(f, 'utf8')));
+  eq(users.map(f => path.relative(SRC, f)), [], 'files naming allowUnreleased');
+  const code = Object.fromEntries(walk(SRC).map(f => [path.relative(SRC, f).split(path.sep).join('/'), fs.readFileSync(f, 'utf8')]));
+  ok('content/registry.ts' in code && 'content/packs/fixtures.ts' in code, 'read the src tree');
+  eq(registryTestDoorUsers(code), [], 'src files using allowFixture / allowUnreleased / registerPack / resetRegistry in code');
+  const bad = (name: string, text: string) => eq(registryTestDoorUsers({ [name]: text }), [name], `${name}: ${text}`);
+  bad('screens/X.tsx', "Reg.registerPack(p, { allowFixture: true });");
+  bad('context/AppContext.tsx', 'registerPack(pack, { allowUnreleased: true })');
+  bad('hooks/useX.ts', 'resetRegistry();');
+  bad('utils/x.ts', "import { registerPack } from '../content/registry';");
+  eq(registryTestDoorUsers({ 'content/registry.ts': 'export function registerPack() {}', 'content/packs/fixtures.ts': '// registerPack(pack, { allowFixture: true })' }), [], 'the registry itself, and a comment');
+});
+
+test('M13 a PackReport handed out is a copy: changing it changes neither packReport, nor offering, nor releaseBlockers', () => {
+  Reg.resetRegistry();
+  fixtures();
+  const snapshot = () => canon({ tr: Reg.packReport('tr'), es: Reg.packReport('es'), blockers: Reg.releaseBlockers(), langs: Reg.listMeaningLanguages(), offered: Reg.offeredMeaningLangs() });
+  const before = snapshot();
+  const tamper = (r: any) => {
+    try { r.ok = false; r.coverage = 0; r.translated = 0; r.errors.push('tampered'); } catch { /* a frozen report refuses the write: also fine */ }
+  };
+  tamper(Reg.packReport('tr'));
+  tamper(Reg.packReport('es'));
+  eq(snapshot(), before, 'after changing what packReport returned');
+  const res = Reg.registerPack(Fx.FIXTURE_PACKS[0], { allowFixture: true });
+  const afterRegister = snapshot();
+  tamper(res);
+  eq(snapshot(), afterRegister, 'after changing what registerPack returned');
+  Reg.resetRegistry();
+});
+
+test('M12 validate:release-content exits 1 today and names the blockers', () => {
+  const r = require('child_process').spawnSync(path.join(__dirname, '..', 'node_modules', '.bin', 'tsx'),
+    [path.join(__dirname, 'validate-release-content.ts')], { encoding: 'utf8' });
+  eq(r.status, 1, `exit code (stderr: ${r.stderr})`);
+  ok(/core/i.test(r.stdout) && /prototype/.test(r.stdout), r.stdout);
+});
+
+// ═══ N. Quiz question playability per meaning language (Phase 3A) ═══════════
+// A small pack (the 36-sense fixtures) cannot always supply three safe
+// distractors; such a question is filtered, never shown short or mixed.
+
+test('N1 every fixture and Turkish question is playable or filtered; no playable one mixes languages', () => {
+  for (const lang of ['tr', ...Fx.FIXTURE_PACKS.map(p => p.lang)] as const) {
+    Reg.resetRegistry();
+    fixtures();
+    const vocab = Reg.getVocabulary(lang)!;
+    const meanings = new Set(vocab.map(w => w.translation.trim()));
+    const terms = new Set(vocab.map(w => w.word.trim()));
+    let playableCount = 0;
+    for (const direction of ['term-meaning', 'meaning-term'] as const) {
+      const all = Quiz.generateQuiz(vocab, 'easy', vocab, { rng: Quiz.mulberry32(5), directionFor: () => direction, fallbackPool: vocab });
+      const playable = Quiz.playableQuestions(all);
+      ok(playable.length <= all.length && playable.every(q => all.includes(q)), `${lang} ${direction}: filter keeps a subset`);
+      ok(all.every(q => Quiz.isPlayableQuestion(q) === playable.includes(q)), `${lang} ${direction}: filter = isPlayableQuestion`);
+      for (const q of playable) {
+        eq(q.options.length, 4, `${lang} ${direction} ${q.word.word} options`);
+        eq(q.word.meaningLang, lang, `${lang} ${direction}: word language`);
+        const pool = direction === 'term-meaning' ? meanings : terms;
+        ok(q.options.every(o => pool.has(o)), `${lang} ${direction} ${q.word.word}: option outside the ${lang} pack: ${JSON.stringify(q.options)}`);
+      }
+      playableCount += playable.length;
+    }
+    ok(playableCount > 0, `${lang}: some question is playable`);
+  }
+  Reg.resetRegistry();
+});
+
+test('N2 QuizScreen shows only playable questions and keeps the re-ask when its fresh question is not playable', () => {
+  const src = read('screens/QuizScreen.tsx');
+  ok(/playableQuestions\(\s*questionsFor\(/.test(src), 'initial questions go through playableQuestions');
+  ok(/isPlayableQuestion\(fresh\)\s*\?\s*fresh\s*:\s*q\b/.test(src), 're-ask falls back to the original question when fresh is not playable');
+  ok(/const qs = [^;]*playableQuestions\(/.test(src), 'the saved lesson holds the filtered list');
+});
+
+test('N3 with no playable question QuizScreen shows an explanatory state with a way back, not the endless "preparing"', () => {
+  const src = read('screens/QuizScreen.tsx');
+  ok(/quiz\.unavailable\.title/.test(src) && /quiz\.unavailable\.body/.test(src) && /quiz\.unavailable\.back/.test(src), 'strings used');
+  ok(/quiz\.unavailable\.back[\s\S]{0,300}popTo\('Main'\)|popTo\('Main'\)[\s\S]{0,300}quiz\.unavailable\.back|onPress=\{confirmExit\}/.test(src), 'button returns to Main');
+  for (const lang of L.UI_LANGS) {
+    for (const key of ['quiz.unavailable.title', 'quiz.unavailable.body', 'quiz.unavailable.back']) {
+      ok(typeof (S.STRING_TABLES as any)[lang][key] === 'string' && (S.STRING_TABLES as any)[lang][key].trim(), `${lang} ${key}`);
+    }
+  }
+});
+
+test('N4 an unplayable new quiz of a saved lesson discards that lesson and awards nothing', () => {
+  const src = read('screens/QuizScreen.tsx');
+  const m = src.match(/if \(qs\.length === 0\) \{([\s\S]*?)\} else \{/);
+  ok(m, 'the no-playable-question branch exists');
+  const branch = m![1];
+  ok(/setUnavailable\(true\)/.test(branch), 'still shows the unavailable state');
+  ok(/if \(lessonId && words\.length > 0\)\s*dispatch\(\{\s*type: 'DISCARD_LESSON',\s*id: lessonId\s*\}\);?/.test(branch), 'DISCARD_LESSON with this quiz\'s lesson id, only when it belongs to a saved lesson AND it had words (an empty or not-yet-set session must never cost the saved lesson)');
+  eq([...branch.matchAll(/type:\s*'([A-Z_]+)'/g)].map(x => x[1]), ['DISCARD_LESSON'], 'no XP, answer count, learned, difficult, SRS, streak or finish action there');
+});
+
+test('N5 DISCARD_LESSON clears only the paused lesson: xp, word progress, goal and streak stay; another id changes nothing', () => {
+  Reg.resetRegistry();
+  const s0 = studiedState();
+  ok(s0.activeLesson?.id === 'S2' && s0.xp > 0 && s0.dailyLessonsCompleted >= 1, 'the studied state has a paused lesson and real progress');
+  const s1 = run(s0, act({ type: 'DISCARD_LESSON', id: 'S2' }));
+  eq(s1.activeLesson, null, 'lesson cleared');
+  const rest = (s: AppState) => canon({ ...s, activeLesson: null });
+  eq(rest(s1), rest(s0), 'everything else is untouched (xp, wordProgress, learned and difficult words, dailyLessonsCompleted, streak)');
+  ok(run(s0, act({ type: 'DISCARD_LESSON', id: 'someone-else' })) === s0, 'another lesson id is a no-op');
+  eq(run(s1, act({ type: 'START_LESSON', id: 'S3', kind: 'premium', words: Reg.getVocabulary('tr')!.slice(0, 3) })).activeLesson?.id, 'S3', 'a new lesson can start afterwards');
+});
+
+test('N6 custom words stay out of the built-in pools of every real pack: standalone quiz, quiz distractors, Word Match; My Words keeps them, one language each', () => {
+  // The real committed packs (lab door: drafts are never registered by the app) and Turkish.
+  const packs = ['de', 'es', 'fr', 'pt-BR'].map(l => require(`../src/content/packs/${l}.generated`)[`${l.replace('-', '_').toUpperCase()}_PACK`]);
+  Reg.resetRegistry();
+  for (const p of packs) eq(Reg.registerPack(p, { allowUnreleased: true }).ok, true, `${p.lang} registered in the lab`);
+  const langs = ['tr', ...packs.map(p => p.lang)] as const;
+  const levels = ['easy', 'medium', 'hard'] as const;
+  // Per language: a custom word of every level, and one that duplicates a built-in English word.
+  let nextId = 3000001;
+  const customs: Word[] = langs.flatMap(lang => [
+    ...levels.map(level => ({ id: nextId++, word: `zzcustom ${lang} ${level}`, translation: `zzmeaning ${lang} ${level}`, example: '', level, source: 'custom', addedAt: 1, meaningLang: lang } as Word)),
+    { id: nextId++, word: Reg.getVocabulary(lang as never)![0].word, translation: `zzduplicate ${lang}`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: lang } as Word,
+  ]);
+  const customIds = new Set(customs.map(w => w.id));
+  const customText = (s: string) => /^zz(custom|meaning|duplicate)/.test(s);
+  for (const lang of langs) {
+    const builtIn = MV.vocabularyFor(lang);
+    ok(builtIn.length === 1000 && builtIn.every(w => !customIds.has(w.id) && w.source !== 'custom'), `${lang}: vocabularyFor is the 1000 built-in words only`);
+    const session = MV.sessionPool(lang, customs);
+    ok(session.some(w => customIds.has(w.id)), `${lang}: the session pool does carry this language's custom words (precondition)`);
+    for (const level of levels) {
+      const levelWords = builtIn.filter(w => w.level === level);
+      // Standalone quiz (Home / Results): the whole level, even when handed the mixed pool.
+      for (const src of [builtIn, session]) {
+        const picked = PQ.pickPracticeWords(src, { level, wordProgress: {}, rng: Quiz.mulberry32(1), size: 5000 });
+        eq(picked.filter(w => customIds.has(w.id)).length, 0, `${lang} ${level}: standalone quiz picks no custom word (${src === session ? 'session' : 'built-in'} pool)`);
+      }
+      eq(PQ.pickPracticeWords(builtIn, { level, wordProgress: {}, rng: Quiz.mulberry32(1), size: 5000 }).length, levelWords.length, `${lang} ${level}: the whole level is reachable`);
+      // Quiz distractors (QuizScreen): every built-in word of the level, both directions.
+      for (const direction of ['term-meaning', 'meaning-term'] as const) {
+        const qs = Quiz.generateQuiz(levelWords, level, levelWords, { rng: Quiz.mulberry32(7), directionFor: () => direction, fallbackPool: builtIn });
+        eq(qs.length, levelWords.length, `${lang} ${level} ${direction}: one question per word`);
+        eq(qs.filter(q => q.options.some(customText)).length, 0, `${lang} ${level} ${direction}: no custom option`);
+      }
+      // Word Match (normal): rounds from the built-in words of the level.
+      for (let seed = 1; seed <= 50; seed++) {
+        const r = Match.buildRound(levelWords, { size: 6, seed });
+        ok(!!r && r.pairs.every(p => !customIds.has(p.id) && !customText(p.meaning)), `${lang} ${level} seed ${seed}: Word Match round has no custom pair`);
+      }
+    }
+    // My Words: only this language's custom words, and a quiz started there still works.
+    const mine = MV.customWordsIn(customs, lang);
+    eq(mine.map(w => w.meaningLang), [lang, lang, lang, lang], `${lang}: My Words holds only its own four custom words`);
+    const session2 = PQ.pickCustomSession(mine, [], 10);
+    eq(session2.length, 4, `${lang}: a My Words session takes its custom words`);
+    const myQs = Quiz.generateQuiz(session2, 'easy', builtIn.filter(w => w.level === 'easy'), { rng: Quiz.mulberry32(3), fallbackPool: builtIn });
+    eq(myQs.map(q => q.word.id).sort(), session2.map(w => w.id).sort(), `${lang}: the My Words quiz asks every custom word`);
+  }
+  // The screens use those pools (the selection is inline, so the source is checked).
+  ok(/pickPracticeWords\(vocabulary,/.test(read('screens/HomeScreen.tsx')) && /pickPracticeWords\(vocabulary,/.test(read('screens/ResultsScreen.tsx')), 'Home and Results start the standalone quiz from the built-in vocabulary');
+  ok(/:\s*vocabulary\.filter\(w => w\.level ===/.test(read('screens/WordMatchScreen.tsx')), 'Word Match (not "mine") draws from the built-in vocabulary');
+  ok(/const langPool = vocabularyFor\(sessionLang\)/.test(read('screens/QuizScreen.tsx')), 'quiz distractors come from the built-in vocabulary');
+  Reg.resetRegistry();
+});
+
+test('N7 a new normal lesson takes built-in words only; customs and the built-in words they duplicate keep their resume, review, difficult and counter paths', () => {
+  // Phase 3C.1 product decision: custom words are not auto-added to the normal Kartlar lesson.
+  // Normal lessons, the standalone quiz and normal Word Match use the built-in pack; My Words
+  // sessions use the custom words.  A custom word with the same English text as a built-in one
+  // no longer hides that built-in word from a normal lesson, so both have progress of their own
+  // and neither may be orphaned: resume, Tekrar Et, Zorlandıklarım and the counters see both.
+  const RQ = require('../src/utils/reviewQueue') as typeof import('../src/utils/reviewQueue');
+  const PS = require('../src/utils/progressStats') as typeof import('../src/utils/progressStats');
+  const Srs = require('../src/utils/srs') as typeof import('../src/utils/srs');
+  const packs = ['de', 'es', 'fr', 'pt-BR'].map(l => require(`../src/content/packs/${l}.generated`)[`${l.replace('-', '_').toUpperCase()}_PACK`]);
+  Reg.resetRegistry();
+  for (const p of packs) eq(Reg.registerPack(p, { allowUnreleased: true }).ok, true, `${p.lang} registered in the lab`);
+  const langs = ['tr', ...packs.map(p => p.lang)] as import('../src/i18n/languages').MeaningLang[];
+  const VS = require('../src/services/vocabularyService') as typeof import('../src/services/vocabularyService');
+  const now = 1_800_000_000_000;
+  const graded = (over: Partial<import('../src/utils/srs').WordProgress>) => ({ ...Srs.emptyProgress(), seenCount: 1, correctCount: 1, isLearned: true, nextReviewAt: now - 1000, ...over });
+  let nextId = 4000001;
+  for (const lang of langs) {
+    const builtIn = MV.vocabularyFor(lang);
+    const b = builtIn.find(w => w.level === 'easy')!;                 // the built-in word a custom duplicates
+    const other = builtIn.find(w => w.level === 'easy' && w.id !== b.id)!;
+    const otherLang = langs.find(l => l !== lang)!;
+    const dup:   Word = { id: nextId++, word: ` ${b.word.toUpperCase()} `, translation: `zzdup ${lang}`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: lang } as Word;
+    const own:   Word = { id: nextId++, word: `zzown ${lang}`, translation: `zzown meaning ${lang}`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: lang } as Word;
+    const alien: Word = { id: nextId++, word: `zzalien ${lang}`, translation: `zzalien meaning`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: otherLang } as Word;
+    const customs = [dup, own, alien];
+    ok(MV.sessionPool(lang, customs).every(w => w.id !== b.id), `${lang}: (premise) the session pool still lets the custom word shadow its built-in duplicate`);
+
+    // New standard lesson: built-in only, the duplicated built-in word included.
+    const pool = MV.newLessonPool(lang);
+    const fresh = RQ.selectNewLessonWords(pool, { level: 'easy', wordProgress: {}, lastLessonWordIds: [], lessonSize: 100000 });
+    eq(fresh.filter(w => w.source === 'custom').length, 0, `${lang}: a new normal lesson holds no custom word`);
+    ok(fresh.some(w => w.id === b.id), `${lang}: a new normal lesson can teach the built-in word a custom word duplicates`);
+    eq(fresh.length, builtIn.filter(w => w.level === 'easy').length, `${lang}: a new normal lesson draws from the whole built-in level`);
+    eq(MV.newLessonPool(null).length, 0, 'no meaning language, no lesson pool');
+
+    // Progress pool: both words of the pair, this language's customs, no other language's.
+    const prog = MV.progressPool(lang, customs).map(w => w.id);
+    ok(prog.includes(b.id) && prog.includes(dup.id) && prog.includes(own.id), `${lang}: the progress pool keeps the built-in word and its custom duplicate`);
+    ok(!prog.includes(alien.id), `${lang}: the progress pool skips another language's custom word`);
+    eq(new Set(prog).size, prog.length, `${lang}: the progress pool lists each id once`);
+
+    // Resume: an old saved lesson with custom ids and a new one with the duplicated built-in both resume in order.
+    eq(MV.activeLessonWords({ wordIds: [dup.id, b.id, own.id, other.id], meaningLang: lang }, customs).map(w => w.id), [dup.id, b.id, own.id, other.id], `${lang}: a paused lesson resumes custom ids and the duplicated built-in id, in order`);
+    eq(MV.activeLessonWords({ wordIds: [alien.id, b.id], meaningLang: lang }, customs).map(w => w.id), [b.id], `${lang}: a paused lesson never resolves another language's custom word`);
+
+    // Tekrar Et and Zorlandıklarım keep both words of the pair.
+    const wp = { [b.id]: graded({ isDifficult: true }), [dup.id]: graded({ isDifficult: true }), [own.id]: graded({}) };
+    const q = RQ.buildReviewQueue(MV.progressPool(lang, customs), wp, { now, cap: 50 }).words.map(w => w.id);
+    ok(q.includes(b.id) && q.includes(dup.id) && q.includes(own.id), `${lang}: Tekrar Et reviews the due built-in word, its custom duplicate and the other custom word`);
+    const hard = RQ.selectDifficultWords(MV.progressPool(lang, customs), wp, now).map(w => w.id);
+    ok(hard.includes(b.id) && hard.includes(dup.id), `${lang}: Zorlandıklarım keeps both words of the pair`);
+
+    // Counters: a studied duplicated built-in word still counts; nothing counts twice.
+    const counted = MV.progressVocab(builtIn, customs);
+    eq(PS.countStudied(counted, wp, []), 3, `${lang}: studied count includes the duplicated built-in word (and both customs it met)`);
+    eq(PS.countStudied(counted, wp, []), PS.countStudied(VS.getEffectiveVocab(builtIn, MV.customWordsIn(customs, lang)), wp, []) + 1, `${lang}: the counter gains exactly the word the shadowing hid`);
+    eq(new Set(counted.map(w => w.id)).size, counted.length, `${lang}: the counted list has no repeated id`);
+  }
+  // Wiring: the app takes each path from its pool (the call sites are inline, so the source is checked).
+  const app = read('context/AppContext.tsx');
+  ok(/const getDailyWords = \(\): Word\[\] =>\s*selectNewLessonWords\(newLessonPool\(/.test(app), 'AppContext getDailyWords draws a new lesson from the built-in pool');
+  ok(/selectDifficultWords\(progress,/.test(app) && /buildReviewQueue\(progress,/.test(app) && /progress\.filter\(w => state\.lastLessonWordIds/.test(app), 'AppContext review, difficult and last-lesson lookups use the progress pool');
+  for (const f of ['screens/HomeScreen.tsx', 'screens/StatsScreen.tsx', 'screens/SettingsScreen.tsx'])
+    ok(/progressVocab\(vocabulary, state\.customWords\)/.test(read(f)) && !/getEffectiveVocab\(vocabulary, state\.customWords\)/.test(read(f)), `${f} counts progress over built-in and custom words without shadowing`);
+  Reg.resetRegistry();
 });
 
 // ─── Report ──────────────────────────────────────────────────────────────────

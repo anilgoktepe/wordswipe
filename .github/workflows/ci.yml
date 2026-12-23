@@ -39,6 +39,10 @@ jobs:
       # Third-party actions are pinned to a commit SHA, not a moving tag.
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history: ledger:check proves the pinned baseline commit is an
+          # ancestor of HEAD, which a shallow checkout cannot decide (exit 1).
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -149,3 +153,76 @@ jobs:
       - name: Language architecture tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:language
+
+      # Content pack pipeline (Phase 3A): the authoring checks every pack must
+      # pass before it can be built (CSV, identity, hygiene, wrong-language,
+      # playability, provenance and status rank), the fixture sample, the
+      # template exporter, and the external-service boundaries
+      # docs/content-sources-and-licences.md § 4 relies on.  Pure, no device.
+      - name: Content pack pipeline tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:content
+
+      # Generated language packs (Phase 3B.2) must equal their authoring files:
+      # every real content/packs/<lang> except the built-in tr and _ fixtures →
+      # src/content/packs/<lang>.generated.ts; missing, stale and orphan
+      # modules fail (Phase 3B.2.2: found by the script, not listed here).
+      # Never writes.
+      - name: Generated packs in sync
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run pack:generate -- --all --check
+
+      # Vocabulary engine (Phase 3B.0): canonical English core, id ledger,
+      # Turkish authoring pack, generated files in sync, source registry rules.
+      - name: Core vocabulary tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:core
+
+      # Candidate engine, id allocation, staging batches and core versioning
+      # (Phase 3B.0).  The staging CLI cases run on a temp copy of content/.
+      - name: Vocabulary engine tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:engine
+
+      # Every committed batch under content/staging/ against the real core,
+      # ledger, source registry and packs.
+      - name: Staging batches validate
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run staging:validate
+
+      # The id ledger against the pinned baseline (content/core/ledger-baseline.json,
+      # always) and against the base when the base has a ledger: ids never vanish,
+      # states only move forward, batches never change; a moved baseline must be
+      # ahead of the base's. The pinned baseline must be an ancestor of HEAD, and
+      # the content files must change only through content/core/changes/ against
+      # the base (or the pinned baseline). The checkout has full history; the
+      # fetches below are no-ops for commits already present and never use
+      # --depth, which would shallow it again. Commit shas are read from
+      # the JSON by node and must be 40 hex characters; the base name comes in
+      # via env, not interpolated into the script.
+      - name: Id ledger transitions
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          pinned_sha() { node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>{let c="";try{c=JSON.parse(t).commit}catch{}if(typeof c!=="string"||!/^[0-9a-f]{40}$/.test(c))process.exit(1);process.stdout.write(c)})'; }
+          BASELINE="$(pinned_sha < content/core/ledger-baseline.json)"
+          git fetch --no-tags origin "${BASELINE}"
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          OLD_BASELINE="$(git show "origin/${BASE_REF}:content/core/ledger-baseline.json" 2>/dev/null | pinned_sha || true)"
+          if [ -n "${OLD_BASELINE}" ] && [ "${OLD_BASELINE}" != "${BASELINE}" ]; then
+            git fetch --no-tags origin "${OLD_BASELINE}"
+          fi
+          npm run ledger:check -- "origin/${BASE_REF}"
+
+      # EAS production content gate: profile decision matrix and release
+      # evaluation on isolated fixtures (independent of today's blockers)
+      - name: Release gate tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:release-gate
+
+      # Committed external sources must match their registered sha256 and size;
+      # cache-only sources are reported as not fetched.
+      - name: Source registry verify
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run sources:verify

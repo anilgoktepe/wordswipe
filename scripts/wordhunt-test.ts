@@ -260,9 +260,20 @@ test('K2: a Turkish pack uses the first Turkish sense, with its English word as 
   eq(K.firstSense('a/b'), 'a', 'slash');
   const pk = K.buildPack('tr', 3, vocab(), []);
   ok(pk.pool.length >= 30, `enough Turkish words (${pk.pool.length})`);
-  const e = pk.entries[E.norm('kalem', 'tr')];
-  ok(e, 'KALEM is in the Turkish pack');
-  eq(e.en, 'pencil', 'meaning is the English word');
+  // Core 3 (Phase 3B.2) changed s1 pencil to "kurşun kalem", a two-word meaning that
+  // Word Hunt cannot place, so the single-word s2 book = kitap carries this check.
+  const e = pk.entries[E.norm('kitap', 'tr')];
+  ok(e, 'KİTAP is in the Turkish pack');
+  eq(e.en, 'book', 'meaning is the English word');
+  ok(!pk.entries[E.norm('kurşun kalem', 'tr')], 'a two-word meaning is not a Word Hunt entry');
+  // Core 3 writes TDK circumflexes (dükkân, kâğıt, hükûmet, resmî).  The grid has no
+  // Â/Î/Û, so Word Hunt ignores the circumflex, as Turkish word puzzles do; other
+  // diacritics (ğ ş ç ü ö) stay letters of their own.
+  eq(E.packWord('dükkân', 'tr'), 'DÜKKAN', 'circumflex â is played as A');
+  eq(E.packWord('resmî', 'tr'), 'RESMİ', 'circumflex î is played as İ');
+  eq(E.packWord('hükûmet', 'tr'), 'HÜKUMET', 'circumflex û is played as U');
+  eq(E.norm('kâğıt', 'tr'), E.norm('kağıt', 'tr'), 'a typed word without the circumflex matches');
+  ok(pk.entries[E.norm('kağıt', 'tr')]?.en === 'paper', 'kâğıt (paper) is in the Turkish pack');
   for (const w of pk.pool) eq(E.packWord(w, 'tr'), w, `${w} is a playable Turkish word`);
 });
 

@@ -26,6 +26,8 @@ import { BrandSurface } from '../components/BrandSurface';
 import { ModalScroll } from '../components/ModalScroll';
 import { ProgressBar } from '../components/ProgressBar';
 import { useReduceMotion } from '../hooks/useReduceMotion';
+import { useTextWidths, useRevealAfterMeasure } from '../hooks/useTextWidths';
+import { rowFits, DIALOG_MAX_SCALE, FIXED_COPY_MAX_SCALE } from '../utils/textFit';
 import { SoundService } from '../utils/sound';
 import { cardsSummaryExitEndsFirstSession, type SessionFocus } from '../utils/adPolicy';
 import { cardSessionIsStudy } from '../utils/studyActivity';
@@ -64,6 +66,8 @@ const CARD_RADIUS = radius.lg;
 // largest accessibility size the hints covered the word and the button labels
 // broke mid-word (measured on iPhone SE).
 const CHROME_MAX_SCALE = 1.5;
+// A summary stat's padding (md) and 1 pt border on each side.
+const SUMMARY_STAT_CHROME = 2 * spacing.md + 2;
 
 // Read at render: t() follows the UI language.
 const posLabelOf = (pos: PartOfSpeech): string | null => (pos === 'other' ? null : t(`word.pos.${pos}` as const));
@@ -570,7 +574,17 @@ const FlashCard: React.FC<{
                   </View>
                 ) : null}
               </View>
-              <Text maxFontSizeMultiplier={1.3} style={[styles.meaningText, { color: theme.text }]}>{word.translation}</Text>
+              {/* Same rule as the front word: a one-word meaning (pt-BR "consequentemente")
+                  stays on one line, shrunk to fit; a phrase wraps between its words. */}
+              <Text
+                maxFontSizeMultiplier={1.3}
+                numberOfLines={/\s/.test(word.translation.trim()) ? undefined : 1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.5}
+                style={[styles.meaningText, { color: theme.text }]}
+              >
+                {word.translation}
+              </Text>
               <View style={[styles.sentenceBg, { backgroundColor: well.bg, borderColor: well.line }]}>
                 <Text maxFontSizeMultiplier={1.3} style={[styles.sentenceText, { color: theme.text }]}>
                   "{exampleSegments.map((seg, i) => (
@@ -637,6 +651,16 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
   // does) — unless it is left into its own quiz, whose Results end it then.
   const summaryExitRef = useRef<'home' | 'more' | 'quiz'>('home');
   const summaryCounts = summary?.counts ?? false;
+  // The two summary stats sit side by side only while each label's longest
+  // word fits half the row; at large text sizes they stack ("Çalışı/lan kart"
+  // broke mid-word at the largest size).
+  const statLabels = [t('summary.studied'), t('summary.known')];
+  const statWidths = useTextWidths(statLabels, styles.summaryLabel);
+  const [statsWidth, setStatsWidth] = useState(0);
+  const measuredStats = statWidths.measured(statLabels);
+  const statsReady = measuredStats !== null && statsWidth > 0;
+  const statsVisible = useRevealAfterMeasure(statsReady, statLabels.join('|'), summary !== null);
+  const statsInRow = statsReady && rowFits(measuredStats!, statsWidth, 2, spacing.sm, SUMMARY_STAT_CHROME);
   useEffect(() => {
     if (!summaryCounts) return;
     summaryExitRef.current = 'home';
@@ -822,26 +846,29 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
             />
-            <Text accessibilityRole="header" style={[styles.summaryTitle, { color: theme.text }]}>
+            <Text accessibilityRole="header" maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.summaryTitle, { color: theme.text }]}>
               {t('summary.title')}
             </Text>
-            <View style={styles.summaryStats}>
+            <View
+              style={[styles.summaryStats, !statsInRow && styles.summaryStatsStacked, { opacity: statsVisible ? 1 : 0 }]}
+              onLayout={e => setStatsWidth(e.nativeEvent.layout.width)}
+            >
               <View
-                style={[styles.summaryStat, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                style={[styles.summaryStat, statsInRow && styles.summaryStatInRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
                 accessible
                 accessibilityRole="text"
                 accessibilityLabel={`${t('summary.studied')}: ${summary.studied}`}
               >
-                <Text style={[styles.summaryValue, { color: theme.text }]}>{summary.studied}</Text>
+                <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.summaryValue, { color: theme.text }]}>{summary.studied}</Text>
                 <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t('summary.studied')}</Text>
               </View>
               <View
-                style={[styles.summaryStat, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                style={[styles.summaryStat, statsInRow && styles.summaryStatInRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
                 accessible
                 accessibilityRole="text"
                 accessibilityLabel={`${t('summary.known')}: ${summary.known}`}
               >
-                <Text style={[styles.summaryValue, { color: theme.text }]}>{summary.known}</Text>
+                <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.summaryValue, { color: theme.text }]}>{summary.known}</Text>
                 <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{t('summary.known')}</Text>
               </View>
             </View>
@@ -854,7 +881,7 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                   accessibilityRole="button"
                   style={[styles.modalBtnPrimary, { backgroundColor: theme.primaryFill }]}
                 >
-                  <Text style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>{t('summary.more')}</Text>
+                  <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.modalBtnPrimaryText, { color: theme.onPrimary }]}>{t('summary.more')}</Text>
                 </TouchableOpacity>
               ) : !transientKind ? (
                 <Text style={[styles.summaryNote, { color: theme.textSecondary }]}>{t('summary.noMore')}</Text>
@@ -864,17 +891,18 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                 accessibilityRole="button"
                 style={[styles.summaryOutline, { borderColor: theme.primary }]}
               >
-                <Text style={[styles.modalBtnPrimaryText, { color: theme.primary }]}>{t('summary.quiz')}</Text>
+                <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.modalBtnPrimaryText, { color: theme.primary }]}>{t('summary.quiz')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => navigation.popTo('Main')}
                 accessibilityRole="button"
                 style={styles.modalBtnSecondary}
               >
-                <Text style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>{t('summary.home')}</Text>
+                <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.modalBtnSecondaryText, { color: theme.textSecondary }]}>{t('summary.home')}</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>
+          {statWidths.measurer}
         </SafeAreaView>
       </View>
     );
@@ -1079,8 +1107,8 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                 </>
               }
             >
-              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>{t('flashcard.exitTitle')}</Text>
-              <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={DIALOG_MAX_SCALE.title} style={[styles.modalTitle, { color: theme.text }]}>{t('flashcard.exitTitle')}</Text>
+              <Text maxFontSizeMultiplier={DIALOG_MAX_SCALE.body} style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 {tn('flashcard.exitLeft', words.length - currentIndex)}
                 {lessonRef.current ? ` ${t('flashcard.exitResume')}` : ''}
               </Text>
@@ -1146,8 +1174,8 @@ export const FlashcardScreen: React.FC<Props> = ({ navigation, route }) => {
                 </>
               }
             >
-              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>{t('flashcard.knowTitle')}</Text>
-              <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={DIALOG_MAX_SCALE.title} style={[styles.modalTitle, { color: theme.text }]}>{t('flashcard.knowTitle')}</Text>
+              <Text maxFontSizeMultiplier={DIALOG_MAX_SCALE.body} style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 {t('flashcard.knowBody1')}{'\n\n'}
                 {t('flashcard.knowBody2')}
               </Text>
@@ -1465,7 +1493,9 @@ const styles = StyleSheet.create({
   summaryScroll: { flexGrow: 1, justifyContent: 'center', padding: spacing.lg, gap: spacing.md },
   summaryTitle: { ...typography.h2, textAlign: 'center' },
   summaryStats: { flexDirection: 'row', gap: spacing.sm },
-  summaryStat: { flex: 1, alignItems: 'center', padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, gap: 2 },
+  summaryStatsStacked: { flexDirection: 'column' },
+  summaryStat: { alignItems: 'center', padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, gap: 2 },
+  summaryStatInRow: { flex: 1 },
   summaryValue: { ...typography.h2, fontVariant: ['tabular-nums'] },
   summaryLabel: { ...typography.caption, textAlign: 'center' },
   summaryNote: { ...typography.caption, fontSize: 14, lineHeight: 20, textAlign: 'center' },
