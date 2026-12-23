@@ -226,7 +226,8 @@ genişletilmedi.
 
 ## 9. Almanca paketi (`de`) — Phase 3B.2.4, taslak
 
-`content/packs/de/` (`de-draft.0`, `coreVersion 3`, `status: draft`, lisans doğrulanmadı),
+`content/packs/de/` (`de-draft.1` — Phase 3C.1'de 57 satırın AI yeniden incelemesiyle 8 satır
+düzeltildi, `content/review/de-draft-1-targeted.md`; `coreVersion 3`, `status: draft`, lisans doğrulanmadı),
 üretilen modül `src/content/packs/de.generated.ts` (`npm run pack:generate -- --all`; CI
 `--all --check`). **Uygulama kodundan import edilmez**; yalnızca testler ve QA lab'ı
 (`-depack 1`) kayıt eder. Production bundle'ında (`expo export:embed --entry-file index.js`)
@@ -260,7 +261,10 @@ politikası yalnızca `en`/`tr`: de Word Hunt kapsamı dışında, genişletilme
 | es | `es-draft.1` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 21 | 10 (`es-draft-1-targeted.md`) | doğrulanmadı |
 | pt-BR | `pt-BR-draft.0` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 28 | 75 | doğrulanmadı |
 | fr | `fr-draft.0` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 21 | 23 | doğrulanmadı |
-| de | `de-draft.0` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 22 | 45 | doğrulanmadı |
+| de | `de-draft.1` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 22¹ | 45¹ | doğrulanmadı |
+
+¹ `de-draft.0` ölçümü (2026-12-23); `de-draft.1` için yeniden sayılmadı. 3C.1'in 57 satırlık
+incelemesi 5 satırı insan kararına bıraktı (s72, s247, s276, s293, s1035).
 
 "5.000/5.000" yalnızca **dosya kapsamıdır** (5 dil × 1.000 anlam ve örnek çevirisi). Hiçbir
 satır insan incelemeli değil, hiçbir paket lisansı doğrulanmadı; `validate:release-content`

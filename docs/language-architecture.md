@@ -181,6 +181,22 @@ ortamda çalışmaya devam eder.
   kişisel kelimeler. Etiketsiz eski kişisel kelime Türkçe sayılır; bozuk etiketli kelime hiçbir
   oturuma girmez ama Kelimelerim'de `?` rozetiyle görünür. Aktif ekranlardaki modül düzeyi
   `getLocalWords()` kaldırıldı (`language-test` I7 bunu korur).
+- **Hangi havuz nerede (Phase 3C.1 ürün kararı, 2026-12-23):** kişisel kelimeler normal
+  derse **otomatik eklenmez**.
+  - `newLessonPool(lang)` — yeni normal "Kartlar" dersi (`getDailyWords`): yalnızca yerleşik
+    paket. Bağımsız quiz ve normal Word Match zaten öyleydi.
+  - Kelimelerim'den başlatılan Kartlar / Quiz / Eşleştir: yalnızca o dilin kişisel kelimeleri
+    (`customWordsIn`).
+  - `progressPool(lang, customWords)` — ilerleme taşıyan her kelime, **gölgeleme yok**:
+    duraklatılmış dersin devamı (`activeLessonWords`), Tekrar Et, Zorlandıklarım, son ders.
+    Aynı İngilizce metne sahip kişisel kelime ile yerleşik kelime iki ayrı kelimedir (ayrı id,
+    ayrı ilerleme); normal ders yerleşik olanı, Kelimelerim kişisel olanı öğretir, hiçbiri
+    yetim kalmaz. Bu değişiklikten önce kaydedilmiş, kişisel kelime id'si taşıyan bir ders de
+    devam eder.
+  - `progressVocab(builtIn, customWords)` — Ana sayfa / Profil / Ayarlar sayaçları (id
+    birleşimi; sayaç yalnızca artabilir, hiçbir şey iki kez sayılmaz).
+  - `sessionPool` değişmedi (`useVocabulary().pool`: bildirim kelimesi seçimi).
+  Testler: `language-test` N6–N7, `srs-test` Q17.
 - **Arayüz dili:** `AppNavigator` `state.uiLang ?? cihaz dili` ile `setUiLang` çağırır;
   değişimde `NavigationContainer` yeni anahtarla yeniden kurulur ve son gezinme durumundan
   başlar (kullanıcı Ayarlar'da kalır; kaydırma konumu sıfırlanır).
@@ -191,7 +207,7 @@ ortamda çalışmaya devam eder.
 - **Ayarlar:** "Uygulama dili" (Cihaz dili / Türkçe / English) ve "Kelime anlamlarının dili"
   (yalnızca sunulan paketler, endonim ile). Duraklatılmış dersin dili farklıysa not gösterilir.
 - **Dersler:** `START_LESSON` dersi **kelimelerin diline** sabitler; devam eden ders kendi
-  dilinin havuzundan çözülür. Dili artık sunulmayan ders güvenle atılır; ilerleme İngilizce
+  dilinin ilerleme havuzundan (`progressPool`) çözülür. Dili artık sunulmayan ders güvenle atılır; ilerleme İngilizce
   kelime id'sine bağlı olduğu için kaybolmaz.
 - **Quiz:** çeldiriciler oturumun dil paketinden; rozet, yönerge ve erişilebilirlik metni
   anlam dilinin adını kullanır. Çok kelimeli seçenekler satır sınırı olmadan sarar.

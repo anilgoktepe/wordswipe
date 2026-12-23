@@ -270,10 +270,16 @@ dilinin (tr, es, pt-BR, fr, de) hepsi 1.000/1.000 dosya kapsamında; **hiçbiri 
 
 ### Phase 3C — Localization & Global QA
 
-**Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz. Phase 4+
-değişmedi.
+Ürün sahibi 2026-12-23'te Phase 3C'yi üç alt faza böldü; her alt faz ayrı talimatla başlar
+(otomatik geçiş yok). Phase 4+ değişmedi.
 
-**İş listesi (3B.2.1–3B.2.4 simulator QA'dan, dilden bağımsız, açık):**
+| Alt faz | Kapsam | Durum |
+|---|---|---|
+| **3C.1** Learning Experience, Accessibility & Quiz Integrity | aşağıdaki iş listesi #1–#8, Almanca 57 satır yeniden inceleme, DE→EN simulator kanıtı | **TAMAMLANDI** (2026-12-24, PR #25, draft) — sonuçlar aşağıda |
+| **3C.2** Global UI Localization & Language Preferences | arayüz dilleri (`STRING_TABLES`), dil tercihleri | BAŞLAMADI |
+| **3C.3** Global UI/UX Review & Final Integration QA | global UI/UX incelemesi, son entegrasyon QA'sı, fiziksel cihaz | BAŞLAMADI |
+
+**İş listesi (3B.2.1–3B.2.4 simulator QA'dan, dilden bağımsız) — 3C.1 sonucu "3C.1 sonuçları"nda:**
 
 1. AXXXL: Word Match kartlarında kelime ortasından bölünme. 3B.2.4'ten sonra tek kelimeler tek
    satırda küçülüyor (`c049837`); kalan: içindeki bir kelime kutudan geniş olan **öbek**
@@ -292,6 +298,29 @@ değişmedi.
    sığmak için küçülüyor, kısa çeldiriciler büyük kalıyor → küçük yazı cevabı ele veriyor (SE ve
    Pro Max). Mevcut küçültme kuralının (seçenek başına) Almanca uzun kelimelerle görünür olan
    yan etkisi; çözüm tüm seçeneklerde ortak ölçek — dar bir düzeltme değil, 3C işi.
+
+#### 3C.1 sonuçları (2026-12-24)
+
+| # | Sonuç | Kanıt |
+|---|---|---|
+| 8 | **Düzeldi.** Quiz'in dört seçeneği tek ölçeği paylaşıyor (en geniş bölünemez kelimeden), 16 pt taban, gerekirse ortak 12 pt'ye kadar; kelime ortasından bölünme yok, öbekler satır kırıyor. Puanlama değişmedi. | `917ba98`; `quiz-test` TF1–TF11; sim: SE + Pro Max AXXXL BEFORE FAIL → AFTER PASS (5 dil), normal boyutta BEFORE = AFTER |
+| 1 | **Düzeldi.** Word Match tahtası tek ölçek (iki sütun birlikte), öbekler kırılıyor. Eşleştirme/zamanlama/puan değişmedi. | `917ba98`; `wordmatch-test` F1–F4, `language-test` L6 (mutasyonla doğrulandı) |
+| 5 | **Düzeldi.** Kelimelerim butonları ölçülen etiketler sığmazsa alt alta (SE normalde alt alta, Pro Max normalde tek satır). | `917ba98` + `94dd4fd` (Pro Max'te satırın geri gelmemesi regresyonu, `wordmatch-test` Q3) |
+| 4 | **Düzeldi.** Boş durum ve liste kartları AXXXL'de kelimeyi bölmüyor. | `917ba98`, `5c79a06` (`language-test` L7) |
+| 3 | **Düzeldi (PARTIAL tasarım notu).** Özet istatistikleri sığmazsa alt alta; başlıklar sınırlı. Uzun dipnot AXXXL'de aksiyonları kaydırma gerektirecek kadar aşağı itiyor → 3C.3. | `917ba98`; `theme-test` X0–X4 |
+| 2 | **Düzeldi.** Çıkış diyalogları (Quiz, Kartlar; açık/koyu) taşmıyor; davranış aynı. Koyu Quiz diyaloğunda kart kenarı perde altından görünüyor (P3) → 3C.3. | `917ba98`; `DIALOG_MAX_SCALE` |
+| 7 | **Karar uygulandı:** özel kelimeler normal Kartlar dersine **girmiyor**; Kelimelerim'den başlayan oturumlar onları kullanıyor. Kayıtlı ilerleme, SRS, zor kelime, yarım ders özel kelimeleri kaybetmiyor (`progressPool`). `sessionPool` değişmedi. | `61942af`; `language-test` N7 (5 dil, aynı İngilizce metin), `srs-test` Q17 |
+| 6 | **NOT TESTED** (gerçek offline). Ağ hatası simülasyonu (`fetch`/XHR reddi, lab-only) PASS — gerçek offline değildir. | `.g1-lab` `-nonet` |
+| — | Almanca 57 satır: KEEP 44 · MINOR 9 · FIX 2 · HUMAN_DECISION 2; 8 düzeltme `de-draft.1` olarak uygulandı (8/8 yeniden kontrol KEEP). İnsan kararı bekleyen 5 satır: s72, s247, s276, s293, s1035. **AI incelemesi; insan incelemesi değil.** | `5aabf36`; `content/review/de-draft-1*.{md,csv}` |
+| — | DE→EN simulator kanıtı PASS (lab senaryosu `dedir`). | `.s8-local/p3c1/qa` (izlenmiyor) |
+
+**3C.2 / 3C.3'e kalanlar:** gerçek offline QA; Flashcard özet dipnotu AXXXL; koyu diyalog
+perdesi; AXXXL'de ortak ölçeğin bedeli (bir uzun seçenek dördünü de küçültüyor — bilinçli
+adalet tercihi); ~26 karakteri aşan özel kelime 12 pt'de yine bölünebilir; Kelimelerim yapışkan
+başlığının kaydırılan içeriği kesmesi; challenge bildirimi yolunun (`sessionPool`) özel kelime
+sorabilmesi ve gölgelenen yerleşik kelimeyi bulamaması (güvenlik notu N2); VoiceOver canlı
+testi, kontrast ölçümü, fiziksel cihaz. Release-content kapısı hâlâ 3 blocker ile çıkıyor
+(core/tr lisans, tr durum) — 3C.1 dokunmadı.
 
 ## Phase 4 — Gamification & Engagement
 
