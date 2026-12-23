@@ -204,6 +204,9 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
       ) : (
         <View
           style={[styles.playRow, { opacity: playVisible ? 1 : 0 }]}
+          // Restyling mounted buttons from stacked to the row basis kept them
+          // at full width on device; a fresh row lays out like a first mount.
+          key={playInRow ? 'row' : 'stack'}
           onLayout={e => setPlayRowWidth(e.nativeEvent.layout.width)}
         >
           <Button

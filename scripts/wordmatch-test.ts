@@ -396,6 +396,12 @@ test('Q3: My Words stays readable at the largest text sizes', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'MyWordsScreen.tsx'), 'utf8');
   // Phase 3C.1: the row/stack choice follows the measured labels (F4), not fontScale alone.
   ok(/rowFits\(/.test(src) && /useTextWidths\(/.test(src), 'the practice buttons stack when their measured labels do not fit a third of the row');
+  // Simulator 2026-12-24 (Pro Max, default size): the buttons mount stacked
+  // while the labels are measured; switching their style to the row basis
+  // afterwards left all three at full width (playInRow was true on screen).
+  // The row remounts with the decision instead of restyling in place.
+  ok(/style=\{\[styles\.playRow[^\]]*\]\}[\s\S]{0,240}key=\{playInRow \? 'row' : 'stack'\}|key=\{playInRow \? 'row' : 'stack'\}[\s\S]{0,240}style=\{\[styles\.playRow/.test(src),
+    'the practice row remounts when the row/stack decision changes');
   ok(/title=\{t\('myWords\.add'\)\}[\s\S]{0,200}maxFontSizeMultiplier=\{1\.5\}/.test(src), 'header Ekle is capped like the header title');
   eq(strings().STRING_TABLES.tr['myWords.add'], 'Ekle', 'the header button reads Ekle');
   ok(!!strings().STRING_TABLES.en['myWords.add'], 'the header button has an English text');
