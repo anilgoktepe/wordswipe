@@ -1039,6 +1039,24 @@ test('L5 the flashcard back meaning: a one-word meaning stays on one line and sh
   ok(/numberOfLines=\{\/\\s\/\.test\(word\.translation\.trim\(\)\) \? undefined : 1\}/.test(tag![0]), `one line for a single word, phrases wrap between words: ${tag![0]}`);
 });
 
+test('L7 the My Words card: a long word never breaks mid-word at AXXXL (en "xenop/hobia", "bridg/e" beside the three icon buttons)', () => {
+  // Phase 3C.1 simulator QA.  The word is capped at 2x; a one-word label (word or meaning) keeps
+  // one line and fits its own row (seen on an SE at AXXXL: "xenophobia", "Fremdenfeindlichkeit"
+  // whole); phrases wrap between words, and the header may wrap the icon group below a phrase.
+  const src = fs.readFileSync(path.join(__dirname, '../src/screens/MyWordsScreen.tsx'), 'utf8');
+  const header = src.match(/cardHeader: \{[^}]*\}/);
+  ok(!!header && /flexWrap: 'wrap'/.test(header[0]), `the card header wraps: ${header && header[0]}`);
+  ok(/<View style=\{styles\.cardActions\}>/.test(src), 'the three icon buttons move as one group');
+  for (const [style, field] of [['wordEn', 'word.word'], ['wordTr', 'word.translation']]) {
+    const tag = src.match(new RegExp(`<Text\\s[^>]*styles\\.${style}[^>]*>`));
+    ok(!!tag, `${style} Text found`);
+    const t = tag ? tag[0] : '';
+    ok(/maxFontSizeMultiplier=\{FIXED_COPY_MAX_SCALE\}/.test(t), `${style} capped at 2x: ${t}`);
+    ok(/adjustsFontSizeToFit/.test(t) && /minimumFontScale/.test(t), `${style} shrinks to fit its own card: ${t}`);
+    ok(new RegExp(`numberOfLines=\\{/\\\\s/\\.test\\(${field.replace('.', '\\.')}\\.trim\\(\\)\\) \\? undefined : 1\\}`).test(t), `${style}: one line for a single word, phrases wrap: ${t}`);
+  }
+});
+
 // ═══ M. Meaning-language release policy (Phase 3A) ══════════════════════════
 // A pack is offered to users only when it is built in (the Turkish prototype)
 // or release-ready (verified status, verified pack and core licences, full

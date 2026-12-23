@@ -51,7 +51,17 @@ function WordCard({
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleRow}>
-          <Text style={[styles.wordEn, { color: theme.text }]}>{word.word}</Text>
+          {/* A one-word label keeps one line and fits its card; a phrase wraps
+              between words.  Capped at 2x (Phase 3C.1: "xenop/hobia" at AXXXL). */}
+          <Text
+            maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE}
+            numberOfLines={/\s/.test(word.word.trim()) ? undefined : 1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.5}
+            style={[styles.wordEn, { color: theme.text }]}
+          >
+            {word.word}
+          </Text>
           {otherLang ? (
             <View
               style={[styles.langTag, { backgroundColor: theme.surfaceSecondary }]}
@@ -65,36 +75,48 @@ function WordCard({
             </View>
           ) : null}
         </View>
-        <TouchableOpacity
-          onPress={() => {
-            Speech.stop();
-            Speech.speak(word.word, { language: 'en-US', rate: 0.85 });
-          }}
-          style={styles.deleteBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('myWords.listen', { word: word.word })}
-        >
-          <Ionicons name="volume-medium-outline" size={20} color={theme.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={onEdit}
-          style={styles.deleteBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('myWords.editA11y', { word: word.word })}
-        >
-          <Ionicons name="create-outline" size={20} color={theme.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={onDelete}
-          style={styles.deleteBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('myWords.deleteA11y', { word: word.word })}
-        >
-          <Ionicons name="trash-outline" size={20} color={theme.textSecondary} />
-        </TouchableOpacity>
+        {/* May wrap below a phrase too wide to share the row (cardHeader flexWrap);
+            a single word instead fits its row by shrinking (above). */}
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            onPress={() => {
+              Speech.stop();
+              Speech.speak(word.word, { language: 'en-US', rate: 0.85 });
+            }}
+            style={styles.deleteBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('myWords.listen', { word: word.word })}
+          >
+            <Ionicons name="volume-medium-outline" size={20} color={theme.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={onEdit}
+            style={styles.deleteBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('myWords.editA11y', { word: word.word })}
+          >
+            <Ionicons name="create-outline" size={20} color={theme.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={onDelete}
+            style={styles.deleteBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('myWords.deleteA11y', { word: word.word })}
+          >
+            <Ionicons name="trash-outline" size={20} color={theme.textSecondary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <Text style={[styles.wordTr, { color: theme.textSecondary }]}>{word.translation}</Text>
+      <Text
+        maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE}
+        numberOfLines={/\s/.test(word.translation.trim()) ? undefined : 1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.5}
+        style={[styles.wordTr, { color: theme.textSecondary }]}
+      >
+        {word.translation}
+      </Text>
 
       {word.example ? (
         <Text style={[styles.example, { color: theme.textSecondary }]} numberOfLines={2}>
@@ -306,14 +328,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
   },
+  // Sized by its content (not flex: 1), so a phrase too wide to share the
+  // row with the icons may send them to the next line.
   cardTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     flexWrap: 'wrap',
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    maxWidth: '100%',
   },
+  cardActions: { flexDirection: 'row', marginLeft: 'auto' },
   wordEn: { ...typography.h3, fontWeight: '700' },
   langTag: { paddingHorizontal: spacing.xs + 2, paddingVertical: 2, borderRadius: radius.full },
   langTagText: { ...typography.caption, fontWeight: '700' },
