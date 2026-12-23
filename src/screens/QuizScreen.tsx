@@ -12,6 +12,7 @@ import {
   Dimensions,
   ScrollView,
   AccessibilityInfo,
+  useWindowDimensions,
   type LayoutRectangle,
   type ScrollViewInstance,
 } from 'react-native';
@@ -37,6 +38,8 @@ import { Notice } from '../components/Notice';
 import { Button } from '../components/Button';
 import { ModalScroll } from '../components/ModalScroll';
 import { useReduceMotion } from '../hooks/useReduceMotion';
+import { useTextWidths, useRevealAfterMeasure } from '../hooks/useTextWidths';
+import { quizOptionFit, QUIZ_OPTION, DIALOG_MAX_SCALE } from '../utils/textFit';
 import {
   lessonEarnsStreakBonus, isSavedLessonKind, restoreQuestions, toStoredQuestion,
   type LessonKind, type LessonQuizState,
@@ -66,6 +69,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
   const { state, dispatch } = useApp();
   const theme = getTheme(state.darkMode);
   const reduceMotion = useReduceMotion();
+  const { fontScale } = useWindowDimensions();
   const selfRatings = route?.params?.selfRatings ?? {};
 
   // A lesson started from Home is saved: its quiz resumes where it stopped
@@ -388,6 +392,17 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
     navigation.replace('Results', { kind: lessonKind, focus: route?.params?.focus, replay: route?.params?.source === 'practice' ? 'quiz' : undefined });
   };
 
+  // All four options of a question get ONE size (utils/textFit): sized one by
+  // one, only a long correct answer shrank, which gave it away.  Every
+  // question's options are measured up front, so a new question shows at once.
+  const optionWidths = useTextWidths(questions.flatMap(x => x.options), styles.optionText, { maxFontSizeMultiplier: QUIZ_OPTION.maxScale });
+  const [optionRowWidth, setOptionRowWidth] = useState(0);
+  const currentWidths = optionWidths.measured(questions[currentQ]?.options ?? []);
+  const fitReady = currentWidths !== null && optionRowWidth > 0;
+  const optionsVisible = useRevealAfterMeasure(fitReady, currentQ, questions.length > 0);
+  const optionFit = fitReady ? quizOptionFit(currentWidths!, optionRowWidth, fontScale) : { scale: 1, layout: 0, fits: true };
+  const optionPad = QUIZ_OPTION.pads[optionFit.layout];
+
   if (questions.length === 0 && unavailable) {
     return (
       <View style={[styles.container, styles.unavailable, { backgroundColor: theme.background }]}>
@@ -559,7 +574,10 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
 
           {/* Options */}
           <Animated.View
-            style={[styles.optionsArea, { transform: [{ translateX: shakeAnim }] }]}
+            // Held invisible until this question's options are measured, so
+            // their size never visibly jumps.
+            style={[styles.optionsArea, { opacity: optionsVisible ? 1 : 0, transform: [{ translateX: shakeAnim }] }]}
+            onLayout={e => setOptionRowWidth(e.nativeEvent.layout.width - 2 * spacing.lg)}
           >
             {q.options.map((option, index) => {
               const colors = getOptionColors(index);
@@ -579,6 +597,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                   style={[
                     styles.option,
                     {
+                      paddingHorizontal: optionPad,
+                      gap: optionPad,
                       backgroundColor: colors.bg,
                       borderColor: colors.border,
                       opacity: isDisabled && !isWrongPick && !isAnsweredCorrectly ? 0.5 : 1,
@@ -603,16 +623,12 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                       {letter}
                     </Text>
                   </View>
-                  {/* A one-word answer keeps one line and shrinks to fit (iPhone SE):
-                      with more lines, iOS breaks the word before it shrinks the
-                      text.  A phrase wraps as far as it needs — a long German or
-                      French meaning is never cut off; the body scrolls. */}
+                  {/* The question's shared size fits its widest word on one line;
+                      a phrase wraps between words and the row grows (the body
+                      scrolls).  No per-option shrinking. */}
                   <Text
-                    maxFontSizeMultiplier={2}
-                    numberOfLines={/\s/.test(option) ? undefined : 1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.6}
-                    style={[styles.optionText, { color: colors.text }]}
+                    maxFontSizeMultiplier={QUIZ_OPTION.maxScale}
+                    style={[styles.optionText, { color: colors.text, fontSize: QUIZ_OPTION.fontSize * optionFit.scale }]}
                   >
                     {option}
                   </Text>
@@ -645,6 +661,7 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
         >
           {hint}
         </View>
+        {optionWidths.measurer}
       </SafeAreaView>
 
       {/* ── Green success flash overlay ── */}
@@ -691,8 +708,8 @@ export const QuizScreen: React.FC<Props> = ({ navigation, route }) => {
                 </>
               }
             >
-              <Text accessibilityRole="header" style={[styles.modalTitle, { color: theme.text }]}>{t('quiz.exitTitle')}</Text>
-              <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+              <Text accessibilityRole="header" maxFontSizeMultiplier={DIALOG_MAX_SCALE.title} style={[styles.modalTitle, { color: theme.text }]}>{t('quiz.exitTitle')}</Text>
+              <Text maxFontSizeMultiplier={DIALOG_MAX_SCALE.body} style={[styles.modalMessage, { color: theme.textSecondary }]}>
                 {lessonId
                   ? t('quiz.exitSaved')
                   : t('quiz.exitLost')}
@@ -841,18 +858,16 @@ const styles = StyleSheet.create({
   },
   option: {
     borderRadius: radius.md,
-    borderWidth: 2,
+    borderWidth: QUIZ_OPTION.border,
     minHeight: 56,
-    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
   },
   optionBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: QUIZ_OPTION.badge,
+    height: QUIZ_OPTION.badge,
+    borderRadius: QUIZ_OPTION.badge / 2,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -863,14 +878,14 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_800ExtraBold',
   },
   optionText: {
-    fontSize: 16,
+    fontSize: QUIZ_OPTION.fontSize,
     fontWeight: '600',
     fontFamily: 'Inter_600SemiBold',
     flex: 1,
   },
   optionIconSlot: {
-    width: 24,
-    height: 24,
+    width: QUIZ_OPTION.icon,
+    height: QUIZ_OPTION.icon,
     alignItems: 'center',
     justifyContent: 'center',
   },

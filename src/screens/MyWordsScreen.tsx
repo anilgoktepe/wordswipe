@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   FlatList,
   TouchableOpacity,
   Alert,
-  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Speech from 'expo-speech';
@@ -22,9 +21,8 @@ import { getUiLang, t, tn } from '../i18n/strings';
 import { LANGUAGE_NAMES, langBadge, wordMeaningLang, type MeaningLang } from '../i18n/languages';
 import { useVocabulary } from '../hooks/useVocabulary';
 import { customWordsIn } from '../utils/meaningVocab';
-
-// Same threshold as Home: from here the practice buttons stack, one per row.
-const COMPACT_FONT_SCALE = 1.35;
+import { useTextWidths, useRevealAfterMeasure } from '../hooks/useTextWidths';
+import { rowFits, MY_WORDS_BUTTON_CHROME, FIXED_COPY_MAX_SCALE } from '../utils/textFit';
 
 interface Props {
   navigation: any;
@@ -110,8 +108,6 @@ function WordCard({
 
 export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   const { state, dispatch } = useApp();
-  const { fontScale } = useWindowDimensions();
-  const playBtnStyle = fontScale >= COMPACT_FONT_SCALE ? styles.playBtnStacked : styles.playBtn;
   const theme = getTheme(state.darkMode);
   const isPremium = state.isPremium;
 
@@ -131,6 +127,18 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
     dispatch({ type: 'MARK_CUSTOM_PRACTICED', wordIds: picked.map(w => w.id) });
     return picked;
   };
+
+  // The three practice buttons share a row only when each measured label fits
+  // a third of it on one line; otherwise one per row ("Kartla/r" broke on an
+  // iPhone SE at the default text size, and a longer translation can too).
+  const playLabels = [t('myWords.flashcard'), t('myWords.quiz'), t('myWords.match')];
+  const playWidths = useTextWidths(playLabels, styles.playLabelMeasure, { whole: true });
+  const [playRowWidth, setPlayRowWidth] = useState(0);
+  const measuredPlay = playWidths.measured(playLabels);
+  const playReady = measuredPlay !== null && playRowWidth > 0;
+  const playVisible = useRevealAfterMeasure(playReady, playLabels.join('|'), sorted.length > 0);
+  const playInRow = playReady && rowFits(measuredPlay!, playRowWidth, playLabels.length, spacing.sm, MY_WORDS_BUTTON_CHROME);
+  const playBtnStyle = playInRow ? styles.playBtn : styles.playBtnStacked;
 
   const handleStartCustomSession = () => {
     dispatch({ type: 'SET_SESSION_WORDS', words: sessionWords() });
@@ -172,7 +180,10 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
           {t('myWords.noneInLang', { lang: langName })}
         </Text>
       ) : (
-        <View style={styles.playRow}>
+        <View
+          style={[styles.playRow, { opacity: playVisible ? 1 : 0 }]}
+          onLayout={e => setPlayRowWidth(e.nativeEvent.layout.width)}
+        >
           <Button
             title={t('myWords.flashcard')}
             onPress={handleCustomCards}
@@ -218,8 +229,8 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
   const listEmpty = (
     <View style={styles.empty}>
       <Ionicons name="bookmark-outline" size={48} color={theme.textTertiary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-      <Text style={[styles.emptyTitle, { color: theme.text }]}>{t('myWords.emptyTitle')}</Text>
-      <Text style={[styles.emptyDesc, { color: theme.textSecondary }]}>
+      <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.emptyTitle, { color: theme.text }]}>{t('myWords.emptyTitle')}</Text>
+      <Text maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE} style={[styles.emptyDesc, { color: theme.textSecondary }]}>
         {t('myWords.emptyDesc1')}{'\n'}
         {t('myWords.emptyDesc2')}
       </Text>
@@ -228,6 +239,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
         onPress={() => navigation.navigate('AddWord')}
         theme={theme}
         size="lg"
+        maxFontSizeMultiplier={FIXED_COPY_MAX_SCALE}
         icon={<Ionicons name="add-circle-outline" size={20} color={theme.onPrimary} />}
       />
     </View>
@@ -266,6 +278,7 @@ export const MyWordsScreen: React.FC<Props> = ({ navigation }) => {
           />
         )}
       />
+      {playWidths.measurer}
     </SafeAreaView>
   );
 };
@@ -326,4 +339,6 @@ const styles = StyleSheet.create({
   playRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   playBtn: { flexGrow: 1, flexBasis: 96 },
   playBtnStacked: { flexBasis: '100%' },
+  // The label of an outline md Button (components/Button.tsx), for measuring.
+  playLabelMeasure: { fontSize: 16, fontWeight: '600', letterSpacing: 0.1, fontFamily: 'Inter_600SemiBold' },
 });

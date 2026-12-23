@@ -1070,6 +1070,77 @@ console.log('\n\x1b[1mStandalone Quiz picker\x1b[0m');
   }
 }
 
+// ─── TF: one shared option size per question (Phase 3C.1) ──────────────────
+//
+// Simulator QA (Phase 3B.2.4): each option shrank on its own
+// (adjustsFontSizeToFit), so only a long correct answer such as de
+// "Fremdenfeindlichkeit" turned small next to large distractors — the size gave
+// the answer away.  QuizScreen now asks utils/textFit for ONE scale from the
+// measured width of every option's widest unbreakable run.  Widths here are
+// synthetic (n characters ≈ n × 0.55 em); real Inter metrics are in theme-test.
+{
+  console.log('\n\x1b[1mTF: Quiz options share one size\x1b[0m');
+  try {
+    const F = require('../src/utils/textFit');
+    const SE = 375 - 2 * 24;      // options row: screen minus the 24 pt side padding
+    const PRO_MAX = 440 - 2 * 24;
+    const natural = (fs: number) => 16 * Math.min(fs, 2);
+    const wide = (chars: number, fs: number) => chars * 0.55 * natural(fs);
+    const fitOf = (chars: number[], row: number, fs: number) => F.quizOptionFit(chars.map(c => wide(c, fs)), row, fs);
+    const permutations = <T,>(xs: T[]): T[][] => xs.length <= 1 ? [xs]
+      : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map(p => [x, ...p]));
+
+    const short = fitOf([5, 4, 6, 5], SE, 1);
+    expect('TF1 short options at the default size keep the full size (scale 1, regular layout)', `${short.scale}|${short.layout}|${short.fits}`, '1|0|true');
+
+    // One long answer among short ones, at the largest size the options allow.
+    const chars = [20, 5, 6, 4];
+    const reference = JSON.stringify(fitOf(chars, SE, 2));
+    const all = permutations(chars).map(p => JSON.stringify(fitOf(p, SE, 2)));
+    expect('TF2 the fit is the same for all 24 orders — so for every position of the correct answer', all.every(x => x === reference), true);
+    expect('TF2 … and it takes no correct-answer input at all (widths, row, fontScale)', F.quizOptionFit.length, 3);
+    const long = JSON.parse(reference);
+    expect('TF3 the long answer forces a shrink (scale < 1) that applies to all four alike', long.scale < 1, true);
+    const room = F.quizOptionLayouts(SE)[long.layout] * F.FIT_MARGIN;
+    expect('TF3 at that one scale the widest word fits its line (no mid-word break)', wide(20, 2) * long.scale <= room + 1e-9, true);
+    expect('TF4 never below the standard 16 pt while a layout can avoid it', natural(2) * long.scale >= 16 - 1e-9, true);
+
+    // A shorter word only shrinks as far as it must.
+    const mid = fitOf([12, 5, 6, 4], SE, 2);
+    expect('TF5 the scale is the largest that fits, not a fixed shrink', Math.abs(wide(12, 2) * mid.scale - F.quizOptionLayouts(SE)[mid.layout] * F.FIT_MARGIN) < 1e-6 || mid.scale === 1, true);
+
+    // A word that does not fit at 16 pt in the regular row: the compact row
+    // (smaller padding and gaps) takes it, still at 16 pt.
+    const regular = F.quizOptionLayouts(SE);
+    const compactOnly = (regular[0] / F.FIT_MARGIN + 6) / (0.55 * 16);
+    const c = fitOf([compactOnly, 5, 6, 4], SE, 1);
+    expect('TF6 the compact layout has more room than the regular one', regular[1] > regular[0], true);
+    expect('TF6 a word too wide for the regular row at 16 pt moves to the compact layout', c.layout, 1);
+    expect('TF6 … and keeps the 16 pt floor there', natural(1) * c.scale >= 16 - 1e-9 && c.fits, true);
+
+    // Beyond the compact row: one shared size down to the hard minimum.
+    const huge = fitOf([60, 5, 6, 4], SE, 1);
+    expect('TF7 a 60-letter custom word: compact layout, shared hard minimum, reported as not fitting', `${huge.layout}|${natural(1) * huge.scale}|${huge.fits}`, '1|12|false');
+
+    // A user who chose a smaller text size is never enlarged to 16 pt.
+    const small = fitOf([20, 5, 6, 4], SE, 0.823);
+    expect('TF8 at a smaller-than-default text size nothing is enlarged (scale ≤ 1)', small.scale <= 1, true);
+
+    expect('TF9 a wider screen never gets a smaller size', fitOf([20, 5, 6, 4], PRO_MAX, 2).scale >= long.scale, true);
+
+    // The unbreakable runs a measuring <Text> renders, one per line.
+    expect('TF10 a phrase is measured by its words, one per line', F.measureLines('  sich   konzentrieren '), 'sich\nkonzentrieren');
+    expect('TF10 a no-break space keeps its words together (iOS does not break there)', F.measureLines('100\u00A0km et\u202F?'), '100\u00A0km\net\u202F?');
+    expect('TF10 a one-word option is one line', F.measureLines('Fremdenfeindlichkeit'), 'Fremdenfeindlichkeit');
+
+    // Empty measurement (no option measured yet) never divides by zero.
+    const none = F.quizOptionFit([], SE, 1);
+    expect('TF11 nothing measured → full size', `${none.scale}|${none.layout}`, '1|0');
+  } catch (e) {
+    expect('TF section ran', e instanceof Error ? e.message : String(e), null);
+  }
+}
+
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);
 console.log(`\x1b[1mTotal: ${passed + failed}\x1b[0m  |  \x1b[32mPass: ${passed}\x1b[0m  |  \x1b[31mFail: ${failed}\x1b[0m`);
 console.log(`\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m\n`);

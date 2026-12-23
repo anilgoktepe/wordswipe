@@ -394,7 +394,8 @@ test('Q3: My Words stays readable at the largest text sizes', () => {
   const fs = require('fs');
   const path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'MyWordsScreen.tsx'), 'utf8');
-  ok(/fontScale >= COMPACT_FONT_SCALE/.test(src), 'large text stacks the practice buttons');
+  // Phase 3C.1: the row/stack choice follows the measured labels (F4), not fontScale alone.
+  ok(/rowFits\(/.test(src) && /useTextWidths\(/.test(src), 'the practice buttons stack when their measured labels do not fit a third of the row');
   ok(/title=\{t\('myWords\.add'\)\}[\s\S]{0,200}maxFontSizeMultiplier=\{1\.5\}/.test(src), 'header Ekle is capped like the header title');
   eq(strings().STRING_TABLES.tr['myWords.add'], 'Ekle', 'the header button reads Ekle');
   ok(!!strings().STRING_TABLES.en['myWords.add'], 'the header button has an English text');
@@ -415,6 +416,72 @@ test('S1: Word Match scrolls the finished-round panel into view', () => {
   ok(/scrollRef\.current\?\.scrollToEnd\(\{\s*animated:\s*!reduceMotion\s*\}\)/.test(src), 'scrollToEnd respects Reduce Motion');
   const handler = src.match(/onContentSizeChange=\{([\s\S]*?)\}\s*>/);
   ok(!!handler && /game\.completed/.test(handler[1]) && /scrollToEnd/.test(handler[1]), 'the scroll is gated on game.completed');
+});
+
+// ─── F: one text size per board, words never broken (Phase 3C.1) ───────────
+//
+// Simulator QA (Phase 3B.2.4): every tile shrank on its own, so shrunk German
+// tiles looked much smaller than the English column, and a phrase whose word
+// was wider than the tile broke mid-word ("sich konzentri/eren") at the
+// largest text size.  The board now takes ONE scale (utils/textFit) from the
+// widest word of every label in both columns.  Synthetic widths: n chars ≈ n × 0.55 em.
+
+function textFit(): any {
+  try { return require('../src/utils/textFit'); }
+  catch (e) { throw new Error(`src/utils/textFit loads: ${String(e).slice(0, 160)}`); }
+}
+const BOARD_SE = 375 - 2 * 24;
+const naturalMatch = (fs: number) => 16 * Math.min(fs, 1.8);
+const wideMatch = (word: string, fs: number) => [...word].length * 0.55 * naturalMatch(fs);
+const tokenWidth = (label: string, fs: number) => Math.max(0, ...textFit().wordsOf(label).map((x: string) => wideMatch(x, fs)));
+
+test('F1: one scale for the whole board — moving the long word to the other column changes nothing', () => {
+  const F = textFit();
+  const left = ['xenophobia', 'disembark', 'go', 'cat'];
+  const right = ['Fremdenfeindlichkeit', 'von Bord gehen', 'gehen', 'Katze'];
+  const fs = 3.571; // AXXXL
+  const a = F.matchBoardFit([...left, ...right].map(l => tokenWidth(l, fs)), BOARD_SE, fs);
+  const b = F.matchBoardFit([...right, ...left].map(l => tokenWidth(l, fs)), BOARD_SE, fs);
+  eq(a, b, 'same fit whichever column holds which label');
+  ok(a.scale < 1, 'the long German word shrinks the board');
+  const room = F.matchTileLayouts(BOARD_SE)[a.layout] * F.FIT_MARGIN;
+  ok(tokenWidth('Fremdenfeindlichkeit', fs) * a.scale <= room + 1e-9, 'at the shared scale the widest word fits its tile');
+});
+
+test('F2: a phrase is measured by its longest word, so it wraps between words instead of shrinking to one line', () => {
+  const F = textFit();
+  const fs = 3.571;
+  const phrase = F.matchBoardFit([tokenWidth('sich konzentrieren', fs)], BOARD_SE, fs);
+  const word = F.matchBoardFit([tokenWidth('konzentrieren', fs)], BOARD_SE, fs);
+  eq(phrase, word, '"sich konzentrieren" fits exactly like "konzentrieren"');
+  eq(F.measureLines('sich konzentrieren'), 'sich\nkonzentrieren', 'measured one word per line');
+});
+
+test('F3: short boards keep the full size; the floor holds until no layout can keep it', () => {
+  const F = textFit();
+  const plain = F.matchBoardFit(['apple', 'elma', 'house', 'ev'].map(l => tokenWidth(l, 1)), BOARD_SE, 1);
+  eq([plain.scale, plain.layout, plain.fits], [1, 0, true], 'short words at the default size');
+  const layouts = F.matchTileLayouts(BOARD_SE);
+  ok(layouts[1] > layouts[0], 'the compact tile layout (smaller padding and gap) has more room');
+  // A word just too wide for the regular tile at 16 pt fits the compact one at 16 pt.
+  const w = layouts[0] / F.FIT_MARGIN + 2;
+  const c = F.matchBoardFit([w], BOARD_SE, 1);
+  eq([c.layout, c.scale, c.fits], [1, 1, true], 'compact layout before any shrink');
+  const huge = F.matchBoardFit([2000], BOARD_SE, 1);
+  eq([huge.layout, 16 * huge.scale, huge.fits], [1, 12, false], 'an absurd custom word stops at the shared 12 pt minimum');
+});
+
+test('F4: My Words practice buttons share a row only when every measured label fits a third of it', () => {
+  const F = textFit();
+  // Measured Inter SemiBold 16 widths (theme-test computes them from the font).
+  const kartlar = 52.9, quiz = 35.8, esles = 57.9;
+  const chrome = F.MY_WORDS_BUTTON_CHROME;
+  ok(!F.rowFits([kartlar, quiz, esles], BOARD_SE, 3, 8, chrome), 'iPhone SE at the default size: stacked (the row broke "Kartla/r")');
+  ok(F.rowFits([kartlar, quiz, esles], 440 - 48, 3, 8, chrome), 'Pro Max at the default size: one row');
+  // A 402 pt phone at xxLarge (fontScale 1.235): the old fontScale ≥ 1.35 rule kept the row and "Eşleştir" broke.
+  ok(F.rowFits([kartlar, quiz, esles], 402 - 48, 3, 8, chrome), '402 pt phone at the default size: one row');
+  ok(!F.rowFits([kartlar * 1.235, quiz * 1.235, esles * 1.235], 402 - 48, 3, 8, chrome), '402 pt phone at xxLarge: stacked, although fontScale is below the old 1.35 switch');
+  ok(F.rowFits([], BOARD_SE, 3, 8, chrome), 'no label → nothing to break');
 });
 
 console.log(`\nWord Match: ${passed} passed, ${failed} failed`);

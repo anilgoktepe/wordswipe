@@ -309,6 +309,127 @@ for (const [mode, t] of MODES) {
   atLeast(`H6 ${mode} calm card icon (textSecondary) on its tile`, t.textSecondary, t.surfaceSecondary, GRAPHIC);
 }
 
+// ─── X: whole words at every text size (Phase 3C.1) ──────────────────────────
+//
+// Widths come from the app's own Inter fonts (advance widths in the bundled
+// TTFs, size × advance / unitsPerEm).  Kerning is left out; in Inter it only
+// narrows text, so these widths are an upper bound.  They are calculations
+// for a 375 pt iPhone SE, not simulator measurements.
+
+section('X  Whole words at every text size (iPhone SE, Inter metrics)');
+{
+  const fs = require('fs') as typeof import('fs');
+  const path = require('path') as typeof import('path');
+  const F = require('../src/utils/textFit');
+  const S = require('../src/i18n/strings').STRING_TABLES as Record<string, Record<string, string>>;
+
+  function interAdvance(weight: string) {
+    const b = fs.readFileSync(path.join(__dirname, `../node_modules/@expo-google-fonts/inter/${weight}/Inter_${weight}.ttf`));
+    const tables: Record<string, number> = {};
+    for (let i = 0; i < b.readUInt16BE(4); i++) tables[b.toString('ascii', 12 + i * 16, 16 + i * 16)] = b.readUInt32BE(20 + i * 16);
+    const upem = b.readUInt16BE(tables.head + 18);
+    const nMetrics = b.readUInt16BE(tables.hhea + 34);
+    const cmap = tables.cmap;
+    let groups = -1;
+    for (let i = 0; i < b.readUInt16BE(cmap + 2); i++) {
+      const off = cmap + b.readUInt32BE(cmap + 8 + i * 8);
+      if (b.readUInt16BE(off) === 12) { groups = off; break; }
+    }
+    if (groups < 0) throw new Error(`${weight}: no format 12 cmap`);
+    const glyph = (c: number) => {
+      for (let i = 0; i < b.readUInt32BE(groups + 12); i++) {
+        const o = groups + 16 + i * 12;
+        if (c >= b.readUInt32BE(o) && c <= b.readUInt32BE(o + 4)) return b.readUInt32BE(o + 8) + c - b.readUInt32BE(o);
+      }
+      throw new Error(`${weight}: no glyph for U+${c.toString(16)}`);
+    };
+    return (text: string, size: number, letterSpacing = 0) => [...text].reduce(
+      (w, ch) => w + (b.readUInt16BE(tables.hmtx + 4 * Math.min(glyph(ch.codePointAt(0)!), nMetrics - 1)) / upem) * size + letterSpacing, 0);
+  }
+  const regular = interAdvance('400Regular');
+  const medium = interAdvance('500Medium');
+  const semi = interAdvance('600SemiBold');
+  const bold = interAdvance('700Bold');
+  const extra = interAdvance('800ExtraBold');
+  const AXXXL = 3.571; // React Native's fontScale at the largest accessibility size
+  const longest = (s: string, width: (w: string) => number) => Math.max(0, ...F.wordsOf(s).map(width));
+
+  check('X0 the metrics read real glyphs ("W" wider than "i" in Inter Regular 16)', regular('W', 16) > 2 * regular('i', 16));
+
+  // Fixed copy, capped (utils/textFit caps), in the room it has on an SE.
+  const DIALOG = 375 - 2 * 24 - 2 * 32;     // overlay padding, card padding
+  const PAGE = 375 - 2 * 24;
+  const copy: [string, (w: string) => number, number, number][] = [
+    ['quiz.exitTitle', w => extra(w, 20), F.DIALOG_MAX_SCALE.title, DIALOG],
+    ['quiz.exitSaved', w => regular(w, 15), F.DIALOG_MAX_SCALE.body, DIALOG],
+    ['quiz.exitLost', w => regular(w, 15), F.DIALOG_MAX_SCALE.body, DIALOG],
+    ['flashcard.exitTitle', w => extra(w, 22), F.DIALOG_MAX_SCALE.title, DIALOG],
+    ['flashcard.exitLeft.other', w => regular(w, 15), F.DIALOG_MAX_SCALE.body, DIALOG],
+    ['flashcard.exitResume', w => regular(w, 15), F.DIALOG_MAX_SCALE.body, DIALOG],
+    ['flashcard.knowTitle', w => extra(w, 22), F.DIALOG_MAX_SCALE.title, DIALOG],
+    ['flashcard.knowBody1', w => regular(w, 15), F.DIALOG_MAX_SCALE.body, DIALOG],
+    ['flashcard.knowBody2', w => regular(w, 15), F.DIALOG_MAX_SCALE.body, DIALOG],
+    ['summary.title', w => bold(w, 26, -0.3), F.FIXED_COPY_MAX_SCALE, PAGE],
+    ['summary.more', w => bold(w, 15), F.FIXED_COPY_MAX_SCALE, PAGE - 2 * 16],
+    ['summary.quiz', w => bold(w, 15), F.FIXED_COPY_MAX_SCALE, PAGE - 2 * 16],
+    ['summary.home', w => semi(w, 14), F.FIXED_COPY_MAX_SCALE, PAGE],
+    ['myWords.emptyTitle', w => bold(w, 20), F.FIXED_COPY_MAX_SCALE, PAGE],
+    ['myWords.emptyDesc1', w => regular(w, 16), F.FIXED_COPY_MAX_SCALE, PAGE],
+    ['myWords.emptyDesc2', w => regular(w, 16), F.FIXED_COPY_MAX_SCALE, PAGE],
+    ['myWords.addFirst', w => bold(w, 17, 0.2), F.FIXED_COPY_MAX_SCALE, PAGE - F.MY_WORDS_BUTTON_CHROME],
+    // Uncapped: they fit at the largest size as they are.
+    ['summary.note', w => medium(w, 14), AXXXL, PAGE],
+    ['summary.noMore', w => medium(w, 14), AXXXL, PAGE],
+    // A stat label stacked to the full row (the row choice is measured in the app).
+    ['summary.studied', w => medium(w, 13), AXXXL, PAGE - 2 * 16 - 2],
+    ['summary.known', w => medium(w, 13), AXXXL, PAGE - 2 * 16 - 2],
+  ];
+  for (const lang of Object.keys(S)) {
+    for (const [key, width, cap, room] of copy) {
+      const need = longest(S[lang][key], width) * Math.min(cap, AXXXL);
+      check(`X1 ${lang} ${key}: longest word fits at the largest size`, need <= room * F.FIT_MARGIN, `${need.toFixed(1)} pt > ${(room * F.FIT_MARGIN).toFixed(1)} pt`);
+    }
+  }
+  const screens = ['QuizScreen', 'FlashcardScreen', 'MyWordsScreen'].map(f => fs.readFileSync(path.join(__dirname, `../src/screens/${f}.tsx`), 'utf8'));
+  check('X1 the screens apply those caps (dialog title / body, fixed copy)',
+    /DIALOG_MAX_SCALE\.title/.test(screens[0]) && /DIALOG_MAX_SCALE\.body/.test(screens[0])
+    && /DIALOG_MAX_SCALE\.title/.test(screens[1]) && /DIALOG_MAX_SCALE\.body/.test(screens[1]) && /FIXED_COPY_MAX_SCALE/.test(screens[1])
+    && /FIXED_COPY_MAX_SCALE/.test(screens[2]));
+
+  // Every built-in word, as a quiz option and as a Word Match tile.
+  const { vocabulary } = require('../src/data/vocabulary');
+  const meanings: Record<string, string[]> = { tr: vocabulary.map((w: any) => w.translation) };
+  for (const l of ['de', 'es', 'fr', 'pt-BR']) {
+    const pack = require(`../src/content/packs/${l}.generated`)[`${l.replace('-', '_').toUpperCase()}_PACK`];
+    meanings[l] = pack.translations.map((t: any) => t.meaning);
+  }
+  const terms: string[] = vocabulary.map((w: any) => w.word);
+  const SE_ROW = 375 - 2 * 24;
+  for (const [lang, list] of [['en terms', terms] as const, ...Object.entries(meanings)]) {
+    const widest = Math.max(...list.map(s => longest(s, w => semi(w, 16))));
+    const atDefault = F.quizOptionFit([widest], SE_ROW, 1);
+    check(`X2 quiz ${lang}: the widest word needs no shrink at the default size (regular row, 16 pt)`, atDefault.scale === 1 && atDefault.layout === 0, `widest ${widest.toFixed(1)} pt`);
+    const atMax = F.quizOptionFit([widest * Math.min(AXXXL, 2)], SE_ROW, AXXXL);
+    check(`X2 quiz ${lang}: at the largest size one shared size ≥ 16 pt still fits it`, atMax.fits && 32 * atMax.scale >= 16 - 1e-9, `${(32 * atMax.scale).toFixed(1)} pt`);
+
+    const tile = (s: string) => longest(s, w => (list === terms ? semi : regular)(w, 16));
+    const widestTile = Math.max(...list.map(tile));
+    for (const fsc of [1, AXXXL]) {
+      const fit = F.matchBoardFit([widestTile * Math.min(fsc, 1.8)], SE_ROW, fsc);
+      check(`X3 Word Match ${lang} at fontScale ${fsc}: the widest word fits a tile without breaking (${(16 * Math.min(fsc, 1.8) * fit.scale).toFixed(1)} pt)`, fit.fits);
+    }
+  }
+
+  // My Words practice buttons (Button md outline: SemiBold 16, letter spacing 0.1).
+  for (const lang of Object.keys(S)) {
+    const labels = ['myWords.flashcard', 'myWords.quiz', 'myWords.match'].map(k => semi(S[lang][k], 16, 0.1));
+    check(`X4 ${lang} My Words on an SE at the default size: stacked, not broken mid-word`, !F.rowFits(labels, SE_ROW, 3, 8, F.MY_WORDS_BUTTON_CHROME));
+    const stackedRoom = (SE_ROW - F.MY_WORDS_BUTTON_CHROME) * F.FIT_MARGIN;
+    const words = ['myWords.flashcard', 'myWords.quiz', 'myWords.match'].map(k => longest(S[lang][k], w => semi(w, 16, 0.1)) * AXXXL);
+    check(`X4 ${lang} stacked at the largest size, every label word still fits`, Math.max(...words) <= stackedRoom, `${Math.max(...words).toFixed(1)} > ${stackedRoom.toFixed(1)}`);
+  }
+}
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
 console.log(`\n\x1b[1m\x1b[36m══════════════════════════════════════════\x1b[0m`);

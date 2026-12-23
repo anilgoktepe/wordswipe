@@ -1018,12 +1018,17 @@ test('L4 the Word Match column headers stay on one line, so both columns start l
   ok(/numberOfLines=\{1\}/.test(head![0]) && /adjustsFontSizeToFit/.test(head![0]), head![0]);
 });
 
-test('L6 the Word Match tile: a one-word label stays on one line and shrinks (de "Fremdenfeindlichkeit" broke mid-word on an SE at normal size)', () => {
+test('L6 the Word Match tile: no per-tile shrinking — one board size from both columns\' measured words (de "Fremdenfeindlichkeit" broke mid-word on an SE; per-tile shrinking then made one column smaller)', () => {
+  // Phase 3C.1: the size comes from utils/textFit matchBoardFit (wordmatch-test F1–F4: one scale
+  // for the board, the widest word fits at that scale, phrases measured by their longest word;
+  // theme-test X3: every built-in word fits a tile on an SE at fontScale 1 and AXXXL).
   const src = fs.readFileSync(path.join(__dirname, '../src/screens/WordMatchScreen.tsx'), 'utf8');
   const tag = src.match(/<Text\s[^>]*styles\.termText[^>]*>/);
   ok(!!tag, 'tile label Text found');
-  ok(/adjustsFontSizeToFit/.test(tag![0]) && /minimumFontScale/.test(tag![0]), `shrinks to fit: ${tag![0]}`);
-  ok(/numberOfLines=\{\/\\s\/\.test\(label\.trim\(\)\) \? undefined : 1\}/.test(tag![0]), `one line for a single word, phrases wrap between words: ${tag![0]}`);
+  ok(!/adjustsFontSizeToFit|minimumFontScale|numberOfLines/.test(tag![0]), `no per-tile shrink or line cap: ${tag![0]}`);
+  ok(/fontSize: MATCH_TILE\.fontSize \* textScale/.test(tag![0]), `size from the board scale: ${tag![0]}`);
+  ok(/matchBoardFit\(\[\.\.\.measuredTerms!, \.\.\.measuredMeanings!\]/.test(src), 'one fit over both columns');
+  eq((src.match(/textScale=\{boardFit\.scale\}/g) || []).length, 1, 'every tile gets the same board scale (one Tile render site)');
 });
 
 test('L5 the flashcard back meaning: a one-word meaning stays on one line and shrinks (pt-BR "consequentemente" broke mid-word on an SE)', () => {
