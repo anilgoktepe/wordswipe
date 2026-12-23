@@ -218,7 +218,7 @@ npm run staging:validate -- <batchId>
     eski kayıtlardan biri) ve başka hiçbir şey değişmese de `packVersion` geri gidemez, `reason` ve `method` (kim/ne karar verdi) boş olamaz, değişiklik varsa
     `meta.packVersion` son kaydın sürümüne taşınır. Silinen gerçek paket exit 1.
   - **CI:** taban (`main`) paket içermediği için `es` ve `tr` paket baseline'ına (`168b522`),
-    `pt-BR` ve `fr` ise giriş commit'lerine (`033374a`, `7f7e02c`) karşı denetlenir; `ledger:check -- origin/main`
+    `pt-BR`, `fr` ve `de` ise giriş commit'lerine (`033374a`, `7f7e02c`, `aa33904`) karşı denetlenir; `ledger:check -- origin/main`
     üzerinde kayıtsız `es` ve kayıtsız `pt-BR` denemesi exit 1.
     Squash merge sonrası `168b522` `main`'in atası olmaz → merge sonrası ledger baseline'ıyla
     birlikte paket baseline'ı da `main`'deki bir commit'e yeniden sabitlenmeli.
@@ -239,6 +239,7 @@ npm run staging:validate -- <batchId>
 | `ledger:check [-- <base>]` (CI) | Defterin **sabitlenmiş değişmez baseline'a** (`content/core/ledger-baseline.json` → `9ca85df`, defter sha256'sı) ve base'e göre yalnızca eklendiği: id kaybolmaz, durum yalnızca ileri gider (`reserved → active → retired`), batch değişmez. Base'de defter yoksa **sessizce atlamaz**, baseline'a karşı denetler; baseline commit'i erişilemezse, hash tutmazsa veya **HEAD'in atası değilse** exit 1 (sığ checkout karar veremezse de exit 1; CI tam geçmiş çeker). Ardından çekirdek/TR içerik geçmişi: kayıtsız alan değişikliği veya kelime takası exit 1 | Id'nin doğru kelimeye verildiği |
 | `content:similarity` (yerel) | Gloss/örneklerin OEWN 2026 tanım ve örnekleriyle ortak kelime dizisi; iç tekrarlar | **Özgünlüğü kanıtlamaz**: ticari öğrenci sözlükleri derlemde yok; bayrak ihlal kanıtı değil. Derlem yoksa exit 2 ("NOT RUN") |
 | `review:sheet` | İnsan incelemesi için id bazlı liste | Hiçbir şeyi onaylamaz |
+| `pack:batch -- split\|apply\|fix\|sheet <lang> …` (3B.2.4) | Dilden bağımsız parti aracı: paketi 200'lük girdi dosyalarına böler; parti çıktısını kanonik sırada, NFC ve dil tipografisiyle (fr'de `? ! ; :` öncesi U+202F) uygular, boş değeri, çekirdekte olmayan, tekrarlanan veya sırası tutmayan satırı reddeder (hata varsa `senses.csv`'ye dokunmaz); inceleme düzeltmelerini (`senseId, meaning\|example, değer, not`) kaynak id'siyle yazar; inceleme TSV'lerinden `content/review/<lang>-<packVersion>.{md,csv}` insan listesini (öncelik 1–5) üretir (`test:content` S1–S6) | Çevirinin doğruluğu; hiçbir satırı `reviewed` yapmaz, liste "No row has human review" der |
 | `pack:generate -- content/packs/<lang> [--check]`, `pack:generate -- --all [--check]` (CI) | `src/content/packs/<lang>.generated.ts`'nin yazım dosyalarından deterministik üretildiği (başlıkta kaynak sha256'ları, core sırası, sabit anahtar sırası); `--check` (CI) sapmayı exit 1 ile yakalar. Hatası olan, çekirdek sürümü eski, eksik kapsamlı, `fixture` statülü veya klasörü `lang` ile uyuşmayan paketi reddeder ve hiçbir şey yazmaz | Çevirinin doğruluğu. Üretilen dosya uygulama kodundan **import edilmez** (`test:content` R4); taslak paket yalnızca `allowUnreleased` ile, lab'da kaydedilir. `--all` (3B.2.2) `content/packs/`'taki her gerçek klasörü bulur (`tr` yerleşik, `_` önekli fixture/örnek hariç); dil adına benzemeyen/symlink klasör, `meta.json`'sız klasör ve klasörü olmayan yetim `*.generated.ts` exit 1 |
 | `pack:sort -- content/packs/<lang> [--check]` | Satırları `content/core/senses.csv` satır sırasına koyar; yalnızca sıra değişir (dosya serializer biçiminde olmalı, her `senseId`'nin her alanı karşılaştırılır; tekrar/bilinmeyen sense reddedilir) | Çevirinin doğruluğu |
 | `ROW_ORDER` (`pack:validate`, `pack:generate`) | Gerçek paketin satırları kanonik çekirdek sırasında; `pack:template` yeni paketi bu sırada yazar (`CORE.senses` uygulama sırasıdır, kanonik değil). Muafiyet konuma bağlı (3B.2.2): yalnızca `packs` altında olmayan veya `_` önekli klasördeki `fixture` statülü paket muaftır; gerçek paket `meta.status`'u `fixture` yaparak kuraldan kaçamaz | — |
@@ -361,7 +362,8 @@ Merge bu fazda yapılmaz; ürün sahibi onayıyla yapıldığında:
    baseline'ı o commit'e ve defterin o anki sha256'sına taşı, `ledger:check`'i `main`'e karşı
    koştur (exit 0).
 2. CI'ın `main` push koşusunun merge SHA'sında yeşil olduğunu doğrula.
-3. `pack:generate -- --all --check` `main`'de de exit 0 (es, fr, pt-BR).
-4. Squash merge'de `033374a` ve `7f7e02c` de `main`'in atası olmaz; `pt-BR` ve `fr` o zaman
-   `main`'deki giriş commit'ine (merge commit'i) karşı denetlenir — ek sabitleme gerekmez, ama
-   `ledger:check` çıktısındaki "pt-BR/fr pack history compared against …" notlarını doğrula.
+3. `pack:generate -- --all --check` `main`'de de exit 0 (de, es, fr, pt-BR).
+4. Squash merge'de `033374a`, `7f7e02c` ve `aa33904` de `main`'in atası olmaz; `pt-BR`, `fr` ve
+   `de` o zaman `main`'deki giriş commit'ine (merge commit'i) karşı denetlenir — ek sabitleme
+   gerekmez, ama `ledger:check` çıktısındaki "pt-BR/fr/de pack history compared against …"
+   notlarını doğrula.

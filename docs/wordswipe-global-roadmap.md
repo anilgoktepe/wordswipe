@@ -224,7 +224,7 @@ pt-BR, fr ve de toplu üretimi **başlamadı** (ayrı onay).
 
 ### Phase 3B.2.3 — French Content Production
 
-**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** Almanca (de) **başlamadı**.
+**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** Almanca (de) o fazda başlamadı (3B.2.4'te üretildi).
 
 - `fr` paketi: 1.000/1.000 anlam + örnek çevirisi, `fr-draft.0`, `draft`, Fransa merkezli
   standart Fransızca (`content/review/fr-style.md`, `nounArticles: forbid`); Opus üretim
@@ -238,16 +238,60 @@ pt-BR, fr ve de toplu üretimi **başlamadı** (ayrı onay).
   politikası `en`/`tr`: kapsam dışı. Simulator QA: bkz. PR #25. Fiziksel cihaz: **NOT TESTED**.
   App Store: **HAZIR DEĞİL**.
 
+### Phase 3B.2.4 — German Content Production & Final Language Pack QA
+
+**Durum: TAMAMLANDI (taslak) — taslak PR #25'te; main'e merge yok.** Hedeflenen beş anlam
+dilinin (tr, es, pt-BR, fr, de) hepsi 1.000/1.000 dosya kapsamında; **hiçbiri yayına hazır değil**.
+
+- `de` paketi: 1.000/1.000 anlam + örnek çevirisi, `de-draft.0`, `draft`, Almanya merkezli
+  Standarddeutsch (`content/review/de-style.md`, `nounArticles: forbid`); Opus üretim
+  (5 × 200), bağımsız Sonnet inceleme (940 OK / 51 MINOR / 9 FIX / 0 REJECT), 53 satır
+  düzeltildi ve yeniden okundu; insan incelemesi yok (`docs/content-inventory.md` §9,
+  `content/review/de-draft-0.md`). pilot-001'e `de.csv` (45/4/1; 4 düzeltme); promotion yok.
+- Araç: `.s8-local`'deki tek kullanımlık parti araçları dilden bağımsız hâle getirilip kalıcı
+  oldu — `npm run pack:batch -- split|apply|fix|sheet` (`scripts/pack-batch.ts`,
+  `scripts/lib/packBatch.ts`, `test:content` S1–S6). Mevcut hat yeniden tasarlanmadı.
+- Quiz/Word Match: iki yön 2.000/2.000 (gerçek motorlar), 22 ortak anlam grubu; ß/ss, umlaut,
+  boşluk/kısa çizgi katlaması yok (`language-test` E1). Word Hunt `en`/`tr`: kapsam dışı.
+- Özel kelime izolasyonu: beş dilin tamamında, havuzun **tamamı** üzerinde deterministik test
+  (`language-test` N6): bağımsız quiz, quiz çeldiricileri ve normal Word Match özel kelime
+  içermiyor; Kelimelerim quiz'i/eşleştirmesi yalnızca o dilin özel kelimelerini kullanıyor.
+  **Açık ürün kararı:** normal "Kartlar" dersi (`getDailyWords` → `sessionPool`) yeni özel
+  kelimeleri **içerebilir** (yeni kelime sayılırlar) — değiştirilmedi, bkz. 3C listesi #7.
+- Simulator QA (iPhone SE 3 + iPhone 17 Pro Max; açık/koyu; normal ve AXXXL; 164 ekran
+  görüntüsü): Flashcard, Quiz (EN→DE; retry XP vermiyor), Word Match, 5 dil arası geçiş, ortak
+  ilerleme + yeniden açılış, Kelimelerim quiz'i, normal uygulamada Almanca seçilemiyor → PASS.
+  DE→EN yön simulator'da görülmedi (yeni kelimeler önce EN→DE sorulur, `chooseDirection`);
+  motorda 1.000/1.000 test edildi. Almanca bulgu: Word Match kutucukları uzun bileşik
+  kelimeleri ortasından bölüyordu (SE, normal boyut) → `c049837` ile düzeltildi (L6), SE'de
+  yeniden doğrulandı. Production bundle'ında taslak paket yok (statik grep). Fiziksel cihaz:
+  **NOT TESTED**. Gerçek offline: **NOT TESTED** (ana makinenin ağı değiştirilmedi). App Store:
+  **HAZIR DEĞİL**.
+
 ### Phase 3C — Localization & Global QA
 
 **Durum: BAŞLAMADI.** Arayüz dilleri (`STRING_TABLES`), global QA, fiziksel cihaz. Phase 4+
 değişmedi.
 
-**İş listesi (3B.2.1/3B.2.2/3B.2.3 simulator QA'dan, dilden bağımsız, açık):**
+**İş listesi (3B.2.1–3B.2.4 simulator QA'dan, dilden bağımsız, açık):**
 
-1. AXXXL: Word Match kartlarında kelime ortasından bölünme.
+1. AXXXL: Word Match kartlarında kelime ortasından bölünme. 3B.2.4'ten sonra tek kelimeler tek
+   satırda küçülüyor (`c049837`); kalan: içindeki bir kelime kutudan geniş olan **öbek**
+   ("sich konzentri/eren") ve AXXXL'de küçülen Almanca kelimenin İngilizce sütundan belirgin
+   küçük görünmesi.
 2. AXXXL: çıkış (ders/test bırakma) diyaloglarında yerleşim taşması.
 3. AXXXL: Flashcard bitiş (özet) ekranında yerleşim taşması.
+4. AXXXL: Kelimelerim boş durum metninde kelime ortasından bölünme.
+5. **ÖNCELİKLİ — iPhone SE, normal metin boyutu:** Kelimelerim'deki "Kartlar" / "Eşleştir"
+   etiketleri kelime ortasından bölünüyor (erişilebilirlik ayarı gerekmeden, en küçük desteklenen
+   ekranda varsayılan boyutta görülüyor).
+6. Gerçek offline QA (ağ ayarına dokunmadan yapılabilecek bir yöntemle ya da fiziksel cihazda).
+7. Ürün kararı: yeni özel kelimeler normal "Kartlar" dersine girmeli mi? Bugün girebiliyor;
+   bağımsız quiz, çeldiriciler ve normal Word Match onları dışarıda tutuyor (`language-test` N6).
+8. AXXXL Quiz: tek kelimelik uzun **doğru** seçenek (Fremdenfeindlichkeit, unmissverständlich)
+   sığmak için küçülüyor, kısa çeldiriciler büyük kalıyor → küçük yazı cevabı ele veriyor (SE ve
+   Pro Max). Mevcut küçültme kuralının (seçenek başına) Almanca uzun kelimelerle görünür olan
+   yan etkisi; çözüm tüm seçeneklerde ortak ölçek — dar bir düzeltme değil, 3C işi.
 
 ## Phase 4 — Gamification & Engagement
 

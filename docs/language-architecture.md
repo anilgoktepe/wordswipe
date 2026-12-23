@@ -2,15 +2,25 @@
 
 **Durum:** Phase 2'de **altyapı** uygulandı (dal `feat/wordswipe-global-phase2`, başlangıç
 `6de339e`). Uygulamada sunulan tek anlam dili hâlâ **Türkçe** ve o da **yayına hazır değil**
-(lisans doğrulanmadı). İspanyolca, Brezilya Portekizcesi, Fransızca ve Almanca için yalnızca
-**test fixture'ları** var; kullanıcıya açılmazlar. Gerçek çeviriler Phase 3'ün işidir (§ 8).
+(lisans doğrulanmadı). Phase 2 yazıldığında İspanyolca, Brezilya Portekizcesi, Fransızca ve
+Almanca için yalnızca **test fixture'ları** vardı; gerçek çeviriler Phase 3'ün işiydi (§ 8).
+
+**Güncelleme (Phase 3B.2.4, 2026-12-23):** O fixture-only durum artık geçerli değil. `es`
+(3B.2), `pt-BR` (3B.2.2), `fr` (3B.2.3) ve `de` (3B.2.4) için 1.000/1.000 anlam + örnek
+çevirisi içeren **gerçek `draft` paketler** var (`content/packs/<lang>/`, üretilmiş modül
+`src/content/packs/<lang>.generated.ts`). Hepsi yalnızca AI incelemeli, insan incelemesi ve
+lisans doğrulaması yok; `isReleaseReady` değiller, **uygulama kodu onları import etmez** ve
+kullanıcıya açılmazlar — yalnızca testler ve QA lab'ı `registerPack(…, { allowUnreleased: true })`
+ile yükler. Ayrım şöyle: **draft paket var** ≠ **üretimde sunulan dil**. Üretimde sunulan tek
+anlam dili bugün de Türkçe (prototip, yayına hazır değil). Fixture'lar (`fixtures.ts`,
+`_fixture-sample/de`) mühendislik testi için yerinde duruyor.
 
 Üç ayrı dil kavramı vardır ve birbirine bağlanmaz:
 
 | Kavram | Örnek | Kod | Bugün |
 |---|---|---|---|
 | **Arayüz dili** (UI) | Düğme metinleri | `state.uiLang`, `t()` | `tr`, `en`; varsayılan = cihaz dili, yoksa İngilizce |
-| **Anlam dili** (meaning) | "house" → "ev" / "casa" | `state.meaningLang`, paket | `tr` (prototip); `es`/`pt-BR`/`fr`/`de` yalnızca fixture |
+| **Anlam dili** (meaning) | "house" → "ev" / "casa" | `state.meaningLang`, paket | Üretimde `tr` (prototip); `es`/`pt-BR`/`fr`/`de` gerçek `draft` paket, yalnızca test/lab (Phase 2'de fixture'dı) |
 | **Hedef dil** (target) | İngilizce kelime, örnek cümle, TTS | `CORE` | İngilizce (sabit) |
 
 Arayüzü İngilizce, anlamları Türkçe olan bir kullanıcı geçerli bir durumdur. Arayüz dilinin
@@ -252,8 +262,10 @@ Türkçe paket artık `content/packs/tr/` altında yazılır; `vocab:generate` o
 3. **Doğrulama:** `pack:validate` hatasız; uyarılar (çakışma, uzunluk, biçim) incelenir.
 4. **Durum:** `draft` → `reviewed` (bağımsız dil incelemesi) → `verified` (inceleme + lisans).
    Kullanıcıya yalnızca `isReleaseReady` paket sunulur.
-5. **Kayıt:** `pack:generate` (3B.2'de eklenecek; henüz yok) ile `src/content/packs/<lang>.ts` üretilir ve
-   `resetRegistry()`'deki yerleşik paketlere eklenir; fixture o dil için yalnızca testte kalır.
+5. **Kayıt:** `pack:generate` (3B.2'de eklendi) `src/content/packs/<lang>.generated.ts` üretir.
+   `draft` paket bu modülle yalnızca testte/lab'da kaydedilir; `resetRegistry()`'deki yerleşik
+   paketlere ancak paket yayına hazır olduğunda eklenir (bugün hiçbiri). Fixture o dil için
+   yalnızca testte kalır.
 6. **Testler:** `language-test`'e paketin `validatePack` sonucu, kapsamı ve Quiz/Word Match
    tekliği; `validate:release-content` çıktısı.
 7. **Arayüz dili** ayrıca bir tablo (`STRING_TABLES.<lang>`) gerektirir — 3C'nin işi.
@@ -291,7 +303,8 @@ iki yönde de 2.000/2.000 soru oynanabilir (`quiz-test` PL1).
   insan tarafından `reviewed` olduğunda ve her aktif paket yeni `coreVersion` için hazır
   olduğunda `promoteBatch` ile geçer. Henüz aktif paketi olmayan dil (ör. `es`) batch içinde
   kendi `draft` meta'sıyla tutulabilir.
-- 50 kelimelik pilot (`content/staging/pilot-001/`, tr + es) staging'de; aktif havuzda değil.
+- 50 kelimelik pilot (`content/staging/pilot-001/`; başta tr + es, bugün tr, es, pt-BR, fr, de)
+  staging'de; aktif havuzda değil.
 
 ## 9. Açık konular
 

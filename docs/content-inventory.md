@@ -223,3 +223,45 @@ de üretir. pilot-001'e `fr.csv` (50 satır, aynı yöntem, 46 OK / 4 MINOR, 3 M
 yeniden denetlendi, promotion yok) eklendi; `staging:validate` 0 hata. Word Hunt dil politikası
 yalnızca `en`/`tr` (`src/games/wordhunt/engine.ts:14`): fr Word Hunt kapsamı dışında,
 genişletilmedi.
+
+## 9. Almanca paketi (`de`) — Phase 3B.2.4, taslak
+
+`content/packs/de/` (`de-draft.0`, `coreVersion 3`, `status: draft`, lisans doğrulanmadı),
+üretilen modül `src/content/packs/de.generated.ts` (`npm run pack:generate -- --all`; CI
+`--all --check`). **Uygulama kodundan import edilmez**; yalnızca testler ve QA lab'ı
+(`-depack 1`) kayıt eder. Production bundle'ında (`expo export:embed --entry-file index.js`)
+`DE_PACK`, `de-draft.0`, `claude-de-2026-12` ve en uzun Almanca anlamlar yok; es/fr/pt-BR
+paket adları da yok (statik grep, 2026-12-23).
+
+| Ölçü | Sonuç |
+|---|---|
+| Kapsam | 1.000/1.000 sense, 1.000 anlam, 1.000 örnek çevirisi; en uzun anlam s284 Fremdenfeindlichkeit (20), en uzun çok kelimeli s205 sich verschlechtern (19), en uzun örnek çevirisi s220 (135 karakter); 33 çok kelimeli anlam, 17'si `sich …` |
+| Quiz | 2.000/2.000 soru oynanabilir (iki yön, 4 ayrı seçenek); gerçek `generateQuiz` ve Word Match `buildRound` her sense için `test:content` R4'te |
+| Standart | Almanya merkezli Standarddeutsch (`content/review/de-style.md`): anlam artikelsiz (`nounArticles: forbid`, isim büyük harfle), örneklerde tam artikel; belirsiz cinsiyette eril jenerik; ß korunur (İsviçre yazımı yok) |
+| Üretim | Claude Opus 5.5, 5 × 200 satır, kanonik çekirdek sırasında; girdi yalnızca İngilizce sense (lemma, POS, gloss, örnek). TR/ES/pt-BR/FR üzerinden zincirleme çeviri, sözlük veya ücretli servis yok |
+| Bağımsız inceleme | Claude Sonnet 5.5, ayrı bağlam, 1.000 satırın hepsi: 940 OK, 51 MINOR, 9 FIX, 0 REJECT (parti başına 190/8/2, 182/18/0, 194/5/1, 183/14/3, 191/6/3) |
+| Koordinatör | 53 satır düzeltildi (9 FIX'in hepsi + seçilmiş MINOR'lar + partiler arası çakışma s457 erreichen → verwirklichen); 10 anlam değişti (ör. s245 klar → verständlich, s247 komplex → filigran, s261 wohlwollend → wohltätig). 6 öneri reddedildi, insan listesinde (s254, s292, s736, s852, s923, s935). Değişen 53 satırın hepsi koordinatör tarafından satır satır yeniden okundu (inceleyicinin yeniden denetimi satır bazlı değildi — kayıtta öyle yazıyor) |
+| Kaynaklar | `claude-de-2026-12` 990 satır, `review-de-2026-12` 10 anlam; 53 satırda değişiklik notu (`notes`) |
+| Yalancı eşdeğerler | gift → Geschenk (Gift = zehir), fast → schnell, nearly → fast, kind → freundlich, child → Kind, become → werden, actually → tatsächlich, opinion → Meinung, soon → bald, perhaps → eventuell, current → aktuell, arm → Arm — üretici ve inceleyici doğruladı |
+| Unicode ve normalizasyon | Hepsi NFC (ayrışmış umlaut yok); kıvrık kesme işareti, NBSP, çift boşluk yok; 20 anlamda ve 126 örnekte ß, 135 anlamda umlaut. Motor (`normalizeMeaning`) yalnızca NFC + küçük harf yapar: ß/ss, umlaut/ae-oe-ue, boşluk/kısa çizgi ve bitişik/ayrı yazım **birleştirilmez** (`language-test` E1); paket bu katlamalarla da çakışma üretmiyor. Tek katlama büyük/küçük harf: Essen/essen, Morgen/morgen, Wissen/wissen aynı grup sayılır ve aynı soruya/tura konmaz (güvenli yön) |
+| Uyarılar | 22 ortak anlam grubu (doğal çok anlamlılık; ör. besonders s532/s783/s923, groß s76/s626), 57 eş köken (UNTRANSLATED? uyarısı, ör. online, Problem), 84 "örnekte anlam kökü yok" sezgisi (Almanca ayrılabilen fiil ve çekim; hata değil) |
+| İnsan incelemesi | **Yok.** Liste: `content/review/de-draft-0.{md,csv}` — 53 düzeltilmiş, 45 açık soru, 40 ortak anlam, 9 yalancı eşdeğer, 853 rutin. Açık sorular arasında: Schüler/Student, sıra sayısı/üstünlük biçimi politikası (erste, letzte, beste…), US kat numarası (s636), Medikament/Arzneimittel |
+
+Paket `content/packs/` altında olduğu için **zorunlu paket** oldu: `staging:new` artık `de.csv`
+de üretir. pilot-001'e `de.csv` (50 satır, aynı yöntem, 45 OK / 4 MINOR / 1 FIX; FIX ve 3 MINOR
+uygulandı, 3 açık soru notta, promotion yok) eklendi; `staging:validate` 0 hata. Word Hunt dil
+politikası yalnızca `en`/`tr`: de Word Hunt kapsamı dışında, genişletilmedi.
+
+### Beş dilin özeti (2026-12-23)
+
+| Dil | Paket | Durum | Anlam | Örnek | Quiz | Ortak anlam grubu | Açık insan kararı | Lisans |
+|---|---|---|---|---|---|---|---|---|
+| tr | `tr-legacy.4` | prototype | 1.000/1.000 | 1.000 | 2.000/2.000 | 80 | ayrı süreç (çekirdek/provenance listeleri), sayılmadı | doğrulanmadı |
+| es | `es-draft.1` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 21 | 10 (`es-draft-1-targeted.md`) | doğrulanmadı |
+| pt-BR | `pt-BR-draft.0` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 28 | 75 | doğrulanmadı |
+| fr | `fr-draft.0` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 21 | 23 | doğrulanmadı |
+| de | `de-draft.0` | draft | 1.000/1.000 | 1.000 | 2.000/2.000 | 22 | 45 | doğrulanmadı |
+
+"5.000/5.000" yalnızca **dosya kapsamıdır** (5 dil × 1.000 anlam ve örnek çevirisi). Hiçbir
+satır insan incelemeli değil, hiçbir paket lisansı doğrulanmadı; `validate:release-content`
+exit 1 (çekirdek NGSL lisansı, tr `prototype`, tr lisansı). Yayına hazır dil: **yok**.
