@@ -1018,6 +1018,14 @@ test('L4 the Word Match column headers stay on one line, so both columns start l
   ok(/numberOfLines=\{1\}/.test(head![0]) && /adjustsFontSizeToFit/.test(head![0]), head![0]);
 });
 
+test('L6 the Word Match tile: a one-word label stays on one line and shrinks (de "Fremdenfeindlichkeit" broke mid-word on an SE at normal size)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/screens/WordMatchScreen.tsx'), 'utf8');
+  const tag = src.match(/<Text\s[^>]*styles\.termText[^>]*>/);
+  ok(!!tag, 'tile label Text found');
+  ok(/adjustsFontSizeToFit/.test(tag![0]) && /minimumFontScale/.test(tag![0]), `shrinks to fit: ${tag![0]}`);
+  ok(/numberOfLines=\{\/\\s\/\.test\(label\.trim\(\)\) \? undefined : 1\}/.test(tag![0]), `one line for a single word, phrases wrap between words: ${tag![0]}`);
+});
+
 test('L5 the flashcard back meaning: a one-word meaning stays on one line and shrinks (pt-BR "consequentemente" broke mid-word on an SE)', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/screens/FlashcardScreen.tsx'), 'utf8');
   const tag = src.match(/<Text\s[^>]*styles\.meaningText[^>]*>/);

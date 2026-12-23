@@ -385,9 +385,14 @@ const MatchCard: React.FC<{
         accessibilityHint={status === 'matched' && side === 'left' ? t('match.listen', { term: label }) : undefined}
         accessibilityState={{ selected: status === 'selected' }}
       >
+        {/* Same rule as the flashcard and quiz: a one-word label (de "Fremdenfeindlichkeit")
+            stays on one line, shrunk to fit; a phrase wraps between its words. */}
         <Text
           style={[side === 'left' ? styles.termText : styles.meaningText, { color: look.ink }]}
           maxFontSizeMultiplier={1.8}
+          numberOfLines={/\s/.test(label.trim()) ? undefined : 1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.5}
         >
           {label}
         </Text>
