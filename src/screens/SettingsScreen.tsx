@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useApp, Level, persistableState } from '../context/AppContext';
-import { getEffectiveVocab } from '../services/vocabularyService';
+import { progressVocab } from '../utils/meaningVocab';
 import { useVocabulary } from '../hooks/useVocabulary';
 import { countKnownCorrect } from '../utils/progressStats';
 import { getTheme, spacing, radius, typography, minTouch, iconSize, type ThemePreference } from '../utils/theme';
@@ -395,7 +395,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     setEditingName(false);
   };
 
-  const knownCorrectCount = countKnownCorrect(getEffectiveVocab(vocabulary, state.customWords), state.wordProgress);
+  const knownCorrectCount = countKnownCorrect(progressVocab(vocabulary, state.customWords), state.wordProgress);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>

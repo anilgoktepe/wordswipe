@@ -19,7 +19,7 @@ import { isThemePreference, resolveDarkMode, type ThemePreference } from '../uti
 import { type AdFormat } from '../utils/adPolicy';
 import { parseMeaningLang, parseUiLangPref, wordMeaningLang, type MeaningLang, type UiLang } from '../i18n/languages';
 import { isMeaningLangOffered } from '../content/registry';
-import { activeLessonWords, effectiveMeaningLang, sessionPool } from '../utils/meaningVocab';
+import { activeLessonWords, effectiveMeaningLang, newLessonPool, progressPool } from '../utils/meaningVocab';
 
 export type Level = 'easy' | 'medium' | 'hard';
 
@@ -1005,12 +1005,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // engine — all core flows always use the authoritative local word list.
   const [vocabularySource, setVocabularySource] = useState<WordSource>('local');
 
-  // The single authoritative word list for the core learning engine: the
-  // built-in and custom words of the current meaning language (Phase 2,
-  // utils/meaningVocab).  Never replaced or supplemented by API data —
-  // guarantees lesson and SRS stability.  Empty until a meaning language is
-  // chosen (the gate in AppNavigator asks).
-  const pool = sessionPool(effectiveMeaningLang(state.meaningLang), state.customWords);
+  // The authoritative word lists for the core learning engine, both of the
+  // current meaning language (Phase 2, utils/meaningVocab).  Never replaced or
+  // supplemented by API data — guarantees lesson and SRS stability.  Empty
+  // until a meaning language is chosen (the gate in AppNavigator asks).
+  //   new normal lessons   built-in words only (Phase 3C.1: custom words are
+  //                        taught through My Words, not added to Kartlar)
+  //   progress lookups     built-in and custom words, nothing shadowed, so a
+  //                        word with progress is never orphaned
+  const meaningLang = effectiveMeaningLang(state.meaningLang);
+  const progress = progressPool(meaningLang, state.customWords);
 
   // Load persisted state once on mount
   useEffect(() => {
@@ -1057,12 +1061,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ─── getDailyWords — new-words-only lesson pool ──────────────────────────
   //
-  // Words at the current level the user has never answered (and not the
-  // previous lesson).  Answered words are routed through Tekrar Et (SRS
+  // Built-in words at the current level the user has never answered (and not
+  // the previous lesson); custom words are not added (newLessonPool).  Answered words are routed through Tekrar Et (SRS
   // schedule) and Zorlandıklarım — the pools never overlap.  Selection rules
   // live in utils/reviewQueue.ts (selectNewLessonWords).
   const getDailyWords = (): Word[] =>
-    selectNewLessonWords(pool, {
+    selectNewLessonWords(newLessonPool(meaningLang), {
       level:             state.level,
       wordProgress:      state.wordProgress,
       lastLessonWordIds: state.lastLessonWordIds,
@@ -1075,18 +1079,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // This guarantees freshness even when a screen is re-focused after being
   // frozen by react-freeze while another screen was active.
   const getDifficultWordObjects = (): Word[] =>
-    selectDifficultWords(pool, state.wordProgress, Date.now());
+    selectDifficultWords(progress, state.wordProgress, Date.now());
 
   /** Tekrar Et: due reviews first (custom words included), capped; see buildReviewQueue. */
   const getReviewQueue = (cap: number): ReviewQueue =>
-    buildReviewQueue(pool, state.wordProgress, {
+    buildReviewQueue(progress, state.wordProgress, {
       now: Date.now(),
       cap,
       lastReviewWordIds: state.lastReviewWordIds,
     });
 
   const getLastLessonWords = (): Word[] =>
-    pool.filter(w => state.lastLessonWordIds.includes(w.id));
+    progress.filter(w => state.lastLessonWordIds.includes(w.id));
 
   // A paused lesson keeps the meaning language it started in, whatever the
   // setting says now; if that language is no longer offered its words are

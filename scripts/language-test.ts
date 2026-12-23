@@ -1342,6 +1342,74 @@ test('N6 custom words stay out of the built-in pools of every real pack: standal
   Reg.resetRegistry();
 });
 
+test('N7 a new normal lesson takes built-in words only; customs and the built-in words they duplicate keep their resume, review, difficult and counter paths', () => {
+  // Phase 3C.1 product decision: custom words are not auto-added to the normal Kartlar lesson.
+  // Normal lessons, the standalone quiz and normal Word Match use the built-in pack; My Words
+  // sessions use the custom words.  A custom word with the same English text as a built-in one
+  // no longer hides that built-in word from a normal lesson, so both have progress of their own
+  // and neither may be orphaned: resume, Tekrar Et, Zorlandıklarım and the counters see both.
+  const RQ = require('../src/utils/reviewQueue') as typeof import('../src/utils/reviewQueue');
+  const PS = require('../src/utils/progressStats') as typeof import('../src/utils/progressStats');
+  const Srs = require('../src/utils/srs') as typeof import('../src/utils/srs');
+  const packs = ['de', 'es', 'fr', 'pt-BR'].map(l => require(`../src/content/packs/${l}.generated`)[`${l.replace('-', '_').toUpperCase()}_PACK`]);
+  Reg.resetRegistry();
+  for (const p of packs) eq(Reg.registerPack(p, { allowUnreleased: true }).ok, true, `${p.lang} registered in the lab`);
+  const langs = ['tr', ...packs.map(p => p.lang)] as import('../src/i18n/languages').MeaningLang[];
+  const VS = require('../src/services/vocabularyService') as typeof import('../src/services/vocabularyService');
+  const now = 1_800_000_000_000;
+  const graded = (over: Partial<import('../src/utils/srs').WordProgress>) => ({ ...Srs.emptyProgress(), seenCount: 1, correctCount: 1, isLearned: true, nextReviewAt: now - 1000, ...over });
+  let nextId = 4000001;
+  for (const lang of langs) {
+    const builtIn = MV.vocabularyFor(lang);
+    const b = builtIn.find(w => w.level === 'easy')!;                 // the built-in word a custom duplicates
+    const other = builtIn.find(w => w.level === 'easy' && w.id !== b.id)!;
+    const otherLang = langs.find(l => l !== lang)!;
+    const dup:   Word = { id: nextId++, word: ` ${b.word.toUpperCase()} `, translation: `zzdup ${lang}`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: lang } as Word;
+    const own:   Word = { id: nextId++, word: `zzown ${lang}`, translation: `zzown meaning ${lang}`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: lang } as Word;
+    const alien: Word = { id: nextId++, word: `zzalien ${lang}`, translation: `zzalien meaning`, example: '', level: 'easy', source: 'custom', addedAt: 1, meaningLang: otherLang } as Word;
+    const customs = [dup, own, alien];
+    ok(MV.sessionPool(lang, customs).every(w => w.id !== b.id), `${lang}: (premise) the session pool still lets the custom word shadow its built-in duplicate`);
+
+    // New standard lesson: built-in only, the duplicated built-in word included.
+    const pool = MV.newLessonPool(lang);
+    const fresh = RQ.selectNewLessonWords(pool, { level: 'easy', wordProgress: {}, lastLessonWordIds: [], lessonSize: 100000 });
+    eq(fresh.filter(w => w.source === 'custom').length, 0, `${lang}: a new normal lesson holds no custom word`);
+    ok(fresh.some(w => w.id === b.id), `${lang}: a new normal lesson can teach the built-in word a custom word duplicates`);
+    eq(fresh.length, builtIn.filter(w => w.level === 'easy').length, `${lang}: a new normal lesson draws from the whole built-in level`);
+    eq(MV.newLessonPool(null).length, 0, 'no meaning language, no lesson pool');
+
+    // Progress pool: both words of the pair, this language's customs, no other language's.
+    const prog = MV.progressPool(lang, customs).map(w => w.id);
+    ok(prog.includes(b.id) && prog.includes(dup.id) && prog.includes(own.id), `${lang}: the progress pool keeps the built-in word and its custom duplicate`);
+    ok(!prog.includes(alien.id), `${lang}: the progress pool skips another language's custom word`);
+    eq(new Set(prog).size, prog.length, `${lang}: the progress pool lists each id once`);
+
+    // Resume: an old saved lesson with custom ids and a new one with the duplicated built-in both resume in order.
+    eq(MV.activeLessonWords({ wordIds: [dup.id, b.id, own.id, other.id], meaningLang: lang }, customs).map(w => w.id), [dup.id, b.id, own.id, other.id], `${lang}: a paused lesson resumes custom ids and the duplicated built-in id, in order`);
+    eq(MV.activeLessonWords({ wordIds: [alien.id, b.id], meaningLang: lang }, customs).map(w => w.id), [b.id], `${lang}: a paused lesson never resolves another language's custom word`);
+
+    // Tekrar Et and Zorlandıklarım keep both words of the pair.
+    const wp = { [b.id]: graded({ isDifficult: true }), [dup.id]: graded({ isDifficult: true }), [own.id]: graded({}) };
+    const q = RQ.buildReviewQueue(MV.progressPool(lang, customs), wp, { now, cap: 50 }).words.map(w => w.id);
+    ok(q.includes(b.id) && q.includes(dup.id) && q.includes(own.id), `${lang}: Tekrar Et reviews the due built-in word, its custom duplicate and the other custom word`);
+    const hard = RQ.selectDifficultWords(MV.progressPool(lang, customs), wp, now).map(w => w.id);
+    ok(hard.includes(b.id) && hard.includes(dup.id), `${lang}: Zorlandıklarım keeps both words of the pair`);
+
+    // Counters: a studied duplicated built-in word still counts; nothing counts twice.
+    const counted = MV.progressVocab(builtIn, customs);
+    eq(PS.countStudied(counted, wp, []), 3, `${lang}: studied count includes the duplicated built-in word (and both customs it met)`);
+    eq(PS.countStudied(counted, wp, []), PS.countStudied(VS.getEffectiveVocab(builtIn, MV.customWordsIn(customs, lang)), wp, []) + 1, `${lang}: the counter gains exactly the word the shadowing hid`);
+    eq(new Set(counted.map(w => w.id)).size, counted.length, `${lang}: the counted list has no repeated id`);
+  }
+  // Wiring: the app takes each path from its pool (the call sites are inline, so the source is checked).
+  const app = read('context/AppContext.tsx');
+  ok(/const getDailyWords = \(\): Word\[\] =>\s*selectNewLessonWords\(newLessonPool\(/.test(app), 'AppContext getDailyWords draws a new lesson from the built-in pool');
+  ok(/selectDifficultWords\(progress,/.test(app) && /buildReviewQueue\(progress,/.test(app) && /progress\.filter\(w => state\.lastLessonWordIds/.test(app), 'AppContext review, difficult and last-lesson lookups use the progress pool');
+  for (const f of ['screens/HomeScreen.tsx', 'screens/StatsScreen.tsx', 'screens/SettingsScreen.tsx'])
+    ok(/progressVocab\(vocabulary, state\.customWords\)/.test(read(f)) && !/getEffectiveVocab\(vocabulary, state\.customWords\)/.test(read(f)), `${f} counts progress over built-in and custom words without shadowing`);
+  Reg.resetRegistry();
+});
+
 // ─── Report ──────────────────────────────────────────────────────────────────
 
 console.log(`\nLanguage architecture: ${passed} passed, ${failed} failed`);

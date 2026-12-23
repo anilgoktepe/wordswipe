@@ -47,15 +47,49 @@ export function sessionPool(lang: MeaningLang | null | undefined, customWords: W
 }
 
 /**
+ * The pool a new normal (Kartlar) lesson draws from: the built-in words only
+ * (Phase 3C.1).  Custom words are taught through My Words, never added to a
+ * normal lesson — the same rule as the standalone quiz and normal Word Match.
+ */
+export function newLessonPool(lang: MeaningLang | null | undefined): Word[] {
+  return vocabularyFor(lang);
+}
+
+/**
+ * Every word that can hold progress, each id once, nothing shadowed: a custom
+ * word and the built-in word with the same English text are separate words
+ * with progress of their own (a normal lesson teaches the built-in one, My
+ * Words the custom one), so counters must see both.
+ */
+export function progressVocab(builtIn: Word[], customWords: Word[]): Word[] {
+  if (customWords.length === 0) return builtIn;
+  const ids = new Set(builtIn.map(w => w.id));
+  return [...builtIn, ...customWords.filter(w => !ids.has(w.id))];
+}
+
+/**
+ * The words of one offered meaning language that can hold progress: resume,
+ * Tekrar Et, Zorlandıklarım and the last lesson look words up here, so neither
+ * a custom word nor the built-in word it duplicates is orphaned.
+ */
+export function progressPool(lang: MeaningLang | null | undefined, customWords: Word[]): Word[] {
+  const l = effectiveMeaningLang(lang);
+  if (!l) return NONE;
+  return progressVocab(vocabularyFor(l), customWordsIn(customWords, l));
+}
+
+/**
  * The words of a paused lesson, in the lesson's own meaning language (not the
  * current setting), in lesson order.  None if that language is no longer
  * offered — the lesson is then discarded; progress stays (keyed by word id).
+ * Ids resolve through progressPool: a lesson saved before Phase 3C.1 may hold
+ * custom ids, a newer one the built-in word a custom word duplicates.
  */
 export function activeLessonWords(
   lesson: { wordIds: number[]; meaningLang: MeaningLang } | null | undefined,
   customWords: Word[],
 ): Word[] {
   if (!lesson || lesson.wordIds.length === 0) return NONE;
-  const byId = new Map(sessionPool(lesson.meaningLang, customWords).map(w => [w.id, w]));
+  const byId = new Map(progressPool(lesson.meaningLang, customWords).map(w => [w.id, w]));
   return lesson.wordIds.map(id => byId.get(id)).filter((w): w is Word => !!w);
 }
